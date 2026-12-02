@@ -141,6 +141,16 @@ jobs:
         working-directory: desktop
         run: node bench/check-read-aloud.mjs
 
+      - name: Zoom every way (mouse wheel, pinch, keyboard, rail)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-zoom.mjs
+
+      - name: Small windows (snapped, down to 480×320)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-small-window.mjs
+
       - name: Use a certificate as a user would, every result checked (OCR, pyHanko, OpenSSL)
         working-directory: desktop
         shell: bash

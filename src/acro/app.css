@@ -3494,3 +3494,186 @@ body.is-dragging-page * {
   align-items: center;
   padding: 5px 0;
 }
+
+/* ------------------------------------------------------------------ */
+/* Small windows                                                       */
+/* ------------------------------------------------------------------ */
+/* Snapped to half or a quarter of the screen (Windows Snap, macOS Split
+   View and tiling), the window goes down to 480×320 (desktop/main.cjs).
+   Nothing is taken away: labels fold into icons (their names stay, as
+   tooltips and for screen readers), the tools panel narrows and then
+   floats over the page, and what a short window can't fit scrolls. */
+
+/* The title bar always keeps a place to grab the window by */
+.tb-drag {
+  min-width: 40px;
+}
+
+/* The bar above the document never wraps */
+.gb-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.gb-tabs button {
+  flex: none;
+  white-space: nowrap;
+}
+.gb-actions {
+  flex: none;
+  margin-left: 8px;
+}
+.gb-find,
+.gb-actions .dark-pill {
+  white-space: nowrap;
+}
+/* (the icon shows only when the label folds away) */
+#download-btn > .ic {
+  display: none;
+}
+
+/* A short window: the rail and the quick toolbar scroll */
+#right-rail {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rr-top,
+.rr-bottom {
+  flex: none;
+}
+#quickbar {
+  max-height: calc(100% - 32px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.qb-grip {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  background: var(--surface);
+}
+.qb-item {
+  flex: none;
+}
+
+.popover {
+  max-width: calc(100vw - 16px);
+}
+#toasts {
+  max-width: calc(100vw - 32px);
+}
+
+/* Read aloud's bar: the voice list gives way first */
+.ra-bar {
+  width: max-content;
+}
+.ra-bar .ra-voice {
+  flex: 0 1 200px;
+  width: auto;
+  min-width: 96px;
+}
+
+/* Only in a small window, where the panel covers the page */
+.lp-close-small {
+  display: none;
+}
+
+/* Narrower: the tools panel takes less of the window */
+@media (max-width: 1100px) {
+  :root {
+    --panel-w: clamp(232px, 28vw, 272px);
+    --panel-tool-w: clamp(320px, 38vw, 400px);
+  }
+}
+
+/* Small (Fluent's "small" is 640 and under; a 1366-wide screen's half is
+   683): labels fold into icons, and the tools panel floats over the page,
+   which keeps the whole width */
+@media (max-width: 720px) {
+  .tb-menu > span,
+  .tb-create > span,
+  .gb-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .tb-menu {
+    padding-right: 7px;
+  }
+  .tb-create {
+    padding: 0 6px;
+  }
+  #globalbar {
+    padding: 0 8px 0 4px;
+  }
+  .gb-tabs button {
+    padding: 0 8px;
+  }
+  .gb-tabs button.is-active::after {
+    left: 8px;
+    right: 8px;
+  }
+  .gb-find {
+    padding: 0 8px;
+  }
+  .gb-sep {
+    margin: 0 2px;
+  }
+  .gb-actions .dark-pill {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    margin-left: 4px;
+    padding: 0;
+  }
+  #download-btn > .ic {
+    display: block;
+  }
+
+  #doc-body {
+    position: relative;
+  }
+  /* (its own layer: what the viewer floats can't show through the panel) */
+  #doc-stage {
+    isolation: isolate;
+  }
+  #left-panel,
+  #left-panel.has-tool {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: min(var(--panel-w), calc(100% - var(--rail-w) - 24px));
+    box-shadow: var(--float-shadow);
+  }
+  #left-panel.has-tool {
+    width: min(var(--panel-tool-w), calc(100% - var(--rail-w) - 24px));
+  }
+  .lp-close-small {
+    display: inline-flex;
+  }
+  #doc-stage {
+    --form-panel-w: min(300px, 55%);
+  }
+}
+
+/* Short: the rail's buttons sit closer */
+@media (max-height: 560px) {
+  #right-rail {
+    padding: 4px 0;
+  }
+  .rr-top,
+  .rr-bottom {
+    gap: 2px;
+  }
+}

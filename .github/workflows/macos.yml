@@ -281,6 +281,16 @@ jobs:
           PW_SCREENS: ${{ runner.temp }}/read-aloud-screens
         run: node bench/check-read-aloud.mjs
 
+      - name: Zoom every way (mouse wheel, pinch, keyboard, rail)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-zoom.mjs
+
+      - name: Small windows (Split View, down to 480×320)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-small-window.mjs
+
       - name: Keep read aloud's screenshots (when a check failed)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

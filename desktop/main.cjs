@@ -700,6 +700,14 @@ nativeTheme.on('updated', () => {
 
 /* Window size and place, remembered between runs ------------------- */
 
+/** The smallest the window goes: half or a quarter of a 1920×1080 screen
+ *  at 150% (640×336) and half of a 1366×768 one, with room to spare, and
+ *  under Microsoft's 500 for Snap layouts (learn.microsoft.com, "Support
+ *  snap layouts"); two side by side fit a Mac's Split View. Below 720 wide
+ *  the layout folds up (app.css, "Small windows") */
+const MIN_WIDTH = 480;
+const MIN_HEIGHT = 320;
+
 const windowStateFile = () =>
   path.join(app.getPath('userData'), 'window-state.json');
 /** Set from the saved state; revealMainWindow maximizes instead of showing */
@@ -723,8 +731,8 @@ function savedWindowState() {
       bounds: {
         x: Math.round(x),
         y: Math.round(y),
-        width: Math.max(Math.round(width), 960),
-        height: Math.max(Math.round(height), 620),
+        width: Math.max(Math.round(width), MIN_WIDTH),
+        height: Math.max(Math.round(height), MIN_HEIGHT),
       },
       maximized: !!s.maximized,
     };
@@ -783,13 +791,20 @@ function placeWindow(win, bounds) {
     });
 }
 
+/** The first time: 1400×900, or the screen if that's smaller (a 1366×768
+ *  laptop) */
+function firstRunSize() {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+  return { width: Math.min(1400, width), height: Math.min(900, height) };
+}
+
 function createWindow() {
   const saved = savedWindowState();
   startMaximized = !!saved?.maximized;
   mainWindow = new BrowserWindow({
-    ...(saved ? saved.bounds : { width: 1400, height: 900 }),
-    minWidth: 960,
-    minHeight: 620,
+    ...(saved ? saved.bounds : firstRunSize()),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     // Hidden until the first screen is drawn (see revealMainWindow)
     show: false,
     title: 'Paperwing',

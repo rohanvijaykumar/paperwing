@@ -23,6 +23,7 @@
         class="tb-btn tb-menu"
         id="menu-btn"
         data-icon="menu"
+        title="Menu"
       >
         <span>Menu</span>
       </button>
@@ -35,7 +36,13 @@
         aria-label="Home"
       ></button>
       <div id="tabs" role="tablist"></div>
-      <button type="button" class="tb-create" id="create-btn" data-icon="plus">
+      <button
+        type="button"
+        class="tb-create"
+        id="create-btn"
+        data-icon="plus"
+        title="Create"
+      >
         <span>Create</span>
       </button>
       <div class="tb-drag"></div>
@@ -157,8 +164,9 @@
               class="gb-find"
               id="find-btn"
               data-icon-after="search"
+              title="Find text or tools"
             >
-              Find text or tools
+              <span class="gb-label">Find text or tools</span>
             </button>
             <span class="gb-sep"></span>
             <button
@@ -177,8 +185,14 @@
               title="Print (Ctrl+P)"
               aria-label="Print"
             ></button>
-            <button type="button" class="dark-pill" id="download-btn">
-              Download
+            <button
+              type="button"
+              class="dark-pill"
+              id="download-btn"
+              data-icon="download"
+              title="Download"
+            >
+              <span class="gb-label">Download</span>
             </button>
           </div>
         </div>
