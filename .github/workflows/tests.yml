@@ -159,7 +159,11 @@ jobs:
       - name: Zoom every way (mouse wheel, pinch, keyboard, rail)
         if: ${{ !cancelled() }}
         working-directory: desktop
-        run: node bench/check-zoom.mjs
+        shell: bash
+        # (and on a computer six times slower, where frames come late)
+        run: |
+          node bench/check-zoom.mjs
+          BENCH_CPU_SLOW=6 node bench/check-zoom.mjs
 
       - name: Small windows (snapped, down to 360×280)
         if: ${{ !cancelled() }}

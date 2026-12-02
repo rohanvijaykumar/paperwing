@@ -1296,11 +1296,25 @@ export class Viewer {
         .forDocument(id)
         .getState()?.currentZoomLevel;
       if (typeof level !== 'number') return null;
+      // The live preview of a wheel or pinch zoom: the viewer scales the
+      // pages with a CSS transform until it commits the new zoom
+      let preview: number | null = null;
+      const area = this.scrollArea();
+      if (area) {
+        preview = 1;
+        for (const el of area.querySelectorAll<HTMLElement>(
+          ':scope > *, :scope > * > *'
+        )) {
+          const m = /scale\(([\d.]+)\)/.exec(el.style.transform);
+          if (m) preview = Number(m[1]);
+        }
+      }
       const plugin = (this.registry as any).getPlugin('zoom');
       const min = Number(plugin?.minZoom);
       const max = Number(plugin?.maxZoom);
       return {
         level,
+        preview,
         limits: {
           min: min > 0 ? min : 0.2,
           max: max > 0 ? max : 60,

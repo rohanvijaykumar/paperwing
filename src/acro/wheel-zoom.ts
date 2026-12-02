@@ -79,18 +79,24 @@ export interface ZoomLimits {
 /**
  * Puts Ctrl/⌘ + wheel right on the viewer inside `host`.
  *  - `area()`: the viewer's scroll area, where its wheel handler listens
- *  - `zoom()`: the zoom now (1 = 100%), and the limits it stays within
+ *  - `zoom()`: the zoom now (1 = 100%), how far the viewer's live preview
+ *    has scaled it since (null if that can't be seen), and the limits
  * Returns a function that stops it.
  */
 export function installWheelZoom(
   host: HTMLElement,
   area: () => HTMLElement | null,
-  zoom: () => { level: number; limits: ZoomLimits } | null,
+  zoom: () => {
+    level: number;
+    preview: number | null;
+    limits: ZoomLimits;
+  } | null,
   mac: boolean
 ): () => void {
   const ours = new WeakSet<Event>();
   let ctrlHeld = false;
-  // A gesture lasts until the viewer commits it: 150 ms after its last event
+  // Only when the preview can't be seen: a gesture is taken to last until
+  // the viewer commits it, 150 ms after its last event
   let gestureUntil = 0;
   let start = 1;
   /** How far this gesture has scaled the page so far */
@@ -109,10 +115,16 @@ export function installWheelZoom(
   /** Hands the viewer one wheel event that scales the page by `factor` */
   const send = (factor: number) => {
     const now = performance.now();
-    if (now > gestureUntil) {
-      const z = zoom();
+    const z = zoom();
+    if (z) limits = z.limits;
+    if (z && z.preview !== null) {
+      // What the page shows right now: the committed zoom times the
+      // viewer's live preview (no guessing when it commits: a slow
+      // computer can be late by more than a frame)
+      start = z.level;
+      scaled = z.preview;
+    } else if (now > gestureUntil) {
       start = z?.level ?? 1;
-      if (z) limits = z.limits;
       scaled = 1;
     }
     // Within the viewer's limits, so the preview doesn't overshoot and

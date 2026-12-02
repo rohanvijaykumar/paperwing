@@ -37,6 +37,12 @@ const file = fileURLToPath(
 const app = await launch({ args: [file] });
 const { page } = app;
 const cdp = await page.createCDPSession();
+// BENCH_CPU_SLOW=6: a computer six times slower (frames late, as on CI's
+// Macs), where the zoom preview once overshot the smallest zoom
+if (Number(process.env.BENCH_CPU_SLOW) > 1)
+  await cdp.send('Emulation.setCPUThrottlingRate', {
+    rate: Number(process.env.BENCH_CPU_SLOW),
+  });
 await page.waitForFunction(
   () =>
     document.querySelector('#view-doc.is-active') &&
@@ -56,7 +62,7 @@ const setZoom = async (z) => {
     const v = window.__acro.viewer;
     v.setZoom([...v.docIds.keys()][0], z);
   }, z);
-  await sleep(800);
+  await settled();
 };
 const area = await page.evaluate(() => {
   const r = window.__acro.viewer.scrollArea().getBoundingClientRect();
@@ -73,8 +79,29 @@ async function wheel(deltas, gap = 40) {
     await sleep(gap);
   }
   await page.keyboard.up(MOD);
-  await sleep(700); // eased, then committed 150 ms after the last event
-  return zoom();
+  return settled();
+}
+/** The zoom once it's committed: no preview showing, and the same for a
+ *  moment (eased, then committed 150 ms after the last event; later on a
+ *  slow computer) */
+async function settled() {
+  let last = null;
+  let same = 0;
+  for (let i = 0; i < 100; i++) {
+    await sleep(100);
+    const now = await page.evaluate(() => {
+      const area = window.__acro.viewer.scrollArea();
+      const previewing = [
+        ...area.querySelectorAll(':scope > *, :scope > * > *'),
+      ].some((e) => /scale\(/.test(e.style.transform));
+      const v = window.__acro.viewer;
+      return previewing ? null : v.zoom([...v.docIds.keys()][0]);
+    });
+    same = now !== null && now === last ? same + 1 : 0;
+    last = now;
+    if (same >= 4) break;
+  }
+  return last ?? zoom();
 }
 const notches = (n, dir) => wheel(Array(n).fill(100 * dir));
 
@@ -98,7 +125,14 @@ check(
   `${out5} (want ${Math.max(0.2, start / NOTCH ** 5).toFixed(3)})`
 );
 const in5 = await notches(5, -1);
-check(near(in5, start, 0.03), 'five notches in: back again', `${in5}`);
+// (back to where five notches out got to: at the smallest zoom, short of
+// where it started)
+const back5 = Math.min(60, out5 * NOTCH ** 5);
+check(
+  near(in5, back5, 0.03),
+  'five notches in: back again',
+  `${in5} (want ${back5.toFixed(3)})`
+);
 
 // A high-resolution wheel: a notch in eighths
 await setZoom(1);
@@ -138,7 +172,8 @@ check(
   'a notch eases in over several frames, without overshooting',
   `${distinct.size} steps, up to ${Math.max(...shown, 1).toFixed(3)}`
 );
-check(near(await zoom(), NOTCH), 'and lands on the step', `${await zoom()}`);
+const landed = await settled();
+check(near(landed, NOTCH), 'and lands on the step', `${landed}`);
 
 // The point under the mouse stays put: a word's place before and after
 await setZoom(1);
@@ -212,8 +247,7 @@ for (let i = 0; i < 10; i++) {
   });
   await sleep(16);
 }
-await sleep(700);
-const pinched = await zoom();
+const pinched = await settled();
 check(
   near(pinched, Math.exp(0.3), 0.03),
   'a pinch follows the fingers',
