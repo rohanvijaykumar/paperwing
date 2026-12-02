@@ -1,0 +1,428 @@
+/**
+ * The viewer (bentopdf-viewer) as Paperwing relies on it, so a viewer update
+ * that changes something Paperwing uses fails here instead of quietly
+ * breaking a feature:
+ *  - its parts Paperwing reaches into: the plugins and every method of
+ *    theirs that src/acro calls (read from the source, so a new use is
+ *    checked too), the engine's, the store, the zoom limits, the scroll
+ *    area and its live zoom preview
+ *  - what each build-time viewer patch (reskin/viewer-patches.ts) fixes:
+ *     state snapshot: the store hands out one state per change
+ *     tab spaces: a PDF whose spaces are tabs copies and searches as spaces
+ *     font faces: fonts a PDF doesn't embed are drawn in a matching face
+ *       (Times in Liberation Serif, Arial in Liberation Sans, Courier in
+ *       Liberation Mono, Calibri in Carlito)
+ * Zoom has its own check (check-zoom.mjs). docs/BUILDING.md, "Updating
+ * BentoPDF".
+ *   node bench/check-viewer.mjs
+ */
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launch, sleep } from './harness.mjs';
+
+const require = createRequire(new URL('../../package.json', import.meta.url));
+const { PDFDocument, PDFName, StandardFonts } = require('pdf-lib');
+
+let failures = 0;
+const check = (ok, what, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`);
+};
+
+// What src/acro uses of the viewer, read from its source:
+// cap('plugin').method, cap('plugin').forDocument(id).method, engine.method
+const acro = fileURLToPath(new URL('../../src/acro/', import.meta.url));
+const source = readdirSync(acro, { recursive: true })
+  .filter((f) => f.endsWith('.ts'))
+  .map((f) => readFileSync(join(acro, f), 'utf8'))
+  .join('\n');
+const used = { plugins: new Set(), methods: new Set(), engine: new Set() };
+for (const m of source.matchAll(/\b(cap|getPlugin)(\?\.)?\('([a-z-]+)'\)/g)) {
+  used.plugins.add(m[3]);
+  if (m[1] !== 'cap') continue;
+  // what's called on it (prettier may split the chain over lines)
+  let rest = source.slice(m.index + m[0].length, m.index + m[0].length + 200);
+  rest = rest.replace(/\s+/g, '');
+  const doc = /^(\?\.|\.)forDocument\(/.test(rest);
+  if (doc) rest = rest.slice(rest.indexOf(')') + 1);
+  const call = /^(\?\.|\.)(\w+)/.exec(rest);
+  if (call) used.methods.add(`${m[3]}${doc ? ' doc' : ''}.${call[2]}`);
+}
+for (const m of source.matchAll(/\bengine\s*\.(\w+)\(/g)) used.engine.add(m[1]);
+// Called on a capability held in a variable (viewer.ts)
+for (const m of [
+  'document-manager.onDocumentOpened',
+  'document-manager.onDocumentError',
+  'ui.getSchema',
+  'ui.mergeSchema',
+  'ui.onSidebarChanged',
+  'ui.onToolbarChanged',
+  'ui doc.closeSidebarSlot',
+  'commands.registerCommand',
+  'commands.execute',
+  'scroll doc.getCurrentPage',
+  'scroll doc.getTotalPages',
+  'scroll doc.scrollToPage',
+  'search doc.searchAllPages',
+  'search doc.nextResult',
+  'search doc.previousResult',
+  'history doc.canUndo',
+  'history doc.canRedo',
+  'history doc.undo',
+  'history doc.redo',
+  'selection doc.getFormattedSelection',
+  'selection doc.getState',
+  'annotation doc.getActiveTool',
+  'annotation doc.getSelectedAnnotation',
+])
+  used.methods.add(m);
+used.plugins.add('print');
+// On a plugin itself, not what it provides
+const pluginMethods = ['print.onPrintRequest'];
+// (forDocument itself, and the plugin objects' own fields, are checked below)
+for (const m of [...used.methods])
+  if (m.endsWith('.forDocument')) used.methods.delete(m);
+
+const viewerState = (page) =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const reg = v.registry;
+    return { v: !!v, reg: !!reg, id: v.docIds.get(v.current) };
+  });
+
+/** Waits until the shown document is open in the viewer */
+async function opened(page) {
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#view-doc.is-active') &&
+      !document.querySelector('#doc-stage.is-loading') &&
+      window.__acro?.viewer?.docIds?.get(window.__acro.viewer.current),
+    { timeout: 30000 }
+  );
+  await sleep(1500);
+}
+
+const tmp = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-viewer-'));
+
+// --- Its parts Paperwing reaches into (the sample PDF) ---
+{
+  const file = fileURLToPath(
+    new URL('../../src/tests/fixtures/sample.pdf', import.meta.url)
+  );
+  const app = await launch({ args: [file] });
+  const { page } = app;
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
+  await opened(page);
+  const s = await viewerState(page);
+  check(s.reg && !!s.id, 'the viewer opens the document');
+
+  const parts = await page.evaluate(
+    (plugins, methods, engineMethods, pluginMethods) => {
+      const v = window.__acro.viewer;
+      const reg = v.registry;
+      const id = v.docIds.get(v.current);
+      const missing = [];
+      for (const name of plugins) {
+        const p = reg.getPlugin(name);
+        if (!p || typeof p.provides !== 'function' || !p.provides())
+          missing.push(`plugin ${name}`);
+      }
+      for (const m of methods) {
+        const [, name, doc, method] = /^([a-z-]+)( doc)?\.(\w+)$/.exec(m);
+        try {
+          let cap = reg.getPlugin(name)?.provides();
+          if (doc) {
+            if (typeof cap?.forDocument !== 'function') {
+              missing.push(`${name}.forDocument`);
+              continue;
+            }
+            cap = cap.forDocument(id);
+          }
+          if (typeof cap?.[method] !== 'function') missing.push(m);
+        } catch (e) {
+          missing.push(`${m} (${e.message})`);
+        }
+      }
+      for (const m of pluginMethods) {
+        const [name, method] = m.split('.');
+        if (typeof reg.getPlugin(name)?.[method] !== 'function')
+          missing.push(m);
+      }
+      const engine = reg.getEngine?.();
+      for (const m of engineMethods)
+        if (typeof engine?.[m] !== 'function') missing.push(`engine.${m}`);
+      for (const m of ['dispatch', 'getState'])
+        if (typeof reg.store?.[m] !== 'function') missing.push(`store.${m}`);
+      const zoom = reg.getPlugin('zoom');
+      const limits = [zoom?.minZoom, zoom?.maxZoom];
+      const level = reg
+        .getPlugin('zoom')
+        .provides()
+        .forDocument(id)
+        .getState()?.currentZoomLevel;
+      return { missing, limits, level };
+    },
+    [...used.plugins],
+    [...used.methods],
+    [...used.engine],
+    pluginMethods
+  );
+  check(
+    !parts.missing.length,
+    `every plugin and method Paperwing calls is there (${used.plugins.size} plugins, ${used.methods.size + pluginMethods.length} methods, ${used.engine.size} engine methods)`,
+    parts.missing.join(', ')
+  );
+  check(
+    parts.limits.every((n) => typeof n === 'number' && n > 0) &&
+      parts.limits[0] < 1 &&
+      parts.limits[1] > 1,
+    "the zoom plugin's limits",
+    JSON.stringify(parts.limits)
+  );
+  check(
+    typeof parts.level === 'number' && parts.level > 0,
+    "a document's zoom level",
+    String(parts.level)
+  );
+
+  // The scroll area (wheel zoom, read aloud and presenting use it): it
+  // holds the pages and scrolls
+  const area = await page.evaluate(() => {
+    const host = document.querySelector('embedpdf-container');
+    const a = window.__acro.viewer.scrollArea();
+    return {
+      host: !!host?.shadowRoot,
+      area: !!a && host.shadowRoot.contains(a),
+      scrolls: !!a && getComputedStyle(a).overflowY !== 'visible',
+      pages: !!a && a.getBoundingClientRect().height > 100,
+    };
+  });
+  check(
+    area.host && area.area && area.scrolls && area.pages,
+    'the viewer scroll area (.bg-bg-app in its shadow root)',
+    JSON.stringify(area)
+  );
+
+  // Its live zoom preview: a CSS scale on the pages while a Ctrl+wheel
+  // gesture runs (the wheel zoom keeps it inside the zoom limits)
+  const box = await page.evaluate(() => {
+    const r = window.__acro.viewer.scrollArea().getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  const cdp = await page.target().createCDPSession();
+  await page.evaluate(() => {
+    window.__pwScales = [];
+    const area = window.__acro.viewer.scrollArea();
+    const look = () => {
+      for (const el of area.querySelectorAll(':scope > *, :scope > * > *')) {
+        const m = /scale\(([\d.]+)\)/.exec(el.style.transform);
+        if (m) window.__pwScales.push(Number(m[1]));
+      }
+      if (window.__pwScales.length < 400) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  // (pinch-sized steps: the wheel zoom passes them on as they are)
+  for (let i = 0; i < 6; i++) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: box.x,
+      y: box.y,
+      deltaX: 0,
+      deltaY: -3,
+      modifiers: 2,
+    });
+    await sleep(16);
+  }
+  await sleep(100);
+  const scales = await page.evaluate(() => window.__pwScales);
+  check(
+    scales.some((n) => n > 1.01),
+    'its live zoom preview (a CSS scale() on the pages)',
+    `${scales.length} frames, largest ${Math.max(0, ...scales).toFixed(3)}`
+  );
+  await sleep(800);
+
+  // state snapshot: one state per change, shared until the next
+  const snap = await page.evaluate(async () => {
+    const v = window.__acro.viewer;
+    const store = v.registry.store;
+    const id = v.docIds.get(v.current);
+    const a = store.getState();
+    const same = a === store.getState();
+    const zoom = v.registry.getPlugin('zoom').provides().forDocument(id);
+    const before = zoom.getState().currentZoomLevel;
+    zoom.requestZoom(before * 1.25);
+    await new Promise((r) => setTimeout(r, 400));
+    const b = store.getState();
+    return {
+      same,
+      changed: a !== b,
+      sameAfter: b === store.getState(),
+      fresh: b.plugins !== a.plugins || b.core !== a.core,
+    };
+  });
+  check(
+    snap.same && snap.changed && snap.sameAfter && snap.fresh,
+    'state snapshot: the store hands out one state per change',
+    JSON.stringify(snap)
+  );
+  await app.close();
+}
+
+// --- tab spaces: a PDF whose space character reads as a tab ---
+{
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 200]);
+  const cmap = doc.context.stream(
+    [
+      '/CIDInit /ProcSet findresource begin',
+      '12 dict begin begincmap',
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def',
+      '/CMapName /PW-Tab def /CMapType 2 def',
+      '1 begincodespacerange <00> <FF> endcodespacerange',
+      '1 beginbfrange <21> <7E> <0021> endbfrange',
+      '1 beginbfchar <20> <0009> endbfchar',
+      'endcmap CMapName currentdict /CMap defineresource pop end end',
+    ].join('\n')
+  );
+  const font = doc.context.obj({
+    Type: 'Font',
+    Subtype: 'Type1',
+    BaseFont: 'Helvetica',
+    Encoding: 'WinAnsiEncoding',
+    ToUnicode: doc.context.register(cmap),
+  });
+  const name = page.node.newFontDictionary('PwTab', doc.context.register(font));
+  const hex = Buffer.from('Quarterly revenue grew').toString('hex');
+  const ops = doc.context.stream(
+    `BT /${name.asString().slice(1)} 20 Tf 30 120 Td <${hex}> Tj ET`
+  );
+  page.node.set(PDFName.of('Contents'), doc.context.register(ops));
+  const file = join(tmp, 'tab-spaces.pdf');
+  writeFileSync(file, await doc.save());
+
+  const app = await launch({ args: [file] });
+  const p = app.page;
+  p.on('dialog', (d) => d.dismiss().catch(() => {}));
+  await opened(p);
+  const r = await p.evaluate(async () => {
+    const v = window.__acro.viewer;
+    const reg = v.registry;
+    const id = v.docIds.get(v.current);
+    const docObj = reg.store.getState().core.documents[id].document;
+    const [text] = await reg
+      .getEngine()
+      .getTextSlices(docObj, [{ pageIndex: 0, charIndex: 0, charCount: 22 }])
+      .toPromise();
+    const found = await reg
+      .getPlugin('search')
+      .provides()
+      .forDocument(id)
+      .searchAllPages('revenue grew')
+      .toPromise();
+    return {
+      text,
+      hits: (found?.results ?? found ?? []).length,
+    };
+  });
+  check(
+    r.text === 'Quarterly revenue grew',
+    'tab spaces: its text reads with spaces',
+    JSON.stringify(r.text)
+  );
+  check(
+    r.hits === 1,
+    'tab spaces: a phrase search finds it',
+    `${r.hits} result(s)`
+  );
+  await app.close();
+}
+
+// --- font faces: fonts the PDF doesn't embed ---
+{
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([500, 300]);
+  let y = 250;
+  for (const f of [
+    StandardFonts.TimesRoman,
+    StandardFonts.Helvetica,
+    StandardFonts.Courier,
+  ]) {
+    page.drawText(`The quick brown fox in ${f}`, {
+      x: 30,
+      y,
+      size: 16,
+      font: await doc.embedFont(f),
+    });
+    y -= 40;
+  }
+  // Calibri, named but not embedded
+  const calibri = doc.context.obj({
+    Type: 'Font',
+    Subtype: 'TrueType',
+    BaseFont: 'Calibri',
+    Encoding: 'WinAnsiEncoding',
+  });
+  const cname = page.node.newFontDictionary(
+    'PwCalibri',
+    doc.context.register(calibri)
+  );
+  const extra = doc.context.stream(
+    `BT /${cname.asString().slice(1)} 16 Tf 30 ${y} Td (The quick brown fox in Calibri) Tj ET`
+  );
+  const contents = page.node.Contents();
+  const ref = doc.context.register(extra);
+  if (contents && contents.push) contents.push(ref);
+  else
+    page.node.set(
+      PDFName.of('Contents'),
+      doc.context.obj([page.node.get(PDFName.of('Contents')), ref])
+    );
+  const file = join(tmp, 'font-faces.pdf');
+  writeFileSync(file, await doc.save());
+
+  // The engine runs in a worker (started with the app): the fonts it
+  // fetches while the PDF opens
+  const app = await launch({});
+  const p = app.page;
+  p.on('dialog', (d) => d.dismiss().catch(() => {}));
+  await sleep(3000);
+  const fetched = [];
+  const watch = async (t) => {
+    if (!t.url().startsWith('blob:')) return;
+    const session = await t.createCDPSession().catch(() => null);
+    session?.on('Network.requestWillBeSent', (e) =>
+      fetched.push(e.request.url)
+    );
+    await session?.send('Network.enable').catch(() => {});
+  };
+  for (const t of app.browser.targets()) await watch(t);
+  app.browser.on('targetcreated', watch);
+  await app.openFile(file);
+  await opened(p);
+  await sleep(1500);
+  const short = fetched.map((u) => decodeURIComponent(u.split('/').pop()));
+  for (const [face, what] of [
+    [/LiberationSerif-Regular/, 'Times in Liberation Serif'],
+    [/LiberationSans-Regular/, 'Helvetica in Liberation Sans'],
+    [/LiberationMono-Regular/, 'Courier in Liberation Mono'],
+    [/Carlito-Regular/, 'Calibri in Carlito'],
+  ])
+    check(
+      short.some((n) => face.test(n)),
+      `font faces: ${what}`,
+      short.join(', ') || 'no fonts fetched'
+    );
+  await app.close();
+}
+
+rmSync(tmp, { recursive: true, force: true });
+console.log(
+  failures ? `${failures} check(s) failed` : 'all viewer checks passed'
+);
+process.exit(failures ? 1 : 0);

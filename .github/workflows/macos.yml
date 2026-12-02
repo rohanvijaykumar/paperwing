@@ -295,6 +295,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-small-window.mjs
 
+      - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-viewer.mjs
+
       - name: Keep read aloud's screenshots (when a check failed)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
