@@ -286,7 +286,7 @@ jobs:
         working-directory: desktop
         run: node bench/check-zoom.mjs
 
-      - name: Small windows (Split View, down to 480×320)
+      - name: Small windows (Split View, down to 360×280)
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: node bench/check-small-window.mjs
