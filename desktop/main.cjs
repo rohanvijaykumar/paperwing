@@ -700,13 +700,15 @@ nativeTheme.on('updated', () => {
 
 /* Window size and place, remembered between runs ------------------- */
 
-/** The smallest the window goes: half or a quarter of a 1920×1080 screen
- *  at 150% (640×336) and half of a 1366×768 one, with room to spare, and
- *  under Microsoft's 500 for Snap layouts (learn.microsoft.com, "Support
- *  snap layouts"); two side by side fit a Mac's Split View. Below 720 wide
- *  the layout folds up (app.css, "Small windows") */
-const MIN_WIDTH = 480;
-const MIN_HEIGHT = 320;
+/** The smallest the window goes, so it fits every Snap layout and Mac
+ *  tile: a quarter of a 1920×1080 screen at 175% (548×284), half of a
+ *  portrait screen at 150% (360 wide), a quarter of a 13" MacBook set to
+ *  Larger Text (512×314), thirds, Split View, Stage Manager. Microsoft asks
+ *  for 500 at most, ideally 330 (learn.microsoft.com, "Support snap
+ *  layouts"); Teams goes to 360. Below 720 wide the layout folds up, and
+ *  again below 480 (app.css, "Small windows") */
+const MIN_WIDTH = 360;
+const MIN_HEIGHT = 280;
 
 const windowStateFile = () =>
   path.join(app.getPath('userData'), 'window-state.json');
@@ -1862,7 +1864,11 @@ function buildMenu() {
         ],
       },
       {
+        // (the Mac's Window menu: macOS adds its tiling to it, Move &
+        // Resize, Fill, Centre, with their Globe+Ctrl shortcuts, and the
+        // list of windows)
         label: 'Window',
+        role: 'window',
         submenu: [
           { role: 'minimize' },
           { role: 'zoom' },

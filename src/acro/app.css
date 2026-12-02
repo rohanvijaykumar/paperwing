@@ -3499,7 +3499,7 @@ body.is-dragging-page * {
 /* Small windows                                                       */
 /* ------------------------------------------------------------------ */
 /* Snapped to half or a quarter of the screen (Windows Snap, macOS Split
-   View and tiling), the window goes down to 480×320 (desktop/main.cjs).
+   View and tiling), the window goes down to 360×280 (desktop/main.cjs).
    Nothing is taken away: labels fold into icons (their names stay, as
    tooltips and for screen readers), the tools panel narrows and then
    floats over the page, and what a short window can't fit scrolls. */
@@ -3664,6 +3664,45 @@ body.is-dragging-page * {
   }
   #doc-stage {
     --form-panel-w: min(300px, 55%);
+  }
+}
+
+/* Very narrow (half of a portrait screen, Microsoft's Snap minimum):
+   Create, Print and the tabs' stars give way; they're all in the Menu
+   (Create PDF, Print…) or on Home */
+@media (max-width: 480px) {
+  #create-btn,
+  #print-btn,
+  .gb-sep,
+  .tab-star {
+    display: none;
+  }
+  .tab {
+    min-width: 56px;
+  }
+  .gb-tabs button {
+    padding: 0 6px;
+    font-size: 13px;
+  }
+  .gb-tabs button.is-active::after {
+    left: 6px;
+    right: 6px;
+  }
+  /* Read aloud's bar in two rows: the buttons, then voice and speed */
+  .ra-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+  }
+  .ra-bar .ra-voice,
+  .ra-bar .ra-speed {
+    order: 1;
+  }
+  .ra-bar .ra-voice {
+    flex: 1 1 60%;
+  }
+  .find-pop {
+    width: min(340px, calc(100vw - 32px));
   }
 }
 

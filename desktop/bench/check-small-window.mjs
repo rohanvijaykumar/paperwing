@@ -1,7 +1,7 @@
 /**
  * Small windows (snapped to half or a quarter of the screen, Split View):
- *  - the window goes down to 480×320 and no further (a smaller remembered
- *    size comes back at 480×320)
+ *  - the window goes down to 360×280 and no further (a smaller remembered
+ *    size comes back at 360×280)
  *  - at each size: the title bar and the bar above the document stay one
  *    line, inside the window, with room to drag the window by; every rail
  *    button can be reached; the quick toolbar stays inside the page area
@@ -9,6 +9,7 @@
  *    tools panel floats over the page (which keeps its width), a document
  *    opened then starts with the panel closed, and a tool in the panel can
  *    be put away and brought back as it was
+ *  - under 480 wide, Create's choices open from the Menu
  *  - read aloud's bar, menus and Preferences fit the window
  * Sizes are real windows (from the remembered window size), not emulated.
  *   node bench/check-small-window.mjs
@@ -161,17 +162,18 @@ async function layoutChecks(page, label) {
   const { page, done } = await start(300, 200);
   const [w, h] = await page.evaluate(() => [outerWidth, outerHeight]);
   check(
-    w >= 480 && w <= 500 && h >= 320 && h <= 340,
-    'a smaller remembered size comes back at 480×320',
+    w >= 360 && w <= 380 && h >= 280 && h <= 300,
+    'a smaller remembered size comes back at 360×280',
     `${w}×${h}`
   );
   await done();
 }
 
 for (const [w, h] of [
-  [480, 320],
-  [760, 413],
-  [960, 516],
+  [360, 280], // the smallest; half of a portrait screen at 150%
+  [548, 284], // a quarter of 1920×1080 at 175%
+  [760, 413], // a quarter of 1920×1080 at 125%
+  [960, 516], // a quarter at 100%
 ]) {
   const label = `${w}×${h}`;
   const { page, done } = await start(w, h);
@@ -225,6 +227,30 @@ for (const [w, h] of [
     await page.click('#left-panel [aria-label="Close panel"]');
     await sleep(300);
   }
+  if (w <= 480) {
+    // Create's button gives way: Menu ▸ Create PDF opens its choices
+    await page.click('#menu-btn');
+    await sleep(300);
+    await page.evaluate(() =>
+      [...document.querySelectorAll('.menu-item')]
+        .find((m) => /^Create PDF/.test(m.textContent.trim()))
+        ?.click()
+    );
+    await sleep(400);
+    const create = await page.evaluate(() => {
+      const p = document.querySelector('.popover');
+      const b = p?.getBoundingClientRect();
+      return (
+        !!b &&
+        /More formats/.test(p.textContent) &&
+        b.right <= innerWidth &&
+        b.bottom <= innerHeight
+      );
+    });
+    check(create, `${label}: Menu ▸ Create PDF opens Create's choices`);
+    await page.keyboard.press('Escape');
+    await sleep(200);
+  }
   // Read aloud's bar fits (turned down)
   await page.evaluate(() => (window.__acro.readAloud.volume = 0));
   const mod = mac ? 'Meta' : 'Control';
@@ -233,17 +259,27 @@ for (const [w, h] of [
   await page.keyboard.press('KeyV');
   await page.keyboard.up('Shift');
   await page.keyboard.up(mod);
-  await page.waitForSelector('.ra-bar', { timeout: 8000 }).catch(() => {});
-  await sleep(500);
-  const bar = await page.evaluate(() => {
-    const b = document.querySelector('.ra-bar')?.getBoundingClientRect();
-    const last = [...document.querySelectorAll('.ra-bar > *')]
-      .pop()
-      ?.getBoundingClientRect();
-    return b && last
-      ? b.left >= 0 && b.right <= innerWidth && last.right <= b.right + 1
-      : null;
-  });
+  // (once it's showing and its slide-in has finished)
+  const bar = await page
+    .waitForFunction(
+      () => {
+        const el = document.querySelector('.ra-bar');
+        if (!el || el.getAnimations().some((a) => a.playState === 'running'))
+          return false;
+        const b = el.getBoundingClientRect();
+        const last = [...el.children].pop()?.getBoundingClientRect();
+        return (
+          !!last &&
+          b.left >= 0 &&
+          b.right <= innerWidth &&
+          b.bottom <= innerHeight &&
+          last.right <= b.right + 1
+        );
+      },
+      { timeout: 10000, polling: 100 }
+    )
+    .then(() => true)
+    .catch(() => false);
   check(bar === true, `${label}: read aloud's bar fits, all its controls`);
   await page.evaluate(() => window.__acro.readAloud.stop());
   await sleep(300);

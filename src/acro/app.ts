@@ -4899,6 +4899,10 @@ function createMenuItems(): MenuItem[] {
 $('#create-btn').addEventListener('click', (e) =>
   showMenu(e.currentTarget as HTMLElement, createMenuItems())
 );
+/** Where Create's choices open: its button, or the Menu button in a
+ *  window too narrow to show it (app.css, "Small windows") */
+const createAnchor = () =>
+  $('#create-btn').getClientRects().length ? $('#create-btn') : $('#menu-btn');
 
 /** First combo of a shortcut, formatted for this platform */
 const shortcutLabel = (id: string) =>
@@ -4920,7 +4924,7 @@ $('#menu-btn').addEventListener('click', (e) => {
       label: 'Create PDF',
       shortcut: sc('create'),
       icon: icon('plus', 16),
-      onClick: () => showMenu($('#create-btn'), createMenuItems()),
+      onClick: () => showMenu(createAnchor(), createMenuItems()),
     },
     ...(desktop?.scan
       ? [
@@ -6477,7 +6481,7 @@ function runShortcut(id: string): boolean {
       void openFromDialog();
       return true;
     case 'create':
-      showMenu($('#create-btn'), createMenuItems());
+      showMenu(createAnchor(), createMenuItems());
       return true;
     case 'save':
       return needDoc((d) => void saveDoc(d));
