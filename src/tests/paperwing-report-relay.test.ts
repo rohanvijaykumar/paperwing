@@ -380,8 +380,9 @@ describe('relay', () => {
     expect(post.body.body).toMatch(
       /!\[Screenshot 1\]\(https:\/\/github\.com\/owner\/paperwing-reports-media\/blob\/main\/reports\/2026\/12\/r-[a-z2-9]{6}\/screenshot-1\.png\?raw=true\)/
     );
+    // The recording plays from the relay (GitHub's pages don't play it)
     expect(post.body.body).toMatch(
-      /\(https:\/\/github\.com\/owner\/paperwing-reports-media\/blob\/main\/[^)]*recording\.mp4\)/
+      /\]\(https:\/\/report\.example\/v\/2026\/12\/r-[a-z2-9]{6}\/recording\.mp4\)/
     );
     expect(post.body.body).toContain('Reported by **Jane** (@janedoe)');
     // Nothing was ever written to Paperwing's code
@@ -391,6 +392,86 @@ describe('relay', () => {
       )
     ).toBe(false);
     expect(emails).toHaveLength(0);
+  });
+
+  it("links GitHub's file page for the recording when VIDEO_LINK says so", async () => {
+    const { handle, gh } = setup();
+    await handle(
+      request({ ...base, video: { seconds: 5 } }, { video: MP4, poster: JPEG }),
+      env({ VIDEO_LINK: 'blob' })
+    );
+    const post = gh.calls.find((c) => c.url.endsWith('/issues'))!;
+    expect(post.body.body).toMatch(
+      /\]\(https:\/\/github\.com\/owner\/paperwing-reports-media\/blob\/main\/reports\/2026\/12\/r-[a-z2-9]{6}\/recording\.mp4\)/
+    );
+  });
+
+  it('plays a recording: from the media repo, as video, with ranges, cached', async () => {
+    const video = new Uint8Array(1000).map((_, i) => i % 251);
+    const fetched: string[] = [];
+    const store = new Map<string, Response>();
+    const { handle } = setup(
+      {
+        calls: [],
+        fetch: async (url: string) => {
+          fetched.push(url);
+          return url.endsWith('/r-abc234/recording.mp4')
+            ? new Response(video)
+            : new Response('Not Found', { status: 404 });
+        },
+      },
+      {
+        cache: {
+          match: async (k) => store.get(k)?.clone(),
+          put: async (k, r) => void store.set(k, r),
+        },
+      }
+    );
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      handle(new Request(`https://report.example${path}`, { headers }), env());
+
+    const whole = await get('/v/2026/12/r-abc234/recording.mp4');
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get('Content-Type')).toBe('video/mp4');
+    expect(whole.headers.get('Accept-Ranges')).toBe('bytes');
+    expect(new Uint8Array(await whole.arrayBuffer())).toEqual(video);
+    expect(fetched).toEqual([
+      'https://raw.githubusercontent.com/owner/paperwing-reports-media/main/reports/2026/12/r-abc234/recording.mp4',
+    ]);
+
+    // Seeking asks for ranges; served from the cache, not fetched again
+    const part = await get('/v/2026/12/r-abc234/recording.mp4', {
+      Range: 'bytes=100-199',
+    });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('Content-Range')).toBe('bytes 100-199/1000');
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(
+      video.slice(100, 200)
+    );
+    const tail = await get('/v/2026/12/r-abc234/recording.mp4', {
+      Range: 'bytes=-10',
+    });
+    expect(tail.headers.get('Content-Range')).toBe('bytes 990-999/1000');
+    const open = await get('/v/2026/12/r-abc234/recording.mp4', {
+      Range: 'bytes=900-',
+    });
+    expect(open.headers.get('Content-Length')).toBe('100');
+    const bad = await get('/v/2026/12/r-abc234/recording.mp4', {
+      Range: 'bytes=2000-',
+    });
+    expect(bad.status).toBe(416);
+    expect(fetched).toHaveLength(1);
+
+    // A removed recording; anything that isn't a recording's path
+    expect((await get('/v/2026/12/r-zzz234/recording.mp4')).status).toBe(404);
+    for (const path of [
+      '/v/2026/12/r-abc234/screenshot-1.png',
+      '/v/2026/12/../../README.md',
+      '/v/2026/12/r-abc234/recording.mp4/x',
+      '/v/README.md',
+    ])
+      expect((await get(path)).status).toBe(404);
+    expect(fetched).toHaveLength(2);
   });
 
   it('reads secrets that were piped in with a trailing newline', async () => {

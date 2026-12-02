@@ -12,7 +12,7 @@ MEDIA_REPO = "paperwing-reports-media"
 MEDIA_BRANCH = "main"
 DAILY_LIMIT = "10"
 HOURLY_LIMIT = "60"
-VIDEO_LINK = "blob"
+VIDEO_LINK = "relay"
 FROM_EMAIL = "reports@paperwingapp.com"
 # REPORTS_PAUSED = "1"   # the kill switch
 # BLOCKED = ""           # address hashes, comma-separated
@@ -44,7 +44,7 @@ MEDIA_REPO = "paperwing-reports-media-test"
 MEDIA_BRANCH = "main"
 DAILY_LIMIT = "50"
 HOURLY_LIMIT = "60"
-VIDEO_LINK = "blob"
+VIDEO_LINK = "relay"
 FROM_EMAIL = "reports@paperwingapp.com"
 [[env.staging.kv_namespaces]]
 binding = "LIMITS"

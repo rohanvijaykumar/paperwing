@@ -9,6 +9,7 @@
  *   GET  /v1/status?issues= the state of up to 20 issues (My reports)
  *   GET  /v1/search?q=      open issues matching a summary ("Is it one of these?")
  *   GET  /v1/health         { ok, paused }
+ *   GET  /v/<y>/<m>/<id>/recording.mp4   a report's recording, played
  */
 import {
   type AppCredentials,
@@ -59,7 +60,10 @@ export interface Env {
   HOURLY_LIMIT?: string;
   /** Hashes of addresses that may not send (comma-separated) */
   BLOCKED?: string;
-  /** How a recording is linked: "blob" (GitHub's file page) or "raw" */
+  /**
+   * How a recording is linked: "relay" (the default: played from this
+   * relay, /v/…), "blob" (GitHub's file page) or "raw" (a download)
+   */
   VIDEO_LINK?: string;
 }
 
@@ -368,6 +372,12 @@ export function createHandler(deps: Deps) {
     }
     const fileUrl = (path: string, raw: boolean) =>
       `https://github.com/${env.REPO_OWNER}/${env.MEDIA_REPO}/blob/${branch}/${path}${raw ? '?raw=true' : ''}`;
+    // GitHub's pages don't play an MP4 (its file page has no player, raw
+    // is a download), so by default the recording is played from here
+    const videoUrl = (path: string) =>
+      env.VIDEO_LINK === 'blob' || env.VIDEO_LINK === 'raw'
+        ? fileUrl(path, env.VIDEO_LINK === 'raw')
+        : `${new URL(request.url).origin}/v/${path.replace(/^reports\//, '')}`;
     const byName = (name: string) =>
       uploads.find((u) => u.path.slice(dir.length + 1).startsWith(`${name}.`));
     const media: ReportMedia = {
@@ -377,7 +387,7 @@ export function createHandler(deps: Deps) {
       })),
       video: input.video
         ? {
-            url: fileUrl(byName('recording')!.path, env.VIDEO_LINK === 'raw'),
+            url: videoUrl(byName('recording')!.path),
             poster: fileUrl(byName('poster')!.path, true),
             seconds: input.video.seconds,
           }
@@ -576,6 +586,75 @@ export function createHandler(deps: Deps) {
     );
   }
 
+  /**
+   * A report's recording, played in the browser: fetched from the media
+   * repository and served as video, with ranges (seeking). Only the exact
+   * path of a recording is accepted. Kept an hour at the edge, so a removed
+   * recording is gone within the hour.
+   */
+  async function playVideo(
+    request: Request,
+    env: Env,
+    [, year, month, id, ext]: RegExpMatchArray
+  ): Promise<Response> {
+    const key = `https://relay.cache/video/${env.MEDIA_REPO}/${year}/${month}/${id}.${ext}`;
+    let bytes: ArrayBuffer;
+    const hit = await deps.cache?.match(key);
+    if (hit) bytes = await hit.arrayBuffer();
+    else {
+      const res = await deps.fetch(
+        `https://raw.githubusercontent.com/${env.REPO_OWNER}/${env.MEDIA_REPO}/${env.MEDIA_BRANCH ?? 'main'}/reports/${year}/${month}/${id}/recording.${ext}`,
+        { headers: { 'User-Agent': 'paperwing-report-relay' } }
+      );
+      if (res.status === 404)
+        return new Response('This recording was removed.', { status: 404 });
+      if (!res.ok)
+        return new Response('The recording couldn’t be loaded.', {
+          status: 502,
+        });
+      bytes = await res.arrayBuffer();
+      if (bytes.byteLength > LIMITS.videoBytes)
+        return new Response('Not a recording.', { status: 404 });
+      await deps.cache?.put(
+        key,
+        new Response(bytes, { headers: { 'Cache-Control': 'max-age=3600' } })
+      );
+    }
+    const size = bytes.byteLength;
+    const headers: Record<string, string> = {
+      'Content-Type': ext === 'webm' ? 'video/webm' : 'video/mp4',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    const range = request.headers.get('Range');
+    let body = bytes;
+    let code = 200;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      let from = m && m[1] ? Number(m[1]) : NaN;
+      let to = m && m[2] ? Number(m[2]) : size - 1;
+      if (m && !m[1] && m[2]) {
+        from = Math.max(0, size - Number(m[2]));
+        to = size - 1;
+      }
+      to = Math.min(to, size - 1);
+      if (!m || !(from >= 0) || from > to)
+        return new Response(null, {
+          status: 416,
+          headers: { ...headers, 'Content-Range': `bytes */${size}` },
+        });
+      body = bytes.slice(from, to + 1);
+      code = 206;
+      headers['Content-Range'] = `bytes ${from}-${to}/${size}`;
+    }
+    headers['Content-Length'] = String(body.byteLength);
+    return new Response(request.method === 'HEAD' ? null : body, {
+      status: code,
+      headers,
+    });
+  }
+
   return async function handle(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const paused = env.REPORTS_PAUSED === '1';
@@ -594,6 +673,12 @@ export function createHandler(deps: Deps) {
         return await issueStatus(url, env);
       if (url.pathname === '/v1/search' && request.method === 'GET')
         return await search(url, env);
+      const video =
+        /^\/v\/(\d{4})\/(\d{2})\/(r-[a-z2-9]{6})\/recording\.(mp4|webm)$/.exec(
+          url.pathname
+        );
+      if (video && (request.method === 'GET' || request.method === 'HEAD'))
+        return await playVideo(request, env, video);
       return json(404, { error: 'Not found' });
     } catch (err) {
       log({

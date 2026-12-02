@@ -10,12 +10,13 @@ The Cloudflare Worker behind **Help ▸ Report a problem**. It takes a report fr
 
 ## Routes
 
-| Route                       | What it does                                                                                                                                                                                   |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/health`            | `{ ok, paused }`                                                                                                                                                                               |
-| `POST /v1/reports`          | Multipart: `report` (JSON, `ReportInput`), `image-1`…`image-5`, `video`, `poster`. Returns `201 { issue, url, reportId, comment? }`, or 413 / 422 / 429 (with `Retry-After`) / 503 when paused |
-| `GET /v1/status?issues=1,2` | State, reason, milestone and link for up to 20 issues (cached 10 minutes)                                                                                                                      |
-| `GET /v1/search?q=…`        | Up to 5 open issues that match, for "Is this the same problem?"                                                                                                                                |
+| Route                               | What it does                                                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                    | `{ ok, paused }`                                                                                                                                                                               |
+| `GET /v/<y>/<m>/<id>/recording.mp4` | A report's recording, played in the browser (from the media repository, as video, with ranges; cached an hour). Works while reports are paused                                                 |
+| `POST /v1/reports`                  | Multipart: `report` (JSON, `ReportInput`), `image-1`…`image-5`, `video`, `poster`. Returns `201 { issue, url, reportId, comment? }`, or 413 / 422 / 429 (with `Retry-After`) / 503 when paused |
+| `GET /v1/status?issues=1,2`         | State, reason, milestone and link for up to 20 issues (cached 10 minutes)                                                                                                                      |
+| `GET /v1/search?q=…`                | Up to 5 open issues that match, for "Is this the same problem?"                                                                                                                                |
 
 ## Two GitHub Apps
 
@@ -63,7 +64,7 @@ The maintainer does each step, in this order. Private keys and secrets are typed
 5. **Check staging** with a development build, run as `PAPERWING_REPORT_URL=https://report-staging.paperwingapp.com npm run desktop`. Send a report with two screenshots, a recording and a name, then check on GitHub:
    - The issue is on `paperwing-reports-test`, by `paperwing-reports[bot]`, with its labels.
    - The screenshots show inline in the issue.
-   - The recording's poster shows, and clicking it plays the video. If the `blob` link only shows GitHub's file page, set `VIDEO_LINK = "raw"` and check again.
+   - The recording's poster shows, and clicking it plays the video in the browser, from `/v/…` on the relay. (GitHub's own pages don't play an MP4: its file page has no player and raw is a download, and the upload that plays inline in issues is only for signed-in people, not Apps. `VIDEO_LINK = "blob"` or `"raw"` links GitHub instead.)
    - The email arrived, and the address is not on the issue.
    - An 11th report on the same day gets "try again tomorrow".
 6. **Production.** Repeat step 5 against `report.paperwingapp.com` once, then close that test issue as "not planned" and remove its pictures with `scripts/remove-report.mjs`.
