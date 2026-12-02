@@ -141,16 +141,6 @@ jobs:
         working-directory: desktop
         run: node bench/check-read-aloud.mjs
 
-      - name: Zoom every way (mouse wheel, pinch, keyboard, rail)
-        if: ${{ !cancelled() }}
-        working-directory: desktop
-        run: node bench/check-zoom.mjs
-
-      - name: Small windows (snapped, down to 360×280)
-        if: ${{ !cancelled() }}
-        working-directory: desktop
-        run: node bench/check-small-window.mjs
-
       - name: Use a certificate as a user would, every result checked (OCR, pyHanko, OpenSSL)
         working-directory: desktop
         shell: bash
@@ -165,6 +155,16 @@ jobs:
           ls "$RUNNER_TEMP/app-signed"
           python desktop/tests/validate-signed.py "$RUNNER_TEMP/app-signed/Contract (signed).pdf" "$RUNNER_TEMP/app-signed/Contract (signed) (signed) (signed).pdf"
           node desktop/tests/openssl-verify.mjs "$RUNNER_TEMP/app-signed/Contract (signed) (signed) (signed).pdf"
+
+      - name: Zoom every way (mouse wheel, pinch, keyboard, rail)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-zoom.mjs
+
+      - name: Small windows (snapped, down to 360×280)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-small-window.mjs
 
       - name: Screenshots
         if: ${{ always() }}
