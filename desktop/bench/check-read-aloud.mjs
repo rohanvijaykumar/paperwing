@@ -15,7 +15,7 @@
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-read-aloud.mjs
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -476,11 +476,47 @@ const onRotated = await until(async () => {
   return s.page === 2 && s.word && s;
 }, 8000);
 const rotatedPixels = await underHighlight();
+const rotatedOk =
+  !!onRotated && rotatedPixels?.dark > 0.08 && rotatedPixels?.tinted > 0.3;
 check(
-  !!onRotated && rotatedPixels?.dark > 0.08 && rotatedPixels?.tinted > 0.3,
+  rotatedOk,
   'a turned page: the highlight is on its words',
   JSON.stringify(rotatedPixels)
 );
+// What was on the screen, for a failure on another system (PW_SCREENS: CI
+// keeps the folder)
+if (!rotatedOk && process.env.PW_SCREENS) {
+  mkdirSync(process.env.PW_SCREENS, { recursive: true });
+  await page.evaluate(() => window.__acro.readAloud.pause());
+  await sleep(400);
+  await page.screenshot({
+    path: join(process.env.PW_SCREENS, 'turned-page.png'),
+  });
+  console.log(
+    '  ',
+    JSON.stringify(
+      await page.evaluate(() => {
+        const root = window.__acro.viewer.shadow();
+        const layer = root.querySelector('.pw-ra-layer');
+        const word = root.querySelector('.pw-ra-word');
+        const r = word?.getBoundingClientRect();
+        return {
+          dpr: devicePixelRatio,
+          viewport: [innerWidth, innerHeight],
+          word: r && [r.x, r.y, r.width, r.height],
+          layer: layer && getComputedStyle(layer).cssText.length,
+          children: layer?.parentElement
+            ? [...layer.parentElement.children].map(
+                (c) =>
+                  `${c.tagName}:${getComputedStyle(c).position}:${getComputedStyle(c).zIndex}`
+              )
+            : null,
+        };
+      })
+    )
+  );
+  await page.evaluate(() => window.__acro.readAloud.resume());
+}
 await until(async () => {
   const s = await state();
   if (s.page) pages.add(s.page);
