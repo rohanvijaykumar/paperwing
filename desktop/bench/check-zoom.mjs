@@ -1,0 +1,298 @@
+/**
+ * Zooming, every way (wheel-zoom.ts and the viewer's zoom):
+ *  - Ctrl (⌘) + mouse wheel: each notch one even step, out and back in,
+ *    never jumping to the smallest zoom; several notches add up evenly
+ *  - a high-resolution wheel (a notch in eighths) zooms the same
+ *  - the page eases to each step (several frames, no overshoot)
+ *  - the point under the mouse stays under it (up and down; across, a page
+ *    narrower than the window stays centred, as in Acrobat)
+ *  - it stops at the smallest and largest zoom, also while previewing
+ *  - a trackpad pinch (ctrlKey without the Ctrl key held) follows the
+ *    fingers
+ *  - the wheel without Ctrl scrolls; Ctrl + wheel over the panels and rail
+ *    zooms nothing (nor the app itself)
+ *  - Ctrl+= / Ctrl+-, the rail's zoom buttons, and the zoom menu
+ * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
+ *   node bench/check-zoom.mjs
+ */
+import { fileURLToPath } from 'node:url';
+import { launch, sleep } from './harness.mjs';
+
+const mac = process.platform === 'darwin';
+const MOD = mac ? 'Meta' : 'Control';
+const STEP = 1.15;
+/** One wheel notch as the bench sends it (deltaY 100): a Mac counts 40 px
+ *  a notch (wheel-zoom.ts) */
+const NOTCH = mac ? STEP ** 2.5 : STEP;
+let failures = 0;
+const check = (ok, what, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`);
+};
+const near = (a, b, tol = 0.02) => Math.abs(a / b - 1) < tol;
+
+const file = fileURLToPath(
+  new URL('../../src/tests/fixtures/sample.pdf', import.meta.url)
+);
+const app = await launch({ args: [file] });
+const { page } = app;
+const cdp = await page.createCDPSession();
+await page.waitForFunction(
+  () =>
+    document.querySelector('#view-doc.is-active') &&
+    !document.querySelector('#doc-stage.is-loading'),
+  { timeout: 30000 }
+);
+await sleep(2500);
+
+const zoom = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const id = [...v.docIds.keys()][0];
+    return v.zoom(id);
+  });
+const setZoom = async (z) => {
+  await page.evaluate((z) => {
+    const v = window.__acro.viewer;
+    v.setZoom([...v.docIds.keys()][0], z);
+  }, z);
+  await sleep(800);
+};
+const area = await page.evaluate(() => {
+  const r = window.__acro.viewer.scrollArea().getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height };
+});
+const mid = { x: area.x + area.w / 2, y: area.y + area.h / 2 };
+await page.mouse.move(mid.x, mid.y);
+
+/** Wheel events with the zoom key held, then the zoom once committed */
+async function wheel(deltas, gap = 40) {
+  await page.keyboard.down(MOD);
+  for (const deltaY of deltas) {
+    await page.mouse.wheel({ deltaY });
+    await sleep(gap);
+  }
+  await page.keyboard.up(MOD);
+  await sleep(700); // eased, then committed 150 ms after the last event
+  return zoom();
+}
+const notches = (n, dir) => wheel(Array(n).fill(100 * dir));
+
+// One notch out and back
+await setZoom(1);
+const start = await zoom();
+const out1 = await notches(1, 1);
+check(
+  near(out1, start / NOTCH),
+  'one notch out: one even step, not the smallest zoom',
+  `${start} -> ${out1} (want ${(start / NOTCH).toFixed(3)})`
+);
+const in1 = await notches(1, -1);
+check(near(in1, start), 'one notch in: back where it was', `${in1}`);
+
+// Five notches each way, quickly (they add up)
+const out5 = await notches(5, 1);
+check(
+  near(out5, Math.max(0.2, start / NOTCH ** 5), 0.03),
+  'five notches out add up evenly',
+  `${out5} (want ${Math.max(0.2, start / NOTCH ** 5).toFixed(3)})`
+);
+const in5 = await notches(5, -1);
+check(near(in5, start, 0.03), 'five notches in: back again', `${in5}`);
+
+// A high-resolution wheel: a notch in eighths
+await setZoom(1);
+const hires = await wheel(Array(8).fill(12.5), 8);
+check(
+  near(hires, 1 / NOTCH, 0.03),
+  'a high-resolution wheel: eight parts make one step',
+  `${hires}`
+);
+
+// The preview eases: record the page's scale every frame during a notch
+await setZoom(1);
+await page.evaluate(() => {
+  const area = window.__acro.viewer.scrollArea();
+  window.__scales = [];
+  const t0 = performance.now();
+  const rec = () => {
+    const el = [...area.querySelectorAll(':scope > *, :scope > * > *')].find(
+      (e) => /scale\(/.test(e.style.transform)
+    );
+    const m = /scale\(([\d.]+)\)/.exec(el?.style.transform ?? '');
+    window.__scales.push(m ? Number(m[1]) : 1);
+    if (performance.now() - t0 < 600) requestAnimationFrame(rec);
+  };
+  requestAnimationFrame(rec);
+});
+await page.keyboard.down(MOD);
+await page.mouse.wheel({ deltaY: -100 });
+await page.keyboard.up(MOD);
+await sleep(900);
+const scales = await page.evaluate(() => window.__scales);
+const shown = scales.filter((s) => s !== 1);
+const distinct = new Set(shown.map((s) => s.toFixed(3)));
+const monotonic = shown.every((s, i) => !i || s >= shown[i - 1] - 1e-4);
+check(
+  distinct.size >= 4 && monotonic && Math.max(...shown) <= NOTCH + 0.005,
+  'a notch eases in over several frames, without overshooting',
+  `${distinct.size} steps, up to ${Math.max(...shown, 1).toFixed(3)}`
+);
+check(near(await zoom(), NOTCH), 'and lands on the step', `${await zoom()}`);
+
+// The point under the mouse stays put: a word's place before and after
+await setZoom(1);
+const spot = { x: area.x + area.w * 0.3, y: area.y + area.h * 0.35 };
+await page.mouse.move(spot.x, spot.y);
+const pagePoint = () =>
+  page.evaluate(({ x, y }) => {
+    const area = window.__acro.viewer.scrollArea();
+    const pg = [...area.querySelectorAll('[data-page-index]')].find((p) => {
+      const r = p.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+    if (!pg) return null;
+    const r = pg.getBoundingClientRect();
+    return {
+      i: pg.dataset.pageIndex,
+      fx: (x - r.left) / r.width,
+      fy: (y - r.top) / r.height,
+    };
+  }, spot);
+const before = await pagePoint();
+await notches(3, -1);
+const after = await pagePoint();
+check(
+  before &&
+    after &&
+    before.i === after.i &&
+    Math.abs(before.fy - after.fy) < 0.03,
+  'the point under the mouse stays under it',
+  JSON.stringify({ before, after })
+);
+await page.mouse.move(mid.x, mid.y);
+
+// The limits: far out stops at the smallest zoom, never below while
+// previewing either
+await setZoom(0.3);
+await page.evaluate(() => {
+  const area = window.__acro.viewer.scrollArea();
+  window.__minScale = 1;
+  const t0 = performance.now();
+  const rec = () => {
+    for (const e of area.querySelectorAll(':scope > *, :scope > * > *')) {
+      const m = /scale\(([\d.]+)\)/.exec(e.style.transform);
+      if (m) window.__minScale = Math.min(window.__minScale, Number(m[1]));
+    }
+    if (performance.now() - t0 < 1500) requestAnimationFrame(rec);
+  };
+  requestAnimationFrame(rec);
+});
+const floor = await notches(10, 1);
+const minScale = await page.evaluate(() => window.__minScale);
+check(
+  near(floor, 0.2, 0.01) && 0.3 * minScale >= 0.2 - 0.005,
+  'far out: stops at 20%, the preview too',
+  `${floor}, preview down to ${(0.3 * minScale).toFixed(3)}`
+);
+await setZoom(50);
+const ceiling = await notches(10, -1);
+check(near(ceiling, 60, 0.01), 'far in: stops at 6000%', `${ceiling}`);
+
+// A trackpad pinch: ctrlKey set, the Ctrl key not held; small deltas
+await setZoom(1);
+for (let i = 0; i < 10; i++) {
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: mid.x,
+    y: mid.y,
+    deltaX: 0,
+    deltaY: -3,
+    modifiers: 2, // Ctrl, as the browser marks a pinch
+  });
+  await sleep(16);
+}
+await sleep(700);
+const pinched = await zoom();
+check(
+  near(pinched, Math.exp(0.3), 0.03),
+  'a pinch follows the fingers',
+  `${pinched} (want ${Math.exp(0.3).toFixed(3)})`
+);
+
+// The wheel alone scrolls (zoomed in, from the top)
+await setZoom(2);
+await page.evaluate(() => (window.__acro.viewer.scrollArea().scrollTop = 0));
+await sleep(300);
+const top0 = await page.evaluate(
+  () => window.__acro.viewer.scrollArea().scrollTop
+);
+await page.mouse.wheel({ deltaY: 300 });
+await sleep(600);
+const top1 = await page.evaluate(
+  () => window.__acro.viewer.scrollArea().scrollTop
+);
+check(
+  top1 > top0 && near(await zoom(), 2),
+  'the wheel alone scrolls, no zoom',
+  `${top0} -> ${top1}`
+);
+
+// Ctrl + wheel over the rail and the panel: no zoom, and the app's own
+// size stays
+await setZoom(1);
+const appWidth = () =>
+  page.evaluate(() => [innerWidth, devicePixelRatio, visualViewport.scale]);
+const size0 = await appWidth();
+for (const sel of ['#right-rail', '#globalbar']) {
+  const r = await page.evaluate((s) => {
+    const b = document.querySelector(s).getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  }, sel);
+  await page.mouse.move(r.x, r.y);
+  await wheel([100, 100, -100]);
+}
+await page.mouse.move(mid.x, mid.y);
+check(
+  near(await zoom(), 1) &&
+    JSON.stringify(await appWidth()) === JSON.stringify(size0),
+  'Ctrl + wheel outside the page zooms nothing',
+  JSON.stringify({ zoom: await zoom(), size: await appWidth() })
+);
+
+// Keyboard, rail buttons, zoom menu
+await setZoom(1);
+await page.keyboard.down(MOD);
+await page.keyboard.press('Equal');
+await page.keyboard.up(MOD);
+await sleep(700);
+const kIn = await zoom();
+await page.keyboard.down(MOD);
+await page.keyboard.press('Minus');
+await page.keyboard.up(MOD);
+await sleep(700);
+const kOut = await zoom();
+check(
+  kIn > 1 && kIn <= 1.25 && near(kOut, 1),
+  'keyboard zoom in and out',
+  `${kIn}, ${kOut}`
+);
+await page.click('#right-rail [aria-label="Zoom in"]');
+await sleep(700);
+const bIn = await zoom();
+await page.click('#right-rail [aria-label="Zoom out"]');
+await sleep(700);
+const bOut = await zoom();
+check(bIn > 1 && near(bOut, 1), 'the rail’s zoom buttons', `${bIn}, ${bOut}`);
+await page.click('#right-rail .rr-zoom');
+await sleep(400);
+await page.keyboard.type('80');
+await page.keyboard.press('Enter');
+await sleep(800);
+check(near(await zoom(), 0.8), 'the zoom menu: 80%', `${await zoom()}`);
+
+await app.close();
+console.log(
+  failures ? `${failures} check(s) failed` : 'all zoom checks passed'
+);
+process.exit(failures ? 1 : 0);

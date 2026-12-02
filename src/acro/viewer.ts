@@ -5,6 +5,8 @@
  */
 import type { EmbedPdfContainer, PluginRegistry } from 'bentopdf-viewer';
 import { editorFontFallback } from '../js/config/editor-fonts.js';
+import { installWheelZoom } from './wheel-zoom';
+import { isMac } from './desktop';
 import notoSansUrl from './fonts/NotoSans-Regular.ttf?url';
 
 // Same letter widths as the fonts PDFs most often name without embedding
@@ -315,6 +317,12 @@ export class Viewer {
       this.hookFormDrawing();
       this.addCopyText();
       this.addReadAloud();
+      installWheelZoom(
+        this.host,
+        () => this.scrollArea(),
+        () => this.wheelZoomState(),
+        isMac
+      );
       skinViewerDialogs(this.host);
       requestAnimationFrame(() => skinViewerDialogs(this.host));
       performance.mark('pw:engine-ready');
@@ -1271,6 +1279,36 @@ export class Viewer {
   onPanel(fn: (tabId: string) => void): Unsub {
     this.sidebarListeners.add(fn);
     return () => this.sidebarListeners.delete(fn);
+  }
+
+  /** The viewer's scroll area: where its wheel handler listens */
+  scrollArea(): HTMLElement | null {
+    return this.shadow()?.querySelector<HTMLElement>('.bg-bg-app') ?? null;
+  }
+
+  /** The shown document's zoom, and the zoom plugin's limits (wheel-zoom.ts) */
+  private wheelZoomState() {
+    try {
+      const dm = this.cap('document-manager');
+      const id = dm.getActiveDocumentId();
+      if (!id) return null;
+      const level = this.cap('zoom')
+        .forDocument(id)
+        .getState()?.currentZoomLevel;
+      if (typeof level !== 'number') return null;
+      const plugin = (this.registry as any).getPlugin('zoom');
+      const min = Number(plugin?.minZoom);
+      const max = Number(plugin?.maxZoom);
+      return {
+        level,
+        limits: {
+          min: min > 0 ? min : 0.2,
+          max: max > 0 ? max : 60,
+        },
+      };
+    } catch {
+      return null;
+    }
   }
 
   /** Current zoom as a scale (1 = 100%) */

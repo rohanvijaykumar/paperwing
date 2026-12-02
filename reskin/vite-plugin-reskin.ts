@@ -80,21 +80,6 @@ const VIEWER_PATCHES: ViewerPatch[] = [
     ],
   },
   {
-    // Ctrl+wheel zoom scaled by (1 - deltaY/100), tuned for trackpad pinches.
-    // A mouse wheel notch is deltaY 100, so zooming out went straight to the
-    // minimum and zooming in doubled per notch. Now: about 15% per notch,
-    // same in both directions, pinches still follow the fingers exactly, and
-    // the page eases to each new scale instead of jumping.
-    name: 'wheel zoom',
-    edits: [
-      [
-        'F=e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault(),null===g?(d=c().currentZoomLevel,p=1,_(e.clientX,e.clientY)):clearTimeout(g);const t=1-.01*e.deltaY;p*=t,p=Math.max(.1,Math.min(10,p)),T(p),g=setTimeout(()=>{g=null,N(),p=1},150)}',
-        'F=(()=>{let __pwRaf=0;const __pwEase=()=>{const k=u+(p-u)*.4;Math.abs(p-k)<.001?(T(p),__pwRaf=0):(T(k),__pwRaf=requestAnimationFrame(__pwEase))};return e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault(),null===g?(d=c().currentZoomLevel,p=1,_(e.clientX,e.clientY)):clearTimeout(g);const __pwDy=1===e.deltaMode?40*e.deltaY:2===e.deltaMode?800*e.deltaY:e.deltaY,t=Number.isInteger(__pwDy)?Math.exp(-.0015*__pwDy):Math.exp(-__pwDy/100);p*=t,p=Math.max(.1,Math.min(10,p)),__pwRaf||(__pwRaf=requestAnimationFrame(__pwEase)),g=setTimeout(()=>{cancelAnimationFrame(__pwRaf),__pwRaf=0,T(p),g=null,N(),p=1},200)}})()',
-        1,
-      ],
-    ],
-  },
-  {
     // A font a PDF uses without embedding it is drawn with a fallback, and
     // the viewer picked the fallback by script only: Times, Helvetica,
     // Courier (PDF's built-in fonts), Arial, Calibri… all came out in one
