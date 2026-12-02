@@ -1,0 +1,54 @@
+# The report relay (PLAN-BUG-REPORTS.md, relay/README.md)
+name = "paperwing-report-relay"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+workers_dev = false
+routes = [{ pattern = "report.paperwingapp.com", custom_domain = true }]
+
+[vars]
+REPO_OWNER = "rohanvijaykumar"
+ISSUES_REPO = "paperwing"
+MEDIA_REPO = "paperwing-reports-media"
+MEDIA_BRANCH = "main"
+DAILY_LIMIT = "10"
+HOURLY_LIMIT = "60"
+VIDEO_LINK = "blob"
+FROM_EMAIL = "reports@paperwingapp.com"
+# REPORTS_PAUSED = "1"   # the kill switch
+# BLOCKED = ""           # address hashes, comma-separated
+
+# Counters for the rate limits (create with: npx wrangler kv namespace create LIMITS)
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "REPLACE_WITH_KV_ID"
+
+# The private email to the maintainer (Email Routing must be on for the
+# domain, and the address verified as a destination)
+[[send_email]]
+name = "REPORT_EMAIL"
+destination_address = "REPLACE_WITH_MAINTAINER_EMAIL"
+
+# Secrets (npx wrangler secret put NAME), never in this file:
+#   ISSUES_APP_ID, ISSUES_APP_KEY, ISSUES_INSTALLATION_ID
+#   MEDIA_APP_ID, MEDIA_APP_KEY, MEDIA_INSTALLATION_ID
+#   IP_SALT, MAINTAINER_EMAIL
+
+# Staging: test repositories, same code (npx wrangler deploy --env staging)
+[env.staging]
+name = "paperwing-report-relay-staging"
+routes = [{ pattern = "report-staging.paperwingapp.com", custom_domain = true }]
+[env.staging.vars]
+REPO_OWNER = "rohanvijaykumar"
+ISSUES_REPO = "paperwing-reports-test"
+MEDIA_REPO = "paperwing-reports-media-test"
+MEDIA_BRANCH = "main"
+DAILY_LIMIT = "50"
+HOURLY_LIMIT = "60"
+VIDEO_LINK = "blob"
+FROM_EMAIL = "reports@paperwingapp.com"
+[[env.staging.kv_namespaces]]
+binding = "LIMITS"
+id = "REPLACE_WITH_STAGING_KV_ID"
+[[env.staging.send_email]]
+name = "REPORT_EMAIL"
+destination_address = "REPLACE_WITH_MAINTAINER_EMAIL"

@@ -74,12 +74,19 @@ import {
 import {
   applyTheme,
   getThemePref,
+  isDark,
   onThemeChange,
   setThemePref,
   type ThemePref,
 } from '../reskin/theme';
 import { toolsOrigin } from '../reskin/origins';
 import { initTooltips } from '../reskin/tooltip';
+import {
+  initReports,
+  noteError,
+  openReport,
+  showMyReports,
+} from './report/dialog';
 import {
   clearRecent,
   forgetRecent,
@@ -417,6 +424,20 @@ function toast(
   $('#toasts').append(el);
   setTimeout(() => el.classList.add('is-leaving'), showFor);
   setTimeout(() => el.remove(), showFor + 400);
+}
+
+/** Something failed: a toast with a Report button. The report gets
+ *  `forReport`, which never names the document. */
+function errorToast(message: string, forReport: string) {
+  noteError(forReport);
+  toast(
+    message,
+    {
+      label: 'Report',
+      onClick: () => openReport({ category: 'broken', error: forReport }),
+    },
+    8000
+  );
 }
 
 /** A downloaded update: stays until the user restarts or puts it off */
@@ -1138,7 +1159,10 @@ async function openDocument(
     if (tabs.includes(tab)) {
       if (!(err instanceof OpenCancelled)) {
         console.error(err);
-        toast(`Couldn't open ${file.name}`);
+        errorToast(
+          `Couldn't open ${file.name}`,
+          `Couldn't open a document: ${(err as Error)?.message ?? err}`
+        );
       }
       closeTab(id);
     }
@@ -1245,7 +1269,10 @@ async function refreshIfChanged(tab: Tab, file: File): Promise<void> {
     });
   } catch (err) {
     console.error(err);
-    toast(`Couldn't load the new version of ${tab.name}`);
+    errorToast(
+      `Couldn't load the new version of ${tab.name}`,
+      `Couldn't load the new version of a document: ${(err as Error)?.message ?? err}`
+    );
     return;
   } finally {
     tab.pageBusy = false;
@@ -4307,7 +4334,10 @@ async function exportDoc(tab: Tab, doing: string): Promise<ArrayBuffer | null> {
     return await viewer.exportBytes(tab.id);
   } catch (err) {
     console.error(err);
-    toast(`Couldn't ${doing} ${tab.name}: ${(err as Error).message ?? err}`);
+    errorToast(
+      `Couldn't ${doing} ${tab.name}: ${(err as Error).message ?? err}`,
+      `Couldn't ${doing} a document: ${(err as Error).message ?? err}`
+    );
     return null;
   }
 }
@@ -4444,7 +4474,10 @@ async function saveDoc(tab: Tab, saveAs = false): Promise<boolean> {
       return done(saved.name);
     } catch (e) {
       console.error(e);
-      toast(`Couldn't save ${tab.name}`);
+      errorToast(
+        `Couldn't save ${tab.name}`,
+        `Couldn't save a document: ${(e as Error)?.message ?? e}`
+      );
       return false;
     }
   }
@@ -4475,7 +4508,10 @@ async function saveDoc(tab: Tab, saveAs = false): Promise<boolean> {
   } catch (e) {
     if ((e as DOMException)?.name === 'AbortError') return false;
     console.error(e);
-    toast(`Couldn't save ${tab.name}. Your changes are still open.`);
+    errorToast(
+      `Couldn't save ${tab.name}. Your changes are still open.`,
+      `Couldn't save a document: ${(e as Error)?.message ?? e}`
+    );
     return false;
   }
   // A download cannot confirm that the file reached disk; keep unsaved state.
@@ -5073,6 +5109,20 @@ $('#help-btn').addEventListener('click', (e) => {
           { divider: true },
         ]
       : []),
+    {
+      label: 'Report a problem…',
+      icon: icon('bug', 16),
+      onClick: () => openReport(),
+    },
+    {
+      label: 'Suggest a feature…',
+      icon: icon('idea', 16),
+      onClick: () => openReport({ category: 'feature' }),
+    },
+    ...(desktop?.report
+      ? [{ label: 'My reports', onClick: (): void => void showMyReports() }]
+      : []),
+    { divider: true },
     { label: "What's new", onClick: () => void showWhatsNew() },
     { label: 'Keyboard shortcuts', onClick: showShortcuts },
     {
@@ -5171,7 +5221,7 @@ function showAbout() {
     h('img', { class: 'about-art-light', src: ABOUT_ART.light, alt: '' }),
     h('img', { class: 'about-art-dark', src: ABOUT_ART.dark, alt: '' })
   );
-  dialog(
+  const closeAbout = dialog(
     'About Paperwing',
     h(
       'div',
@@ -5210,7 +5260,20 @@ function showAbout() {
         ' · Licensed under the GNU AGPL-3.0. ',
         link(REPO_URL, 'Source code'),
         ' · ',
-        link(`${REPO_URL}/blob/main/NOTICE.md`, 'Third-party notices')
+        link(`${REPO_URL}/blob/main/NOTICE.md`, 'Third-party notices'),
+        ' · ',
+        h(
+          'a',
+          {
+            href: '#',
+            onClick: (e: MouseEvent) => {
+              e.preventDefault();
+              closeAbout();
+              openReport();
+            },
+          },
+          'Report a problem'
+        )
       )
     ),
     'dlg-about',
@@ -6238,6 +6301,8 @@ interface PaletteItem {
   hint?: string;
   icon: Node;
   run: () => void;
+  /** Other words it's found by */
+  keywords?: string;
 }
 
 function paletteCommands(): PaletteItem[] {
@@ -6308,6 +6373,28 @@ function paletteCommands(): PaletteItem[] {
               ]
             : []),
           // (Scan & OCR and Enhance scanned pages are tools, listed with them)
+        ]
+      : []),
+    {
+      label: 'Report a problem',
+      icon: icon('bug', 16),
+      run: () => openReport(),
+      keywords: 'bug issue feedback crash broken error support contact',
+    },
+    {
+      label: 'Suggest a feature',
+      icon: icon('idea', 16),
+      run: () => openReport({ category: 'feature' }),
+      keywords: 'idea request feedback wish enhancement',
+    },
+    ...(desktop?.report
+      ? [
+          {
+            label: 'My reports',
+            icon: icon('report', 16),
+            run: (): void => void showMyReports(),
+            keywords: 'bug feedback issues sent status',
+          },
         ]
       : []),
     { label: 'Keyboard shortcuts', icon: icon('help', 16), run: showShortcuts },
@@ -6387,7 +6474,10 @@ function openPalette(anchor?: HTMLElement) {
       );
     }
     const cmds = paletteCommands().filter(
-      (c) => !q || c.label.toLowerCase().includes(q)
+      (c) =>
+        !q ||
+        c.label.toLowerCase().includes(q) ||
+        !!c.keywords?.split(' ').some((w) => w.startsWith(q))
     );
     if (cmds.length) {
       out.push(h('div', { class: 'find-head' }, 'Commands'));
@@ -6798,6 +6888,10 @@ if (desktop) {
     if (command === 'about') return showAbout();
     if (command === 'shortcuts') return showShortcuts();
     if (command === 'whatsNew') return void showWhatsNew();
+    if (command === 'reportProblem') return openReport();
+    if (command === 'suggestFeature')
+      return openReport({ category: 'feature' });
+    if (command === 'myReports') return void showMyReports();
     if (command === 'scan') return void scanToPdf();
     if (command.startsWith('scan:'))
       return void scanToPdf({ preset: command.slice(5), autoStart: true });
@@ -6863,6 +6957,21 @@ declare const __PAPERWING_REPO__: string;
 };
 
 setTimeout(noteUpdated, 1500);
+
+// Report a problem: recent errors, the crash prompt, reports waiting to be
+// sent and "it's fixed" (report/dialog.ts)
+initReports({
+  toast,
+  openTool: () => {
+    const t = activeTab();
+    return (t?.fullTool ?? t?.panelTool)?.tool.name ?? null;
+  },
+  documentCount: () => tabs.filter((t) => !t.blank).length,
+  theme: () => (isDark() ? 'Dark' : 'Light'),
+  version: __PAPERWING_VERSION__,
+  repo: __PAPERWING_REPO__,
+  mayCheckOnline: () => getPrefs().checkUpdates,
+});
 
 hydrateIcons();
 initTooltips();

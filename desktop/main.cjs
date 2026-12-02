@@ -34,6 +34,7 @@ const {
 } = require('./certs.cjs');
 const dns = require('node:dns/promises');
 const { createScanning } = require('./scan.cjs');
+const { createReporting } = require('./report.cjs');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
 const trace = process.env.PAPERWING_TRACE
@@ -874,8 +875,10 @@ function createWindow() {
     mainWindow.on(event, () => sendFullScreen());
   mainWindow.webContents.on('did-finish-load', () => sendFullScreen(true));
   // A crashed page can't answer the unsaved-changes check: let it close
-  mainWindow.webContents.on('render-process-gone', () => {
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
     rendererReady = false;
+    // Next start, the page offers to report it
+    getReporting().noteCrash(details);
   });
 
   // Links to the web open in the default browser; nothing else may open windows
@@ -1618,6 +1621,61 @@ async function pruneRecovery() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Report a problem (see report.cjs)                                   */
+/* ------------------------------------------------------------------ */
+
+// Development and benchmarks only: a local relay instead of the real one
+const reportUrlForTests = !app.isPackaged && process.env.PAPERWING_REPORT_URL;
+let reporting = null;
+function getReporting() {
+  return (reporting ??= createReporting({
+    app,
+    BrowserWindow,
+    net,
+    screen,
+    shell,
+    window: () => mainWindow,
+    version: pkg.version,
+    install: !app.isPackaged
+      ? 'Built from source'
+      : process.platform === 'win32'
+        ? portableDir
+          ? 'Windows portable (.zip)'
+          : 'Windows installer'
+        : IS_MAC
+          ? 'macOS .dmg'
+          : process.platform,
+    trace,
+    relayUrl: reportUrlForTests || undefined,
+  }));
+}
+
+/** IPC for the report window: the workspace page only */
+function reportHandle(channel, fn, fallback = null) {
+  ipcMain.handle(`paperwing:report-${channel}`, async (e, ...args) => {
+    if (!senderIsApp(e)) return fallback;
+    return fn(...args);
+  });
+}
+reportHandle('details', () => getReporting().details());
+reportHandle('capture', () => getReporting().capture());
+reportHandle('record-start', () => getReporting().startRecording(), {
+  ok: false,
+});
+reportHandle('record-stop', () => getReporting().stopRecording('stopped'));
+reportHandle('send', (input, files) => getReporting().sendReport(input, files));
+reportHandle('cancel', () => getReporting().cancelSend());
+reportHandle('outbox', () => getReporting().outbox(), []);
+reportHandle('outbox-send', () => getReporting().flushOutbox());
+reportHandle('outbox-discard', (id) => getReporting().discardOutbox(id));
+reportHandle('history', () => getReporting().history(), []);
+reportHandle('forget', (reportId) => getReporting().forget(reportId));
+reportHandle('status', (numbers) => getReporting().status(numbers));
+reportHandle('search', (q) => getReporting().search(q), []);
+reportHandle('save-files', (files) => getReporting().saveForGithub(files));
+reportHandle('last-crash', () => getReporting().takeLastCrash());
+
+/* ------------------------------------------------------------------ */
 /* Updates                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1882,6 +1940,10 @@ function buildMenu() {
       {
         role: 'help',
         submenu: [
+          item('Report a Problem…', undefined, 'reportProblem'),
+          item('Suggest a Feature…', undefined, 'suggestFeature'),
+          item('My Reports', undefined, 'myReports'),
+          { type: 'separator' },
           item("What's New in Paperwing", undefined, 'whatsNew'),
           item('Keyboard Shortcuts', undefined, 'shortcuts'),
           {
@@ -1955,6 +2017,8 @@ app.whenReady().then(() => {
     pruneOldEngines().catch(() => {});
     pruneRecovery().catch(() => {});
   }, 10000);
+  // Reports saved while offline go once the connection is back
+  getReporting().startOutbox();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1965,6 +2029,7 @@ app.whenReady().then(() => {
 // closed, finish quitting
 app.on('before-quit', () => {
   quitting = true;
+  reporting?.dispose();
 });
 
 app.on('window-all-closed', () => {

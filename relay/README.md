@@ -1,0 +1,81 @@
+# Report relay
+
+The Cloudflare Worker behind **Help ▸ Report a problem**. It takes a report from the app and posts it to GitHub as **Paperwing Reports** (`paperwing-reports[bot]`), so people can report without a GitHub account. The full design is in `PLAN-BUG-REPORTS.md`.
+
+- `src/report.ts`: the report model, its checks and the issue text. The app uses the same file.
+- `src/github.ts`: GitHub App sign-in (JWT → installation token, narrowed to one repository and one permission).
+- `src/handler.ts`: the relay itself, with no Cloudflare APIs, so it can be tested in Node (`src/tests/paperwing-report-relay.test.ts`).
+- `src/worker.ts`: the Cloudflare wiring (KV, cache, email).
+- `scripts/remove-report.mjs`: removes a report's pictures from the media repository.
+
+## Routes
+
+| Route                       | What it does                                                                                                                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`            | `{ ok, paused }`                                                                                                                                                                               |
+| `POST /v1/reports`          | Multipart: `report` (JSON, `ReportInput`), `image-1`…`image-5`, `video`, `poster`. Returns `201 { issue, url, reportId, comment? }`, or 413 / 422 / 429 (with `Retry-After`) / 503 when paused |
+| `GET /v1/status?issues=1,2` | State, reason, milestone and link for up to 20 issues (cached 10 minutes)                                                                                                                      |
+| `GET /v1/search?q=…`        | Up to 5 open issues that match, for "Is this the same problem?"                                                                                                                                |
+
+## Two GitHub Apps
+
+There are two Apps so that neither can do the other's job. One App with Contents write on `paperwing` could push code or a `v*` tag, and a tag starts a release.
+
+| App                         | Permissions                                       | Installed on (only)       |
+| --------------------------- | ------------------------------------------------- | ------------------------- |
+| **Paperwing Reports**       | Issues: Read and write. Metadata: Read (required) | `paperwing`               |
+| **Paperwing Reports Media** | Contents: Read and write. Metadata: Read          | `paperwing-reports-media` |
+
+Each token the relay asks for is also narrowed to that one repository and that one permission.
+
+## Setting it up (Phase 0)
+
+The maintainer does each step, in this order. Private keys and secrets are typed by the maintainer only.
+
+1. **Media repository.** Create the public repository `rohanvijaykumar/paperwing-reports-media` with a README (so `main` exists). Its README says what it holds and how to ask for a picture to be removed. For staging, also create `paperwing-reports-test` (issues on) and `paperwing-reports-media-test`.
+2. **Labels on `paperwing`:** `from-app`, `crash`, `wrong-result`, `display`, `performance`, `printing-scanning`, `signing` (`bug`, `enhancement` and `question` exist already). Create the same labels on the staging issues repository.
+3. **The two Apps** (github.com/settings/apps/new), each with:
+   - Homepage URL `https://paperwingapp.com`
+   - Webhook off (untick **Active**)
+   - The permissions in the table above, and nothing else
+   - "Only on this account"
+
+   For each App, generate a private key (a `.pem` download), then install the App on its one repository only. Note the **App ID** (on the App's page) and the **installation ID** (the number at the end of the installation's settings URL). The App's name is what issues show: "Paperwing Reports" appears as `paperwing-reports[bot]`.
+
+   Optional: give the App a logo. The Paperwing app icon works; never use Adobe's logos.
+
+4. **Cloudflare.**
+   - In `app/relay`: `npx wrangler kv namespace create LIMITS`. Put the id in `wrangler.toml`; do the same with `--env staging`.
+   - **Email Routing** must be on for `paperwingapp.com` (it already forwards mail). Add the maintainer's address as a verified destination and put it in `destination_address` in `wrangler.toml`.
+   - Secrets, typed in when wrangler asks. The keys are read from the downloaded files:
+     ```
+     npx wrangler secret put ISSUES_APP_ID
+     npx wrangler secret put ISSUES_INSTALLATION_ID
+     npx wrangler secret put ISSUES_APP_KEY < path/to/paperwing-reports.private-key.pem
+     npx wrangler secret put MEDIA_APP_ID
+     npx wrangler secret put MEDIA_INSTALLATION_ID
+     npx wrangler secret put MEDIA_APP_KEY < path/to/paperwing-reports-media.private-key.pem
+     npx wrangler secret put IP_SALT          # any long random text
+     npx wrangler secret put MAINTAINER_EMAIL
+     ```
+     Do the same with `--env staging`, and keep the `.pem` files somewhere safe, off the repository.
+   - Deploy: `npx wrangler deploy --env staging`, then `npx wrangler deploy`. The custom domains (`report-staging.paperwingapp.com`, `report.paperwingapp.com`) are created by the deploy.
+5. **Check staging** with a development build, run as `PAPERWING_REPORT_URL=https://report-staging.paperwingapp.com npm run desktop`. Send a report with two screenshots, a recording and a name, then check on GitHub:
+   - The issue is on `paperwing-reports-test`, by `paperwing-reports[bot]`, with its labels.
+   - The screenshots show inline in the issue.
+   - The recording's poster shows, and clicking it plays the video. If the `blob` link only shows GitHub's file page, set `VIDEO_LINK = "raw"` and check again.
+   - The email arrived, and the address is not on the issue.
+   - An 11th report on the same day gets "try again tomorrow".
+6. **Production.** Repeat step 5 against `report.paperwingapp.com` once, then close that test issue as "not planned" and remove its pictures with `scripts/remove-report.mjs`.
+
+## Running it
+
+- **Kill switch:** set `REPORTS_PAUSED = "1"` in `[vars]` and deploy. The app then offers to save the report and send it later, or to open it on GitHub.
+- **Blocking someone:** the logs show an address hash (`who`), never the address itself. Add the hash to `BLOCKED` (comma-separated) and deploy.
+- **Limits:** `DAILY_LIMIT` (per address, default 10) and `HOURLY_LIMIT` (all reports, default 60). GitHub itself allows 80 content-creating requests a minute and 500 an hour.
+- **Logs:** `npx wrangler tail` shows each report's id, category, file count, size, result and address hash. It never shows names, emails or text.
+- **Removing pictures:** `node relay/scripts/remove-report.mjs r-abc123` (needs `gh` signed in with write access to the media repository). This removes them from the current files; they stay in git history until that is rewritten.
+
+## Tests
+
+From `app/`: `npx vitest run src/tests/paperwing-report-relay.test.ts`. GitHub is a fake that records every request. The tests check that each App's token is only used on its own repository, the upload order and paths, cleanup when posting fails, the limits, mention checks, the duplicate comment, the email, status, search and logs.

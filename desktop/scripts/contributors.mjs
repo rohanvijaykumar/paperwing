@@ -7,6 +7,7 @@
  *   node desktop/scripts/contributors.mjs [ref]
  */
 import { execFileSync } from 'node:child_process';
+import { creditName, reporterFrom } from './credits.mjs';
 
 const ref = process.argv[2] || 'HEAD';
 const git = (...args) =>
@@ -76,7 +77,7 @@ try {
         '--limit',
         '1000',
         '--json',
-        'number,title,author,stateReason,closedByPullRequestsReferences',
+        'number,title,author,stateReason,closedByPullRequestsReferences,body,labels',
       ],
       { encoding: 'utf8' }
     )
@@ -95,4 +96,21 @@ if (reporters.length) {
   console.log('\nBug reports fixed:');
   for (const i of reporters.sort((a, b) => a.number - b.number))
     console.log(`  @${i.author.login}  #${i.number} ${i.title}`);
+}
+
+// Reports sent from the app (posted by the Paperwing Reports bot): the
+// issue says who to credit (desktop/scripts/credits.mjs lists a release's)
+const credited = issues
+  .filter(
+    (i) =>
+      i.labels?.some((l) => l.name === 'from-app') &&
+      (i.stateReason === 'COMPLETED' ||
+        i.closedByPullRequestsReferences?.length)
+  )
+  .map((i) => ({ i, who: reporterFrom(i.body) }))
+  .filter((x) => x.who);
+if (credited.length) {
+  console.log('\nReports from the app fixed:');
+  for (const { i, who } of credited.sort((a, b) => a.i.number - b.i.number))
+    console.log(`  ${creditName(who)}  #${i.number} ${i.title}`);
 }

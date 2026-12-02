@@ -1,0 +1,608 @@
+/**
+ * The relay: takes a report from the app, checks it, saves its pictures to
+ * the media repository and posts the issue on Paperwing's repository, as two
+ * GitHub Apps (one may only post issues on Paperwing, the other may only
+ * write to the media repository). It keeps nothing: no report text, names,
+ * emails or addresses are stored or logged. PLAN-BUG-REPORTS.md, section 10.
+ *
+ *   POST /v1/reports        a report (multipart: "report" JSON + files)
+ *   GET  /v1/status?issues= the state of up to 20 issues (My reports)
+ *   GET  /v1/search?q=      open issues matching a summary ("Is it one of these?")
+ *   GET  /v1/health         { ok, paused }
+ */
+import {
+  type AppCredentials,
+  type FetchFn,
+  GithubError,
+  base64,
+  github,
+  installationToken,
+} from './github';
+import {
+  LIMITS,
+  type ReportInput,
+  type ReportMedia,
+  buildComment,
+  buildIssue,
+  githubName,
+  newReportId,
+  problems,
+} from './report';
+
+/** The bits of Cloudflare's KV the relay uses (counters) */
+export interface CounterStore {
+  get(key: string): Promise<string | null>;
+  put(
+    key: string,
+    value: string,
+    options?: { expirationTtl?: number }
+  ): Promise<void>;
+}
+
+export interface Env {
+  REPO_OWNER: string;
+  ISSUES_REPO: string;
+  MEDIA_REPO: string;
+  MEDIA_BRANCH?: string;
+  ISSUES_APP_ID: string;
+  ISSUES_APP_KEY: string;
+  ISSUES_INSTALLATION_ID: string;
+  MEDIA_APP_ID: string;
+  MEDIA_APP_KEY: string;
+  MEDIA_INSTALLATION_ID: string;
+  /** Mixed into the hash of an address before it's counted */
+  IP_SALT: string;
+  LIMITS: CounterStore;
+  /** "1": reports are paused (the app offers GitHub instead) */
+  REPORTS_PAUSED?: string;
+  DAILY_LIMIT?: string;
+  HOURLY_LIMIT?: string;
+  /** Hashes of addresses that may not send (comma-separated) */
+  BLOCKED?: string;
+  /** How a recording is linked: "blob" (GitHub's file page) or "raw" */
+  VIDEO_LINK?: string;
+}
+
+export interface Deps {
+  fetch: FetchFn;
+  now: () => number;
+  random: (n: number) => Uint8Array;
+  /** Emails the maintainer (only for reports with an email address) */
+  sendEmail?: (subject: string, text: string) => Promise<void>;
+  /** Responses kept for a while (Cloudflare's cache), keyed by URL */
+  cache?: {
+    match(key: string): Promise<Response | undefined>;
+    put(key: string, res: Response): Promise<void>;
+  };
+  log?: (entry: Record<string, unknown>) => void;
+}
+
+const json = (
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {}
+) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...headers },
+  });
+
+/* Files ---------------------------------------------------------------------- */
+
+export type Kind = 'png' | 'jpeg' | 'webp' | 'gif' | 'mp4' | 'webm';
+
+/** What a file is, by its first bytes (never by its name) */
+export function sniff(b: Uint8Array): Kind | null {
+  const at = (i: number, ...v: number[]) => v.every((x, j) => b[i + j] === x);
+  const ascii = (i: number, s: string) =>
+    [...s].every((c, j) => b[i + j] === c.charCodeAt(0));
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'png';
+  if (at(0, 0xff, 0xd8, 0xff)) return 'jpeg';
+  if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'webp';
+  if (ascii(0, 'GIF87a') || ascii(0, 'GIF89a')) return 'gif';
+  if (ascii(4, 'ftyp')) return 'mp4';
+  if (at(0, 0x1a, 0x45, 0xdf, 0xa3)) return 'webm';
+  return null;
+}
+
+const IMAGE_KINDS: Kind[] = ['png', 'jpeg', 'webp', 'gif'];
+const VIDEO_KINDS: Kind[] = ['mp4', 'webm'];
+const EXT: Record<Kind, string> = {
+  png: 'png',
+  jpeg: 'jpg',
+  webp: 'webp',
+  gif: 'gif',
+  mp4: 'mp4',
+  webm: 'webm',
+};
+
+interface Upload {
+  path: string;
+  bytes: Uint8Array;
+}
+
+/* Limits --------------------------------------------------------------------- */
+
+async function hashAddress(ip: string, salt: string): Promise<string> {
+  const d = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`${salt}:${ip}`)
+  );
+  return [...new Uint8Array(d).slice(0, 8)]
+    .map((x) => x.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/** Counts a report against the address's daily limit and everyone's hourly
+ *  one; null if it may go, else the seconds until it may */
+async function overLimit(
+  env: Env,
+  who: string,
+  nowMs: number
+): Promise<number | null> {
+  const day = new Date(nowMs).toISOString().slice(0, 10);
+  const hour = new Date(nowMs).toISOString().slice(0, 13);
+  const dayKey = `d:${day}:${who}`;
+  const hourKey = `h:${hour}`;
+  const [dayCount, hourCount] = await Promise.all([
+    env.LIMITS.get(dayKey),
+    env.LIMITS.get(hourKey),
+  ]);
+  const daily = Number(env.DAILY_LIMIT) || 10;
+  const hourly = Number(env.HOURLY_LIMIT) || 60;
+  if (Number(dayCount) >= daily) {
+    const midnight = Date.parse(`${day}T00:00:00Z`) + 86_400_000;
+    return Math.ceil((midnight - nowMs) / 1000);
+  }
+  if (Number(hourCount) >= hourly) return 600;
+  await Promise.all([
+    env.LIMITS.put(dayKey, String(Number(dayCount) + 1), {
+      expirationTtl: 2 * 86_400,
+    }),
+    env.LIMITS.put(hourKey, String(Number(hourCount) + 1), {
+      expirationTtl: 2 * 3_600,
+    }),
+  ]);
+  return null;
+}
+
+/* The handler ---------------------------------------------------------------- */
+
+export function createHandler(deps: Deps) {
+  const log = deps.log ?? ((e) => console.log(JSON.stringify(e)));
+
+  const issuesApp = (env: Env): AppCredentials => ({
+    appId: env.ISSUES_APP_ID,
+    privateKey: env.ISSUES_APP_KEY,
+    installationId: env.ISSUES_INSTALLATION_ID,
+  });
+  const mediaApp = (env: Env): AppCredentials => ({
+    appId: env.MEDIA_APP_ID,
+    privateKey: env.MEDIA_APP_KEY,
+    installationId: env.MEDIA_INSTALLATION_ID,
+  });
+  const issuesToken = (env: Env, write = false) =>
+    installationToken(
+      deps.fetch,
+      issuesApp(env),
+      env.ISSUES_REPO,
+      { issues: write ? 'write' : 'read' },
+      deps.now()
+    );
+  const mediaToken = (env: Env) =>
+    installationToken(
+      deps.fetch,
+      mediaApp(env),
+      env.MEDIA_REPO,
+      { contents: 'write' },
+      deps.now()
+    );
+
+  async function cached(
+    key: string,
+    seconds: number,
+    make: () => Promise<Response>
+  ): Promise<Response> {
+    const hit = await deps.cache?.match(key);
+    if (hit) return hit;
+    const res = await make();
+    if (res.ok && deps.cache) {
+      const copy = new Response(await res.clone().text(), res);
+      copy.headers.set('Cache-Control', `max-age=${seconds}`);
+      await deps.cache.put(key, copy);
+    }
+    return res;
+  }
+
+  async function report(request: Request, env: Env): Promise<Response> {
+    const length = Number(request.headers.get('Content-Length') || 0);
+    if (length > LIMITS.totalBytes + 64 * 1024)
+      return json(413, { error: 'The report is too large.' });
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const who = await hashAddress(ip, env.IP_SALT);
+    if ((env.BLOCKED ?? '').split(',').includes(who))
+      return json(403, { error: 'Reports from this address are blocked.' });
+
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      return json(400, { error: 'The report could not be read.' });
+    }
+    let input: ReportInput;
+    try {
+      input = JSON.parse(String(form.get('report') ?? ''));
+    } catch {
+      return json(400, { error: 'The report could not be read.' });
+    }
+    const issues = problems(input);
+    if (issues.length) return json(422, { error: issues[0], problems: issues });
+
+    // The files: as many as the report says, each the kind and size allowed
+    const reportId = newReportId(deps.random);
+    const d = new Date(deps.now());
+    const dir = `reports/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${reportId}`;
+    const uploads: Upload[] = [];
+    let total = 0;
+    const take = async (
+      field: string,
+      kinds: Kind[],
+      max: number,
+      name: string
+    ): Promise<string | null> => {
+      const f = form.get(field);
+      if (!f || typeof f === 'string') return 'missing';
+      if (f.size > max) return 'too large';
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const kind = sniff(bytes);
+      if (!kind || !kinds.includes(kind)) return 'not allowed';
+      total += bytes.length;
+      uploads.push({ path: `${dir}/${name}.${EXT[kind]}`, bytes });
+      return null;
+    };
+    for (let i = 1; i <= input.images; i++) {
+      const bad = await take(
+        `image-${i}`,
+        IMAGE_KINDS,
+        LIMITS.imageBytes,
+        `screenshot-${i}`
+      );
+      if (bad) return json(422, { error: `Screenshot ${i}: ${bad}.` });
+    }
+    if (input.video) {
+      const bad =
+        (await take('video', VIDEO_KINDS, LIMITS.videoBytes, 'recording')) ??
+        (await take('poster', IMAGE_KINDS, LIMITS.posterBytes, 'poster'));
+      if (bad) return json(422, { error: `The recording: ${bad}.` });
+    }
+    const allowed = new Set(['report', 'video', 'poster']);
+    for (let i = 1; i <= input.images; i++) allowed.add(`image-${i}`);
+    for (const key of form.keys())
+      if (!allowed.has(key))
+        return json(422, { error: 'The report has files it shouldn’t.' });
+    if (total > LIMITS.totalBytes)
+      return json(413, { error: 'The report is too large.' });
+
+    // Only now count it (a report the checks turned away doesn't use one up)
+    const wait = await overLimit(env, who, deps.now());
+    if (wait !== null)
+      return json(
+        429,
+        { error: 'Too many reports from here today.', retryAfter: wait },
+        { 'Retry-After': String(wait) }
+      );
+
+    let token: string;
+    try {
+      token = await issuesToken(env, true);
+    } catch (err) {
+      log({ reportId, outcome: 'issues token failed', status: status(err) });
+      return json(502, { error: 'GitHub can’t be reached right now.' });
+    }
+
+    // A GitHub username is only mentioned if that account exists
+    let gh = githubName(input.credit?.github);
+    if (gh) {
+      try {
+        await github(
+          deps.fetch,
+          token,
+          'GET',
+          `/users/${encodeURIComponent(gh)}`
+        );
+      } catch {
+        gh = '';
+      }
+    }
+
+    // "Same problem": that issue has to exist, be open and be an issue
+    if (input.duplicateOf) {
+      try {
+        const target = await github<{ state: string; pull_request?: unknown }>(
+          deps.fetch,
+          token,
+          'GET',
+          `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${input.duplicateOf}`
+        );
+        if (target.state !== 'open' || target.pull_request)
+          return json(422, { error: 'That issue is closed.' });
+      } catch (err) {
+        return json(status(err) === 404 ? 422 : 502, {
+          error:
+            status(err) === 404
+              ? 'That issue doesn’t exist.'
+              : 'GitHub can’t be reached right now.',
+        });
+      }
+    }
+
+    // The pictures, one after another (GitHub asks for no parallel writes)
+    const branch = env.MEDIA_BRANCH || 'main';
+    const saved: { path: string; sha: string }[] = [];
+    if (uploads.length) {
+      let mtoken: string;
+      try {
+        mtoken = await mediaToken(env);
+        for (const u of uploads) {
+          const res = await github<{ content: { sha: string } }>(
+            deps.fetch,
+            mtoken,
+            'PUT',
+            `/repos/${env.REPO_OWNER}/${env.MEDIA_REPO}/contents/${u.path}`,
+            {
+              message: `Report ${reportId}`,
+              content: base64(u.bytes),
+              branch,
+            }
+          );
+          saved.push({ path: u.path, sha: res.content.sha });
+        }
+      } catch (err) {
+        log({ reportId, outcome: 'upload failed', status: status(err) });
+        await removeFiles(env, saved, reportId);
+        return json(502, {
+          error: 'The pictures couldn’t be saved. Try again.',
+        });
+      }
+    }
+    const fileUrl = (path: string, raw: boolean) =>
+      `https://github.com/${env.REPO_OWNER}/${env.MEDIA_REPO}/blob/${branch}/${path}${raw ? '?raw=true' : ''}`;
+    const byName = (name: string) =>
+      uploads.find((u) => u.path.slice(dir.length + 1).startsWith(`${name}.`));
+    const media: ReportMedia = {
+      images: Array.from({ length: input.images }, (_, i) => ({
+        url: fileUrl(byName(`screenshot-${i + 1}`)!.path, true),
+        alt: `Screenshot ${i + 1}`,
+      })),
+      video: input.video
+        ? {
+            url: fileUrl(byName('recording')!.path, env.VIDEO_LINK === 'raw'),
+            poster: fileUrl(byName('poster')!.path, true),
+            seconds: input.video.seconds,
+          }
+        : undefined,
+    };
+
+    // The issue (or the comment), tried up to three times
+    let result: { number: number; url: string; comment?: boolean } | null =
+      null;
+    for (let attempt = 0; attempt < 3 && !result; attempt++) {
+      try {
+        if (input.duplicateOf) {
+          const c = await github<{ html_url: string }>(
+            deps.fetch,
+            token,
+            'POST',
+            `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${input.duplicateOf}/comments`,
+            { body: buildComment(input, media, reportId, gh || undefined) }
+          );
+          result = {
+            number: input.duplicateOf,
+            url: c.html_url,
+            comment: true,
+          };
+        } else {
+          const issue = buildIssue(input, media, reportId, gh || undefined);
+          const created = await github<{ number: number; html_url: string }>(
+            deps.fetch,
+            token,
+            'POST',
+            `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues`,
+            issue
+          );
+          result = { number: created.number, url: created.html_url };
+        }
+      } catch (err) {
+        const s = status(err);
+        if (s >= 400 && s < 500 && s !== 429) break;
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      }
+    }
+    if (!result) {
+      log({ reportId, outcome: 'issue failed' });
+      await removeFiles(env, saved, reportId);
+      return json(502, {
+        error: 'GitHub can’t be reached right now. Try again.',
+      });
+    }
+
+    // The reporter's email, privately, to the maintainer
+    const email = input.credit?.email?.trim();
+    if (email && deps.sendEmail) {
+      try {
+        await deps.sendEmail(
+          `Paperwing report ${reportId} (#${result.number})`,
+          [
+            `Report ${reportId}, ${result.comment ? 'added to' : 'issue'} #${result.number}`,
+            result.url,
+            '',
+            `Name: ${input.credit?.name?.trim() || '(not given)'}`,
+            `GitHub: ${gh ? '@' + gh : '(not given)'}`,
+            `Email: ${email}`,
+            '',
+            'Sent by the Paperwing report relay. The email address is not on the issue.',
+          ].join('\n')
+        );
+      } catch {
+        log({ reportId, outcome: 'email failed' });
+      }
+    }
+
+    log({
+      reportId,
+      outcome: result.comment ? 'commented' : 'created',
+      issue: result.number,
+    });
+    return json(201, {
+      issue: result.number,
+      url: result.url,
+      reportId,
+      ...(result.comment ? { comment: true } : {}),
+    });
+  }
+
+  async function removeFiles(
+    env: Env,
+    files: { path: string; sha: string }[],
+    reportId: string
+  ) {
+    if (!files.length) return;
+    try {
+      const mtoken = await mediaToken(env);
+      for (const f of files)
+        await github(
+          deps.fetch,
+          mtoken,
+          'DELETE',
+          `/repos/${env.REPO_OWNER}/${env.MEDIA_REPO}/contents/${f.path}`,
+          {
+            message: `Remove report ${reportId} (not posted)`,
+            sha: f.sha,
+            branch: env.MEDIA_BRANCH || 'main',
+          }
+        );
+    } catch {
+      log({ reportId, outcome: 'cleanup failed' });
+    }
+  }
+
+  async function issueStatus(url: URL, env: Env): Promise<Response> {
+    const numbers = (url.searchParams.get('issues') ?? '')
+      .split(',')
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+    if (!numbers.length || numbers.length > 20)
+      return json(400, { error: 'Ask for 1 to 20 issues.' });
+    const token = await issuesToken(env).catch((): undefined => undefined);
+    const out: Record<string, unknown> = {};
+    await Promise.all(
+      numbers.map(async (n) => {
+        const res = await cached(
+          `https://relay.cache/status/${env.ISSUES_REPO}/${n}`,
+          600,
+          async () => {
+            try {
+              const i = await github<{
+                state: string;
+                state_reason: string | null;
+                milestone: { title: string } | null;
+                html_url: string;
+                closed_at: string | null;
+              }>(
+                deps.fetch,
+                token,
+                'GET',
+                `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${n}`
+              );
+              return json(200, {
+                state: i.state,
+                reason: i.state_reason,
+                milestone: i.milestone?.title ?? null,
+                url: i.html_url,
+                closedAt: i.closed_at,
+              });
+            } catch (err) {
+              return json(status(err) === 404 ? 404 : 502, {});
+            }
+          }
+        );
+        if (res.ok) out[n] = await res.json();
+      })
+    );
+    return json(200, { issues: out });
+  }
+
+  async function search(url: URL, env: Env): Promise<Response> {
+    const q = (url.searchParams.get('q') ?? '')
+      .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 100);
+    if (q.length < 4) return json(200, { issues: [] });
+    return cached(
+      `https://relay.cache/search/${env.ISSUES_REPO}?q=${encodeURIComponent(q.toLowerCase())}`,
+      600,
+      async () => {
+        try {
+          const token = await issuesToken(env);
+          const r = await github<{
+            items: {
+              number: number;
+              title: string;
+              html_url: string;
+              comments: number;
+            }[];
+          }>(
+            deps.fetch,
+            token,
+            'GET',
+            `/search/issues?per_page=5&q=${encodeURIComponent(
+              `${q} repo:${env.REPO_OWNER}/${env.ISSUES_REPO} is:issue is:open`
+            )}`
+          );
+          return json(200, {
+            issues: r.items.map((i) => ({
+              number: i.number,
+              title: i.title,
+              url: i.html_url,
+              comments: i.comments,
+            })),
+          });
+        } catch {
+          return json(200, { issues: [] });
+        }
+      }
+    );
+  }
+
+  return async function handle(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const paused = env.REPORTS_PAUSED === '1';
+    try {
+      if (url.pathname === '/v1/health' && request.method === 'GET')
+        return json(200, { ok: true, paused });
+      if (url.pathname === '/v1/reports' && request.method === 'POST') {
+        if (paused)
+          return json(503, {
+            paused: true,
+            error: 'Reporting is paused for now.',
+          });
+        return await report(request, env);
+      }
+      if (url.pathname === '/v1/status' && request.method === 'GET')
+        return await issueStatus(url, env);
+      if (url.pathname === '/v1/search' && request.method === 'GET')
+        return await search(url, env);
+      return json(404, { error: 'Not found' });
+    } catch (err) {
+      log({
+        outcome: 'error',
+        message: String((err as Error)?.message ?? err),
+      });
+      return json(500, { error: 'Something went wrong. Try again.' });
+    }
+  };
+}
+
+const status = (err: unknown): number =>
+  err instanceof GithubError ? err.status : 0;
