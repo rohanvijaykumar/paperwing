@@ -11,6 +11,7 @@
  *    be put away and brought back as it was
  *  - under 480 wide, Create's choices open from the Menu
  *  - read aloud's bar, menus and Preferences fit the window
+ *    (the bar only where a voice can speak; CI servers have no sound)
  * Sizes are real windows (from the remembered window size), not emulated.
  *   node bench/check-small-window.mjs
  */
@@ -22,6 +23,9 @@ import { launch, sleep } from './harness.mjs';
 
 const mac = process.platform === 'darwin';
 let failures = 0;
+// Whether a voice speaks here (a server without a sound device may list
+// voices that never start; then there is no bar to measure)
+let speaks;
 const check = (ok, what, detail = '') => {
   if (!ok) failures++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`);
@@ -126,6 +130,41 @@ const measure = (page) =>
       ),
     };
   });
+
+/** Read aloud's bar fits, with all its controls (turned down) */
+async function readAloudBar(page, label) {
+  await page.evaluate(() => (window.__acro.readAloud.volume = 0));
+  const mod = mac ? 'Meta' : 'Control';
+  await page.keyboard.down(mod);
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('KeyV');
+  await page.keyboard.up('Shift');
+  await page.keyboard.up(mod);
+  // (once it's showing and its slide-in has finished)
+  const bar = await page
+    .waitForFunction(
+      () => {
+        const el = document.querySelector('.ra-bar');
+        if (!el || el.getAnimations().some((a) => a.playState === 'running'))
+          return false;
+        const b = el.getBoundingClientRect();
+        const last = [...el.children].pop()?.getBoundingClientRect();
+        return (
+          !!last &&
+          b.left >= 0 &&
+          b.right <= innerWidth &&
+          b.bottom <= innerHeight &&
+          last.right <= b.right + 1
+        );
+      },
+      { timeout: 10000, polling: 100 }
+    )
+    .then(() => true)
+    .catch(() => false);
+  check(bar === true, `${label}: read aloud's bar fits, all its controls`);
+  await page.evaluate(() => window.__acro.readAloud.stop());
+  await sleep(300);
+}
 
 /** Every check for one window size */
 async function layoutChecks(page, label) {
@@ -252,37 +291,29 @@ for (const [w, h] of [
     await sleep(200);
   }
   // Read aloud's bar fits (turned down)
-  await page.evaluate(() => (window.__acro.readAloud.volume = 0));
-  const mod = mac ? 'Meta' : 'Control';
-  await page.keyboard.down(mod);
-  await page.keyboard.down('Shift');
-  await page.keyboard.press('KeyV');
-  await page.keyboard.up('Shift');
-  await page.keyboard.up(mod);
-  // (once it's showing and its slide-in has finished)
-  const bar = await page
-    .waitForFunction(
-      () => {
-        const el = document.querySelector('.ra-bar');
-        if (!el || el.getAnimations().some((a) => a.playState === 'running'))
-          return false;
-        const b = el.getBoundingClientRect();
-        const last = [...el.children].pop()?.getBoundingClientRect();
-        return (
-          !!last &&
-          b.left >= 0 &&
-          b.right <= innerWidth &&
-          b.bottom <= innerHeight &&
-          last.right <= b.right + 1
-        );
-      },
-      { timeout: 10000, polling: 100 }
-    )
-    .then(() => true)
-    .catch(() => false);
-  check(bar === true, `${label}: read aloud's bar fits, all its controls`);
-  await page.evaluate(() => window.__acro.readAloud.stop());
-  await sleep(300);
+  speaks ??= await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const u = new SpeechSynthesisUtterance('Testing.');
+        u.volume = 0;
+        const timer = setTimeout(() => resolve('never started'), 12000);
+        u.onstart = () => {
+          clearTimeout(timer);
+          speechSynthesis.cancel();
+          resolve('ok');
+        };
+        u.onerror = (e) => {
+          clearTimeout(timer);
+          resolve(`error: ${e.error}`);
+        };
+        speechSynthesis.speak(u);
+      })
+  );
+  if (speaks === 'ok') await readAloudBar(page, label);
+  else
+    console.log(
+      `skip  ${label}: read aloud's bar (no voice speaks here: ${speaks})`
+    );
   // The main menu and Preferences fit
   await page.click('#menu-btn');
   await sleep(400);
