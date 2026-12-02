@@ -13,7 +13,8 @@
  * Where to read: clicking a word while reading (or paused) reads on from
  * it, as in Acrobat's Read Out Loud. Selected text can be read on its own
  * (Read aloud in the selection's menu, or "Read the selection aloud"), or
- * from its start to the end of the document.
+ * from its start to the end of the document. Read previous / next
+ * paragraph (Acrobat's |< and >|) move by the paragraphs found on the page.
  */
 import type { Viewer } from './viewer';
 import { findPages } from './form-layer';
@@ -87,6 +88,8 @@ interface PageText {
   /** Where the voice may pause: sentence ends, and the ends of short lines
    *  without punctuation (headings) */
   breaks: Set<number>;
+  /** Where paragraphs start, in order (Read previous / next paragraph) */
+  paragraphs: number[];
 }
 
 interface Session {
@@ -159,7 +162,86 @@ export function prepareText(text: string, boxes: PageText['boxes']): PageText {
     if (/[,;\-–]$/.test(line)) continue;
     if (line.trim().length <= typical * 0.6) breaks.add(l.start + line.length);
   }
-  return { spoken, boxes, breaks };
+  const paragraphs = findParagraphs(spoken, boxes, lines, typical);
+  // (the voice pauses between paragraphs: no piece spans two)
+  for (const p of paragraphs) if (p > 0) breaks.add(p);
+  return { spoken, boxes, breaks, paragraphs };
+}
+
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  return v.length ? v[Math.floor(v.length / 2)] : 0;
+};
+
+/**
+ * Where the page's paragraphs start. A PDF has no paragraphs, only lines
+ * placed on the page, so a line starts one when, compared with the line
+ * before it:
+ *  - there's more space above it than between the lines of a paragraph
+ *  - it's higher up the page (the next column)
+ *  - it starts with a bullet or a number ("•", "-", "1.", "(a)")
+ *  - the line before ended a sentence well short of the right edge, or was
+ *    a heading (short, without punctuation), or it's indented after one
+ */
+function findParagraphs(
+  spoken: string,
+  boxes: PageText['boxes'],
+  lines: { start: number; end: number }[],
+  typicalLength: number
+): number[] {
+  const info = lines.flatMap((l) => {
+    let first = -1;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (let i = l.start; i < l.end; i++) {
+      const b = boxes[i];
+      if (!b || !(b.w > 0) || !(b.h > 0) || /\s/.test(spoken[i])) continue;
+      if (first < 0) first = i;
+      x0 = Math.min(x0, b.x);
+      x1 = Math.max(x1, b.x + b.w);
+      y0 = Math.min(y0, b.y);
+      y1 = Math.max(y1, b.y + b.h);
+    }
+    const text = spoken.slice(l.start, l.end).trim();
+    return first < 0 ? [] : [{ first, x0, x1, y0, y1, text }];
+  });
+  if (!info.length) return [];
+  const height = median(info.map((l) => l.y1 - l.y0)) || 10;
+  // Line to line within a paragraph: the most common step down the page
+  const steps = info
+    .slice(1)
+    .map((l, i) => l.y0 - info[i].y0)
+    .filter((d) => d > height * 0.5 && d < height * 4);
+  const step = median(steps) || height * 1.2;
+  const right = median(info.map((l) => l.x1));
+  const out = [info[0].first];
+  for (let i = 1; i < info.length; i++) {
+    const p = info[i - 1];
+    const l = info[i];
+    const down = l.y0 - p.y0;
+    const ended = /[.!?:…]["'”’)\]]*$/.test(p.text);
+    const heading =
+      p.text.length <= typicalLength * 0.6 && !/[,;\-–]$/.test(p.text);
+    const starts =
+      // (a line split by PDFium on the same baseline isn't a new one)
+      (down > height * 0.5 && down > step * 1.4) ||
+      down < -height ||
+      /^([•●▪◦‣·*–-]|\(?\d{1,3}[.)]|\(?[a-z][.)])\s/i.test(l.text) ||
+      (ended && p.x1 < right - height * 2) ||
+      (heading && down > height * 0.5) ||
+      (ended && l.x0 > p.x0 + height);
+    if (starts) out.push(l.first);
+  }
+  return out;
+}
+
+/** The paragraph holding `pos`: where it starts */
+export function paragraphAt(t: PageText, pos: number): number {
+  let at = t.paragraphs[0] ?? 0;
+  for (const p of t.paragraphs) if (p <= pos) at = p;
+  return at;
 }
 
 /** The next piece to speak from `pos`: [start, end), or null at the end */
@@ -438,6 +520,69 @@ export class ReadAloud {
     this.word = null;
     this.updateBar();
     void this.speakFrom(at.page, wordStart(t, at.index), true, false);
+  }
+
+  /**
+   * Read previous paragraph (Acrobat's |<): back to the start of the
+   * paragraph being read, or, from its first sentence, to the one before
+   * (on an earlier page if need be), as a music player's "previous" goes
+   * back to the start of the song first. Paused, it stays paused there.
+   */
+  async previousParagraph(): Promise<void> {
+    const s = this.session;
+    if (!s) return;
+    const t = await this.text(s.tabId, s.page);
+    if (!t || this.session !== s) return;
+    const here = paragraphAt(t, s.pos);
+    const firstSentence = chunkAt(t, here);
+    if (firstSentence && s.pos >= firstSentence[1])
+      return this.goTo(s.page, here);
+    const before = t.paragraphs.filter((p) => p < here).pop();
+    if (before != null) return this.goTo(s.page, before);
+    for (let page = s.page - 1; page >= 0; page--) {
+      const prev = await this.text(s.tabId, page);
+      if (this.session !== s) return;
+      const last = prev?.spoken.trim() ? prev.paragraphs.at(-1) : undefined;
+      if (last != null) return this.goTo(page, last);
+    }
+    return this.goTo(s.page, here);
+  }
+
+  /** Read next paragraph (Acrobat's >|): past the last one, reading ends */
+  async nextParagraph(): Promise<void> {
+    const s = this.session;
+    if (!s) return;
+    const t = await this.text(s.tabId, s.page);
+    if (!t || this.session !== s) return;
+    const within = (page: number, p: number) =>
+      page < s.last || s.end == null || p < s.end;
+    const next = t.paragraphs.find((p) => p > s.pos);
+    if (next != null && within(s.page, next)) return this.goTo(s.page, next);
+    const page = await this.nextPageWithText(s.tabId, s.page + 1, s.last);
+    if (this.session !== s) return;
+    const first =
+      page < 0 ? undefined : (await this.text(s.tabId, page))?.paragraphs[0];
+    if (this.session !== s) return;
+    if (first != null && within(page, first)) return this.goTo(page, first);
+    this.stop();
+  }
+
+  /** Moves the reading to `pos` on `page`: reads from there, or (paused)
+   *  shows where it will go on from */
+  private goTo(page: number, pos: number) {
+    const s = this.session;
+    if (!s) return;
+    const turned = page !== s.page;
+    this.following = true;
+    if (!s.paused) {
+      void this.speakFrom(page, pos, true, turned);
+      return;
+    }
+    s.page = page;
+    s.pos = pos;
+    if (turned) this.host.turnTo(s.tabId, page + 1);
+    this.updateBar();
+    this.mark(page, pos);
   }
 
   pause() {
@@ -815,6 +960,28 @@ export class ReadAloud {
       class: 'ra-btn ra-play',
     }) as HTMLButtonElement;
     play.addEventListener('click', () => this.togglePause());
+    const prev = el(
+      'button',
+      {
+        type: 'button',
+        class: 'ra-btn ra-prev',
+        'aria-label': 'Read previous paragraph',
+        title: 'Read previous paragraph',
+      },
+      icon('previous', 16)
+    );
+    prev.addEventListener('click', () => void this.previousParagraph());
+    const next = el(
+      'button',
+      {
+        type: 'button',
+        class: 'ra-btn ra-next',
+        'aria-label': 'Read next paragraph',
+        title: 'Read next paragraph',
+      },
+      icon('next', 16)
+    );
+    next.addEventListener('click', () => void this.nextParagraph());
     const stop = el(
       'button',
       {
@@ -900,7 +1067,9 @@ export class ReadAloud {
     this.bar = el(
       'div',
       { class: 'ra-bar', role: 'toolbar', 'aria-label': 'Read aloud' },
+      prev,
       play,
+      next,
       stop,
       this.status,
       el('span', { class: 'ra-sep' }),

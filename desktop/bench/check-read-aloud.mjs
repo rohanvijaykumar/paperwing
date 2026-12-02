@@ -15,6 +15,7 @@
  *  - clicking a word reads on from it; selected text can be read on its
  *    own (the selection's own menu, ⇧⌃V) or from its start on (⇧⌃B)
  *  - volume, and a custom colour from the app's own colour picker
+ *  - Read previous / next paragraph (Acrobat's |< and >|), also paused
  *  - the window is the size of a Mac build machine's (1024×677), where a
  *    turned page is wider than the window: the reading follows across
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
@@ -562,6 +563,90 @@ await press('Escape', 'Escape');
 await sleep(200);
 // (back to Green: checked as remembered at the end)
 await colourMenu('Green');
+
+// Read previous / next paragraph (Acrobat's |< and >|)
+const paras = await page.evaluate(
+  async () => (await window.__acro.readAloud.texts.get(0))?.paragraphs ?? null
+);
+check(
+  paras?.length === 3,
+  'page 1’s paragraphs: the first line, the second, and the rest',
+  JSON.stringify(paras)
+);
+const navButtons = await page.evaluate(() =>
+  [...document.querySelectorAll('.ra-prev, .ra-next')].map((b) =>
+    b.getAttribute('aria-label')
+  )
+);
+check(
+  navButtons.join() === 'Read previous paragraph,Read next paragraph',
+  'the bar: Read previous paragraph, Read next paragraph',
+  JSON.stringify(navButtons)
+);
+// Paused: the buttons move where it will go on from, and it stays paused.
+// Back to the start: previous restarts the paragraph being read (if past
+// its first sentence), then goes to the one before, and the one before that
+await page.evaluate(() => window.__acro.readAloud.pause());
+await sleep(300);
+const fromAt = (await state()).at;
+// (in its first sentence, previous goes straight to the one before)
+const firstSentenceEnd =
+  paras[2] + 'More sentences follow, so the page takes a while to read.'.length;
+const backs = [];
+for (let i = 0; i < 3; i++) {
+  await page.click('.ra-prev');
+  await sleep(300);
+  backs.push((await state()).at);
+}
+const stillPaused = await state();
+check(
+  fromAt > paras[2] &&
+    backs.join() ===
+      (fromAt >= firstSentenceEnd
+        ? [paras[2], paras[1], 0]
+        : [paras[1], 0, 0]
+      ).join() &&
+    stillPaused.paused &&
+    !stillPaused.speaking,
+  'paused, Read previous paragraph: this one’s start, then the ones before, still paused',
+  JSON.stringify({ from: fromAt, backs })
+);
+await page.click('.ra-next');
+await sleep(300);
+const one = (await state()).at;
+await page.click('.ra-next');
+await sleep(300);
+const two = await state();
+check(
+  one === paras[1] && two.at === paras[2] && two.paused,
+  'paused, Read next paragraph: the next one, and the next, still paused',
+  JSON.stringify([one, two.at])
+);
+// Reading, past the paragraph's first sentence: previous starts it again
+await page.evaluate(() => window.__acro.readAloud.resume());
+const secondSentence =
+  paras[2] + 'More sentences follow, so the page takes a while to read.'.length;
+const intoIt = await until(async () => {
+  const s = await state();
+  return s.at > secondSentence && s;
+}, 15000);
+await page.click('.ra-prev');
+const restarted = await until(async () => {
+  const s = await state();
+  return s.at === paras[2] && s.speaking && s;
+}, 4000);
+check(
+  !!intoIt && !!restarted,
+  'reading, Read previous paragraph mid-paragraph: that paragraph again',
+  JSON.stringify({ was: intoIt?.at, now: (await state()).at })
+);
+// Next from the last paragraph of the page being read: reading ends
+await page.click('.ra-next');
+const ended = await until(async () => !(await state()).active, 4000);
+check(!!ended, 'Read next paragraph from the last one: reading ends');
+// (reading again, for what follows)
+await shortcut('v');
+await until(async () => (await state()).word, 6000);
 
 // Clicking a word reads on from it
 const pageOne = await page.evaluate(async () => {

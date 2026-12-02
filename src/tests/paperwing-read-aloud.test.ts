@@ -7,6 +7,7 @@ import {
   prepareText,
   readAloudPrefs,
   voiceName,
+  paragraphAt,
   wordAt,
   wordRects,
   wordStart,
@@ -35,6 +36,29 @@ function page(lines: string[]) {
   });
   return prepareText(text, boxes);
 }
+
+/** Lines placed anywhere: [text, top, left] in points */
+function placed(lines: [string, number, number?][]) {
+  let text = '';
+  const boxes: { x: number; y: number; w: number; h: number }[] = [];
+  lines.forEach(([line, y, x = 10], n) => {
+    if (n) {
+      text += '\r\n';
+      boxes.push({ x: 0, y: 0, w: 0, h: 0 }, { x: 0, y: 0, w: 0, h: 0 });
+    }
+    [...line].forEach((ch, i) => {
+      text += ch;
+      boxes.push(
+        ch === ' '
+          ? { x: 0, y: 0, w: 0, h: 0 }
+          : { x: x + i * 6, y, w: 5, h: 10 }
+      );
+    });
+  });
+  return prepareText(text, boxes);
+}
+const starts = (t: ReturnType<typeof placed>) =>
+  t.paragraphs.map((p) => t.spoken.slice(p, p + 8).trim());
 
 describe('read aloud', () => {
   it('keeps the text the same length (indexes still match the boxes)', () => {
@@ -93,6 +117,65 @@ describe('read aloud', () => {
       { x: 10, y: 20, w: 41, h: 10 },
       { x: 10, y: 40, w: 23, h: 10 },
     ]);
+  });
+
+  it('finds paragraphs: a gap, a heading, a bullet, a short last line', () => {
+    const long = 'This line of the paragraph runs on to the right edge and';
+    const t = placed([
+      ['Heading', 10],
+      [long, 24],
+      ['ends here.', 38],
+      // a gap
+      [long, 66],
+      [long, 80],
+      ['the end of it.', 94],
+      // no gap, but the line before ended short
+      [long, 108],
+      [long, 122],
+      ['• A bullet point on its own line', 136],
+      ['• Another one, that runs on to a', 150],
+      ['  second line', 164, 22],
+    ]);
+    expect(starts(t)).toEqual([
+      'Heading',
+      'This lin',
+      'This lin',
+      'This lin',
+      '• A bull',
+      '• Anothe',
+    ]);
+    // (a paragraph's lines run on: no stop between them)
+    expect(t.paragraphs).toHaveLength(6);
+  });
+
+  it('a new column is a new paragraph', () => {
+    const line = 'Words in a column of text that goes on';
+    const t = placed([
+      [line, 10],
+      [line, 24],
+      [line, 38],
+      [line, 10, 300],
+      [line, 24, 300],
+    ]);
+    expect(t.paragraphs).toHaveLength(2);
+    expect(t.paragraphs[1]).toBe(
+      t.spoken.lastIndexOf(line, t.spoken.length - line.length - 3)
+    );
+  });
+
+  it('the paragraph holding a word, and no piece runs into the next', () => {
+    const long = 'This line of the paragraph runs on to the right edge and';
+    const t = placed([
+      [long, 10],
+      ['no full stop', 24],
+      [long, 60],
+    ]);
+    expect(t.paragraphs).toHaveLength(2);
+    const second = t.paragraphs[1];
+    expect(paragraphAt(t, second + 5)).toBe(second);
+    expect(paragraphAt(t, 3)).toBe(0);
+    const first = chunkAt(t, 0)!;
+    expect(first[1]).toBeLessThanOrEqual(second);
   });
 
   it('names voices without what their language group says', () => {
