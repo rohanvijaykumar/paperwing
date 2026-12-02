@@ -32,7 +32,12 @@ import { Thumbnails, thumbUrl } from './thumbnails';
 import { ABOUT_ART } from './edition';
 import { desktop, isMac, key, toFile } from './desktop';
 import type { FormInfo } from './forms';
-import { FormLayer, FormSession, type FormChange } from './form-layer';
+import {
+  FormLayer,
+  FormSession,
+  findPages,
+  type FormChange,
+} from './form-layer';
 import { fillable, type FieldState, type LiveField } from './form-model';
 import type { PrintBridge } from './print';
 import type { Presentation } from './present';
@@ -648,7 +653,16 @@ const readAloud = new ReadAloud({
   },
   menu: (anchor, items) => showMenu(anchor, items, 'above'),
   shortcut: (id) => shortcutLabel(id),
+  popover: (anchor, content) => {
+    showPopover(anchor, content, 'above');
+    return () => closePopover?.();
+  },
 });
+/** Reads aloud from the page shown, or the text selected in it: 'page'
+ *  reads the page (or just the selection), 'end' goes on to the end */
+const readAloudFrom = (tabId: string, scope: 'page' | 'end'): void =>
+  void readAloud.start(tabId, scope, viewer.textSelection(tabId));
+viewer.onReadSelection = (tabId) => readAloudFrom(tabId, 'page');
 /** Home's previews of recent files; made in the background only on Home */
 const thumbs = new Thumbnails(
   () => activeId === 'home' && !document.hidden,
@@ -4839,6 +4853,8 @@ const shortcutLabel = (id: string) =>
 $('#menu-btn').addEventListener('click', (e) => {
   const doc = activeDoc();
   const sc = shortcutLabel;
+  /** Text selected in the document: read aloud reads it */
+  const selected = !!doc && !!viewer.textSelection(doc.id);
   showMenu(e.currentTarget as HTMLElement, [
     {
       label: 'Open…',
@@ -4931,19 +4947,23 @@ $('#menu-btn').addEventListener('click', (e) => {
         ]
       : [
           {
-            label: 'Read this page aloud',
+            label: selected
+              ? 'Read the selection aloud'
+              : 'Read this page aloud',
             shortcut: sc('readPage'),
             disabled: !doc,
             onClick: (): void => {
-              if (doc) void readAloud.start(doc.id, 'page');
+              if (doc) readAloudFrom(doc.id, 'page');
             },
           },
           {
-            label: 'Read aloud to the end',
+            label: selected
+              ? 'Read aloud from the selection to the end'
+              : 'Read aloud to the end',
             shortcut: sc('readToEnd'),
             disabled: !doc,
             onClick: (): void => {
-              if (doc) void readAloud.start(doc.id, 'end');
+              if (doc) readAloudFrom(doc.id, 'end');
             },
           },
         ]),
@@ -6484,9 +6504,9 @@ function runShortcut(id: string): boolean {
     case 'fullScreen':
       return needDoc(() => void toggleFullScreen());
     case 'readPage':
-      return onViewer((d) => void readAloud.start(d.id, 'page'));
+      return onViewer((d) => readAloudFrom(d.id, 'page'));
     case 'readToEnd':
-      return onViewer((d) => void readAloud.start(d.id, 'end'));
+      return onViewer((d) => readAloudFrom(d.id, 'end'));
     case 'readPause':
       if (!readAloud.active) return false;
       readAloud.togglePause();
@@ -6771,7 +6791,18 @@ declare const __PAPERWING_VERSION__: string;
 declare const __PAPERWING_REPO__: string;
 
 // Inspection hook for the end-to-end tests (desktop/tests)
-(window as any).__acro = { viewer, readAloud };
+(window as any).__acro = {
+  viewer,
+  readAloud,
+  /** A page's box on the screen (tests measure against it) */
+  pageBox: (tabId: string, index: number) => {
+    const root = viewer.shadow();
+    const layout = viewer.pageLayout(tabId);
+    return root && layout
+      ? (findPages(root, layout).find((p) => p.index === index)?.page ?? null)
+      : null;
+  },
+};
 
 setTimeout(noteUpdated, 1500);
 

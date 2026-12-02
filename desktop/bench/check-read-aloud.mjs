@@ -12,6 +12,11 @@
  *    passing over a page without text
  *  - a page without text (scanned) offers to recognize its text
  *  - the bar stays in read mode; another tab stops the reading
+ *  - clicking a word reads on from it; selected text can be read on its
+ *    own (the selection's own menu, ⇧⌃V) or from its start on (⇧⌃B)
+ *  - volume, and a custom colour from the app's own colour picker
+ *  - the window is the size of a Mac build machine's (1024×677), where a
+ *    turned page is wider than the window: the reading follows across
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-read-aloud.mjs
  */
@@ -84,9 +89,25 @@ const FIRST = 'Paperwing reads this sentence aloud.';
   writeFileSync(file, await doc.save());
 }
 
-const app = await launch({ args: [file] });
+// A small window, as on macOS build machines (where a turned page is wider
+// than the window): the size the app remembers from last time
+const profile = mkdtempSync(
+  join(process.env.BENCH_TMP || tmpdir(), 'pw-ra-p-')
+);
+writeFileSync(
+  join(profile, 'window-state.json'),
+  JSON.stringify({
+    bounds: { x: 40, y: 40, width: 1024, height: 700 },
+    maximized: false,
+  })
+);
+const app = await launch({ args: [file], profile });
 const { page } = app;
 await sleep(4000);
+console.log(
+  'window:',
+  JSON.stringify(await page.evaluate(() => [innerWidth, innerHeight]))
+);
 const cdp = await page.target().createCDPSession();
 const MOD = mac ? 4 : 2;
 const SHIFT = 8;
@@ -180,6 +201,7 @@ if (!voices) {
   console.log('skip the rest: no voices on this computer');
   await app.close();
   rmSync(dir, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true });
   console.log(
     failures ? `\n${failures} check(s) failed` : '\nall checks passed'
   );
@@ -223,6 +245,7 @@ if (speaks !== 'ok') {
   console.log('skip the rest: voices on this computer can’t speak');
   await app.close();
   rmSync(dir, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true });
   console.log(
     failures ? `\n${failures} check(s) failed` : '\nall checks passed'
   );
@@ -273,10 +296,20 @@ const underHighlight = async () => {
     if (now && w && JSON.stringify(now) === JSON.stringify(w)) break;
     w = now;
   }
-  const inView = await page.evaluate(
-    (w) => !!w && w.y >= 0 && w.y + w.h <= innerHeight && w.x >= 0,
-    w
-  );
+  // (in the document's scroll area: not under the panels or scroll bars)
+  const inView = await page.evaluate((w) => {
+    const area = window.__acro.viewer.shadow().querySelector('.bg-bg-app');
+    const a = area.getBoundingClientRect();
+    const left = a.left + area.clientLeft;
+    const top = a.top + area.clientTop;
+    return (
+      !!w &&
+      w.x >= left &&
+      w.x + w.w <= left + area.clientWidth &&
+      w.y >= top &&
+      w.y + w.h <= top + area.clientHeight
+    );
+  }, w);
   if (!inView) console.log(`  (highlight not on screen: ${JSON.stringify(w)})`);
   const result = w && inView ? await pixelsAt(w) : null;
   await page.evaluate(() => window.__acro.readAloud.resume());
@@ -435,6 +468,130 @@ if (voices > 1) {
   );
 }
 
+// Volume, from the bar: remembered, the reading goes on
+await page.click('.ra-volume');
+await sleep(300);
+await page.evaluate(() => {
+  const s = document.querySelector('.ra-volume-slider');
+  s.value = '40';
+  s.dispatchEvent(new Event('input', { bubbles: true }));
+  s.dispatchEvent(new Event('change', { bubbles: true }));
+});
+await sleep(1200);
+const vol = await page.evaluate(() => ({
+  label: document.querySelector('.ra-volume')?.getAttribute('aria-label'),
+  shown: document.querySelector('.ra-volume-pct')?.textContent,
+}));
+check(
+  (await prefs())?.volume === 0.4 &&
+    vol.label === 'Volume 40%' &&
+    vol.shown === '40%' &&
+    (await state()).active,
+  'volume 40%: remembered, shown on the bar, the reading goes on',
+  JSON.stringify(vol)
+);
+await press('Escape', 'Escape');
+await sleep(200);
+
+// A custom colour, from the app's colour picker
+const colourMenu = async (name) => {
+  await page.click('.ra-color');
+  await sleep(300);
+  await page.evaluate(
+    (name) =>
+      [...document.querySelectorAll('.menu .menu-item')]
+        .find((b) => b.textContent.trim() === name)
+        ?.click(),
+    name
+  );
+  await sleep(400);
+};
+await colourMenu('Custom colour…');
+const picker = await page.evaluate(() => {
+  const pop = document.querySelector('.popover .cp')?.closest('.popover');
+  const sv = document.querySelector('.cp-sv');
+  return pop
+    ? {
+        radius: getComputedStyle(pop).borderRadius,
+        svRadius: getComputedStyle(sv).borderRadius,
+        sliders: [...pop.querySelectorAll('[role="slider"]')].map((e) =>
+          e.getAttribute('aria-label')
+        ),
+        hex: pop.querySelector('.cp-hex')?.value,
+        native: !!document.querySelector('input[type="color"]'),
+      }
+    : null;
+});
+check(
+  !!picker &&
+    parseFloat(picker.radius) >= 6 &&
+    parseFloat(picker.svRadius) >= 4 &&
+    picker.sliders.length === 2 &&
+    picker.hex === '#4ade80' &&
+    !picker.native,
+  'Custom colour…: the app’s own picker (rounded), not the system’s',
+  JSON.stringify(picker)
+);
+await page.click('.cp-hex');
+await sleep(100);
+await page.keyboard.type('#e11d48');
+await sleep(500);
+const typed = await until(async () => {
+  const s = await state();
+  return s.word?.color === 'rgb(225, 29, 72)' && s;
+}, 4000);
+check(
+  !!typed && (await prefs())?.color === '#e11d48',
+  'a hex code typed in the picker: the highlight takes it, remembered',
+  JSON.stringify((await state()).word?.color)
+);
+// A click in the square picks that colour
+const sv = await page.evaluate(() => {
+  const r = document.querySelector('.cp-sv').getBoundingClientRect();
+  return { x: r.x, y: r.y, w: r.width, h: r.height };
+});
+await page.mouse.click(sv.x + sv.w * 0.9, sv.y + sv.h * 0.1);
+await sleep(500);
+const clicked = await prefs();
+check(
+  clicked?.color !== '#e11d48' && /^#[0-9a-f]{6}$/.test(clicked?.color ?? ''),
+  'a click in the picker’s square picks that colour',
+  JSON.stringify(clicked?.color)
+);
+await press('Escape', 'Escape');
+await sleep(200);
+// (back to Green: checked as remembered at the end)
+await colourMenu('Green');
+
+// Clicking a word reads on from it
+const pageOne = await page.evaluate(async () => {
+  const v = window.__acro.viewer;
+  return (await v.pageText(v.current, 0)).text;
+});
+const lastWord = pageOne.lastIndexOf('first page');
+// (paused, so the highlight's layer stays put to measure against)
+await page.evaluate(() => window.__acro.readAloud.pause());
+await sleep(300);
+const clickAt = await expected(0, lastWord, lastWord + 'first'.length);
+await page.evaluate((y) => {
+  // (in view first)
+  const area = window.__acro.viewer.shadow().querySelector('.bg-bg-app');
+  const a = area.getBoundingClientRect();
+  area.scrollTop += y - (a.top + a.height / 2);
+}, clickAt.y);
+await sleep(500);
+const wordAt = await expected(0, lastWord, lastWord + 'first'.length);
+await page.mouse.click(wordAt.x + wordAt.w / 2, wordAt.y + wordAt.h / 2);
+const jumped = await until(async () => {
+  const s = await state();
+  return s.at === lastWord && !s.paused && s;
+}, 6000);
+check(
+  !!jumped,
+  'a click on a word (paused): reads on from that word',
+  JSON.stringify({ want: lastWord, at: (await state()).at })
+);
+
 // Stop (⇧⌃E): everything goes
 await shortcut('e');
 await sleep(400);
@@ -549,6 +706,120 @@ check(
   JSON.stringify(hint)
 );
 
+// Selected text: its own menu reads just the selection
+await page.evaluate(() =>
+  window.__acro.viewer.goToPage(window.__acro.viewer.current, 1)
+);
+await sleep(1000);
+/** Where characters [from, to) of page 1 are on the screen */
+const onScreen = (from, to) =>
+  page.evaluate(
+    async (from, to) => {
+      const v = window.__acro.viewer;
+      const t = await v.pageText(v.current, 0);
+      const size = v.pageSizes(v.current)[0];
+      const box = window.__acro.pageBox(v.current, 0);
+      const boxes = t.boxes.slice(from, to).filter((b) => b.w > 0);
+      const r = box.getBoundingClientRect();
+      const k = r.width / size.width;
+      const first = boxes[0];
+      const last = boxes[boxes.length - 1];
+      return {
+        x0: r.x + first.x * k + 1,
+        x1: r.x + (last.x + last.w) * k - 1,
+        y: r.y + (first.y + first.h / 2) * k,
+      };
+    },
+    from,
+    to
+  );
+const selFrom = FIRST.indexOf('reads');
+const selTo = FIRST.indexOf('sentence') + 'sentence'.length;
+const drag = async () => {
+  const at = await onScreen(selFrom, selTo);
+  await page.mouse.move(at.x0, at.y);
+  await page.mouse.down();
+  await page.mouse.move((at.x0 + at.x1) / 2, at.y, { steps: 5 });
+  await page.mouse.move(at.x1, at.y, { steps: 5 });
+  await page.mouse.up();
+  await sleep(600);
+  return page.evaluate(() =>
+    window.__acro.viewer.textSelection(window.__acro.viewer.current)
+  );
+};
+const sel = await drag();
+check(
+  sel?.from.page === 0 &&
+    sel.from.index === selFrom &&
+    sel.to.index === selTo - 1,
+  'text selected by dragging: the viewer gives its range',
+  JSON.stringify(sel)
+);
+const readBtn = await page.evaluate(() => {
+  const b = [...window.__acro.viewer.shadow().querySelectorAll('button')].find(
+    (b) =>
+      /read aloud/i.test(
+        `${b.getAttribute('aria-label') ?? ''} ${b.title ?? ''}`
+      )
+  );
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width };
+});
+check(!!readBtn?.w, 'the selection’s menu has Read aloud');
+const said = new Set();
+if (readBtn) await page.mouse.click(readBtn.x, readBtn.y);
+const selStarted = await until(async () => {
+  const s = await state();
+  if (s.at != null) said.add(s.at);
+  return s.active && s.word && s;
+}, 6000);
+await until(async () => {
+  const s = await state();
+  if (s.at != null) said.add(s.at);
+  return !s.active;
+}, 20000);
+check(
+  !!selStarted &&
+    Math.min(...said) === selFrom &&
+    Math.max(...said) < selTo &&
+    !(await state()).active,
+  'Read aloud on a selection: reads just the selection, then stops',
+  `words at ${[...said].join(',')} (selection ${selFrom}–${selTo})`
+);
+// With a selection the main menu says so; ⇧⌃B reads from it to the end
+await drag();
+await page.click('#menu-btn');
+await sleep(300);
+const selMenu = await page.evaluate(() =>
+  [...document.querySelectorAll('.menu .menu-item')]
+    .map((b) => b.textContent.trim())
+    .filter((t) => /read/i.test(t))
+);
+await press('Escape', 'Escape');
+await sleep(200);
+check(
+  selMenu.some((t) => t.startsWith('Read the selection aloud')) &&
+    selMenu.some((t) =>
+      t.startsWith('Read aloud from the selection to the end')
+    ),
+  'text selected: the main menu offers the selection',
+  JSON.stringify(selMenu)
+);
+await drag();
+await shortcut('b');
+const fromSel = await until(async () => {
+  const s = await state();
+  return s.active && s.at != null && s;
+}, 6000);
+check(
+  fromSel?.at === selFrom,
+  '⇧+Ctrl+B with text selected: starts at the selection',
+  JSON.stringify({ at: fromSel?.at, want: selFrom })
+);
+await shortcut('e');
+await sleep(400);
+
 // Read mode keeps the bar
 await page.evaluate(() =>
   window.__acro.viewer.goToPage(window.__acro.viewer.current, 1)
@@ -582,12 +853,13 @@ check(!(await state()).active, 'going to another tab stops the reading');
 
 // The colour is remembered
 check(
-  (await prefs())?.color === '#4ade80',
+  (await prefs())?.color === '#4ade80' && (await prefs())?.volume === 0.4,
   'the highlight colour is remembered',
   JSON.stringify(await prefs())
 );
 
 await app.close();
 rmSync(dir, { recursive: true, force: true });
+rmSync(profile, { recursive: true, force: true });
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

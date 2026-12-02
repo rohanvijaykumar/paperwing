@@ -7,8 +7,11 @@ import {
   prepareText,
   readAloudPrefs,
   voiceName,
+  wordAt,
   wordRects,
+  wordStart,
 } from '../acro/read-aloud';
+import { hexToHsv, hsvToHex, normalizeHex } from '../acro/color-picker';
 import { setPrefs } from '../acro/prefs';
 
 /** Text laid out as PDFium gives it: one box per character, lines 20pt
@@ -102,13 +105,54 @@ describe('read aloud', () => {
   });
 
   it('puts broken settings right', () => {
-    setPrefs({ readAloud: { voice: 5, rate: 9, color: 'red' } });
+    setPrefs({ readAloud: { voice: 5, rate: 9, volume: 3, color: 'red' } });
     expect(readAloudPrefs()).toEqual({
       voice: '',
       rate: 1,
+      volume: 1,
       color: '#ffd400',
     });
-    setPrefs({ readAloud: { voice: 'x', rate: 1.5, color: '' } });
-    expect(readAloudPrefs()).toEqual({ voice: 'x', rate: 1.5, color: '' });
+    setPrefs({ readAloud: { voice: 'x', rate: 1.5, volume: 0, color: '' } });
+    expect(readAloudPrefs()).toEqual({
+      voice: 'x',
+      rate: 1.5,
+      volume: 0,
+      color: '',
+    });
+  });
+
+  it('finds the word under a click', () => {
+    const t = page(['Read these words', 'Second line here']);
+    // in "these" (x 40–69, y 20–30)
+    expect(wordAt(t, 55, 25)).toBe(5);
+    // on its first letter's left edge
+    expect(wordAt(t, 40.5, 21)).toBe(5);
+    // just past the end of the line: its last word
+    expect(wordAt(t, 112, 25)).toBe(11);
+    // the second line
+    const second = t.spoken.indexOf('line');
+    expect(wordAt(t, 10 + 7 * 6 + 2, 45)).toBe(second);
+    // just under a word still counts; far out in the margin doesn't
+    expect(wordAt(t, 30, 34)).toBe(0);
+    expect(wordAt(t, 400, 25)).toBeNull();
+    expect(wordAt(t, 30, 60)).toBeNull();
+  });
+
+  it('starts at the beginning of a word', () => {
+    const t = page(['Read these words']);
+    expect(wordStart(t, 7)).toBe(5);
+    expect(wordStart(t, 5)).toBe(5);
+    expect(wordStart(t, 0)).toBe(0);
+  });
+
+  it('colour picker: hex codes and back', () => {
+    expect(normalizeHex('#FFD400')).toBe('#ffd400');
+    expect(normalizeHex('f00')).toBe('#ff0000');
+    expect(normalizeHex('#12345')).toBeNull();
+    expect(normalizeHex('red')).toBeNull();
+    for (const hex of ['#ffd400', '#4ade80', '#60a5fa', '#000000', '#ffffff'])
+      expect(hsvToHex(hexToHsv(hex))).toBe(hex);
+    expect(hexToHsv('#ff0000')).toEqual({ h: 0, s: 1, v: 1 });
+    expect(hsvToHex({ h: 120, s: 1, v: 1 })).toBe('#00ff00');
   });
 });

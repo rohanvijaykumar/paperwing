@@ -68,6 +68,10 @@ import {
   Clock,
   TriangleAlert,
   ArrowDownUp,
+  Pipette,
+  Volume1,
+  Volume2,
+  VolumeX,
   type IconNode,
 } from 'lucide';
 
@@ -142,6 +146,10 @@ const ICONS = {
   play: Play,
   pause: Pause,
   stop: Square,
+  eyedropper: Pipette,
+  volume: Volume2,
+  volumeLow: Volume1,
+  volumeOff: VolumeX,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

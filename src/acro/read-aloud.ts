@@ -7,11 +7,17 @@
  *
  * Pausing stops the voice and remembers the word; going on starts again
  * from that word (pausing a voice in place doesn't work on every system).
- * The text is spoken a sentence at a time, so a change of voice or speed
- * takes effect at once, from the word being read.
+ * The text is spoken a sentence at a time, so a change of voice, speed or
+ * volume takes effect at once, from the word being read.
+ *
+ * Where to read: clicking a word while reading (or paused) reads on from
+ * it, as in Acrobat's Read Out Loud. Selected text can be read on its own
+ * (Read aloud in the selection's menu, or "Read the selection aloud"), or
+ * from its start to the end of the document.
  */
 import type { Viewer } from './viewer';
 import { findPages } from './form-layer';
+import { colorPicker } from './color-picker';
 import { icon } from './icons';
 import { getPrefs, setPrefs } from './prefs';
 
@@ -36,12 +42,22 @@ export interface ReadAloudHost {
   ): void;
   /** Shortcut shown next to a control, e.g. "Shift+Ctrl+C" */
   shortcut(id: string): string;
+  /** Opens `content` in a popover over `anchor`; returns what closes it */
+  popover(anchor: HTMLElement, content: HTMLElement): () => void;
+}
+
+/** A character on a page: PDFium's index in the page's text */
+export interface TextPoint {
+  page: number;
+  index: number;
 }
 
 export interface ReadAloudPrefs {
   /** The voice's voiceURI ('' = the system's default voice) */
   voice: string;
   rate: number;
+  /** 0–1 */
+  volume: number;
   /** Highlight colour ('' = no highlight) */
   color: string;
 }
@@ -49,6 +65,7 @@ export interface ReadAloudPrefs {
 export const READ_ALOUD_DEFAULTS: ReadAloudPrefs = {
   voice: '',
   rate: 1,
+  volume: 1,
   color: '#ffd400',
 };
 
@@ -77,6 +94,8 @@ interface Session {
   /** Page being read and the last one to read (0-based) */
   page: number;
   last: number;
+  /** Reading a selection: where it ends on the last page (exclusive) */
+  end?: number;
   /** Where the word being read starts in the page's text */
   pos: number;
   paused: boolean;
@@ -92,9 +111,14 @@ const START_TIMEOUT = 10000;
 export function readAloudPrefs(): ReadAloudPrefs {
   const p = getPrefs().readAloud as Partial<ReadAloudPrefs> | undefined;
   const rate = Number(p?.rate);
+  const volume = p?.volume;
   return {
     voice: typeof p?.voice === 'string' ? p.voice : READ_ALOUD_DEFAULTS.voice,
     rate: SPEEDS.includes(rate) ? rate : READ_ALOUD_DEFAULTS.rate,
+    volume:
+      typeof volume === 'number' && volume >= 0 && volume <= 1
+        ? volume
+        : READ_ALOUD_DEFAULTS.volume,
     color:
       typeof p?.color === 'string' &&
       (p.color === '' || /^#[0-9a-f]{6}$/i.test(p.color))
@@ -159,6 +183,35 @@ export function chunkAt(t: PageText, pos: number): [number, number] | null {
     }
   }
   return [a, b];
+}
+
+/** Where the word holding character `i` starts */
+export function wordStart(t: PageText, i: number): number {
+  let at = Math.max(0, Math.min(i, t.spoken.length));
+  while (at > 0 && !/\s/.test(t.spoken[at - 1])) at--;
+  return at;
+}
+
+/** The word at a point on the page (PDF points from its top left): the
+ *  character under it, or the nearest one on that line; null in a margin
+ *  or between paragraphs */
+export function wordAt(t: PageText, x: number, y: number): number | null {
+  let best = -1;
+  let bestD = Infinity;
+  t.boxes.forEach((b, i) => {
+    if (!b || !(b.w > 0) || !(b.h > 0) || /\s/.test(t.spoken[i])) return;
+    // (on its line, then how far along it)
+    const dy = Math.max(b.y - y, 0, y - (b.y + b.h));
+    if (dy > b.h * 0.5) return;
+    const dx = Math.max(b.x - x, 0, x - (b.x + b.w));
+    if (dx > b.h * 3) return;
+    const d = dx + dy * 4;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  });
+  return best < 0 ? null : wordStart(t, best);
 }
 
 /** The boxes of the word starting at `at`, joined into one box per line */
@@ -228,6 +281,50 @@ export function voiceName(name: string, language: string): string {
   return n || name;
 }
 
+/**
+ * Where a point on the screen is on a page box, as fractions of its width
+ * and height from its top left, however the box is turned (a rotated page)
+ * or scaled: three markers at its corners show where they land
+ */
+function pagePoint(
+  box: HTMLElement,
+  x: number,
+  y: number
+): { u: number; v: number } | null {
+  const marks = [
+    ['0', '0'],
+    ['100%', '0'],
+    ['0', '100%'],
+  ].map(([left, top]) => {
+    const m = document.createElement('div');
+    Object.assign(m.style, {
+      position: 'absolute',
+      left,
+      top,
+      width: '0',
+      height: '0',
+      pointerEvents: 'none',
+    });
+    box.append(m);
+    return m;
+  });
+  const [o, ux, vy] = marks.map((m) => {
+    const r = m.getBoundingClientRect();
+    return { x: r.left, y: r.top };
+  });
+  marks.forEach((m) => m.remove());
+  // x,y = o + u·(ux − o) + v·(vy − o)
+  const ax = ux.x - o.x;
+  const ay = ux.y - o.y;
+  const bx = vy.x - o.x;
+  const by = vy.y - o.y;
+  const det = ax * by - ay * bx;
+  if (Math.abs(det) < 1e-6) return null;
+  const px = x - o.x;
+  const py = y - o.y;
+  return { u: (px * by - py * bx) / det, v: (ax * py - ay * px) / det };
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   attrs: Record<string, string> = {},
@@ -253,7 +350,7 @@ export class ReadAloud {
   private playBtn: HTMLButtonElement | null = null;
   private offs: (() => void)[] = [];
   private watchdog = 0;
-  /** Tests turn the voice down */
+  /** Tests turn the voice down (times the reader's volume) */
   volume = 1;
 
   constructor(private host: ReadAloudHost) {}
@@ -270,8 +367,16 @@ export class ReadAloud {
     return this.session?.tabId ?? null;
   }
 
-  /** Reads the page shown ('page') or from it to the end ('end') */
-  async start(tabId: string, scope: 'page' | 'end'): Promise<void> {
+  /**
+   * Reads the page shown ('page') or from it to the end ('end'). With
+   * text selected: 'page' reads the selection, 'end' reads from its start
+   * to the end of the document.
+   */
+  async start(
+    tabId: string,
+    scope: 'page' | 'end',
+    selection?: { from: TextPoint; to: TextPoint } | null
+  ): Promise<void> {
     this.stop();
     const viewer = this.host.viewer;
     const info = viewer.pageInfo(tabId);
@@ -287,8 +392,12 @@ export class ReadAloud {
       );
       return;
     }
-    const first = info.current - 1;
-    const last = scope === 'page' ? first : info.total - 1;
+    const first = selection ? selection.from.page : info.current - 1;
+    const last =
+      scope === 'end' ? info.total - 1 : selection ? selection.to.page : first;
+    // (the selection's end is its last character, inclusive)
+    const end =
+      scope === 'page' && selection ? selection.to.index + 1 : undefined;
     const page = await this.nextPageWithText(tabId, first, last);
     if (page < 0) {
       this.host.toast(
@@ -302,11 +411,33 @@ export class ReadAloud {
       );
       return;
     }
-    this.session = { tabId, page, last, pos: 0, paused: false, gen: 0 };
+    const pos = selection && page === first ? selection.from.index : 0;
+    this.session = { tabId, page, last, end, pos, paused: false, gen: 0 };
     this.following = true;
     this.showBar();
     this.listen();
-    this.speakFrom(page, 0, true);
+    void this.speakFrom(page, pos, true);
+  }
+
+  /** Reads on from the word at `at` (clicked while reading or paused) */
+  async readFrom(at: TextPoint): Promise<void> {
+    const s = this.session;
+    if (!s) return;
+    const t = await this.text(s.tabId, at.page);
+    if (!t || this.session !== s) return;
+    // Past what was to be read: on to the end of that page
+    if (
+      at.page > s.last ||
+      (at.page === s.last && s.end != null && at.index >= s.end)
+    ) {
+      s.last = at.page;
+      s.end = undefined;
+    }
+    s.paused = false;
+    this.following = true;
+    this.word = null;
+    this.updateBar();
+    void this.speakFrom(at.page, wordStart(t, at.index), true, false);
   }
 
   pause() {
@@ -396,7 +527,13 @@ export class ReadAloud {
   }
 
   /** Speaks from `pos` on page `page`, a sentence at a time */
-  private async speakFrom(page: number, pos: number, restart = false) {
+  private async speakFrom(
+    page: number,
+    pos: number,
+    restart = false,
+    /** false: the page is on the screen (a word on it was clicked) */
+    turn = true
+  ) {
     const s = this.session;
     if (!s) return;
     const gen = ++s.gen;
@@ -412,7 +549,12 @@ export class ReadAloud {
     const pageChanged = page !== s.page;
     s.page = page;
     s.pos = pos;
-    const chunk = t ? chunkAt(t, pos) : null;
+    let chunk = t ? chunkAt(t, pos) : null;
+    // The end of a selection
+    if (chunk && page === s.last && s.end != null) {
+      if (chunk[0] >= s.end) chunk = null;
+      else chunk = [chunk[0], Math.min(chunk[1], s.end)];
+    }
     if (!t || !chunk) {
       const next = await this.nextPageWithText(s.tabId, page + 1, s.last);
       if (gen !== s.gen || this.session !== s) return;
@@ -421,7 +563,8 @@ export class ReadAloud {
       return;
     }
     if (pageChanged || restart) {
-      if (this.following || pageChanged) this.host.turnTo(s.tabId, page + 1);
+      if (turn && (this.following || pageChanged))
+        this.host.turnTo(s.tabId, page + 1);
       this.updateBar();
     }
     const [a, b] = chunk;
@@ -432,7 +575,7 @@ export class ReadAloud {
       u.lang = voice.lang;
     }
     u.rate = readAloudPrefs().rate;
-    u.volume = this.volume;
+    u.volume = this.volume * readAloudPrefs().volume;
     // A voice that never starts (no sound device, a broken voice): say so
     // rather than show "Reading" with nothing heard
     clearTimeout(this.watchdog);
@@ -544,16 +687,25 @@ export class ReadAloud {
     if (!word || this.host.presenting()) return;
     const area = this.area();
     if (!area) return;
+    // (the client box: what the scroll bars leave visible)
     const a = area.getBoundingClientRect();
+    const top = a.top + area.clientTop;
+    const left = a.left + area.clientLeft;
     const r = word.getBoundingClientRect();
-    const inView = r.top >= a.top + 24 && r.bottom <= a.bottom - 24;
-    if (inView) {
+    const across =
+      r.left >= left + 24 && r.right <= left + area.clientWidth - 24;
+    const down = r.top >= top + 24 && r.bottom <= top + area.clientHeight - 24;
+    if (across && down) {
       this.following = true;
       return;
     }
     if (!this.following) return;
     this.scrolling = true;
-    area.scrollTop += r.top - (a.top + a.height / 3);
+    // A third of the way down; across too when the page is wider than the
+    // window (zoomed in, or a turned page)
+    if (!down) area.scrollTop += r.top - (top + area.clientHeight / 3);
+    if (!across)
+      area.scrollLeft += r.left + r.width / 2 - (left + area.clientWidth / 2);
     setTimeout(() => (this.scrolling = false), 200);
   }
 
@@ -586,7 +738,72 @@ export class ReadAloud {
       this.offs.push(() => {
         for (const type of events) area.removeEventListener(type, away);
       });
+      // Clicking a word (while reading or paused) reads on from it, as in
+      // Acrobat's Read Out Loud. Only a plain click: not a drag (selecting
+      // text), not on a link, field or comment, not with a drawing tool.
+      let down: { x: number; y: number; time: number } | null = null;
+      const press = (e: PointerEvent) => {
+        const plain =
+          e.button === 0 &&
+          !e.shiftKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey;
+        down = plain ? { x: e.clientX, y: e.clientY, time: Date.now() } : null;
+      };
+      const release = (e: PointerEvent) => {
+        const d = down;
+        down = null;
+        const s = this.session;
+        if (!d || !s || e.button !== 0) return;
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+        if (Date.now() - d.time > 800) return;
+        const target = e.composedPath()[0];
+        if (
+          target instanceof Element &&
+          target.closest(
+            'a, button, input, textarea, select, [contenteditable], [role="button"]'
+          )
+        )
+          return;
+        const x = e.clientX;
+        const y = e.clientY;
+        // (after the viewer has handled the click: one that picks a comment
+        // or a link isn't "read from here")
+        setTimeout(async () => {
+          if (this.session !== s || this.host.viewer.clickTaken(s.tabId))
+            return;
+          const at = await this.pointAt(x, y);
+          if (at && this.session === s) void this.readFrom(at);
+        }, 50);
+      };
+      area.addEventListener('pointerdown', press, true);
+      area.addEventListener('pointerup', release, true);
+      this.offs.push(() => {
+        area.removeEventListener('pointerdown', press, true);
+        area.removeEventListener('pointerup', release, true);
+      });
     }
+  }
+
+  /** The word under a point on the screen */
+  private async pointAt(x: number, y: number): Promise<TextPoint | null> {
+    const s = this.session;
+    const viewer = this.host.viewer;
+    const root = viewer.shadow();
+    const layout = s && viewer.pageLayout(s.tabId);
+    if (!s || !root || !layout) return null;
+    for (const { page, index } of findPages(root, layout)) {
+      const r = page.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const size = viewer.pageSizes(s.tabId)[index];
+      const p = size && pagePoint(page, x, y);
+      const t = p && (await this.text(s.tabId, index));
+      if (!size || !p || !t) return null;
+      const i = wordAt(t, p.u * size.width, p.v * size.height);
+      return i == null ? null : { page: index, index: i };
+    }
+    return null;
   }
 
   /* The control bar ------------------------------------------------------ */
@@ -646,13 +863,6 @@ export class ReadAloud {
       },
       swatch
     ) as HTMLButtonElement;
-    const custom = el('input', {
-      type: 'color',
-      class: 'ra-custom-color',
-      tabindex: '-1',
-      'aria-hidden': 'true',
-    }) as HTMLInputElement;
-    custom.addEventListener('input', () => this.setColor(custom.value));
     colorBtn.addEventListener('click', () => {
       const current = readAloudPrefs().color;
       const known = HIGHLIGHT_COLORS.some(([, c]) => c === current);
@@ -668,8 +878,12 @@ export class ReadAloud {
           icon: this.swatchIcon(known || !current ? 'custom' : current),
           checked: !known && !!current,
           onClick: () => {
-            custom.value = current || READ_ALOUD_DEFAULTS.color;
-            custom.click();
+            const picker = colorPicker(
+              current || READ_ALOUD_DEFAULTS.color,
+              (c) => this.setColor(c)
+            );
+            this.host.popover(colorBtn, picker);
+            picker.querySelector<HTMLElement>('[role="slider"]')?.focus();
           },
         },
         {
@@ -692,12 +906,83 @@ export class ReadAloud {
       el('span', { class: 'ra-sep' }),
       voice,
       speed,
-      colorBtn,
-      custom
+      this.volumeButton(),
+      colorBtn
     );
     document.body.append(this.bar);
     document.body.classList.add('is-reading-aloud');
     this.updateBar();
+  }
+
+  /** Volume: a button showing how loud, with a slider over it */
+  private volumeButton(): HTMLButtonElement {
+    const btn = el('button', {
+      type: 'button',
+      class: 'ra-btn ra-volume',
+      'aria-haspopup': 'dialog',
+    }) as HTMLButtonElement;
+    const show = () => {
+      const v = readAloudPrefs().volume;
+      const pct = Math.round(v * 100);
+      btn.replaceChildren(
+        icon(v === 0 ? 'volumeOff' : v < 0.5 ? 'volumeLow' : 'volume', 16)
+      );
+      btn.setAttribute('aria-label', `Volume ${pct}%`);
+      btn.title = `Volume: ${pct}%`;
+    };
+    show();
+    /** Last volume heard, for unmuting */
+    let before = readAloudPrefs().volume || 1;
+    btn.addEventListener('click', () => {
+      const slider = el('input', {
+        type: 'range',
+        class: 'ra-volume-slider',
+        min: '0',
+        max: '100',
+        step: '5',
+        'aria-label': 'Volume',
+      }) as HTMLInputElement;
+      const label = el('span', { class: 'ra-volume-pct' });
+      const mute = el('button', {
+        type: 'button',
+        class: 'ra-btn',
+      }) as HTMLButtonElement;
+      const paint = () => {
+        const v = readAloudPrefs().volume;
+        slider.value = String(Math.round(v * 100));
+        label.textContent = `${Math.round(v * 100)}%`;
+        mute.replaceChildren(icon(v === 0 ? 'volumeOff' : 'volume', 16));
+        mute.setAttribute('aria-label', v === 0 ? 'Unmute' : 'Mute');
+        mute.title = v === 0 ? 'Unmute' : 'Mute';
+        show();
+      };
+      const set = (v: number) => {
+        if (v > 0) before = v;
+        savePrefs({ volume: v });
+        paint();
+      };
+      // (a voice's volume is fixed once it starts speaking: the sentence
+      // starts again from the word, once the slider is let go)
+      slider.addEventListener('input', () => set(Number(slider.value) / 100));
+      slider.addEventListener('change', () => this.restartAtWord());
+      mute.addEventListener('click', () => {
+        set(readAloudPrefs().volume === 0 ? before : 0);
+        this.restartAtWord();
+      });
+      paint();
+      this.host.popover(
+        btn,
+        el(
+          'div',
+          { class: 'ra-volume-pop', role: 'group', 'aria-label': 'Volume' },
+          mute,
+          slider,
+          label
+        )
+      );
+      slider.focus();
+    });
+    return btn;
   }
 
   private swatchIcon(color: string): HTMLElement {
