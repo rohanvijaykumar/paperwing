@@ -40,13 +40,13 @@ The maintainer does each step, in this order. Private keys and secrets are typed
    - The permissions in the table above, and nothing else
    - "Only on this account"
 
-   For each App, generate a private key (a `.pem` download), then install the App on its one repository only. Note the **App ID** (on the App's page) and the **installation ID** (the number at the end of the installation's settings URL). The App's name is what issues show: "Paperwing Reports" appears as `paperwing-reports[bot]`.
+   For each App, generate a private key (**Credentials ▸ Key pairs**, a `.pem` download), then install it (**Only select repositories**) on its production repository and its staging one: Paperwing Reports on `paperwing` and `paperwing-reports-test`, Paperwing Reports Media on `paperwing-reports-media` and `paperwing-reports-media-test`. Staging and production share the Apps, keys and installation IDs; each Worker narrows every token to the one repository its environment names, so staging can only write to the test repositories. Note the **App ID** (on the App's page) and the **installation ID** (the number at the end of the installation's settings URL). The App's name is what issues show: "Paperwing Reports" appears as `paperwing-reports[bot]`.
 
    Optional: give the App a logo. The Paperwing app icon works; never use Adobe's logos.
 
 4. **Cloudflare.**
    - In `app/relay`: `npx wrangler kv namespace create LIMITS`. Put the id in `wrangler.toml`; do the same with `--env staging`.
-   - **Email Routing** must be on for `paperwingapp.com` (it already forwards mail). Add the maintainer's address as a verified destination and put it in `destination_address` in `wrangler.toml`.
+   - **Email Routing** must be on for `paperwingapp.com` (it already forwards mail). The maintainer's address must be a verified destination; it goes in the `MAINTAINER_EMAIL` secret only, never in `wrangler.toml` (public).
    - Secrets, typed in when wrangler asks. The keys are read from the downloaded files:
      ```
      npx wrangler secret put ISSUES_APP_ID
@@ -58,8 +58,8 @@ The maintainer does each step, in this order. Private keys and secrets are typed
      npx wrangler secret put IP_SALT          # any long random text
      npx wrangler secret put MAINTAINER_EMAIL
      ```
-     Do the same with `--env staging`, and keep the `.pem` files somewhere safe, off the repository.
-   - Deploy: `npx wrangler deploy --env staging`, then `npx wrangler deploy`. The custom domains (`report-staging.paperwingapp.com`, `report.paperwingapp.com`) are created by the deploy.
+     Do the same with `--env staging` (and production with `--env=""`), and keep the `.pem` files somewhere safe, off the repository.
+   - Deploy: `npx wrangler deploy --env staging`, then `npx wrangler deploy --env=""` (production is the top-level environment; wrangler asks for it to be named). The custom domains (`report-staging.paperwingapp.com`, `report.paperwingapp.com`) are created by the deploy.
 5. **Check staging** with a development build, run as `PAPERWING_REPORT_URL=https://report-staging.paperwingapp.com npm run desktop`. Send a report with two screenshots, a recording and a name, then check on GitHub:
    - The issue is on `paperwing-reports-test`, by `paperwing-reports[bot]`, with its labels.
    - The screenshots show inline in the issue.

@@ -37,6 +37,7 @@ function mime(from: string, to: string, subject: string, text: string) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const cache = (caches as unknown as { default: Cache }).default;
+    const to = env.MAINTAINER_EMAIL?.trim();
     const handle = createHandler({
       fetch: (input, init) => fetch(input, init),
       now: () => Date.now(),
@@ -46,13 +47,13 @@ export default {
         put: (key, res) => cache.put(key, res),
       },
       sendEmail:
-        env.REPORT_EMAIL && env.FROM_EMAIL && env.MAINTAINER_EMAIL
+        env.REPORT_EMAIL && env.FROM_EMAIL && to
           ? (subject, text) =>
               env.REPORT_EMAIL!.send(
                 new EmailMessage(
                   env.FROM_EMAIL!,
-                  env.MAINTAINER_EMAIL!,
-                  mime(env.FROM_EMAIL!, env.MAINTAINER_EMAIL!, subject, text)
+                  to,
+                  mime(env.FROM_EMAIL!, to, subject, text)
                 )
               )
           : undefined,

@@ -20,13 +20,13 @@ FROM_EMAIL = "reports@paperwingapp.com"
 # Counters for the rate limits (create with: npx wrangler kv namespace create LIMITS)
 [[kv_namespaces]]
 binding = "LIMITS"
-id = "REPLACE_WITH_KV_ID"
+id = "a2b66b3aaf5548aea1b91bdf93eef900"
 
-# The private email to the maintainer (Email Routing must be on for the
-# domain, and the address verified as a destination)
+# The private email to the maintainer: sent to the MAINTAINER_EMAIL secret,
+# which must be a verified Email Routing destination. No address here: this
+# file is public.
 [[send_email]]
 name = "REPORT_EMAIL"
-destination_address = "REPLACE_WITH_MAINTAINER_EMAIL"
 
 # Secrets (npx wrangler secret put NAME), never in this file:
 #   ISSUES_APP_ID, ISSUES_APP_KEY, ISSUES_INSTALLATION_ID
@@ -48,7 +48,6 @@ VIDEO_LINK = "blob"
 FROM_EMAIL = "reports@paperwingapp.com"
 [[env.staging.kv_namespaces]]
 binding = "LIMITS"
-id = "REPLACE_WITH_STAGING_KV_ID"
+id = "8f06e4110f384bfcb54573ea588fc8c7"
 [[env.staging.send_email]]
 name = "REPORT_EMAIL"
-destination_address = "REPLACE_WITH_MAINTAINER_EMAIL"

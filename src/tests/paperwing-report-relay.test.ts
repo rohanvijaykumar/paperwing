@@ -393,6 +393,31 @@ describe('relay', () => {
     expect(emails).toHaveLength(0);
   });
 
+  it('reads secrets that were piped in with a trailing newline', async () => {
+    const { handle, gh } = setup();
+    const res = await handle(
+      request(base, {}),
+      env({
+        ISSUES_APP_ID: '111\r\n',
+        ISSUES_INSTALLATION_ID: '9001\r\n',
+        ISSUES_APP_KEY: `${issuesKey.privateKey}\r\n`,
+        MEDIA_APP_ID: '222\n',
+        MEDIA_INSTALLATION_ID: '9002\n',
+        IP_SALT: 'salt\r\n',
+      })
+    );
+    expect(res.status).toBe(201);
+    const token = gh.calls.find((c) => c.url.includes('/access_tokens'))!;
+    expect(token.url).toContain('/app/installations/9001/access_tokens');
+    const claims = JSON.parse(
+      Buffer.from(
+        token.auth.split(' ')[1].split('.')[1],
+        'base64url'
+      ).toString()
+    );
+    expect(claims.iss).toBe('111');
+  });
+
   it('emails the maintainer privately, and keeps the address off the issue', async () => {
     const { handle, gh, emails } = setup();
     const res = await handle(

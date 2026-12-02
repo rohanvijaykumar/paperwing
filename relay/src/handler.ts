@@ -171,15 +171,16 @@ async function overLimit(
 export function createHandler(deps: Deps) {
   const log = deps.log ?? ((e) => console.log(JSON.stringify(e)));
 
+  // (secrets piped into wrangler keep the shell's trailing newline)
   const issuesApp = (env: Env): AppCredentials => ({
-    appId: env.ISSUES_APP_ID,
-    privateKey: env.ISSUES_APP_KEY,
-    installationId: env.ISSUES_INSTALLATION_ID,
+    appId: env.ISSUES_APP_ID.trim(),
+    privateKey: env.ISSUES_APP_KEY.trim(),
+    installationId: env.ISSUES_INSTALLATION_ID.trim(),
   });
   const mediaApp = (env: Env): AppCredentials => ({
-    appId: env.MEDIA_APP_ID,
-    privateKey: env.MEDIA_APP_KEY,
-    installationId: env.MEDIA_INSTALLATION_ID,
+    appId: env.MEDIA_APP_ID.trim(),
+    privateKey: env.MEDIA_APP_KEY.trim(),
+    installationId: env.MEDIA_INSTALLATION_ID.trim(),
   });
   const issuesToken = (env: Env, write = false) =>
     installationToken(
@@ -219,7 +220,7 @@ export function createHandler(deps: Deps) {
     if (length > LIMITS.totalBytes + 64 * 1024)
       return json(413, { error: 'The report is too large.' });
     const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-    const who = await hashAddress(ip, env.IP_SALT);
+    const who = await hashAddress(ip, env.IP_SALT.trim());
     if ((env.BLOCKED ?? '').split(',').includes(who))
       return json(403, { error: 'Reports from this address are blocked.' });
 
