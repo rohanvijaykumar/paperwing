@@ -952,6 +952,32 @@ body.is-dragging .drop-inner {
 .gb-actions .dark-pill {
   margin-left: 8px;
 }
+/* Share: a word and its icon, as in Acrobat */
+.gb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 14px 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.gb-pill > .ic {
+  width: 16px;
+  height: 16px;
+}
+.gb-pill:hover {
+  border-color: var(--border-hover);
+  background: var(--hover-soft);
+}
+.gb-pill:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
 
 #doc-body {
   flex: 1;
@@ -1529,7 +1555,11 @@ body:has(> .dlg-backdrop) > #popover-layer {
   padding-top: 6px;
   padding-bottom: 6px;
 }
+/* (its icon, if it has one, beside the name) */
 .menu-item.has-hint .mi-icon {
+  height: 20px;
+}
+.menu-item.has-hint .mi-icon:empty {
   display: none;
 }
 .mi-label:has(.mi-hint) {
@@ -3625,7 +3655,8 @@ body.is-dragging-page * {
   .gb-sep {
     margin: 0 2px;
   }
-  .gb-actions .dark-pill {
+  .gb-actions .dark-pill,
+  .gb-pill {
     display: inline-grid;
     place-items: center;
     width: 32px;

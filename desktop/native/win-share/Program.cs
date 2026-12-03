@@ -305,7 +305,9 @@ namespace Paperwing.Share
                 get
                 {
                     var p = base.CreateParams;
-                    p.ExStyle |= 0x80; // WS_EX_TOOLWINDOW: not in Alt+Tab
+                    // WS_EX_TOOLWINDOW: not in Alt+Tab; WS_EX_TRANSPARENT:
+                    // clicks go through to Paperwing
+                    p.ExStyle |= 0x80 | 0x20;
                     return p;
                 }
             }
@@ -332,6 +334,10 @@ namespace Paperwing.Share
             {
                 bool requested = false;
                 DataPackage package = null;
+                // The app shared with says it's done (ShareCompleted) when
+                // it has the package, and may read the file later, through
+                // this process (WhatsApp sends it after): so it stays a while
+                DateTime? completed = null;
                 Action<string> finish = json =>
                 {
                     Emit(json);
@@ -353,7 +359,14 @@ namespace Paperwing.Share
                         {
                             string app = null;
                             try { app = a.ShareTarget.AppUserModelId; } catch (Exception) { }
-                            finish("{\"type\":\"shared\",\"app\":" + Json(app ?? "") + "}");
+                            Emit("{\"type\":\"shared\",\"app\":" + Json(app ?? "") + "}");
+                            completed = DateTime.UtcNow;
+                            anchor.BeginInvoke((Action)(() => anchor.Hide()));
+                        };
+                        // (released by the app shared with: it has read it)
+                        package.Destroyed += (p, a) =>
+                        {
+                            if (completed != null) finish("{\"type\":\"shared\"}");
                         };
                         try
                         {
@@ -366,14 +379,20 @@ namespace Paperwing.Share
                     SetForegroundWindow(anchor.Handle);
                     interop.ShowShareUIForWindow(anchor.Handle);
                 };
-                // Gone with Paperwing's window; given up on if the sheet
-                // never asked for the file; and after 15 minutes at most
+                // Gone with Paperwing's window (unless shared: the app may be
+                // reading the file still); given up on if the sheet never
+                // asked for the file; 10 minutes after sharing; and after
+                // 15 minutes of the sheet open at most
                 var started = DateTime.UtcNow;
                 var watch = new System.Windows.Forms.Timer { Interval = 1000 };
                 watch.Tick += (s, e) =>
                 {
                     var elapsed = DateTime.UtcNow - started;
-                    if (owner != IntPtr.Zero && !IsWindow(owner)) finish("{\"type\":\"cancelled\"}");
+                    if (completed != null)
+                    {
+                        if ((DateTime.UtcNow - completed.Value).TotalMinutes > 10) finish("{\"type\":\"shared\"}");
+                    }
+                    else if (owner != IntPtr.Zero && !IsWindow(owner)) finish("{\"type\":\"cancelled\"}");
                     else if (!requested && elapsed.TotalSeconds > 15) finish("{\"type\":\"error\",\"code\":\"no-share-sheet\"}");
                     else if (elapsed.TotalMinutes > 15) finish("{\"type\":\"cancelled\"}");
                 };
