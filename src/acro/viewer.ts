@@ -845,11 +845,29 @@ export class Viewer {
       tightSize?: { width: number; height: number };
     }[] = await engine.getPageGlyphs(doc, page).toPromise();
     if (!glyphs.length) return { text: '', boxes: [] };
-    const [text = '']: string[] = await engine
+    let [text = '']: string[] = await engine
       .getTextSlices(doc, [
         { pageIndex: page.index, charIndex: 0, charCount: glyphs.length },
       ])
       .toPromise();
+    // The viewer leaves out soft hyphens, zero-width spaces and the like
+    // (Word puts them in its PDFs): the text is then shorter than its
+    // boxes, and every word after one would be highlighted a character
+    // early. Then each character is fetched on its own, and one left out
+    // is kept as a soft hyphen (not spoken, and not a space between words).
+    if (text.length !== glyphs.length) {
+      const parts: string[] = await engine
+        .getTextSlices(
+          doc,
+          glyphs.map((_, i) => ({
+            pageIndex: page.index,
+            charIndex: i,
+            charCount: 1,
+          }))
+        )
+        .toPromise();
+      text = parts.map((c) => (c ? c[0] : '­')).join('');
+    }
     const boxes = glyphs.map((g) => {
       const o = g.tightOrigin ?? g.origin;
       const z = g.tightSize ?? g.size;
