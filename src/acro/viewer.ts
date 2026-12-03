@@ -53,6 +53,7 @@ import cambriaI from './fonts/fallback/Caladea-Italic.ttf?url';
 
 import cambriaBI from './fonts/fallback/Caladea-BoldItalic.ttf?url';
 import { getThemePref, onThemeChange } from '../reskin/theme';
+import { initScrollbars } from '../reskin/scrollbars';
 import { getPrefs } from './prefs';
 
 /** Zoom level for the viewer from the "Default zoom" preference */
@@ -325,6 +326,8 @@ export class Viewer {
       );
       skinViewerDialogs(this.host);
       requestAnimationFrame(() => skinViewerDialogs(this.host));
+      const root = this.shadow();
+      if (root) initScrollbars(root);
       performance.mark('pw:engine-ready');
       onThemeChange(() => (this.container as any)?.setTheme?.(viewerTheme()));
 

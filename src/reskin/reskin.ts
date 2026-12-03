@@ -33,6 +33,7 @@ import {
 } from './frames';
 import { SHELL_ORIGIN, shellOrigin } from './origins';
 import { initTooltips } from './tooltip';
+import { initScrollbars } from './scrollbars';
 import { initLabels } from './labels';
 
 /** Page id for page-specific styling, e.g. <html data-page="sign-pdf"> */
@@ -58,6 +59,7 @@ onThemeChange(() => {});
 initApps();
 initFrames();
 initTooltips();
+initScrollbars();
 initLabels();
 
 if (embedded) {
