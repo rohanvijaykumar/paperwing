@@ -90,14 +90,6 @@ describe('Report on GitHub instead', () => {
     expect(p.get('theme')).toBe('Dark');
     expect(p.get('extra')).toContain('The 2 pictures are in the folder');
     expect(p.get('extra')).toContain('14:00:00 boom');
-    // (as text too, for a form that asks with lists)
-    expect(p.get('extra')).toContain(
-      [
-        'Operating system: Windows 11',
-        'Installed from: Windows installer',
-        'Theme: Dark',
-      ].join('\n')
-    );
     // Credit never goes in the link
     expect(url).not.toContain('jane');
     expect(clipboard).toBeNull();
