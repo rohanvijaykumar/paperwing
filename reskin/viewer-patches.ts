@@ -249,6 +249,88 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Each zoom done as a zoom in goes on ('zoom drawn as it goes') was
+    // drawn at that zoom: until the next one, 100 ms on, the preview
+    // stretched it, and stretched pixels are a blur. Those are now drawn
+    // ahead, at 1.6 times the zoom (the tiles' images shown smaller, which
+    // the viewer's tiles already allow: they scale by the zoom over the zoom
+    // they were drawn at), so the page is drawn sharper than it's shown all
+    // through a zoom in; the last one, when the zoom stops, is drawn at the
+    // zoom itself, with the ones drawn ahead shown until it's ready.
+    // (__pwTileAhead: the factor for each document, set as each zoom is
+    // done)
+    name: 'zoom drawn ahead',
+    edits: [
+      [
+        'let d=0,u=1,h=!1,m=0,p=null,g=1,pwAt=0,f=0',
+        'let d=0,u=1,h=!1,m=0,p=null,g=1,pwAt=0,pwA=e=>{(globalThis.__pwTileAhead??=new Map).set(n,e)},f=0',
+        1,
+      ],
+      [
+        'p=performance.now()-pwAt>=100?(L(),g=1,null):setTimeout(()=>{p=null,L(),g=1},80)',
+        'p=performance.now()-pwAt>=100?(pwA(g>1?1.6:1),L(),g=1,null):setTimeout(()=>{p=null,pwA(1),L(),g=1},80)',
+        1,
+      ],
+      [
+        'H=e=>{h&&(e.touches.length>=2||(h=!1,L()))}',
+        'H=e=>{h&&(e.touches.length>=2||(h=!1,pwA(1),L()))}',
+        1,
+      ],
+      [
+        'calculateVisibleTiles(e,t){const n=this.getCoreDocument(e);if(!n||!n.document)return;const o=n.scale,i={};',
+        'calculateVisibleTiles(e,t){const n=this.getCoreDocument(e);if(!n||!n.document)return;const pwA=globalThis.__pwTileAhead?.get(e)??1,o=n.scale*pwA,i={};',
+        1,
+      ],
+      [
+        'const a=gc({page:r,metric:e,scale:o,rotation:((r.rotation??0)+n.rotation)%4,',
+        'const a=gc({page:r,metric:1===pwA?e:{...e,scaled:{...e.scaled,pageX:e.scaled.pageX*pwA,pageY:e.scaled.pageY*pwA,visibleWidth:e.scaled.visibleWidth*pwA,visibleHeight:e.scaled.visibleHeight*pwA}},scale:o,rotation:((r.rotation??0)+n.rotation)%4,',
+        1,
+      ],
+    ],
+  },
+  {
+    // When the tiles of a new zoom came in, the old zoom's finished tiles
+    // were kept on show until the new ones were drawn, but the older tiles
+    // kept for the same reason were dropped: zooms done in quick succession
+    // (as a zoom goes on) left the parts the last one hadn't finished
+    // showing only the low-resolution picture under the tiles. Those are
+    // now kept too, until every tile of a zoom is drawn.
+    name: 'tiles kept until replaced',
+    edits: [
+      [
+        'const e=r.filter(e=>!e.isFallback&&"ready"===e.status).map(e=>({...e,isFallback:!0})),n=e.length>0?[]:r.filter(e=>e.isFallback);a[t]=[...n,...e,...o]',
+        'const pwR=r.filter(e=>!e.isFallback),e=pwR.filter(e=>"ready"===e.status).map(e=>({...e,isFallback:!0})),n=pwR.length>0&&e.length===pwR.length?[]:r.filter(e=>e.isFallback);a[t]=[...n,...e,...o]',
+        1,
+      ],
+    ],
+  },
+  {
+    // A tile counted as drawn (and the old zoom's tiles kept on show till
+    // then were dropped) as soon as its picture was made, a frame or two
+    // before the picture had loaded into the page: for that moment the
+    // page showed what's under the tiles, the low-resolution picture, a
+    // flicker after every zoom. A tile now counts as drawn once its picture
+    // has loaded.
+    name: 'tiles shown once loaded',
+    edits: [
+      [
+        'return o.wait(()=>{this.dispatch(mc(n,e.pageIndex,e.tile.id,"ready"))},Un),o}};fc.id="tiling"',
+        'return o.pwReady=()=>this.dispatch(mc(n,e.pageIndex,e.tile.id,"ready")),o}};fc.id="tiling"',
+        1,
+      ],
+      [
+        'return e.wait(e=>{const t=URL.createObjectURL(e);c.current=t,l(t)},Un)',
+        'return c.pwReady=e.pwReady,e.wait(e=>{const t=URL.createObjectURL(e);c.current=t,l(t)},Un)',
+        1,
+      ],
+      [
+        'onLoad:()=>{c.current&&(URL.revokeObjectURL(c.current),c.current=null)}',
+        'onLoad:()=>{c.current&&(URL.revokeObjectURL(c.current),c.current=null),c.pwReady&&(c.pwReady(),c.pwReady=null)},onError:()=>{c.pwReady&&(c.pwReady(),c.pwReady=null)}',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**
