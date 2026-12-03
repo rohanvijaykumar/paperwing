@@ -4,7 +4,8 @@ Each release can bring its own look for Home and the About box. Everything that
 belongs to the look lives in this folder, so a new edition is a matter of
 replacing these files. Nothing else in the app has to change.
 
-**Current edition: 1.3, "Ribbon".** Home has a pearly sheen. About shows a
+**Current edition: 1.3, "Ribbon".** Home has a vivid sweep of red, magenta and violet across the top (from
+near-white in light, from near-black in dark). About shows a
 flowing ribbon wave (rainbow on white in light, neon sunset on near-black in
 dark), with the details on frosted glass.
 

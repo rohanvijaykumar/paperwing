@@ -7,7 +7,7 @@
  */
 
 :root {
-  /* Home: a pearly sheen over a near-white page */
+  /* Home: a vivid sweep (red, magenta, violet) across a near-white page */
   --home-bg: #fbfafd;
   --home-sheen:
     radial-gradient(
