@@ -87,7 +87,7 @@ import {
   openReport,
   showMyReports,
 } from './report/dialog';
-import { MANAGED, reportsOff, updatesManaged } from './policy';
+import { MANAGED, anyManaged, reportsOff, updatesManaged } from './policy';
 import {
   clearRecent,
   forgetRecent,
@@ -5291,7 +5291,14 @@ function showAbout() {
                 'Report a problem'
               ),
             ])
-      )
+      ),
+      // (what's missing, such as Report a problem, was turned off on purpose)
+      anyManaged &&
+        h(
+          'p',
+          { class: 'about-legal about-managed' },
+          'Some features are managed by your organization.'
+        )
     ),
     'dlg-about',
     art

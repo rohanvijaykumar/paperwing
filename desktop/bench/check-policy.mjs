@@ -136,6 +136,9 @@ async function run(name, policies) {
   const about = await page.evaluate(
     () => document.querySelector('.dlg-about .about-legal')?.textContent ?? ''
   );
+  const managedNote = await page.evaluate(
+    () => document.querySelector('.dlg-about .about-managed')?.textContent ?? ''
+  );
   await closePopups();
 
   // Settings
@@ -170,6 +173,7 @@ async function run(name, policies) {
     afterCheck,
     search,
     about,
+    managedNote,
     setting,
     ipc,
     network,
@@ -224,6 +228,11 @@ const reportItems = (labels) =>
     r.about
   );
   check(
+    /managed by your organization/.test(r.managedNote),
+    'About says some features are managed by your organization',
+    r.managedNote
+  );
+  check(
     r.setting?.disabled === true &&
       r.setting.checked === false &&
       /Managed by your organization/.test(r.setting.text),
@@ -253,6 +262,11 @@ const reportItems = (labels) =>
   check(
     reportItems(r.help).length === 0,
     'reports off: no way to report in Help'
+  );
+  check(
+    /managed by your organization/.test(r.managedNote),
+    'reports off: About says some features are managed',
+    r.managedNote
   );
   check(
     r.feed.length > 0 && r.ipc.update?.auto === true,
@@ -300,6 +314,11 @@ const reportItems = (labels) =>
     reportItems(r.help).length === 3 && r.feed.length > 0,
     'no policies: Report a problem there, updates checked',
     `${r.help.join(' / ')} | feed ${r.feed.length}`
+  );
+  check(
+    r.managedNote === '',
+    'no policies: About says nothing about management',
+    r.managedNote
   );
 }
 

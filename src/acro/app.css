@@ -2058,6 +2058,9 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 .about p.about-legal {
   color: var(--about-text-2);
 }
+.about p.about-managed {
+  margin-top: 6px !important;
+}
 .about a {
   color: var(--about-link);
   text-decoration: underline;

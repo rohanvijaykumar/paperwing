@@ -23,5 +23,8 @@ export const updatesManaged = policies.DisableUpdateChecks === true;
 /** Reports are turned off: no way to write or send one */
 export const reportsOff = policies.DisableReportProblem === true;
 
+/** Any policy is set: About says so */
+export const anyManaged = updatesManaged || reportsOff;
+
 /** Where a setting is locked by a policy */
 export const MANAGED = 'Managed by your organization.';

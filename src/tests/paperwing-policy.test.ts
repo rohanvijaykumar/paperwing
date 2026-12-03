@@ -37,6 +37,7 @@ describe('which policies the page sees', () => {
       const { policy } = await withPolicies(p);
       expect(policy.updatesManaged).toBe(false);
       expect(policy.reportsOff).toBe(false);
+      expect(policy.anyManaged).toBe(false);
     }
   });
   it('each one only when it is true', async () => {
@@ -46,9 +47,11 @@ describe('which policies the page sees', () => {
     });
     expect(policy.updatesManaged).toBe(true);
     expect(policy.reportsOff).toBe(false);
+    expect(policy.anyManaged).toBe(true);
     const other = await withPolicies({ DisableReportProblem: true });
     expect(other.policy.updatesManaged).toBe(false);
     expect(other.policy.reportsOff).toBe(true);
+    expect(other.policy.anyManaged).toBe(true);
   });
   it("can't be changed by the page", async () => {
     const { policy } = await withPolicies({ DisableUpdateChecks: true });
