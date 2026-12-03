@@ -1994,17 +1994,37 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   object-position: left center;
   filter: blur(60px) saturate(1.6);
 }
-.about-pic {
+/* The picture is raised off the glass: layered shadows below it and a soft
+   glassy sheen across its top */
+.about-frame {
   position: absolute;
   z-index: 1;
-  top: 14px;
-  left: 14px;
+  top: 18px;
+  left: 18px;
   width: var(--about-pic-w);
-  height: calc(100% - 28px);
-  object-fit: cover;
-  object-position: 50% 30%;
+  height: calc(100% - 36px);
   border-radius: 16px;
   box-shadow: var(--about-pic-shadow);
+}
+.about-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    160deg,
+    rgb(255 255 255 / 0.2),
+    rgb(255 255 255 / 0.04) 30%,
+    transparent 45%
+  );
+}
+.about-pic {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+  border-radius: inherit;
 }
 /* Without see-through effects the tint is solid */
 @media (prefers-reduced-transparency: reduce) {
@@ -2041,7 +2061,7 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   flex: 1 1 auto;
   flex-direction: column;
   align-items: flex-start;
-  margin-left: calc(var(--about-pic-w) + 14px);
+  margin-left: calc(var(--about-pic-w) + 18px);
   padding: 34px 44px 30px 46px;
   font-size: 12.5px;
   line-height: 1.6;
@@ -2150,7 +2170,7 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   }
 }
 @media (max-width: 520px) {
-  .about-pic {
+  .about-frame {
     display: none;
   }
   .dlg-about > .dlg-body.about {

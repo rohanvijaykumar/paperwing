@@ -5226,7 +5226,11 @@ function showAbout() {
     'div',
     { class: 'about-art', 'aria-hidden': 'true' },
     h('img', { class: 'about-glow', src: ABOUT_ART, alt: '' }),
-    h('img', { class: 'about-pic', src: ABOUT_ART, alt: '' })
+    h(
+      'div',
+      { class: 'about-frame' },
+      h('img', { class: 'about-pic', src: ABOUT_ART, alt: '' })
+    )
   );
   const closeAbout = dialog(
     'About Paperwing',

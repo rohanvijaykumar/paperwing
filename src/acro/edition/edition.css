@@ -62,7 +62,9 @@
   --about-tint-solid: #ffffff;
   --about-shadow:
     0 40px 90px -20px rgb(40 0 20 / 0.45), 0 0 0 1px rgb(0 0 0 / 0.06);
-  --about-pic-shadow: 0 10px 30px rgb(60 10 20 / 0.22);
+  --about-pic-shadow:
+    0 1px 2px rgb(60 10 20 / 0.12), 0 8px 18px -6px rgb(60 10 20 / 0.22),
+    0 28px 56px -14px rgb(60 10 20 / 0.4);
   --about-title: #1d1a20;
   --about-text: #3f3a44;
   --about-text-2: #5b5560;
@@ -117,7 +119,9 @@
     --about-tint-solid: #0a080c;
     --about-shadow:
       0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
-    --about-pic-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+    --about-pic-shadow:
+      0 1px 2px rgb(0 0 0 / 0.5), 0 10px 22px -6px rgb(0 0 0 / 0.6),
+      0 32px 64px -14px rgb(0 0 0 / 0.85);
     --about-title: #f4f1f6;
     --about-text: #d6d1dc;
     --about-text-2: #aaa3b2;
@@ -166,7 +170,9 @@
   --about-tint-solid: #0a080c;
   --about-shadow:
     0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
-  --about-pic-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
+  --about-pic-shadow:
+    0 1px 2px rgb(0 0 0 / 0.5), 0 10px 22px -6px rgb(0 0 0 / 0.6),
+    0 32px 64px -14px rgb(0 0 0 / 0.85);
   --about-title: #f4f1f6;
   --about-text: #d6d1dc;
   --about-text-2: #aaa3b2;

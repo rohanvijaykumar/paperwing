@@ -276,7 +276,7 @@ for (const theme of ['light', 'dark']) {
       // the picture on the left, the details to its right (side by side when
       // the window is wide enough)
       wide: box.width > 700,
-      picLeft: p.left - box.left < 20 && p.height > box.height * 0.8,
+      picLeft: p.left - box.left < 30 && p.height > box.height * 0.8,
       textRight: t.left >= p.right - 1,
       artHidden:
         art.getAttribute('aria-hidden') === 'true' &&
