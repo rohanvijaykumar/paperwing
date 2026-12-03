@@ -20,6 +20,11 @@
  *  - after one notch the page is drawn sharp again soon (the preview only
  *    stretches its picture), and through a long wheel spin or pinch it's
  *    drawn sharp all along, without jumping: 'zoom drawn as it goes'
+ *  - sharp in every frame (no picture on the screen shown bigger than its
+ *    pixels): a notch in, five notches in (zoom-reserve.ts: drawn ahead
+ *    while the view stood still; the 'zoom drawn ahead' patch), and a zoom
+ *    out uncovers what was drawn around the screen, not the viewer's
+ *    low-resolution picture. Nothing drawn ahead shows at rest.
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-zoom.mjs
  */
@@ -111,7 +116,7 @@ async function settled() {
   }
   return last ?? zoom();
 }
-const notches = (n, dir) => wheel(Array(n).fill(100 * dir));
+const notches = (n, dir, gap) => wheel(Array(n).fill(100 * dir), gap);
 
 // One notch out and back
 await setZoom(1);
@@ -447,6 +452,88 @@ check(
 );
 await page.mouse.move(mid.x, mid.y);
 
+// Sharp in every frame: each painted frame, the points of the scroll area
+// on a page, and the picture on top at each (the last img there in the
+// page): none shown bigger than its pixels (3% allowed)
+const meter = () =>
+  page.evaluate(() => {
+    window.__bf = [];
+    const v = window.__acro.viewer;
+    const area = v.scrollArea();
+    const dummy = document.body.appendChild(document.createElement('div'));
+    dummy.style.cssText =
+      'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none';
+    const dpr = devicePixelRatio;
+    const ro = new ResizeObserver(() => {
+      const a = area.getBoundingClientRect();
+      const pages = [...v.shadow().querySelectorAll('[data-page-index]')].map(
+        (p) => p.getBoundingClientRect()
+      );
+      const imgs = [...v.shadow().querySelectorAll('[data-page-index] img')]
+        .filter(
+          (i) =>
+            i.naturalWidth > 0 &&
+            i.checkVisibility({ visibilityProperty: true })
+        )
+        .map((i) => {
+          const r = i.getBoundingClientRect();
+          return { r, stretch: (r.width * dpr) / i.naturalWidth };
+        });
+      let points = 0;
+      let blurred = 0;
+      let worst = 0;
+      for (let cx = 0; cx < 24; cx++)
+        for (let cy = 0; cy < 16; cy++) {
+          const x = a.left + ((cx + 0.5) * a.width) / 24;
+          const y = a.top + ((cy + 0.5) * a.height) / 16;
+          const inside = (r) =>
+            x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+          if (!pages.some(inside)) continue;
+          points++;
+          let top = null;
+          for (const i of imgs) if (inside(i.r)) top = i;
+          if (!top || top.stretch > 1.03) {
+            blurred++;
+            worst = Math.max(worst, top ? top.stretch : 99);
+          }
+        }
+      window.__bf.push({ t: performance.now(), points, blurred, worst });
+    });
+    ro.observe(dummy);
+    let flip = false;
+    const loop = () => {
+      flip = !flip;
+      dummy.style.width = flip ? '2px' : '1px';
+      if (!window.__bfStop) requestAnimationFrame(loop);
+      else (ro.disconnect(), dummy.remove(), (window.__bfStop = false));
+    };
+    requestAnimationFrame(loop);
+  });
+const meterDone = () =>
+  page.evaluate(() => {
+    window.__bfStop = true;
+    const f = window.__bf;
+    return {
+      frames: f.length,
+      blurredFrames: f.filter((x) => x.blurred).length,
+      // the share of the page's points sharp in the worst frame
+      worstShare: Math.min(
+        1,
+        ...f.filter((x) => x.points).map((x) => 1 - x.blurred / x.points)
+      ).toFixed(2),
+      worst: +Math.max(0, ...f.map((x) => x.worst)).toFixed(2),
+      // the longest run of frames with something blurred (ms)
+      longest: Math.round(
+        f.reduce(
+          (acc, x, i) => {
+            const run = x.blurred && i ? acc.run + x.t - f[i - 1].t : 0;
+            return { run, max: Math.max(acc.max, run) };
+          },
+          { run: 0, max: 0 }
+        ).max
+      ),
+    };
+  });
 // Through a long zoom the page is drawn sharp all along (the zoom is done
 // as it goes), and doesn't jump: times at which every tile shown is drawn
 // at the zoom being shown, against the gesture's own
@@ -488,22 +575,30 @@ const longestBlur = () =>
       worst = Math.max(worst, marks[i] - marks[i - 1]);
     return { worst: Math.round(worst), length: Math.round(to - from) };
   });
+// (far past what was drawn ahead while the view stood still: then the
+// zooms done as it goes are drawn ahead of it)
 await setZoom(1);
 await page.mouse.move(mid.x - area.w / 5, area.y + area.h / 3);
 await watchSharp();
 await record();
+await meter();
 await wheel(Array(10).fill(-100), 70);
 fs = await frames();
 let blur = await longestBlur();
+let seen = await meterDone();
 check(
-  blur.length > 500 && blur.worst <= 400 && jump(fs) <= 2,
+  blur.length > 500 &&
+    seen.longest <= 150 &&
+    seen.blurredFrames <= seen.frames / 10 &&
+    jump(fs) <= 2,
   'a long wheel spin: drawn sharp all along, no jump',
-  JSON.stringify({ ...blur, jump: jump(fs) })
+  JSON.stringify({ ...blur, seen, jump: jump(fs) })
 );
 await setZoom(1);
 await page.mouse.move(mid.x, mid.y);
 await watchSharp();
 await record();
+await meter();
 for (let i = 0; i < 40; i++) {
   await cdp.send('Input.dispatchMouseEvent', {
     type: 'mouseWheel',
@@ -518,10 +613,14 @@ for (let i = 0; i < 40; i++) {
 const longPinch = await settled();
 fs = await frames();
 blur = await longestBlur();
+seen = await meterDone();
 check(
-  near(longPinch, Math.exp(1.2), 0.03) && blur.worst <= 400 && jump(fs) <= 2,
+  near(longPinch, Math.exp(1.2), 0.03) &&
+    seen.longest <= 150 &&
+    seen.blurredFrames <= seen.frames / 10 &&
+    jump(fs) <= 2,
   'a long pinch: follows the fingers, drawn sharp all along, no jump',
-  JSON.stringify({ zoom: longPinch, ...blur, jump: jump(fs) })
+  JSON.stringify({ zoom: longPinch, ...blur, seen, jump: jump(fs) })
 );
 await page.mouse.move(mid.x, mid.y);
 
@@ -560,6 +659,73 @@ check(
   'one notch: the page is sharp again soon',
   `${sharp === null ? 'never' : Math.round(sharp)} ms`
 );
+
+/** Waits until the view has been drawn ahead (it stood still) */
+const drawnAhead = () =>
+  page
+    .waitForFunction(
+      () =>
+        window.__acro.viewer.shadow().querySelector('.pw-zr-in') &&
+        window.__acro.viewer.shadow().querySelector('.pw-zr-out'),
+      { timeout: 10000 }
+    )
+    .then(
+      () => true,
+      () => false
+    );
+await setZoom(1);
+await page.mouse.move(mid.x - area.w / 6, mid.y - area.h / 6);
+const ahead = await drawnAhead();
+const atRest = await page.evaluate(() => {
+  const root = window.__acro.viewer.shadow();
+  return [...root.querySelectorAll('.pw-zr-in')].every(
+    (e) => getComputedStyle(e).visibility === 'hidden'
+  );
+});
+check(
+  ahead && atRest,
+  'standing still, the view is drawn ahead (hidden until a zoom)',
+  JSON.stringify({ ahead, atRest })
+);
+await meter();
+await notches(1, -1);
+await sleep(300);
+let m = await meterDone();
+check(
+  m.frames > 10 && m.blurredFrames === 0,
+  'a notch in: sharp in every frame',
+  JSON.stringify(m)
+);
+await setZoom(1);
+await drawnAhead();
+await meter();
+await notches(5, -1, 60);
+await sleep(300);
+m = await meterDone();
+check(
+  m.frames > 20 && m.blurredFrames === 0,
+  'five notches in: sharp in every frame',
+  JSON.stringify(m)
+);
+await setZoom(3);
+await drawnAhead();
+await meter();
+await notches(4, 1, 60);
+await sleep(300);
+m = await meterDone();
+// (what comes into view: drawn ahead, a little coarser at the far edge)
+check(
+  m.frames > 20 && Number(m.worstShare) >= 0.9 && m.worst <= 2,
+  'a zoom out: what comes into view was drawn ahead',
+  JSON.stringify(m)
+);
+await sleep(1000);
+const gone = await page.evaluate(() =>
+  [...window.__acro.viewer.shadow().querySelectorAll('.pw-zr-in')].every(
+    (e) => getComputedStyle(e).visibility === 'hidden'
+  )
+);
+check(gone, 'once the zoom is drawn, what was drawn ahead is hidden again');
 
 await app.close();
 console.log(
