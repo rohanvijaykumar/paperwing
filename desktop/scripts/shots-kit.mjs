@@ -218,7 +218,7 @@ export function socialPreviewBody() {
       .chip i { width: 8px; height: 8px; border-radius: 50%; background: #ff5a74; }
     </style>
     <div style="position: absolute; right: -200px; top: -180px; width: 1100px; height: 700px;
-      opacity: 0.9; background: url(data:image/webp;base64,${data('src', 'acro', 'edition', 'about-dark.webp')})
+      opacity: 0.9; background: url(data:image/webp;base64,${data('src', 'acro', 'edition', 'about.webp')})
         center / cover;
       -webkit-mask-image: radial-gradient(closest-side at 60% 45%, #000 50%, transparent 100%)"></div>
     <div style="position: absolute; left: -200px; bottom: -260px; width: 700px; height: 600px;

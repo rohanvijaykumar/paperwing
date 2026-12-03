@@ -3,8 +3,8 @@
  * real desktop app, in the light and the dark theme:
  * - Home wears the edition's background; in dark the tool cards are the app's
  *   own cards (colour and shadow), whatever the edition
- * - About shows the theme's picture (it loads), decorative for screen readers;
- *   the details sit on a glass panel with no border or outline; all the
+ * - About shows the edition's picture on the left (it loads), decorative for
+ *   screen readers, blurred behind the details as frosted glass; all the
  *   credits and links are there; Escape still closes it
  * - text contrast is at least 4.5:1 (3:1 for large text), measured on the
  *   rendered pixels behind each line of text: About's whole panel, and on Home
@@ -252,9 +252,7 @@ for (const theme of ['light', 'dark']) {
     .waitForFunction(
       () =>
         [...document.querySelectorAll('.about-art img')].every(
-          (i) =>
-            getComputedStyle(i).display === 'none' ||
-            (i.complete && i.naturalWidth > 0)
+          (i) => i.complete && i.naturalWidth > 0
         ),
       { timeout: 10000 }
     )
@@ -264,60 +262,49 @@ for (const theme of ['light', 'dark']) {
     const dlg = document.querySelector('.dlg-about');
     const art = dlg.querySelector('.about-art');
     const imgs = [...art.querySelectorAll('img')];
-    const shown = imgs.filter((i) => getComputedStyle(i).display !== 'none');
+    const pic = art.querySelector('.about-pic');
+    const glow = art.querySelector('.about-glow');
     const panel = dlg.querySelector('.dlg-body.about');
-    const cs = getComputedStyle(panel);
-    const pseudo = (p) => getComputedStyle(panel, p).content;
+    const box = dlg.getBoundingClientRect();
+    const p = pic.getBoundingClientRect();
+    const t = panel.getBoundingClientRect();
+    const tint = getComputedStyle(art, '::after').backgroundColor;
     return {
-      shown: shown.map((i) => ({
-        cls: i.className,
-        w: i.naturalWidth,
-        h: i.naturalHeight,
-        onScreen: i.getBoundingClientRect().height,
-      })),
+      loaded: imgs.every((i) => i.complete && i.naturalWidth > 0),
+      sameSrc: pic.currentSrc === glow.currentSrc,
+      size: `${pic.naturalWidth}x${pic.naturalHeight}`,
+      // the picture on the left, the details to its right (side by side when
+      // the window is wide enough)
+      wide: box.width > 700,
+      picLeft: p.left - box.left < 20 && p.height > box.height * 0.8,
+      textRight: t.left >= p.right - 1,
       artHidden:
         art.getAttribute('aria-hidden') === 'true' &&
         imgs.every((i) => i.getAttribute('alt') === ''),
-      border: ['Top', 'Right', 'Bottom', 'Left']
-        .map((s) => cs[`border${s}Width`])
-        .join(' '),
-      outline: cs.outlineStyle,
-      pseudo: [pseudo('::before'), pseudo('::after')],
-      glass: cs.backdropFilter,
-      alpha: Number(cs.backgroundColor.match(/[\d.]+/g)[3] ?? 1),
+      blur: getComputedStyle(glow).filter,
+      tintAlpha: Number(tint.match(/[\d.]+/g)[3] ?? 1),
       // (macOS runners, for one, have Reduce transparency on)
       reduced: matchMedia('(prefers-reduced-transparency: reduce)').matches,
-      // a 1px ring in the shadow would draw a line too
-      ring: /\b0px 0px 0px [1-9]/.test(cs.boxShadow),
       title: dlg.getAttribute('aria-label'),
       text: panel.textContent,
       links: [...panel.querySelectorAll('a')].map((a) => a.textContent),
     };
   });
-  const want = theme === 'dark' ? 'about-art-dark' : 'about-art-light';
   check(
-    about.shown.length === 1 &&
-      about.shown[0].cls === want &&
-      about.shown[0].w > 0 &&
-      about.shown[0].onScreen > 0,
-    `About shows the ${theme} picture, loaded (${about.shown.map((s) => `${s.cls} ${s.w}x${s.h}`).join(', ')})`
+    about.loaded && about.sameSrc,
+    `About's picture is loaded, the same one on the left and behind (${about.size})`
+  );
+  check(
+    !about.wide || (about.picLeft && about.textRight),
+    'the picture is on the left, the details on the right'
   );
   check(about.artHidden, 'the picture is decorative (aria-hidden, alt="")');
+  // the glass: the picture blurred under a near-opaque tint; solid with
+  // Reduce transparency on
   check(
-    about.border === '0px 0px 0px 0px' &&
-      about.outline === 'none' &&
-      about.pseudo.every((c) => c === 'none' || c === 'normal') &&
-      !about.ring,
-    `the glass panel has no border or outline (border ${about.border}, outline ${about.outline})`
-  );
-  // with Reduce transparency on, the panel is solid instead
-  check(
-    about.reduced
-      ? about.glass === 'none' && about.alpha >= 0.9
-      : about.glass.includes('blur'),
-    about.reduced
-      ? `reduced transparency: the panel is solid (opacity ${about.alpha})`
-      : `the panel is frosted glass (${about.glass})`
+    about.blur.includes('blur') &&
+      (about.reduced ? about.tintAlpha === 1 : about.tintAlpha >= 0.8),
+    `the box is frosted glass (${about.blur}, tint opacity ${about.tintAlpha}${about.reduced ? ', reduced transparency' : ''})`
   );
   check(
     about.title === 'About Paperwing',
@@ -335,6 +322,7 @@ for (const theme of ['light', 'dark']) {
       'paperwingapp.com',
       'Source code',
       'Third-party notices',
+      'Report a problem',
     ].every((l) => about.links.includes(l)),
     `all the links are there (${about.links.join(', ')})`
   );
