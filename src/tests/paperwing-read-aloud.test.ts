@@ -6,6 +6,7 @@ import {
   chunkAt,
   prepareText,
   readAloudPrefs,
+  onePerLanguage,
   voiceName,
   paragraphAt,
   wordAt,
@@ -237,5 +238,39 @@ describe('read aloud', () => {
       expect(hsvToHex(hexToHsv(hex))).toBe(hex);
     expect(hexToHsv('#ff0000')).toEqual({ h: 0, s: 1, v: 1 });
     expect(hsvToHex({ h: 120, s: 1, v: 1 })).toBe('#00ff00');
+  });
+});
+
+describe('Linux voices (espeak-ng variants)', () => {
+  const v = (name: string, lang: string) => ({ name, lang });
+  it('keeps one voice per language: the plain one, or its first variant', () => {
+    const voices = [
+      v('English (America)', 'en-US'),
+      v('English (America)+Adam', 'en-US'),
+      v('English (America)+Annie', 'en-US'),
+      v('English (Great Britain)+Adam', 'en-GB'),
+      v('English (Great Britain)+Alex', 'en-GB'),
+      v('Afrikaans espeak-ng', 'af'),
+      v('Afrikaans+Adam', 'af'),
+      v('en_US-lessac-medium', 'en-US'),
+      v('en_US-amy-low', 'en-US'),
+      v('Hindi+Adam', 'hi'),
+    ];
+    expect(onePerLanguage(voices).map((x) => x.name)).toEqual([
+      'English (America)',
+      'English (Great Britain)+Adam',
+      'Afrikaans espeak-ng',
+      'en_US-lessac-medium',
+      'en_US-amy-low',
+      'Hindi+Adam',
+    ]);
+  });
+  it('leaves voices with no variants as they are (Windows, macOS)', () => {
+    const voices = [
+      v('Microsoft David - English (United States)', 'en-US'),
+      v('Microsoft Zira - English (United States)', 'en-US'),
+      v('Eddy (English (United States))', 'en-US'),
+    ];
+    expect(onePerLanguage(voices)).toEqual(voices);
   });
 });

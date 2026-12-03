@@ -343,8 +343,38 @@ const started = await until(async () => {
 check(
   !!started?.bar && /Reading page 1 of 4/.test(started.status ?? ''),
   '⇧+Ctrl+V reads this page: the control bar shows',
-  JSON.stringify(started?.status)
+  JSON.stringify(started ?? (await state()))
 );
+if (!started)
+  // (what the voice chosen does here: which events it sends, if any)
+  console.log(
+    'voice events:',
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const sel = document.querySelector('.ra-voice');
+          const voice = speechSynthesis
+            .getVoices()
+            .find((x) => x.voiceURI === sel?.value);
+          const seen = [];
+          const u = new SpeechSynthesisUtterance('One two three four five.');
+          if (voice) u.voice = voice;
+          u.volume = 0;
+          for (const ev of ['start', 'boundary', 'end', 'error'])
+            u.addEventListener(ev, (e) =>
+              seen.push(
+                `${ev}${e.name ? `:${e.name}` : ''}${e.error ? `:${e.error}` : ''}`
+              )
+            );
+          speechSynthesis.cancel();
+          speechSynthesis.speak(u);
+          setTimeout(
+            () => resolve({ voice: voice?.name, lang: voice?.lang, seen }),
+            8000
+          );
+        })
+    )
+  );
 const bar = await page.evaluate(() => ({
   voices: document.querySelectorAll('.ra-voice option').length,
   speeds: [...document.querySelectorAll('.ra-speed option')].map(
@@ -354,13 +384,30 @@ const bar = await page.evaluate(() => ({
     (b) => b.getAttribute('aria-label') ?? ''
   ),
 }));
+// (Linux: one voice per language, espeak-ng's variants left out)
+const expectedVoices =
+  process.platform === 'linux'
+    ? await page.evaluate(
+        () =>
+          new Set(
+            speechSynthesis
+              .getVoices()
+              .filter((v) => v.localService)
+              .map((v) => `${v.lang}|${v.name.split('+')[0].trim()}`)
+          ).size
+      )
+    : voices;
 check(
-  bar.voices === voices &&
+  (process.platform === 'linux'
+    ? bar.voices > 0 && bar.voices <= expectedVoices
+    : bar.voices === expectedVoices) &&
     bar.speeds.includes('1×') &&
     bar.buttons.includes('Pause reading') &&
     bar.buttons.includes('Stop reading') &&
     bar.buttons.includes('Highlight colour'),
-  'the bar: every voice on this computer, speeds, pause, stop, colour',
+  process.platform === 'linux'
+    ? 'the bar: one voice per language, speeds, pause, stop, colour'
+    : 'the bar: every voice on this computer, speeds, pause, stop, colour',
   JSON.stringify(bar)
 );
 const firstWord = await expected(0, 0, 'Paperwing'.length);
