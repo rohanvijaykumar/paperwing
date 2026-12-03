@@ -181,6 +181,22 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Until a wheel or pinch zoom is done the preview only stretches the
+    // page's picture, which blurs as it grows; the sharp one is drawn once
+    // the zoom is done, and that waited 150 ms after the last wheel event
+    // (on top of easing each notch: wheel-zoom.ts). Done after 80 ms now:
+    // still after the last eased frame (16 ms apart) or pinch movement, so
+    // the page is sharp again sooner. (wheel-zoom.ts: COMMIT_MS)
+    name: 'zoom commit sooner',
+    edits: [
+      [
+        'p=setTimeout(()=>{p=null,L(),g=1},150)',
+        'p=setTimeout(()=>{p=null,L(),g=1},80)',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**

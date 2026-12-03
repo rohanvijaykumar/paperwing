@@ -20,6 +20,11 @@
 /** One notch of a mouse wheel (Windows: 100 px) zooms by this much */
 export const ZOOM_STEP = 1.15;
 
+/** How long after its last wheel event the viewer commits a zoom and draws
+ *  the page sharp again (its preview only stretches the picture): the
+ *  'zoom commit sooner' patch in reskin/viewer-patches.ts */
+export const COMMIT_MS = 80;
+
 export interface WheelLike {
   deltaX: number;
   deltaY: number;
@@ -96,7 +101,7 @@ export function installWheelZoom(
   const ours = new WeakSet<Event>();
   let ctrlHeld = false;
   // Only when the preview can't be seen: a gesture is taken to last until
-  // the viewer commits it, 150 ms after its last event
+  // the viewer commits it, COMMIT_MS after its last event
   let gestureUntil = 0;
   let start = 1;
   /** How far this gesture has scaled the page so far */
@@ -135,7 +140,7 @@ export function installWheelZoom(
     const f = next / scaled;
     if (Math.abs(f - 1) < 1e-6) return false;
     scaled = next;
-    gestureUntil = now + 150;
+    gestureUntil = now + COMMIT_MS;
     const target =
       at.target instanceof Node && at.target.isConnected ? at.target : area();
     if (!target) return false;
@@ -156,8 +161,9 @@ export function installWheelZoom(
 
   const ease = () => {
     frame = 0;
-    // A third of what's left each frame: quick, then settling
-    const part = Math.abs(pending) < 0.004 ? pending : pending * 0.35;
+    // Half of what's left each frame: quick, then settling, done in five
+    // frames or so (the page is drawn sharp once it's done)
+    const part = Math.abs(pending) < 0.01 ? pending : pending * 0.5;
     pending -= part;
     const moved = send(Math.exp(part));
     if (!moved) pending = 0; // at the smallest or largest zoom

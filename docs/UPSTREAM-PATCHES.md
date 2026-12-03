@@ -87,6 +87,7 @@ builds without them, `PAPERWING_VIEWER_SKIP="name,name"` without the ones named.
 | Font faces          | Fonts a PDF doesn't embed were all drawn in one sans-serif face. Latin text now gets a fallback chosen by name with matching widths (Liberation Serif/Sans/Mono, Carlito, Caladea)                                      |
 | Centred pages       | A page smaller than the window sat at the top, and jumped there at the end of a zoom out. As in Acrobat it sits in the middle both ways; the scroll bar's room is kept so nothing shifts sideways                       |
 | Zoom preview centre | The live preview of a wheel or pinch zoom kept the point under the mouse still up and down, then the page jumped when the zoom was done. It now eases towards the middle as the page fits, and lands where it was shown |
+| Zoom commit sooner  | A wheel or pinch zoom only stretched the page's picture (blurry) until 150 ms after the last wheel event; the sharp one is drawn after 80 ms now                                                                        |
 
 `zgapdfsigner` (timestamps, digital signatures) is patched the same way:
 

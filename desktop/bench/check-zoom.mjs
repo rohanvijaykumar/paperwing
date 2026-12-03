@@ -16,6 +16,8 @@
  *    zooming out it eases there, and no zoom jumps the page when it's done
  *    (as painted, frame by frame: the viewer's 'centred pages' and 'zoom
  *    preview centre' patches)
+ *  - after one notch the page is drawn sharp again soon (the preview only
+ *    stretches its picture): 'zoom commit sooner', and quick easing
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-zoom.mjs
  */
@@ -410,6 +412,42 @@ check(
   JSON.stringify({ jump: jump(fs) })
 );
 await page.mouse.move(mid.x, mid.y);
+
+// Sharp again soon after one notch: every tile of the first page drawn at
+// the new zoom (no stretched old ones left)
+await setZoom(1);
+await sleep(500);
+await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  const tiling = v.registry.getPlugin('tiling').provides();
+  window.__sharp = null;
+  window.__wheelAt = null;
+  const start = v.zoom([...v.docIds.keys()][0]);
+  tiling.onTileRendering((e) => {
+    const t = e.tiles[0] ?? [];
+    if (
+      window.__wheelAt !== null &&
+      window.__sharp === null &&
+      t.length &&
+      t.every((x) => !x.isFallback && x.status === 'ready') &&
+      Math.abs(t[0].srcScale / devicePixelRatio - start) > 0.05
+    )
+      window.__sharp = performance.now() - window.__wheelAt;
+  });
+  window.addEventListener(
+    'wheel',
+    () => (window.__wheelAt ??= performance.now()),
+    { capture: true, once: true }
+  );
+});
+await notches(1, -1);
+const sharp = await page.evaluate(() => window.__sharp);
+const slow = Number(process.env.BENCH_CPU_SLOW) > 1;
+check(
+  sharp !== null && (slow || sharp < 220),
+  'one notch: the page is sharp again soon',
+  `${sharp === null ? 'never' : Math.round(sharp)} ms`
+);
 
 await app.close();
 console.log(
