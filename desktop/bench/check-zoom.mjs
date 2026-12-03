@@ -17,7 +17,8 @@
  *    (as painted, frame by frame: the viewer's 'centred pages' and 'zoom
  *    preview centre' patches)
  *  - after one notch the page is drawn sharp again soon (the preview only
- *    stretches its picture): 'zoom commit sooner', and quick easing
+ *    stretches its picture), and through a long wheel spin or pinch it's
+ *    drawn sharp all along, without jumping: 'zoom drawn as it goes'
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-zoom.mjs
  */
@@ -370,13 +371,27 @@ const frames = () => page.evaluate(() => window.__frames.splice(0));
  *  zoom being done (a frame of the preview changes its size) */
 const jump = (fs) => {
   let worst = 0;
+  let at = 0;
   for (let i = 1; i < fs.length; i++)
-    if (Math.abs(fs[i].w - fs[i - 1].w) < 1.5)
-      worst = Math.max(
-        worst,
+    if (Math.abs(fs[i].w - fs[i - 1].w) < 1.5) {
+      const d = Math.max(
         Math.abs(fs[i].top - fs[i - 1].top),
         Math.abs(fs[i].left - fs[i - 1].left)
       );
+      if (d > worst) [worst, at] = [d, i];
+    }
+  // ZOOM_DEBUG=1: the frames around the worst one
+  if (process.env.ZOOM_DEBUG && worst > 2)
+    console.log(
+      fs
+        .slice(Math.max(0, at - 4), at + 3)
+        .map((f) =>
+          ['left', 'top', 'w', 'h']
+            .map((k) => `${k}=${Math.round(f[k])}`)
+            .join(' ')
+        )
+        .join(' | ')
+    );
   return Math.round(worst);
 };
 await setZoom(0.4);
@@ -410,6 +425,84 @@ check(
   fs.at(-1).h > fs.at(-1).ah && jump(fs) <= 2,
   'zooming in: no jump between notches or when done',
   JSON.stringify({ jump: jump(fs) })
+);
+await page.mouse.move(mid.x, mid.y);
+
+// Through a long zoom the page is drawn sharp all along (the zoom is done
+// as it goes), and doesn't jump: times at which every tile shown is drawn
+// at the zoom being shown, against the gesture's own
+const watchSharp = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const tiling = v.registry.getPlugin('tiling').provides();
+    window.__sharpAt = [];
+    window.__gesture = [];
+    let last = null;
+    window.__unwatch?.();
+    window.__unwatch = tiling.onTileRendering((e) => {
+      const all = Object.values(e.tiles).flat();
+      if (!all.length) return;
+      if (!all.every((x) => !x.isFallback && x.status === 'ready')) return;
+      if (all[0].srcScale === last) return;
+      last = all[0].srcScale;
+      window.__sharpAt.push(performance.now());
+    });
+    window.addEventListener(
+      'wheel',
+      (e) => e.isTrusted && window.__gesture.push(performance.now()),
+      { capture: true }
+    );
+  });
+/** The longest the page went unsharpened during the gesture (ms) */
+const longestBlur = () =>
+  page.evaluate(() => {
+    const g = window.__gesture;
+    const from = g[0];
+    const to = g.at(-1);
+    const marks = [
+      from,
+      ...window.__sharpAt.filter((t) => t > from && t < to),
+      to,
+    ];
+    let worst = 0;
+    for (let i = 1; i < marks.length; i++)
+      worst = Math.max(worst, marks[i] - marks[i - 1]);
+    return { worst: Math.round(worst), length: Math.round(to - from) };
+  });
+await setZoom(1);
+await page.mouse.move(mid.x - area.w / 5, area.y + area.h / 3);
+await watchSharp();
+await record();
+await wheel(Array(10).fill(-100), 70);
+fs = await frames();
+let blur = await longestBlur();
+check(
+  blur.length > 500 && blur.worst <= 400 && jump(fs) <= 2,
+  'a long wheel spin: drawn sharp all along, no jump',
+  JSON.stringify({ ...blur, jump: jump(fs) })
+);
+await setZoom(1);
+await page.mouse.move(mid.x, mid.y);
+await watchSharp();
+await record();
+for (let i = 0; i < 40; i++) {
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: mid.x - area.w / 6,
+    y: mid.y,
+    deltaX: 0,
+    deltaY: -3,
+    modifiers: 2,
+  });
+  await sleep(16);
+}
+const longPinch = await settled();
+fs = await frames();
+blur = await longestBlur();
+check(
+  near(longPinch, Math.exp(1.2), 0.03) && blur.worst <= 400 && jump(fs) <= 2,
+  'a long pinch: follows the fingers, drawn sharp all along, no jump',
+  JSON.stringify({ zoom: longPinch, ...blur, jump: jump(fs) })
 );
 await page.mouse.move(mid.x, mid.y);
 
