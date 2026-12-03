@@ -399,6 +399,16 @@
 }
 .rp-result p {
   margin: 4px 0;
+  font-size: 15px;
+  line-height: 1.45;
+}
+/* (the outcome: "Sent. Thank you!") */
+.rp-result p b {
+  font-size: 19px;
+}
+.rp-result .pd-hint {
+  margin-top: 6px;
+  font-size: 13px;
 }
 .rp-result-icon {
   display: grid;
