@@ -7,20 +7,29 @@
  */
 
 :root {
-  /* Home: a pearly sheen over a near-white page */
+  /* Home: a vivid sweep (red, magenta, violet) across a near-white page */
   --home-bg: #fbfafd;
-  --home-sheen: conic-gradient(
-    from 200deg at 72% 18%,
-    #ffd3cb,
-    #ffe6c4,
-    #e2f6d9,
-    #cdeef0,
-    #d4e1ff,
-    #e6d6ff,
-    #ffd1e6,
-    #ffd3cb
-  );
-  --home-sheen-opacity: 0.95;
+  --home-sheen:
+    radial-gradient(
+      34% 60% at 52% 0%,
+      rgb(255 255 255 / 0.55),
+      transparent 70%
+    ),
+    linear-gradient(
+      102deg,
+      #fbfafd 8%,
+      #ffc4b6 16%,
+      #ff5a3c 28%,
+      #f42a1e 40%,
+      #ec1f3f 52%,
+      #c43ad0 68%,
+      #8a5cff 82%,
+      #c9c2ff 98%
+    );
+  --home-sheen-opacity: 1;
+  /* (a band across the top: gone before the Recent list, whose grey text
+     needs the plain page behind it) */
+  --home-sheen-height: 400px;
   --home-welcome-rule: rgb(255 255 255 / 0.7);
   --home-row-rule: var(--border);
   --home-card-fill: linear-gradient(
@@ -65,18 +74,25 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --home-bg: #16151b;
-    --home-sheen: conic-gradient(
-      from 200deg at 72% 18%,
-      #7a2a44,
-      #7a3550,
-      #23606a,
-      #1f4f86,
-      #3f3a95,
-      #6a2f8a,
-      #8a2f64,
-      #7a2a44
-    );
-    --home-sheen-opacity: 0.8;
+    --home-sheen:
+      radial-gradient(
+        34% 60% at 52% 0%,
+        rgb(255 150 160 / 0.5),
+        transparent 70%
+      ),
+      linear-gradient(
+        102deg,
+        #16151b 6%,
+        #3d0612 18%,
+        #a50b22 32%,
+        #ec1c33 44%,
+        #e3125a 56%,
+        #b21ea6 70%,
+        #6a2ce0 84%,
+        #2e2470 98%
+      );
+    --home-sheen-opacity: 1;
+    --home-sheen-height: 520px;
     --home-welcome-rule: rgb(255 255 255 / 0.07);
     --home-row-rule: rgb(255 255 255 / 0.07);
     --home-card-fill: linear-gradient(var(--surface), var(--surface));
@@ -105,18 +121,21 @@
 }
 :root[data-theme='dark'] {
   --home-bg: #16151b;
-  --home-sheen: conic-gradient(
-    from 200deg at 72% 18%,
-    #7a2a44,
-    #7a3550,
-    #23606a,
-    #1f4f86,
-    #3f3a95,
-    #6a2f8a,
-    #8a2f64,
-    #7a2a44
-  );
-  --home-sheen-opacity: 0.8;
+  --home-sheen:
+    radial-gradient(34% 60% at 52% 0%, rgb(255 150 160 / 0.5), transparent 70%),
+    linear-gradient(
+      102deg,
+      #16151b 6%,
+      #3d0612 18%,
+      #a50b22 32%,
+      #ec1c33 44%,
+      #e3125a 56%,
+      #b21ea6 70%,
+      #6a2ce0 84%,
+      #2e2470 98%
+    );
+  --home-sheen-opacity: 1;
+  --home-sheen-height: 520px;
   --home-welcome-rule: rgb(255 255 255 / 0.07);
   --home-row-rule: rgb(255 255 255 / 0.07);
   --home-card-fill: linear-gradient(var(--surface), var(--surface));
