@@ -50,11 +50,13 @@ const probe = (find) =>
     if (!el) return null;
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
+    // (room kept on both sides for it, as in the viewer: half is the bar)
     const bar =
-      r.width -
-      el.clientWidth -
-      parseFloat(cs.borderLeftWidth) -
-      parseFloat(cs.borderRightWidth);
+      (r.width -
+        el.clientWidth -
+        parseFloat(cs.borderLeftWidth) -
+        parseFloat(cs.borderRightWidth)) /
+      (/both-edges/.test(cs.scrollbarGutter) ? 2 : 1);
     return {
       bar: Math.round(bar),
       scrolls: el.scrollHeight > el.clientHeight + 1,
