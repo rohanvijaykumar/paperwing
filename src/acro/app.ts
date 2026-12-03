@@ -81,6 +81,7 @@ import {
 } from '../reskin/theme';
 import { toolsOrigin } from '../reskin/origins';
 import { initTooltips } from '../reskin/tooltip';
+import { initScrollbars } from '../reskin/scrollbars';
 import {
   initReports,
   noteError,
@@ -6975,6 +6976,7 @@ initReports({
 
 hydrateIcons();
 initTooltips();
+initScrollbars();
 renderRecommended();
 activate('home');
 document.documentElement.dataset.ready = '';
