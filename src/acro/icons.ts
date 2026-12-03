@@ -88,6 +88,7 @@ import {
   Paperclip,
   Send,
   ExternalLink,
+  File,
   Copy,
   Megaphone,
   EyeOff,
@@ -190,6 +191,7 @@ const ICONS = {
   copy: Copy,
   report: Megaphone,
   hide: EyeOff,
+  file: File,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;
