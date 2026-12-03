@@ -35,6 +35,8 @@ const {
 const dns = require('node:dns/promises');
 const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
+const { readPolicies } = require('./policy.cjs');
+const { execFile } = require('node:child_process');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
 const trace = process.env.PAPERWING_TRACE
@@ -43,6 +45,35 @@ const trace = process.env.PAPERWING_TRACE
   : () => {};
 
 const pkg = require('./package.json');
+
+/* Policies: what an organization turned off on the computers it manages
+   (policy.cjs, docs/ADMIN.md). Read while Electron starts; in force from
+   the first window on. Development only: PAPERWING_POLICY_TEST names a JSON
+   file to use instead (bench/check-policy.mjs). */
+let policies = {};
+const policiesRead = readPolicies({
+  platform: process.platform,
+  run: (cmd, args, opts) =>
+    new Promise((done) =>
+      execFile(cmd, args, opts, (err, stdout) =>
+        done({
+          status: err ? (typeof err.code === 'number' ? err.code : null) : 0,
+          stdout: String(stdout ?? ''),
+        })
+      )
+    ),
+  readFile: (file) => fs.readFileSync(file, 'utf8'),
+  exists: (file) => fs.existsSync(file),
+  env: process.env,
+  user: (() => {
+    try {
+      return require('node:os').userInfo().username;
+    } catch {
+      return undefined;
+    }
+  })(),
+  testFile: (!app.isPackaged && process.env.PAPERWING_POLICY_TEST) || undefined,
+}).catch(() => ({}));
 
 const SCHEME = 'app';
 /** The workspace page (app.html), the only page given the file bridge */
@@ -258,11 +289,15 @@ function pdfArgs(argv, cwd = process.cwd()) {
     .filter(isPdfPath);
 }
 
+/** The startup is done and the first window was made */
+let started = false;
+
 async function sendFile(filePath) {
   if (!mainWindow || !rendererReady) {
     pendingFiles.push(filePath);
-    // macOS: a file opened while the app runs with no window
-    if (!mainWindow && app.isReady()) createWindow();
+    // macOS: a file opened while the app runs with no window (not while
+    // it's starting: the first window comes once the policies are read)
+    if (!mainWindow && started) createWindow();
     return;
   }
   try {
@@ -834,6 +869,15 @@ function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      // The policies in force, for the page to follow (main.cjs enforces
+      // them too)
+      ...(Object.keys(policies).length
+        ? {
+            additionalArguments: [
+              `--paperwing-policies=${encodeURIComponent(JSON.stringify(policies))}`,
+            ],
+          }
+        : {}),
     },
   });
 
@@ -878,7 +922,7 @@ function createWindow() {
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     rendererReady = false;
     // Next start, the page offers to report it
-    getReporting().noteCrash(details);
+    if (!policies.DisableReportProblem) getReporting().noteCrash(details);
   });
 
   // Links to the web open in the default browser; nothing else may open windows
@@ -1650,10 +1694,11 @@ function getReporting() {
   }));
 }
 
-/** IPC for the report window: the workspace page only */
+/** IPC for the report window: the workspace page only, and never when an
+ *  organization turned reports off (nothing is sent, nothing is kept) */
 function reportHandle(channel, fn, fallback = null) {
   ipcMain.handle(`paperwing:report-${channel}`, async (e, ...args) => {
-    if (!senderIsApp(e)) return fallback;
+    if (!senderIsApp(e) || policies.DisableReportProblem) return fallback;
     return fn(...args);
   });
 }
@@ -1690,9 +1735,11 @@ reportHandle('last-crash', () => getReporting().takeLastCrash());
 // feed (bench/check-update.mjs); it never installs anything in that mode
 const updateTestFeed =
   !app.isPackaged && process.env.PAPERWING_UPDATE_TEST_FEED;
-const canAutoUpdate =
-  (app.isPackaged && process.platform === 'win32' && !portableDir) ||
-  !!updateTestFeed;
+// (an organization that turned update checks off deploys updates itself)
+const canAutoUpdate = () =>
+  !policies.DisableUpdateChecks &&
+  ((app.isPackaged && process.platform === 'win32' && !portableDir) ||
+    !!updateTestFeed);
 let updater = null;
 let updateReady = null;
 
@@ -1740,9 +1787,11 @@ let updateDownloading = false;
 // The page checks on every launch, every two hours and from Help ▸ Check for updates
 ipcMain.handle('paperwing:update-check', async (e) => {
   if (!senderIsApp(e)) return { auto: false };
+  // Updates are the organization's (the page doesn't look either)
+  if (policies.DisableUpdateChecks) return { auto: false, managed: true };
   // Builds that don't update themselves download the file for their
   // platform and chip (an x64 build under Rosetta gets the Apple silicon one)
-  if (!canAutoUpdate)
+  if (!canAutoUpdate())
     return {
       auto: false,
       platform: process.platform,
@@ -1771,7 +1820,7 @@ ipcMain.handle('paperwing:update-check', async (e) => {
 // The user chose Update: download it (progress and the "ready" notice
 // follow as events)
 ipcMain.handle('paperwing:update-download', async (e) => {
-  if (!senderIsApp(e) || !canAutoUpdate) return { ok: false };
+  if (!senderIsApp(e) || !canAutoUpdate()) return { ok: false };
   if (updateReady) {
     mainWindow?.webContents.send('paperwing:update-ready', updateReady);
     return { ok: true };
@@ -1940,10 +1989,14 @@ function buildMenu() {
       {
         role: 'help',
         submenu: [
-          item('Report a Problem…', undefined, 'reportProblem'),
-          item('Suggest a Feature…', undefined, 'suggestFeature'),
-          item('My Reports', undefined, 'myReports'),
-          { type: 'separator' },
+          ...(policies.DisableReportProblem
+            ? []
+            : [
+                item('Report a Problem…', undefined, 'reportProblem'),
+                item('Suggest a Feature…', undefined, 'suggestFeature'),
+                item('My Reports', undefined, 'myReports'),
+                { type: 'separator' },
+              ]),
           item("What's New in Paperwing", undefined, 'whatsNew'),
           item('Keyboard Shortcuts', undefined, 'shortcuts'),
           {
@@ -1967,8 +2020,11 @@ function buildMenu() {
 /* Startup                                                             */
 /* ------------------------------------------------------------------ */
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   trace('electron ready');
+  policies = await policiesRead;
+  if (Object.keys(policies).length)
+    trace(`policies ${JSON.stringify(policies)}`);
   registerProtocol();
   buildMenu();
   // Recent files that were moved or deleted since leave the jump list (not
@@ -2013,12 +2069,13 @@ app.whenReady().then(() => {
   );
 
   createWindow();
+  started = true;
   setTimeout(() => {
     pruneOldEngines().catch(() => {});
     pruneRecovery().catch(() => {});
   }, 10000);
   // Reports saved while offline go once the connection is back
-  getReporting().startOutbox();
+  if (!policies.DisableReportProblem) getReporting().startOutbox();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

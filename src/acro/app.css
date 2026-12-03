@@ -2246,6 +2246,13 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   color: var(--text-3);
   font-size: 13px;
 }
+/* Locked by an organization's policy: the hint says so */
+.pref-row.is-managed {
+  cursor: default;
+}
+.pref-row.is-managed input[type='checkbox'] {
+  opacity: 0.5;
+}
 .pref-select {
   height: 32px;
   padding: 0 8px;

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Paperwing policies for Group Policy and Intune (docs/ADMIN.md).
+  Copy this file to C:\Windows\PolicyDefinitions (or the domain's Central
+  Store) and en-US\Paperwing.adml to its en-US folder; or import both into
+  Intune (Devices > Configuration > Import ADMX).
+
+  class="Both": each policy can be set for the computer (HKLM) or for users
+  (HKCU). Paperwing reads both; where both are set, the computer's wins.
+-->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="paperwing" namespace="Paperwing.Policies.Paperwing" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Paperwing_2_0" displayName="$(string.SUPPORTED_Paperwing_2_0)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="Paperwing" displayName="$(string.Paperwing)" explainText="$(string.Paperwing_Explain)" />
+  </categories>
+  <policies>
+    <policy name="DisableUpdateChecks" class="Both" displayName="$(string.DisableUpdateChecks)" explainText="$(string.DisableUpdateChecks_Explain)" key="Software\Policies\Paperwing" valueName="DisableUpdateChecks">
+      <parentCategory ref="Paperwing" />
+      <supportedOn ref="SUPPORTED_Paperwing_2_0" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="DisableReportProblem" class="Both" displayName="$(string.DisableReportProblem)" explainText="$(string.DisableReportProblem_Explain)" key="Software\Policies\Paperwing" valueName="DisableReportProblem">
+      <parentCategory ref="Paperwing" />
+      <supportedOn ref="SUPPORTED_Paperwing_2_0" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

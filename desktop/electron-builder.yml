@@ -17,6 +17,7 @@ files:
   - jpeg.cjs
   - mdns.cjs
   - report.cjs
+  - policy.cjs
   - engines.json
   - package.json
 

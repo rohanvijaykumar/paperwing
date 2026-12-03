@@ -87,6 +87,7 @@ import {
   openReport,
   showMyReports,
 } from './report/dialog';
+import { MANAGED, reportsOff, updatesManaged } from './policy';
 import {
   clearRecent,
   forgetRecent,
@@ -432,10 +433,12 @@ function errorToast(message: string, forReport: string) {
   noteError(forReport);
   toast(
     message,
-    {
-      label: 'Report',
-      onClick: () => openReport({ category: 'broken', error: forReport }),
-    },
+    reportsOff
+      ? undefined
+      : {
+          label: 'Report',
+          onClick: () => openReport({ category: 'broken', error: forReport }),
+        },
     8000
   );
 }
@@ -5109,20 +5112,30 @@ $('#help-btn').addEventListener('click', (e) => {
           { divider: true },
         ]
       : []),
-    {
-      label: 'Report a problem…',
-      icon: icon('bug', 16),
-      onClick: () => openReport(),
-    },
-    {
-      label: 'Suggest a feature…',
-      icon: icon('idea', 16),
-      onClick: () => openReport({ category: 'feature' }),
-    },
-    ...(desktop?.report
-      ? [{ label: 'My reports', onClick: (): void => void showMyReports() }]
-      : []),
-    { divider: true },
+    // (an organization may have turned reports off)
+    ...(reportsOff
+      ? []
+      : [
+          {
+            label: 'Report a problem…',
+            icon: icon('bug', 16),
+            onClick: () => openReport(),
+          },
+          {
+            label: 'Suggest a feature…',
+            icon: icon('idea', 16),
+            onClick: () => openReport({ category: 'feature' }),
+          },
+          ...(desktop?.report
+            ? [
+                {
+                  label: 'My reports',
+                  onClick: (): void => void showMyReports(),
+                },
+              ]
+            : []),
+          { divider: true },
+        ]),
     { label: "What's new", onClick: () => void showWhatsNew() },
     { label: 'Keyboard shortcuts', onClick: showShortcuts },
     {
@@ -5261,19 +5274,23 @@ function showAbout() {
         link(REPO_URL, 'Source code'),
         ' · ',
         link(`${REPO_URL}/blob/main/NOTICE.md`, 'Third-party notices'),
-        ' · ',
-        h(
-          'a',
-          {
-            href: '#',
-            onClick: (e: MouseEvent) => {
-              e.preventDefault();
-              closeAbout();
-              openReport();
-            },
-          },
-          'Report a problem'
-        )
+        ...(reportsOff
+          ? []
+          : [
+              ' · ',
+              h(
+                'a',
+                {
+                  href: '#',
+                  onClick: (e: MouseEvent) => {
+                    e.preventDefault();
+                    closeAbout();
+                    openReport();
+                  },
+                },
+                'Report a problem'
+              ),
+            ])
       )
     ),
     'dlg-about',
@@ -6160,13 +6177,16 @@ function showPreferences() {
     label: string,
     hint: string,
     checked: boolean,
-    onChange: (v: boolean) => void
+    onChange: (v: boolean) => void,
+    // (locked by an organization's policy)
+    managed = false
   ) => {
     const input = h('input', { type: 'checkbox', checked });
+    input.disabled = managed;
     input.addEventListener('change', () => onChange(input.checked));
     return h(
       'label',
-      { class: 'pref-row' },
+      { class: managed ? 'pref-row is-managed' : 'pref-row' },
       input,
       h('span', {}, h('b', {}, label), h('small', {}, hint))
     );
@@ -6242,9 +6262,12 @@ function showPreferences() {
       ),
       toggle(
         'Check for updates',
-        'Looks for new versions on GitHub when Paperwing starts and every two hours. Nothing else is sent.',
-        prefs.checkUpdates,
-        (v) => setPrefs({ checkUpdates: v })
+        updatesManaged
+          ? MANAGED
+          : 'Looks for new versions on GitHub when Paperwing starts and every two hours. Nothing else is sent.',
+        prefs.checkUpdates && !updatesManaged,
+        (v) => setPrefs({ checkUpdates: v }),
+        updatesManaged
       ),
       h('div', { class: 'pref-group' }, 'Forms'),
       toggle(
@@ -6375,19 +6398,23 @@ function paletteCommands(): PaletteItem[] {
           // (Scan & OCR and Enhance scanned pages are tools, listed with them)
         ]
       : []),
-    {
-      label: 'Report a problem',
-      icon: icon('bug', 16),
-      run: () => openReport(),
-      keywords: 'bug issue feedback crash broken error support contact',
-    },
-    {
-      label: 'Suggest a feature',
-      icon: icon('idea', 16),
-      run: () => openReport({ category: 'feature' }),
-      keywords: 'idea request feedback wish enhancement',
-    },
-    ...(desktop?.report
+    ...(reportsOff
+      ? []
+      : [
+          {
+            label: 'Report a problem',
+            icon: icon('bug', 16),
+            run: () => openReport(),
+            keywords: 'bug issue feedback crash broken error support contact',
+          },
+          {
+            label: 'Suggest a feature',
+            icon: icon('idea', 16),
+            run: () => openReport({ category: 'feature' }),
+            keywords: 'idea request feedback wish enhancement',
+          },
+        ]),
+    ...(desktop?.report && !reportsOff
       ? [
           {
             label: 'My reports',
@@ -6970,7 +6997,7 @@ initReports({
   theme: () => (isDark() ? 'Dark' : 'Light'),
   version: __PAPERWING_VERSION__,
   repo: __PAPERWING_REPO__,
-  mayCheckOnline: () => getPrefs().checkUpdates,
+  mayCheckOnline: () => getPrefs().checkUpdates && !updatesManaged,
 });
 
 hydrateIcons();

@@ -4,8 +4,24 @@
  */
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+/** What an organization turned off (policy.cjs): main.cjs passes them */
+const policies = (() => {
+  const arg = process.argv.find((a) => a.startsWith('--paperwing-policies='));
+  try {
+    const value = arg
+      ? JSON.parse(
+          decodeURIComponent(arg.slice('--paperwing-policies='.length))
+        )
+      : {};
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+})();
+
 contextBridge.exposeInMainWorld('paperwing', {
   platform: process.platform,
+  policies: Object.freeze({ ...policies }),
   ready: () => ipcRenderer.invoke('paperwing:ready'),
   setTheme: (pref) => ipcRenderer.invoke('paperwing:set-theme', pref),
   openDialog: () => ipcRenderer.invoke('paperwing:open-dialog'),
