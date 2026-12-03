@@ -19,7 +19,7 @@ Paperwing modifies upstream code as little as possible: `vite.config.ts` (two li
 ## Prerequisites
 
 - Node.js **22** or newer and npm
-- Windows 10/11 or macOS 12+ (Linux works for development; AppImage packaging is configured but untested)
+- Windows 10/11, macOS 12+ or Linux (the Linux packages need `rpm` installed to make the `.rpm`)
 - Google Chrome or Chromium for the end-to-end tests
 
 ```bash
@@ -179,17 +179,36 @@ cd desktop && npm run build:web && npm run docs:screenshots:desktop   # or only 
 
 ## Packaging
 
-| Command (in `desktop/`) | Output in `desktop/release/`                                           |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `npm run dist:win`      | `Paperwing-Setup-<v>-x64.exe` and `Paperwing-Portable-<v>-win-x64.zip` |
-| `npm run dist:mac`      | `Paperwing-<v>-mac-arm64.dmg` and `…-mac-x64.dmg` (must run on macOS)  |
-| `npm run pack`          | Unpacked app folder only, for quick checks                             |
+| Command (in `desktop/`) | Output in `desktop/release/`                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `npm run dist:win`      | `Paperwing-Setup-<v>-x64.exe` and `Paperwing-Portable-<v>-win-x64.zip`                  |
+| `npm run dist:mac`      | `Paperwing-<v>-mac-arm64.dmg` and `…-mac-x64.dmg` (must run on macOS)                   |
+| `npm run dist:linux`    | `Paperwing-<v>-linux-x86_64.AppImage`, `…-amd64.deb`, `…-x86_64.rpm` and the arm64 ones |
+| `npm run pack`          | Unpacked app folder only, for quick checks                                              |
 
 Packaging is configured in `desktop/electron-builder.yml`. The app icons are generated from
 `desktop/build/icon.svg` by `node scripts/gen-icons.mjs`: `icon.ico` for Windows (16–256 px, edge
 to edge like other Windows apps), `icon-mac.png` (on Apple's icon grid, with its margin and shadow)
 and `icon-linux.png` (512 px, edge to edge). `icon.png` is the artwork as drawn. Run it again after
 changing the SVG.
+
+### Linux
+
+- **Three formats, x64 and arm64.** The AppImage runs on any distribution and updates itself. The
+  `.deb` (Ubuntu, Debian, Mint…) and `.rpm` (Fedora, RHEL, openSUSE) install like other apps; their
+  update notice downloads the new package for the user to open (`resources/package-type` says which
+  one the app is). Built on Ubuntu 22.04: they need its glibc (2.35) or newer.
+- **The AppImage needs no libfuse2:** `toolsets.appimage: '1.0.3'` is the static runtime.
+- **Chromium's sandbox.** Ubuntu 24.04 and later block the user namespaces it needs, except for apps
+  with an AppArmor profile. The `.deb` installs one (electron-builder's); the AppImage's launcher
+  turns the sandbox off where it can't run, and the app says so once (`linuxUnsandboxed` in
+  `main.cjs`).
+- **The `.rpm`** lists Fedora's and openSUSE's names for each library, and leaves out the
+  `/usr/lib/.build-id` links, which would clash with other Electron apps.
+- **Checked by `.github/workflows/linux.yml`:** both packages started on Ubuntu 24.04 with the
+  sandbox restriction on, installed and started on Debian 12/13, Ubuntu 22.04/24.04, Fedora,
+  AlmaLinux 9, openSUSE Tumbleweed and Leap, the AppImage on Arch, and the arm64 ones on an arm64
+  machine (`bench/check-linux-app.mjs`).
 
 ### Keeping the download small
 

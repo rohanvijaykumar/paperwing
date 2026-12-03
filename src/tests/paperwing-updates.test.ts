@@ -59,7 +59,40 @@ describe('pickAsset', () => {
     expect(pickAsset(ASSETS, { platform: 'linux', arch: 'x64' })).toMatch(
       /linux-x86_64\.AppImage$/
     );
+    expect(
+      pickAsset(ASSETS, { platform: 'linux', arch: 'x64', package: 'AppImage' })
+    ).toMatch(/linux-x86_64\.AppImage$/);
     expect(pickAsset(ASSETS, { platform: 'linux', arch: 'arm64' })).toBeNull();
+  });
+  it('Linux: the same kind of package as this one, for the chip', () => {
+    const linux = [
+      asset('Paperwing-2.0.0-linux-x86_64.AppImage'),
+      asset('Paperwing-2.0.0-linux-arm64.AppImage'),
+      asset('Paperwing-2.0.0-linux-amd64.deb'),
+      asset('Paperwing-2.0.0-linux-arm64.deb'),
+      asset('Paperwing-2.0.0-linux-x86_64.rpm'),
+      asset('Paperwing-2.0.0-linux-aarch64.rpm'),
+    ];
+    const pick = (arch: string, pkg: string | null) =>
+      pickAsset(linux, { platform: 'linux', arch, package: pkg })
+        ?.split('/')
+        .pop();
+    expect(pick('x64', 'deb')).toBe('Paperwing-2.0.0-linux-amd64.deb');
+    expect(pick('arm64', 'deb')).toBe('Paperwing-2.0.0-linux-arm64.deb');
+    expect(pick('x64', 'rpm')).toBe('Paperwing-2.0.0-linux-x86_64.rpm');
+    expect(pick('arm64', 'rpm')).toBe('Paperwing-2.0.0-linux-aarch64.rpm');
+    expect(pick('x64', null)).toBe('Paperwing-2.0.0-linux-x86_64.AppImage');
+    expect(pick('arm64', 'AppImage')).toBe(
+      'Paperwing-2.0.0-linux-arm64.AppImage'
+    );
+    // (a release without .deb files: the release page, not another format)
+    expect(
+      pickAsset(linux.slice(0, 2), {
+        platform: 'linux',
+        arch: 'x64',
+        package: 'deb',
+      })
+    ).toBeNull();
   });
   it('gives nothing for a platform without a file (the release page instead)', () => {
     expect(pickAsset(ASSETS, { platform: 'freebsd', arch: 'x64' })).toBeNull();

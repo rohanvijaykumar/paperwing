@@ -390,6 +390,17 @@ button:disabled {
 .is-win #win-controls {
   width: 138px;
 }
+/* Linux: the window buttons follow the desktop's setting, on the right or
+   the left; the title bar keeps clear of wherever they are */
+.is-linux #titlebar {
+  padding-left: max(6px, env(titlebar-area-x, 0px));
+}
+.is-linux #win-controls {
+  width: calc(
+    100vw - env(titlebar-area-x, 0px) -
+      env(titlebar-area-width, calc(100vw - 138px))
+  );
+}
 .is-mac #titlebar {
   padding-left: 78px;
 }

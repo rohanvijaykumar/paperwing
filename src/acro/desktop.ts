@@ -348,6 +348,8 @@ export interface ReportBridge {
 
 export interface DesktopBridge {
   platform: string;
+  /** Linux AppImage started without Chromium's sandbox (see main.cjs) */
+  unsandboxed?: boolean;
   ready(): Promise<void>;
   setTheme(pref: 'system' | 'light' | 'dark'): Promise<void>;
   openDialog(): Promise<DesktopFile[]>;
@@ -392,6 +394,8 @@ export interface DesktopBridge {
     platform?: string;
     arch?: string;
     portable?: boolean;
+    /** Linux: how it was installed ('AppImage', 'deb', 'rpm') */
+    package?: string | null;
   }>;
   /** The user chose Update: download it (self-updating builds) */
   downloadUpdate?(): Promise<{ ok: boolean; error?: string }>;
