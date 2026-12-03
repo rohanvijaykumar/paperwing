@@ -3,6 +3,28 @@
  * runs in a normal browser, where the File System Access API is used instead.
  */
 
+/** Share ▸ email (attached), sheet (the system's sharing), copy (the
+ *  file on the clipboard), reveal (in File Explorer / Finder) */
+export type ShareAction = 'email' | 'sheet' | 'copy' | 'reveal';
+export interface ShareAbilities {
+  sheet: boolean;
+  copy: boolean;
+  email: boolean;
+}
+export interface ShareResult {
+  ok: boolean;
+  /** Why not: no-mail-app, no-share-sheet, no-helper, clipboard-busy… */
+  code?: string;
+  /** How the email went: mapi / app (attached), mailto (PDF copied, to
+   *  paste into it) */
+  via?: 'mapi' | 'app' | 'mailto';
+  cancelled?: boolean;
+  /** (mailto) the PDF was copied to paste */
+  copied?: boolean;
+  /** The file shared */
+  file?: string;
+}
+
 export interface DesktopFile {
   path: string;
   name: string;
@@ -338,6 +360,15 @@ export interface DesktopBridge {
   allowPath?(path: string): Promise<boolean>;
   /** Show a file in File Explorer / Finder */
   showInFolder?(path: string): Promise<void>;
+  /** Share ▸ (desktop/share.cjs) */
+  share?: {
+    abilities(): Promise<ShareAbilities | null>;
+    run(
+      action: ShareAction,
+      doc: { path: string } | { name: string; data: ArrayBuffer | Uint8Array },
+      at?: { x: number; y: number }
+    ): Promise<ShareResult>;
+  };
   /** SHA-256 (hex) of an open file as it is on disk now; null if it's gone */
   fileHash?(path: string): Promise<string | null>;
   /** The open files to watch for changes made by other apps */

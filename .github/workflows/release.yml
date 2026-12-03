@@ -86,12 +86,20 @@ jobs:
         if: matrix.name == 'macOS'
         run: bash desktop/native/mac-certs/build.sh --test
 
+      # Share ▸ the share sheet, an email with the PDF attached, the PDF on
+      # the clipboard (built with the C# compiler in .NET Framework)
+      - name: Build the share helper (Windows)
+        if: matrix.name == 'Windows'
+        shell: powershell
+        run: desktop/native/win-share/build.ps1 -Test
+
       - name: Package desktop app
         working-directory: desktop
         env:
           PAPERWING_REQUIRE_THUMBNAILS: ${{ matrix.name == 'Windows' && '1' || '' }}
           PAPERWING_REQUIRE_CERTS: '1'
           PAPERWING_REQUIRE_SCANNER: '1'
+          PAPERWING_REQUIRE_SHARE: ${{ matrix.name == 'Windows' && '1' || '' }}
         run: npx electron-builder ${{ matrix.target }} --publish never
 
       - name: Upload artifacts

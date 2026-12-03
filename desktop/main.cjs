@@ -35,6 +35,7 @@ const {
 const dns = require('node:dns/promises');
 const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
+const { createSharing, sharePath } = require('./share.cjs');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
 const trace = process.env.PAPERWING_TRACE
@@ -1676,6 +1677,89 @@ reportHandle('status', (numbers) => getReporting().status(numbers));
 reportHandle('search', (q) => getReporting().search(q), []);
 reportHandle('save-files', (files) => getReporting().saveForGithub(files));
 reportHandle('last-crash', () => getReporting().takeLastCrash());
+
+/* ------------------------------------------------------------------ */
+/* Share                                                               */
+/* ------------------------------------------------------------------ */
+
+let sharing = null;
+function getSharing() {
+  sharing ??= createSharing({
+    helper: sharePath({
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+    }),
+    tempDir: app.getPath('temp'),
+    logFile:
+      !app.isPackaged && process.env.PAPERWING_SHARE_DRY_RUN
+        ? path.join(app.getPath('userData'), 'share-log.jsonl')
+        : null,
+    shell,
+    mailApp: () =>
+      IS_MAC ? app.getApplicationInfoForProtocol('mailto:') : null,
+    shareMenu: IS_MAC
+      ? async (file, win, at) => {
+          const { ShareMenu } = require('electron');
+          new ShareMenu({ filePaths: [file] }).popup({
+            window: win,
+            x: Math.round(at?.x ?? 0),
+            y: Math.round(at?.y ?? 0),
+          });
+          return true;
+        }
+      : undefined,
+  });
+  return sharing;
+}
+
+// What the Share menu can offer here
+ipcMain.handle('paperwing:share-abilities', (e) =>
+  senderIsApp(e) ? getSharing().abilities() : null
+);
+
+/**
+ * Share ▸ email, sheet, copy or reveal. `doc` is the document's file on
+ * disk ({ path }, one opened or saved through Paperwing, unchanged) or its
+ * bytes as they are now ({ name, data }, shared as a copy). `at`: where
+ * the Share button is (the macOS share menu opens there)
+ */
+ipcMain.handle('paperwing:share', async (e, action, doc, at) => {
+  if (!senderIsApp(e) || !doc || typeof doc !== 'object')
+    return { ok: false, code: 'bad-request' };
+  const share = getSharing();
+  let file;
+  if (typeof doc.path === 'string') {
+    if (!knownPaths.has(pathKey(doc.path)) || !isPdfPath(doc.path))
+      return { ok: false, code: 'bad-request' };
+    file = doc.path;
+  } else if (action === 'reveal') {
+    return { ok: false, code: 'bad-request' };
+  } else if (
+    doc.data instanceof Uint8Array ||
+    doc.data instanceof ArrayBuffer
+  ) {
+    try {
+      file = await share.writeCopy(doc.name, doc.data);
+    } catch {
+      return { ok: false, code: 'no-copy' };
+    }
+  } else return { ok: false, code: 'bad-request' };
+  const name = path.basename(file);
+  const subject = name.replace(/\.pdf$/i, '');
+  const win = BrowserWindow.fromWebContents(e.sender);
+  switch (action) {
+    case 'email':
+      return { ...(await share.email(file, subject)), file };
+    case 'sheet':
+      return { ...(await share.sheet(file, name, win, at)), file };
+    case 'copy':
+      return { ...(await share.copy(file)), file };
+    case 'reveal':
+      return { ...(await share.reveal(file)), file };
+    default:
+      return { ok: false, code: 'bad-request' };
+  }
+});
 
 /* ------------------------------------------------------------------ */
 /* Updates                                                             */

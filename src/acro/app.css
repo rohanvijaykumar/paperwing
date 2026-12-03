@@ -3742,6 +3742,7 @@ body.is-dragging-page * {
 @media (max-width: 480px) {
   #create-btn,
   #print-btn,
+  #share-btn,
   .gb-sep,
   .tab-star {
     display: none;
