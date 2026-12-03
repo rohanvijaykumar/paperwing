@@ -630,15 +630,43 @@ const intoIt = await until(async () => {
   const s = await state();
   return s.at > secondSentence && s;
 }, 15000);
+// (watched from inside the page: polling from here can miss the moment
+// it's back at the start, on a slow machine with a fast voice)
+await page.evaluate(() => {
+  const ra = window.__acro.readAloud;
+  const w = (window.__raWatch = { clicked: 0, seen: [] });
+  document
+    .querySelector('.ra-prev')
+    .addEventListener('click', () => w.clicked++, { once: true });
+  w.timer = setInterval(() => {
+    const at = ra.session?.pos ?? null;
+    if (at !== w.seen.at(-1)?.at)
+      w.seen.push({ at, speaking: speechSynthesis.speaking });
+  }, 10);
+});
 await page.click('.ra-prev');
-const restarted = await until(async () => {
+await until(async () => {
   const s = await state();
-  return s.at === paras[2] && s.speaking && s;
-}, 4000);
+  return s.speaking && s.at > paras[2] && s.at < secondSentence;
+}, 6000);
+const watched = await page.evaluate(() => {
+  const w = window.__raWatch;
+  clearInterval(w.timer);
+  return { clicked: w.clicked, seen: w.seen.map((x) => x.at) };
+});
+// (the first step back lands on the paragraph's start, then reads on)
+const back = watched.seen.findIndex(
+  (at, i) => i > 0 && at < watched.seen[i - 1]
+);
 check(
-  !!intoIt && !!restarted,
+  !!intoIt &&
+    watched.clicked === 1 &&
+    watched.seen[back] === paras[2] &&
+    watched.seen
+      .slice(back + 1)
+      .some((at) => at > paras[2] && at < secondSentence),
   'reading, Read previous paragraph mid-paragraph: that paragraph again',
-  JSON.stringify({ was: intoIt?.at, now: (await state()).at })
+  JSON.stringify({ was: intoIt?.at, ...watched })
 );
 // Next from the last paragraph of the page being read: reading ends
 await page.click('.ra-next');
@@ -647,6 +675,32 @@ check(!!ended, 'Read next paragraph from the last one: reading ends');
 // (reading again, for what follows)
 await shortcut('v');
 await until(async () => (await state()).word, 6000);
+
+// A piece the voice drops (as macOS sometimes does just after a cancel,
+// with no event at all): spoken again, and the reading goes on
+await page.evaluate(() => {
+  const real = speechSynthesis.speak.bind(speechSynthesis);
+  window.__raDropped = 0;
+  speechSynthesis.speak = (u) => {
+    if (window.__raDropped++ === 0) return;
+    delete speechSynthesis.speak;
+    real(u);
+  };
+});
+await page.click('.ra-next');
+const retried = await until(async () => {
+  const s = await state();
+  return s.speaking && s.at > paras[1] && s.at < paras[2] && s;
+}, 9000);
+const dropped = await page.evaluate(() => {
+  delete speechSynthesis.speak;
+  return window.__raDropped;
+});
+check(
+  !!retried && dropped === 2,
+  'a piece the voice drops is spoken again: the reading goes on',
+  JSON.stringify({ at: (await state()).at, dropped })
+);
 
 // Clicking a word reads on from it
 const pageOne = await page.evaluate(async () => {

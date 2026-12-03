@@ -109,6 +109,10 @@ interface Session {
 const MAX_CHUNK = 320;
 /** How long a voice may take to start speaking */
 const START_TIMEOUT = 10000;
+/** A piece that hasn't started by then is spoken again: on macOS, one
+ *  spoken just after a cancel is sometimes dropped, with no event at all */
+const START_RETRY = 2500;
+const START_TRIES = 3;
 
 /** Prefs as stored, with anything missing or broken put right */
 export function readAloudPrefs(): ReadAloudPrefs {
@@ -677,7 +681,9 @@ export class ReadAloud {
     pos: number,
     restart = false,
     /** false: the page is on the screen (a word on it was clicked) */
-    turn = true
+    turn = true,
+    /** Times this piece was spoken and didn't start */
+    tries = 0
   ) {
     const s = this.session;
     if (!s) return;
@@ -685,8 +691,8 @@ export class ReadAloud {
     if (restart) {
       speechSynthesis.cancel();
       // (speaking straight after cancelling loses the new words on some
-      // systems)
-      await new Promise((r) => setTimeout(r, 60));
+      // systems; longer when that has just happened)
+      await new Promise((r) => setTimeout(r, tries ? 250 : 60));
       if (gen !== s.gen) return;
     }
     const t = await this.text(s.tabId, page);
@@ -731,14 +737,23 @@ export class ReadAloud {
         'The voice didn’t start. Check your computer’s sound and speech settings, or choose another voice.'
       );
     }, START_TIMEOUT);
+    let started = false;
+    if (tries + 1 < START_TRIES)
+      window.setTimeout(() => {
+        if (started || gen !== s.gen || this.session !== s) return;
+        void this.speakFrom(page, pos, true, false, tries + 1);
+      }, START_RETRY);
     u.onstart = () => {
+      started = true;
       clearTimeout(this.watchdog);
       if (gen !== s.gen) return;
       s.pos = a;
       this.mark(page, a);
     };
     u.onboundary = (e) => {
-      if (gen !== s.gen || e.name !== 'word') return;
+      started = true;
+      // (macOS also reports the end of the text as a word)
+      if (gen !== s.gen || e.name !== 'word' || e.charIndex >= b - a) return;
       s.pos = a + e.charIndex;
       this.mark(page, s.pos, e.charLength);
     };
