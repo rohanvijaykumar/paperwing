@@ -28,6 +28,8 @@ import {
   Pen,
   Plus,
   Printer,
+  Mail,
+  Phone,
   Redo2,
   RotateCw,
   Save,
@@ -88,6 +90,7 @@ import {
   Paperclip,
   Send,
   ExternalLink,
+  File,
   Copy,
   Megaphone,
   EyeOff,
@@ -188,8 +191,11 @@ const ICONS = {
   send: Send,
   externalLink: ExternalLink,
   copy: Copy,
+  mail: Mail,
+  phone: Phone,
   report: Megaphone,
   hide: EyeOff,
+  file: File,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

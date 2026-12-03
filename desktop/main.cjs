@@ -883,7 +883,9 @@ function createWindow() {
 
   // Links to the web open in the default browser; nothing else may open windows
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    // Web pages in the browser; a PDF's email link in the mail app, and its
+    // phone link (tel:, sms:) in the app for calls or texts
+    if (/^(https?:\/\/|mailto:|tel:|sms:)/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   // The window only shows the workspace page, and only the workspace itself
