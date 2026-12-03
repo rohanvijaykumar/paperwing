@@ -5,6 +5,9 @@ name: Linux
 # display), then the AppImage itself, started as a user would on a fresh
 # Ubuntu. Changes that can't affect the app skip it.
 on:
+  # (while Linux is built on its branch; remove before merging)
+  push:
+    branches: ['feature/linux']
   pull_request:
     paths-ignore:
       - '**/*.md'
