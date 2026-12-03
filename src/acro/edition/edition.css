@@ -54,14 +54,14 @@
   --home-search-hint: #2a2431;
 
   /* About: the picture (edition/about.webp) on the left, and blurred behind
-     the whole box under a near-white (light) or near-black (dark) tint: the
-     frosted glass. Text colours are checked for 4.5:1 on the rendered glass
+     the whole box, faintly, over a near-white (light) or near-black (dark)
+     colour: the frosted glass. Text colours are checked for 4.5:1 on the rendered glass
      (desktop/bench/check-edition.mjs) */
   --about-bg: #ffffff;
-  --about-tint: rgb(255 255 255 / 0.9);
-  --about-tint-solid: #ffffff;
+  /* how much of the blurred picture shows through */
+  --about-glow-opacity: 0.1;
   --about-shadow:
-    0 40px 90px -20px rgb(40 0 20 / 0.45), 0 0 0 1px rgb(0 0 0 / 0.06);
+    0 40px 90px -20px rgb(20 12 18 / 0.4), 0 0 0 1px rgb(0 0 0 / 0.08);
   --about-pic-shadow:
     0 1px 2px rgb(60 10 20 / 0.12), 0 8px 18px -6px rgb(60 10 20 / 0.22),
     0 28px 56px -14px rgb(60 10 20 / 0.4);
@@ -115,8 +115,7 @@
     --home-search-hint: #d6d1de;
 
     --about-bg: #0a080c;
-    --about-tint: rgb(10 8 12 / 0.9);
-    --about-tint-solid: #0a080c;
+    --about-glow-opacity: 0.1;
     --about-shadow:
       0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
     --about-pic-shadow:
@@ -166,8 +165,7 @@
   --home-search-hint: #d6d1de;
 
   --about-bg: #0a080c;
-  --about-tint: rgb(10 8 12 / 0.9);
-  --about-tint-solid: #0a080c;
+  --about-glow-opacity: 0.1;
   --about-shadow:
     0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
   --about-pic-shadow:

@@ -268,7 +268,6 @@ for (const theme of ['light', 'dark']) {
     const box = dlg.getBoundingClientRect();
     const p = pic.getBoundingClientRect();
     const t = panel.getBoundingClientRect();
-    const tint = getComputedStyle(art, '::after').backgroundColor;
     return {
       loaded: imgs.every((i) => i.complete && i.naturalWidth > 0),
       sameSrc: pic.currentSrc === glow.currentSrc,
@@ -282,7 +281,8 @@ for (const theme of ['light', 'dark']) {
         art.getAttribute('aria-hidden') === 'true' &&
         imgs.every((i) => i.getAttribute('alt') === ''),
       blur: getComputedStyle(glow).filter,
-      tintAlpha: Number(tint.match(/[\d.]+/g)[3] ?? 1),
+      glowShown: getComputedStyle(glow).display !== 'none',
+      glowOpacity: Number(getComputedStyle(glow).opacity),
       // (macOS runners, for one, have Reduce transparency on)
       reduced: matchMedia('(prefers-reduced-transparency: reduce)').matches,
       title: dlg.getAttribute('aria-label'),
@@ -299,12 +299,17 @@ for (const theme of ['light', 'dark']) {
     'the picture is on the left, the details on the right'
   );
   check(about.artHidden, 'the picture is decorative (aria-hidden, alt="")');
-  // the glass: the picture blurred under a near-opaque tint; solid with
-  // Reduce transparency on
+  // the glass: the picture blurred and faint over the box's colour; with
+  // Reduce transparency on, the box is solid
   check(
-    about.blur.includes('blur') &&
-      (about.reduced ? about.tintAlpha === 1 : about.tintAlpha >= 0.8),
-    `the box is frosted glass (${about.blur}, tint opacity ${about.tintAlpha}${about.reduced ? ', reduced transparency' : ''})`
+    about.reduced
+      ? !about.glowShown
+      : about.glowShown &&
+          about.blur.includes('blur') &&
+          about.glowOpacity <= 0.2,
+    about.reduced
+      ? 'reduced transparency: the box is solid'
+      : `the box is frosted glass (${about.blur}, picture at ${about.glowOpacity})`
   );
   check(
     about.title === 'About Paperwing',

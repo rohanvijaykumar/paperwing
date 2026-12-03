@@ -1960,7 +1960,7 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 
 /* About dialog: the edition's picture on the left (edition/), the details on
    the right. The whole box is frosted glass: the picture blurred behind it,
-   under a near-white (light) or near-black (dark) tint */
+   faintly, over a near-white (light) or near-black (dark) colour */
 .dlg.dlg-about {
   --about-pic-w: 344px;
   position: relative;
@@ -1979,12 +1979,6 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   z-index: -1;
   pointer-events: none;
 }
-.about-art::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--about-tint);
-}
 .about-glow {
   position: absolute;
   inset: -80px;
@@ -1992,6 +1986,10 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   height: calc(100% + 160px);
   object-fit: cover;
   object-position: left center;
+  /* faint over the box's own near-white or near-black colour: one layer, so
+     the rounded edge can't show a fringe of the bright picture (a separate
+     tint over it did) */
+  opacity: var(--about-glow-opacity);
   filter: blur(60px) saturate(1.6);
 }
 /* The picture is raised off the glass: layered shadows below it and a soft
@@ -2026,10 +2024,10 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   object-position: 50% 30%;
   border-radius: inherit;
 }
-/* Without see-through effects the tint is solid */
+/* Without see-through effects the box is solid */
 @media (prefers-reduced-transparency: reduce) {
-  .about-art::after {
-    background: var(--about-tint-solid);
+  .about-glow {
+    display: none;
   }
 }
 .dlg-about .dlg-head {

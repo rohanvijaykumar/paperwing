@@ -8,17 +8,17 @@ replacing these files. Nothing else in the app has to change.
 near-white in light, from near-black in dark). About shows the artwork
 _Folded airplane taking off_ (a paper airplane on a launch pad, ink engraving
 in sunset colours) on the left, with the details on frosted glass to its right:
-the same picture blurred behind the whole box, under a near-white (light) or
-near-black (dark) tint. The same picture is the art of the installers (the
+the same picture blurred, faintly, behind the whole box over a near-white
+(light) or near-black (dark) colour. The same picture is the art of the installers (the
 Windows installer and uninstaller, the Mac install window).
 
 ## Files
 
-| File          | What it is                                                                                                                                                |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `about.webp`  | About picture (one for both themes)                                                                                                                       |
-| `edition.css` | The colours: Home's page, sheen and light-theme cards, plus About's tint, text, version pill and link chips (`--home-*`, `--about-*`), for light and dark |
-| `index.ts`    | Imports the picture for the About box and names it for the credit (`ABOUT_ART_TITLE`)                                                                     |
+| File          | What it is                                                                                                                                                 |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `about.webp`  | About picture (one for both themes)                                                                                                                        |
+| `edition.css` | The colours: Home's page, sheen and light-theme cards, plus About's glass, text, version pill and link chips (`--home-*`, `--about-*`), for light and dark |
+| `index.ts`    | Imports the picture for the About box and names it for the credit (`ABOUT_ART_TITLE`)                                                                      |
 
 ## Making the next edition
 
@@ -29,12 +29,12 @@ Windows installer and uninstaller, the Mac install window).
    subject in the middle, and use no text and no logos. One picture serves both
    themes, so it should read on white and on near-black. Give its title in
    `index.ts` (`ABOUT_ART_TITLE`); About credits it.
-2. **`--about-bg`:** the box's colour under the blurred picture, while it
-   loads (2.0: `#ffffff` and `#0a080c`).
-3. **Tint and text:** `--about-tint` is the glass (2.0: white and near-black at
-   90%), `--about-tint-solid` the same with Reduce transparency on. Every text
-   (`--about-title`, `--about-text*`, `--about-pill-*`, `--about-link`,
-   `--about-chip-*`) must reach 4.5:1 against what is behind it.
+2. **`--about-bg`:** the box's colour, under the blurred picture (2.0: `#ffffff`
+   and `#0a080c`).
+3. **Glass and text:** `--about-glow-opacity` is how much of the blurred
+   picture shows over `--about-bg` (2.0: 10%; with Reduce transparency on, none).
+   Every text (`--about-title`, `--about-text*`, `--about-pill-*`,
+   `--about-link`, `--about-chip-*`) must reach 4.5:1 against what is behind it.
 4. **Home:** `--home-bg` and `--home-sheen` (page and sheen), plus the light
    theme's cards (`--home-card-*`). In dark, keep the card tokens pointing at the
    app's own card colours (`var(--surface)`, `var(--card-shadow)`,
