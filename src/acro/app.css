@@ -482,7 +482,7 @@ button:disabled {
   position: absolute;
   inset: 0 -80px auto -80px;
   z-index: 0;
-  height: 520px;
+  height: var(--home-sheen-height, 520px);
   background: var(--home-sheen);
   filter: blur(46px) saturate(1.15);
   mask-image: linear-gradient(to bottom, #000 30%, transparent 92%);
