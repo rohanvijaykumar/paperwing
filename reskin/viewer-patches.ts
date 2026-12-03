@@ -135,6 +135,68 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // A page smaller than the window was centred across it but sat at the
+    // top: zooming out, the page shrank towards the mouse and then jumped
+    // up once the zoom was done. As in Acrobat, it now sits in the middle
+    // both ways (the viewer's own scroll arithmetic already counted on it:
+    // computeScrollForZoomChange). Auto margins in a column: centred while
+    // it fits, at the top as soon as it's taller than the window. The scroll
+    // bar's room is kept on both sides, so the page doesn't shift sideways
+    // when the bar comes or goes.
+    name: 'centred pages',
+    edits: [
+      [
+        'style:{width:"100%",height:"100%",overflow:"auto",..."object"==typeof l?l:{},padding:`${o}px`}',
+        'style:{width:"100%",height:"100%",overflow:"auto",display:"flex",flexDirection:"column",scrollbarGutter:"stable both-edges",..."object"==typeof l?l:{},padding:`${o}px`}',
+        1,
+      ],
+      [
+        'style:{...n,display:"inline-block",overflow:"visible",boxSizing:"border-box"}',
+        'style:{...n,display:"inline-block",overflow:"visible",boxSizing:"border-box",flex:"none",alignSelf:"flex-start",marginTop:"auto",marginBottom:"auto"}',
+        1,
+      ],
+    ],
+  },
+  {
+    // The live preview of a wheel or pinch zoom (a CSS transform until the
+    // zoom is done) kept the point under the mouse in place up and down,
+    // even for a page that ends up shorter than the window, which then sits
+    // in the middle ('centred pages'): the page jumped when the zoom was
+    // done, at the end of a zoom out and between the notches of a zoom in.
+    // The preview now moves it towards the middle as it fits, as it already
+    // did across, and the zoom is done about the point the preview kept
+    // still, so it lands where it was shown.
+    name: 'zoom preview centre',
+    edits: [
+      [
+        'let c=i+(r-i)*l;return n>x-2*M&&',
+        'let c=i+(r-i)*l;{const pwH=x-2*M,pwC=(x-n)/2-b,pwB=pwH>0?Math.min(1,Math.max(0,n-pwH)/(.3*pwH)):1;o=pwC+(o-pwC)*pwB}return n>x-2*M&&',
+        1,
+      ],
+      [
+        'const{tx:e,finalWidth:t}=R(u),n=(u-1)*d;let o,i=S;',
+        'const{tx:e,ty:pwTy,finalWidth:t}=R(u),n=(u-1)*d;let o,i=Math.abs(1-u)>.001?b+pwTy/(1-u):S;',
+        1,
+      ],
+    ],
+  },
+  {
+    // Until a wheel or pinch zoom is done the preview only stretches the
+    // page's picture, which blurs as it grows; the sharp one is drawn once
+    // the zoom is done, and that waited 150 ms after the last wheel event
+    // (on top of easing each notch: wheel-zoom.ts). Done after 80 ms now:
+    // still after the last eased frame (16 ms apart) or pinch movement, so
+    // the page is sharp again sooner. (wheel-zoom.ts: COMMIT_MS)
+    name: 'zoom commit sooner',
+    edits: [
+      [
+        'p=setTimeout(()=>{p=null,L(),g=1},150)',
+        'p=setTimeout(()=>{p=null,L(),g=1},80)',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**

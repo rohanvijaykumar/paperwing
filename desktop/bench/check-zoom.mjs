@@ -12,6 +12,12 @@
  *  - the wheel without Ctrl scrolls; Ctrl + wheel over the panels and rail
  *    zooms nothing (nor the app itself)
  *  - Ctrl+= / Ctrl+-, the rail's zoom buttons, and the zoom menu
+ *  - a page smaller than the window sits in the middle, up and down too;
+ *    zooming out it eases there, and no zoom jumps the page when it's done
+ *    (as painted, frame by frame: the viewer's 'centred pages' and 'zoom
+ *    preview centre' patches)
+ *  - after one notch the page is drawn sharp again soon (the preview only
+ *    stretches its picture): 'zoom commit sooner', and quick easing
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-zoom.mjs
  */
@@ -324,6 +330,124 @@ await page.keyboard.type('80');
 await page.keyboard.press('Enter');
 await sleep(800);
 check(near(await zoom(), 0.8), 'the zoom menu: 80%', `${await zoom()}`);
+
+// Centred, and no jumps: where the first page is painted, frame by frame
+// (measured after layout and the viewer's own frame callbacks)
+const record = () =>
+  page.evaluate(() => {
+    window.__frames = [];
+    const dummy = document.body.appendChild(document.createElement('div'));
+    dummy.style.cssText =
+      'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none';
+    const v = window.__acro.viewer;
+    const ro = new ResizeObserver(() => {
+      const a = v.scrollArea().getBoundingClientRect();
+      const p = v.shadow().querySelector('[data-page-index="0"]');
+      if (!p) return;
+      const r = p.getBoundingClientRect();
+      window.__frames.push({
+        cx: r.left + r.width / 2 - (a.left + a.width / 2),
+        cy: r.top + r.height / 2 - (a.top + a.height / 2),
+        top: r.top,
+        left: r.left,
+        w: r.width,
+        h: r.height,
+        ah: a.height,
+      });
+    });
+    ro.observe(dummy);
+    let flip = false;
+    const loop = () => {
+      flip = !flip;
+      dummy.style.width = flip ? '2px' : '1px';
+      if (window.__frames.length < 600) requestAnimationFrame(loop);
+      else (ro.disconnect(), dummy.remove());
+    };
+    requestAnimationFrame(loop);
+  });
+const frames = () => page.evaluate(() => window.__frames.splice(0));
+/** The biggest move of a frame in which the page didn't change size: the
+ *  zoom being done (a frame of the preview changes its size) */
+const jump = (fs) => {
+  let worst = 0;
+  for (let i = 1; i < fs.length; i++)
+    if (Math.abs(fs[i].w - fs[i - 1].w) < 1.5)
+      worst = Math.max(
+        worst,
+        Math.abs(fs[i].top - fs[i - 1].top),
+        Math.abs(fs[i].left - fs[i - 1].left)
+      );
+  return Math.round(worst);
+};
+await setZoom(0.4);
+await sleep(300);
+await record();
+await sleep(200);
+let fs = await frames();
+let f = fs.at(-1);
+check(
+  f && Math.abs(f.cx) <= 2 && Math.abs(f.cy) <= 2,
+  'a page smaller than the window sits in the middle, both ways',
+  JSON.stringify(f && { cx: Math.round(f.cx), cy: Math.round(f.cy) })
+);
+// Out from a page taller than the window, the mouse near the top
+await setZoom(1);
+await page.mouse.move(mid.x - area.w / 4, area.y + 80);
+await record();
+await notches(4, 1);
+fs = await frames();
+f = fs.at(-1);
+check(
+  f.h < f.ah && Math.abs(f.cx) <= 2 && Math.abs(f.cy) <= 2 && jump(fs) <= 2,
+  'zooming out: the page eases to the middle, no jump when done',
+  JSON.stringify({ cx: Math.round(f.cx), cy: Math.round(f.cy), jump: jump(fs) })
+);
+// And back in past the window's height: no jump between notches either
+await record();
+await notches(5, -1);
+fs = await frames();
+check(
+  fs.at(-1).h > fs.at(-1).ah && jump(fs) <= 2,
+  'zooming in: no jump between notches or when done',
+  JSON.stringify({ jump: jump(fs) })
+);
+await page.mouse.move(mid.x, mid.y);
+
+// Sharp again soon after one notch: every tile of the first page drawn at
+// the new zoom (no stretched old ones left)
+await setZoom(1);
+await sleep(500);
+await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  const tiling = v.registry.getPlugin('tiling').provides();
+  window.__sharp = null;
+  window.__wheelAt = null;
+  const start = v.zoom([...v.docIds.keys()][0]);
+  tiling.onTileRendering((e) => {
+    const t = e.tiles[0] ?? [];
+    if (
+      window.__wheelAt !== null &&
+      window.__sharp === null &&
+      t.length &&
+      t.every((x) => !x.isFallback && x.status === 'ready') &&
+      Math.abs(t[0].srcScale / devicePixelRatio - start) > 0.05
+    )
+      window.__sharp = performance.now() - window.__wheelAt;
+  });
+  window.addEventListener(
+    'wheel',
+    () => (window.__wheelAt ??= performance.now()),
+    { capture: true, once: true }
+  );
+});
+await notches(1, -1);
+const sharp = await page.evaluate(() => window.__sharp);
+const slow = Number(process.env.BENCH_CPU_SLOW) > 1;
+check(
+  sharp !== null && (slow || sharp < 220),
+  'one notch: the page is sharp again soon',
+  `${sharp === null ? 'never' : Math.round(sharp)} ms`
+);
 
 await app.close();
 console.log(
