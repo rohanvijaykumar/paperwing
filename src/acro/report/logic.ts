@@ -150,12 +150,25 @@ export function githubIssueUrl(
     );
   if (d.errors?.length)
     extra.push(`Recent errors:\n\`\`\`\n${d.errors.join('\n')}\n\`\`\``);
-  const otherDetails = (['system', 'display', 'open'] as const)
-    .filter((k) => d[k])
-    .map(
-      (k) =>
-        `${k === 'open' ? 'Open' : k[0].toUpperCase() + k.slice(1)}: ${d[k]}`
-    );
+  // (also as text: older forms ask for these with lists, which GitHub
+  // can't fill in from a link)
+  const asked =
+    category.form === 'bug'
+      ? [
+          `Operating system: ${fields.os}`,
+          ...(fields.install ? [`Installed from: ${fields.install}`] : []),
+          ...(fields.theme ? [`Theme: ${fields.theme}`] : []),
+        ]
+      : [];
+  const otherDetails = [
+    ...asked,
+    ...(['system', 'display', 'open'] as const)
+      .filter((k) => d[k])
+      .map(
+        (k) =>
+          `${k === 'open' ? 'Open' : k[0].toUpperCase() + k.slice(1)}: ${d[k]}`
+      ),
+  ];
   if (otherDetails.length) extra.push(otherDetails.join('\n'));
   if (extra.length) add('extra', extra.join('\n\n'));
 

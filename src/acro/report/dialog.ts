@@ -48,7 +48,12 @@ import {
   type Draft,
 } from './logic';
 import { editPicture } from './markup';
-import { startRecording, trimRecording, type Recording } from './recorder';
+import {
+  issuePoster,
+  startRecording,
+  trimRecording,
+  type Recording,
+} from './recorder';
 
 export interface ReportContext {
   toast(
@@ -240,7 +245,11 @@ async function collectFiles(): Promise<{ name: string; data: Uint8Array }[]> {
     });
     files.push({
       name: 'poster',
-      data: new Uint8Array(await state.recording.poster.arrayBuffer()),
+      data: new Uint8Array(
+        await (
+          await issuePoster(state.recording.poster, state.recording.seconds)
+        ).arrayBuffer()
+      ),
     });
   }
   return files;

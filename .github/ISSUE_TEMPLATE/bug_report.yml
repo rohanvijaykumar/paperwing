@@ -28,35 +28,28 @@ body:
       placeholder: '1.1.0'
     validations:
       required: true
-  - type: dropdown
+  # (text boxes, not lists: Paperwing's Report a problem fills these in
+  # from the link it opens, which GitHub only does for text)
+  - type: input
     id: os
     attributes:
       label: Operating system
-      options:
-        - Windows 11
-        - Windows 10
-        - macOS (Apple Silicon)
-        - macOS (Intel)
-        - Other
+      description: Windows 11, Windows 10, macOS (Apple Silicon) or macOS (Intel)
+      placeholder: Windows 11
     validations:
       required: true
-  - type: dropdown
+  - type: input
     id: install
     attributes:
       label: How did you install it?
-      options:
-        - Windows installer
-        - Windows portable (.zip)
-        - macOS .dmg
-        - Built from source
-  - type: dropdown
+      description: Windows installer, Windows portable (.zip), macOS .dmg or built from source
+      placeholder: Windows installer
+  - type: input
     id: theme
     attributes:
       label: Theme
-      options:
-        - Light
-        - Dark
-        - Both
+      description: Light, Dark or both
+      placeholder: Light
   - type: textarea
     id: extra
     attributes:

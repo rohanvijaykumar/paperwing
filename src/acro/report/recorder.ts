@@ -187,6 +187,72 @@ async function posterFrom(frame: StoredFrame): Promise<Blob> {
   }
 }
 
+/** "0:06" */
+function clock(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/**
+ * The recording's picture as the issue shows it: a play button in the
+ * middle and "▶ Recording 0:06" in a corner, so it can't be taken for a
+ * screenshot (GitHub shows it as a picture that links to the video)
+ */
+export async function issuePoster(
+  poster: Blob,
+  seconds: number
+): Promise<Blob> {
+  const bitmap = await createImageBitmap(poster);
+  try {
+    const c = fitCanvas(bitmap, 1280);
+    const g = c.getContext('2d')!;
+    const unit = Math.max(c.width, c.height) / 100;
+    // A light veil, so the button stands out on any picture
+    g.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    g.fillRect(0, 0, c.width, c.height);
+    // The play button
+    const r = Math.max(28, unit * 7);
+    const cx = c.width / 2;
+    const cy = c.height / 2;
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(0, 0, 0, 0.62)';
+    g.fill();
+    g.lineWidth = Math.max(2, r / 14);
+    g.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    g.stroke();
+    g.beginPath();
+    g.moveTo(cx - r * 0.3, cy - r * 0.45);
+    g.lineTo(cx + r * 0.5, cy);
+    g.lineTo(cx - r * 0.3, cy + r * 0.45);
+    g.closePath();
+    g.fillStyle = '#fff';
+    g.fill();
+    // The label
+    const size = Math.max(14, Math.round(unit * 2.4));
+    g.font = `700 ${size}px "Segoe UI", system-ui, sans-serif`;
+    const text = `▶  Recording ${clock(seconds)}`;
+    const pad = size * 0.6;
+    const w = g.measureText(text).width + pad * 2;
+    const h = size * 1.8;
+    const x = pad;
+    const y = c.height - h - pad;
+    g.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    g.beginPath();
+    g.roundRect(x, y, w, h, h / 2);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.textBaseline = 'middle';
+    g.fillText(text, x + pad, y + h / 2 + 1);
+    let blob = await canvasToBlob(c, 'image/jpeg', 0.82);
+    if (blob.size > LIMITS.posterBytes)
+      blob = await canvasToBlob(c, 'image/jpeg', 0.6);
+    return blob.size > LIMITS.posterBytes ? poster : blob;
+  } finally {
+    bitmap.close();
+  }
+}
+
 export interface RecordingSession {
   /** Resolves once recording has stopped and the video is ready */
   done: Promise<Recording>;

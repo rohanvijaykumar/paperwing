@@ -364,6 +364,33 @@ if (sent) {
     !!sent.files.poster && sent.files.poster[0] === 0xff,
     'its poster arrives as a JPEG'
   );
+  // A play button on it (dark ring around a white arrow), so the issue
+  // doesn't show it as one more screenshot
+  if (process.env.REPORT_SHOT)
+    writeFileSync(
+      join(process.env.REPORT_SHOT, 'poster.jpg'),
+      Buffer.from(sent.files.poster)
+    );
+  const mark = await page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bmp = await createImageBitmap(new Blob([bytes]));
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const g = c.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const r = Math.max(28, (Math.max(bmp.width, bmp.height) / 100) * 7);
+    const lum = (x, y) => {
+      const [R, G, B] = g.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+      return 0.299 * R + 0.587 * G + 0.114 * B;
+    };
+    const cx = bmp.width / 2;
+    const cy = bmp.height / 2;
+    return { arrow: lum(cx + r * 0.05, cy), ring: lum(cx - r * 0.65, cy) };
+  }, Buffer.from(sent.files.poster).toString('base64'));
+  check(
+    mark.arrow > 200 && mark.ring < 120,
+    'the poster shows a play button',
+    JSON.stringify(mark)
+  );
   check(
     r.details.version === version,
     'the version is filled in',
