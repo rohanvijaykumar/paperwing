@@ -3563,9 +3563,6 @@ body.is-dragging-page * {
 .popover {
   max-width: calc(100vw - 16px);
 }
-#toasts {
-  max-width: calc(100vw - 32px);
-}
 
 /* Read aloud's bar: the voice list gives way first */
 .ra-bar {
