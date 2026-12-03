@@ -1677,6 +1677,9 @@ kbd {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  /* (at left: 50% it would be no wider than half the window) */
+  width: max-content;
+  max-width: min(600px, calc(100vw - 32px));
   transform: translateX(-50%);
 }
 .toast {
@@ -1696,8 +1699,10 @@ kbd {
   opacity: 0;
 }
 .toast button {
+  flex-shrink: 0;
   color: var(--toast-link);
   font-weight: 700;
+  white-space: nowrap;
 }
 @keyframes toast-in {
   from {
