@@ -30,7 +30,7 @@ import {
 } from './viewer';
 import { Thumbnails, thumbUrl } from './thumbnails';
 import { ABOUT_ART } from './edition';
-import { desktop, isMac, key, revealLabel, toFile } from './desktop';
+import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
@@ -1486,6 +1486,7 @@ async function startDigitalSign(tab: Tab): Promise<void> {
   await flow.digitallySign({
     bridge: certs,
     mac: isMac,
+    linux: isLinux,
     docName: tab.name,
     box,
     getPdf: async () => {

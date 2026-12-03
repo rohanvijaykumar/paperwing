@@ -52,6 +52,8 @@ import {
 export interface SignContext {
   bridge?: CertsBridge;
   mac: boolean;
+  /** Linux: no certificate store Paperwing can use, only ID files */
+  linux?: boolean;
   docName: string;
   box: DrawnBox;
   /** The document as shown now */
@@ -366,7 +368,10 @@ function chooseId(
       if (ctx.bridge) {
         const res = await installedIds(ctx.bridge);
         ids = res.ids;
-        if (res.error)
+        if (res.error === 'no-helper' && ctx.linux)
+          error =
+            'On Linux, sign with a Digital ID file (.pfx or .p12): select Configure New Digital ID, then Use a Digital ID from a file. You can create a new ID there too.';
+        else if (res.error)
           error =
             res.error === 'no-helper'
               ? errorMessage('no-helper', ctx.mac)
