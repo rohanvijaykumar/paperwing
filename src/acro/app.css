@@ -2053,9 +2053,15 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 .about > :last-child {
   margin-bottom: auto !important;
 }
+/* The whole icon, rounded corners included (.app-logo enlarges it to fill
+   small spaces, which cuts the corners off): the red square is 88% of the
+   picture, so the box is a little larger than the 48px it shows, with the
+   margin taking back the clear edge */
 .about-logo {
-  width: 48px;
-  height: 48px;
+  width: 54px;
+  height: 54px;
+  margin: -3px 0 -3px -3px;
+  background-size: 100%;
   filter: drop-shadow(0 6px 16px rgb(215 25 58 / 0.35));
 }
 .about-version {
@@ -2132,8 +2138,8 @@ body.is-dragging.is-dropping-pages #drop-overlay {
     padding: 22px 24px 20px;
   }
   .about-logo {
-    width: 40px;
-    height: 40px;
+    width: 46px;
+    height: 46px;
   }
   .about-version {
     margin-top: 14px;
