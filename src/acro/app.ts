@@ -7,7 +7,7 @@ import '@phosphor-icons/web/duotone';
 // (first: its Escape handler runs before the app's own)
 import './dropdowns';
 import { icon, toolIcon, type IconName } from './icons';
-import { linkPopover, linkTarget } from './links';
+import { linkPopover, linkTarget, plainAddress } from './links';
 import {
   allToolGroups,
   convertTools,
@@ -5813,19 +5813,13 @@ viewer.onTextCopied = (tabId) => {
   if (tabId === activeId) toast('Copied the highlighted text');
 };
 
-// A link clicked on a page: a page in this document is shown at once, an
-// email link opens the mail app and a phone link the app for calls; for a
-// web link, where it goes, before anything opens (links.ts)
+// A link clicked on a page: a page in this document is shown at once; for
+// any other link, where it goes before anything opens (links.ts)
 viewer.onLinkClick((tabId, link) => {
   const t = linkTarget(link.target);
   if (t.kind === 'page') {
     viewer.deselect(tabId);
     viewer.goToPage(tabId, t.pageIndex + 1);
-    return;
-  }
-  if (t.kind === 'email' || t.kind === 'phone') {
-    viewer.deselect(tabId);
-    window.open(t.url, '_blank', 'noopener');
     return;
   }
   if (t.kind === 'none') return;
@@ -5849,7 +5843,9 @@ viewer.onLinkClick((tabId, link) => {
     height: `${r.height}px`,
   });
   document.body.append(anchor);
-  const text = t.kind === 'web' ? t.url : t.text;
+  const plain = t.kind === 'email' || t.kind === 'phone';
+  const text =
+    t.kind === 'other' ? t.text : plain ? plainAddress(t.url) : t.url;
   const done = () => closePopover?.();
   const pop = showPopover(
     anchor,
@@ -5863,7 +5859,13 @@ viewer.onLinkClick((tabId, link) => {
         copy: () => {
           done();
           void navigator.clipboard.writeText(text);
-          toast('Copied the link');
+          toast(
+            t.kind === 'email'
+              ? 'Copied the email address'
+              : t.kind === 'phone'
+                ? 'Copied the number'
+                : 'Copied the link'
+          );
         },
         remove: () => {
           // (while it's still selected: closing deselects it)

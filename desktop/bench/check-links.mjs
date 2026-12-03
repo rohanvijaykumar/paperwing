@@ -1,7 +1,7 @@
-// Links in a PDF: a click on a web link shows where it goes (the site in
-// bold), with Open and Copy, in place of the viewer's own menu; an email or
-// phone link opens its app at once, as a link to a page goes there; a script
-// link isn't followed.
+// Links in a PDF: a click on a link shows where it goes (a web link's site
+// in bold, an email address, a phone number), with Open (Send email, Call)
+// and Copy, in place of the viewer's own menu; a right click opens nothing;
+// a link to a page goes there; a script link isn't followed.
 //   node bench/check-links.mjs
 import { createRequire } from 'node:module';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -214,29 +214,70 @@ check(
   JSON.stringify(s.opened)
 );
 
-// An email link, a phone link: their apps at once
+// An email link: its address, and the mail app only on Send email
 await click(at[1]);
 s = await state();
 check(
-  s.opened.at(-1) === MAIL && !s.pop && !s.selected && !s.annotationMenu,
-  'an email link: opens the mail app at once (no popover, no menu left)',
-  JSON.stringify({
-    opened: s.opened,
-    pop: s.pop,
-    selected: s.selected,
-    menu: s.annotationMenu,
-  })
+  s.pop &&
+    s.site === 'hello@example.com' &&
+    s.buttons.join() === 'Send email,Copy address,Remove link' &&
+    s.opened.length === 1,
+  'an email link: its address, Send email and Copy address; nothing opened yet',
+  JSON.stringify({ site: s.site, buttons: s.buttons, opened: s.opened })
 );
+await page.evaluate(() => document.querySelector('.lk-pop .lk-copy').click());
+await sleep(300);
+s = await state();
+check(
+  s.copied.at(-1) === 'hello@example.com' && !s.pop,
+  'Copy address: just the address',
+  JSON.stringify(s.copied)
+);
+await click(at[1]);
+await page.evaluate(() => document.querySelector('.lk-pop .lk-open').click());
+await sleep(300);
+s = await state();
+check(
+  s.opened.at(-1) === MAIL && !s.pop && !s.selected && !s.annotationMenu,
+  'Send email: opens the mail app (no menu left)',
+  JSON.stringify({ opened: s.opened, pop: s.pop, menu: s.annotationMenu })
+);
+// A right click shows it too, and opens nothing
+const openedBefore = s.opened.length;
+await page.mouse.click(at[1].x, at[1].y, { button: 'right' });
+await sleep(600);
+s = await state();
+check(
+  s.opened.length === openedBefore,
+  'a right click on an email link opens nothing',
+  JSON.stringify({ opened: s.opened, pop: s.pop })
+);
+await page.keyboard.press('Escape');
+await sleep(300);
 // (and a click elsewhere leaves nothing behind)
 await click({ x: 900, y: 600 });
 s = await state();
-check(!s.annotationMenu, 'then a click elsewhere: still no menu');
+check(
+  !s.annotationMenu && !s.pop,
+  'then a click elsewhere: no menu, no popover'
+);
 await click(at[4]);
 s = await state();
 check(
-  s.opened.at(-1) === TEL && !s.pop && !s.selected && !s.annotationMenu,
-  'a phone link: opens the app for calls at once',
-  JSON.stringify({ opened: s.opened, pop: s.pop, selected: s.selected })
+  s.pop &&
+    s.site === '+1-555-0100' &&
+    s.buttons.join() === 'Call,Copy number,Remove link' &&
+    s.opened.at(-1) !== TEL,
+  'a phone link: its number, Call and Copy number',
+  JSON.stringify({ site: s.site, buttons: s.buttons })
+);
+await page.keyboard.press('Enter');
+await sleep(300);
+s = await state();
+check(
+  s.opened.at(-1) === TEL && !s.pop,
+  'Call (Enter): opens the app for calls',
+  JSON.stringify(s.opened)
 );
 
 // Escape closes it

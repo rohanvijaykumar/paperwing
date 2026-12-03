@@ -1,11 +1,10 @@
 /**
- * Links in a PDF. A click on a web link shows where it goes before anything
- * opens: the address, with its site in bold (a link's text can say one site
- * and go to another), and Open and Copy. An email link opens the mail app,
- * and a phone link the app for calls (or texts), as in Acrobat; a link to a
- * page in the same document goes there. Links that would open a file,
- * another PDF or an address of another kind aren't followed; they can be
- * copied.
+ * Links in a PDF. A click on a link shows where it goes before anything
+ * opens: a web address with its site in bold (a link's text can say one
+ * site and go to another), an email address or a phone number, with Open
+ * (Send email, Call, Send text) and Copy. A link to a page in the same
+ * document goes there. Links that would open a file, another PDF or an
+ * address of another kind aren't followed; they can be copied.
  */
 
 /** What a link annotation's target says (the viewer's PdfLinkTarget) */
@@ -65,6 +64,19 @@ export function linkTarget(target: any): LinkTarget {
   return { kind: 'none' };
 }
 
+/** An email link's address, or a phone link's number, as shown and copied
+ *  ("mailto:a@b.com?subject=Hi" → "a@b.com") */
+export function plainAddress(href: string): string {
+  const url = new URL(href);
+  let text = url.pathname;
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    // (kept as it is)
+  }
+  return text.trim() || href;
+}
+
 /** A web address as shown: the site (bold) and the rest */
 export function splitUrl(href: string): { site: string; rest: string } {
   const url = new URL(href);
@@ -87,19 +99,33 @@ type Make = (
   ...children: (Node | string | false | null | undefined)[]
 ) => HTMLElement;
 
-/** The popover's content for a web link (or one that isn't followed): one
- * slim bar, the address and then the buttons */
+/** The popover's content for a link (or one that isn't followed): one slim
+ * bar, the address and then the buttons */
 export function linkPopover(
-  t: Extract<LinkTarget, { kind: 'web' | 'other' }>,
+  t: Extract<LinkTarget, { kind: 'web' | 'email' | 'phone' | 'other' }>,
   actions: LinkActions,
   make: Make,
   icon: (
-    name: 'link' | 'file' | 'copy' | 'trash' | 'externalLink',
+    name:
+      | 'link'
+      | 'file'
+      | 'copy'
+      | 'trash'
+      | 'externalLink'
+      | 'mail'
+      | 'phone',
     size?: number
   ) => Node
 ): HTMLElement {
-  const address =
-    t.kind === 'web'
+  const plain = t.kind === 'email' || t.kind === 'phone';
+  const sms = t.kind === 'phone' && t.url.startsWith('sms:');
+  const address = plain
+    ? make(
+        'div',
+        { class: 'lk-address', title: plainAddress(t.url) },
+        make('span', { class: 'lk-site' }, plainAddress(t.url))
+      )
+    : t.kind === 'web'
       ? (() => {
           const { site, rest } = splitUrl(t.url);
           return make(
@@ -124,7 +150,7 @@ export function linkPopover(
   const button = (
     cls: string,
     label: string,
-    name: 'copy' | 'trash' | 'externalLink',
+    name: 'copy' | 'trash' | 'externalLink' | 'mail' | 'phone',
     onClick: () => void
   ) =>
     make(
@@ -143,7 +169,12 @@ export function linkPopover(
     {
       class: 'lk-pop',
       role: 'dialog',
-      'aria-label': 'Link',
+      'aria-label':
+        t.kind === 'email'
+          ? 'Email link'
+          : t.kind === 'phone'
+            ? 'Phone link'
+            : 'Link',
       'aria-description': why || undefined,
       // (it takes the focus when it opens, with no ring: Enter opens the
       // link, Tab goes on to the buttons)
@@ -162,14 +193,36 @@ export function linkPopover(
     make(
       'span',
       { class: 'lk-icon', 'aria-hidden': 'true' },
-      icon(t.kind === 'other' && t.file ? 'file' : 'link', 16)
+      icon(
+        t.kind === 'email'
+          ? 'mail'
+          : t.kind === 'phone'
+            ? 'phone'
+            : t.kind === 'other' && t.file
+              ? 'file'
+              : 'link',
+        16
+      )
     ),
     address,
     note,
     make('span', { class: 'lk-sep', 'aria-hidden': 'true' }),
-    t.kind !== 'other' &&
-      button('lk-open', 'Open link', 'externalLink', actions.open),
-    button('lk-copy', 'Copy link', 'copy', actions.copy),
+    t.kind === 'email'
+      ? button('lk-open', 'Send email', 'mail', actions.open)
+      : t.kind === 'phone'
+        ? button('lk-open', sms ? 'Send text' : 'Call', 'phone', actions.open)
+        : t.kind !== 'other' &&
+          button('lk-open', 'Open link', 'externalLink', actions.open),
+    button(
+      'lk-copy',
+      t.kind === 'email'
+        ? 'Copy address'
+        : t.kind === 'phone'
+          ? 'Copy number'
+          : 'Copy link',
+      'copy',
+      actions.copy
+    ),
     actions.remove &&
       button('lk-remove', 'Remove link', 'trash', actions.remove)
   );
