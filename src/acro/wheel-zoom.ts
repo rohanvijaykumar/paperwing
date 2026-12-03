@@ -21,8 +21,9 @@
 export const ZOOM_STEP = 1.15;
 
 /** How long after its last wheel event the viewer commits a zoom and draws
- *  the page sharp again (its preview only stretches the picture): the
- *  'zoom commit sooner' patch in reskin/viewer-patches.ts */
+ *  the page sharp (its preview only stretches the picture); a zoom under
+ *  way is committed every 100 ms as it goes: the 'zoom drawn as it goes'
+ *  patch in reskin/viewer-patches.ts */
 export const COMMIT_MS = 80;
 
 export interface WheelLike {
@@ -109,6 +110,12 @@ export function installWheelZoom(
   /** Notches still to show (as a log of their scale), eased frame by frame */
   let pending = 0;
   let frame = 0;
+  /** Set for a frame after the viewer commits a zoom: it scrolls the page
+   *  to match in its next frame, and a zoom started before that would
+   *  measure the page where it was. Meanwhile a pinch is held here (as a
+   *  log of its scale), and a notch waits in `pending`. */
+  let settling = 0;
+  let held = 0;
   let at = { x: 0, y: 0, target: null as EventTarget | null };
   let limits: ZoomLimits = { min: 0.2, max: 60 };
 
@@ -155,14 +162,37 @@ export function installWheelZoom(
       composed: true,
     });
     ours.add(ev);
+    const before = z?.level;
     target.dispatchEvent(ev);
+    // Committed (it is every 100 ms as a zoom goes on): wait until the
+    // viewer has laid the pages out again and scrolled to match ('zoom lands
+    // in one frame' marks its scroll area meanwhile)
+    if (before !== undefined && zoom()?.level !== before && !settling) settle();
     return true;
+  };
+
+  const settle = () => {
+    settling = requestAnimationFrame(() => {
+      settling = 0;
+      if ((area() as { __pwHold?: boolean } | null)?.__pwHold) {
+        settle();
+        return;
+      }
+      if (held) {
+        const h = held;
+        held = 0;
+        send(Math.exp(h));
+      }
+      if (pending && !frame) ease();
+    });
   };
 
   const ease = () => {
     frame = 0;
+    // (the viewer still settling a zoom it has done: see settle)
+    if (settling) return;
     // Half of what's left each frame: quick, then settling, done in five
-    // frames or so (the page is drawn sharp once it's done)
+    // frames or so
     const part = Math.abs(pending) < 0.01 ? pending : pending * 0.5;
     pending -= part;
     const moved = send(Math.exp(part));
@@ -185,14 +215,15 @@ export function installWheelZoom(
       pending = 0;
       cancelAnimationFrame(frame);
       frame = 0;
-      send(factor);
+      if (settling) held += Math.log(factor);
+      else send(factor);
       return;
     }
     // Turning back mid-ease drops what was still to come the other way
     if (pending && Math.sign(pending) !== Math.sign(Math.log(factor)))
       pending = 0;
     pending += Math.log(factor);
-    if (!frame) ease();
+    if (!frame && !settling) ease();
   };
 
   window.addEventListener('keydown', onKey, true);
@@ -202,6 +233,7 @@ export function installWheelZoom(
   host.addEventListener('wheel', onWheel, { capture: true, passive: false });
   return () => {
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(settling);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('keyup', onKey, true);
     window.removeEventListener('blur', onBlur);

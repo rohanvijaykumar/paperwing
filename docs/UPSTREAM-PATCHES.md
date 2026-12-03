@@ -80,14 +80,15 @@ there exactly as expected; if a viewer update has moved it, the build stops and
 [Updating BentoPDF](BUILDING.md#updating-bentopdf). `PAPERWING_VIEWER_PATCHES=0`
 builds without them, `PAPERWING_VIEWER_SKIP="name,name"` without the ones named.
 
-| Patch               | Why                                                                                                                                                                                                                     |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State snapshot      | The viewer's store copied its whole state on every read, once per listener on every change: half of the main thread while scrolling. One snapshot per change now                                                        |
-| Tab spaces          | PDFs whose space character is a tab (wkhtmltopdf's): copied text was full of tabs and phrase searches found nothing. Tabs read as spaces; phrase searches on such pages also match tabs                                 |
-| Font faces          | Fonts a PDF doesn't embed were all drawn in one sans-serif face. Latin text now gets a fallback chosen by name with matching widths (Liberation Serif/Sans/Mono, Carlito, Caladea)                                      |
-| Centred pages       | A page smaller than the window sat at the top, and jumped there at the end of a zoom out. As in Acrobat it sits in the middle both ways; the scroll bar's room is kept so nothing shifts sideways                       |
-| Zoom preview centre | The live preview of a wheel or pinch zoom kept the point under the mouse still up and down, then the page jumped when the zoom was done. It now eases towards the middle as the page fits, and lands where it was shown |
-| Zoom commit sooner  | A wheel or pinch zoom only stretched the page's picture (blurry) until 150 ms after the last wheel event; the sharp one is drawn after 80 ms now                                                                        |
+| Patch                   | Why                                                                                                                                                                                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State snapshot          | The viewer's store copied its whole state on every read, once per listener on every change: half of the main thread while scrolling. One snapshot per change now                                                                    |
+| Tab spaces              | PDFs whose space character is a tab (wkhtmltopdf's): copied text was full of tabs and phrase searches found nothing. Tabs read as spaces; phrase searches on such pages also match tabs                                             |
+| Font faces              | Fonts a PDF doesn't embed were all drawn in one sans-serif face. Latin text now gets a fallback chosen by name with matching widths (Liberation Serif/Sans/Mono, Carlito, Caladea)                                                  |
+| Centred pages           | A page smaller than the window sat at the top, and jumped there at the end of a zoom out. As in Acrobat it sits in the middle both ways; the scroll bar's room is kept so nothing shifts sideways                                   |
+| Zoom preview centre     | The live preview of a wheel or pinch zoom kept the point under the mouse still up and down, then the page jumped when the zoom was done. It now eases towards the middle as the page fits, and lands where it was shown             |
+| Zoom lands in one frame | When a zoom was done the viewer dropped its preview at once but laid the pages out and scrolled to match frames later: the page jumped. The preview now stays until the new layout is there, and goes in that frame with the scroll |
+| Zoom drawn as it goes   | A wheel or pinch zoom only stretched the page's picture (blurry) until 150 ms after the last wheel event. A zoom under way is now done every 100 ms, so the page is drawn sharp all along, and the last 80 ms after the last event  |
 
 `zgapdfsigner` (timestamps, digital signatures) is patched the same way:
 

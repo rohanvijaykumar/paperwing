@@ -182,17 +182,69 @@ export const VIEWER_PATCHES: CodePatch[] = [
     ],
   },
   {
-    // Until a wheel or pinch zoom is done the preview only stretches the
-    // page's picture, which blurs as it grows; the sharp one is drawn once
-    // the zoom is done, and that waited 150 ms after the last wheel event
-    // (on top of easing each notch: wheel-zoom.ts). Done after 80 ms now:
-    // still after the last eased frame (16 ms apart) or pinch movement, so
-    // the page is sharp again sooner. (wheel-zoom.ts: COMMIT_MS)
-    name: 'zoom commit sooner',
+    // When a wheel or pinch zoom was done the viewer dropped its preview at
+    // once, laid the pages out at the new zoom a frame or more later, and
+    // scrolled to match in a frame after that (too early, it was clamped
+    // to the old pages' size, and put right later still): for a few frames
+    // the page sat elsewhere, a jump. Now the preview stays until the pages
+    // have been laid out again (the zoom wrapper's ResizeObserver, at most
+    // six frames), and is dropped in that frame with the scroll the zoom
+    // asked for, so the next picture is the zoom done. The viewport's own
+    // scroll waits meanwhile (__pwHold on the scroll area, which
+    // wheel-zoom.ts also waits for).
+    name: 'zoom lands in one frame',
     edits: [
       [
-        'p=setTimeout(()=>{p=null,L(),g=1},150)',
-        'p=setTimeout(()=>{p=null,L(),g=1},80)',
+        'const D=(e,t,n)=>Math.min(Math.max(e,t),n),z=()=>{',
+        'let pwWant=null,pwHeld=0,pwOff=null;const pwC=t,pwSettle=()=>{pwHeld&&(pwHeld=0,pwC.__pwHold=!1,T(),pwWant&&(pwC.scrollLeft=pwWant.x,pwC.scrollTop=pwWant.y))},D=(e,t,n)=>Math.min(Math.max(e,t),n),z=()=>{',
+        1,
+      ],
+      [
+        '$=l.onStateChange(()=>z()),j=new ResizeObserver(()=>z())',
+        '$=(pwOff=o.onZoomChange(e=>{e.documentId===n&&(pwWant={x:e.desiredScrollLeft,y:e.desiredScrollTop})}),l.onStateChange(()=>z())),j=new ResizeObserver(()=>{z(),pwSettle()})',
+        1,
+      ],
+      [
+        'l.requestZoomBy(n,{vx:o,vy:i}),T(),d=0',
+        'pwWant=null,pwHeld=1,pwC.__pwHold=!0,l.requestZoomBy(n,{vx:o,vy:i}),pwWant?(pwC.__pwFrames=0,requestAnimationFrame(function pwTick(){pwHeld&&++pwC.__pwFrames<6?requestAnimationFrame(pwTick):pwSettle()})):(pwHeld=0,pwC.__pwHold=!1,T()),d=0',
+        1,
+      ],
+      [
+        'N=(n,o)=>{const r=t.getBoundingClientRect(),a=e.getBoundingClientRect();',
+        'N=(n,o)=>{pwSettle();const r=t.getBoundingClientRect(),a=e.getBoundingClientRect();',
+        1,
+      ],
+      [
+        's&&t.removeEventListener("wheel",F),p&&clearTimeout(p),$(),j.disconnect(),T()',
+        's&&t.removeEventListener("wheel",F),p&&clearTimeout(p),$(),pwOff&&pwOff(),j.disconnect(),T()',
+        1,
+      ],
+      [
+        'requestAnimationFrame(()=>{o.scrollTo({left:e,top:t,behavior:n})})',
+        'requestAnimationFrame(()=>{o.__pwHold||o.scrollTo({left:e,top:t,behavior:n})})',
+        1,
+      ],
+    ],
+  },
+  {
+    // Until a wheel or pinch zoom is done the preview only stretches the
+    // page's picture, which blurs as it grows; the sharp one was drawn only
+    // once the zoom was done, 150 ms after the last wheel event. Now a zoom
+    // under way is done every 100 ms as it goes (each lands where the
+    // preview showed the page: 'zoom preview centre'), so the page is drawn
+    // sharp all along, and the last one is done 80 ms after the last event.
+    // (wheel-zoom.ts: COMMIT_MS, and it waits for the viewer's scroll after
+    // each one)
+    name: 'zoom drawn as it goes',
+    edits: [
+      [
+        'let d=0,u=1,h=!1,m=0,p=null,g=1,f=0',
+        'let d=0,u=1,h=!1,m=0,p=null,g=1,pwAt=0,f=0',
+        1,
+      ],
+      [
+        'null===p?(d=c().currentZoomLevel,g=1,N(e.clientX,e.clientY)):clearTimeout(p);const t=1-.01*e.deltaY;g*=t,g=Math.max(.1,Math.min(10,g)),E(g),p=setTimeout(()=>{p=null,L(),g=1},150)',
+        'null===p?(d=c().currentZoomLevel,g=1,N(e.clientX,e.clientY),pwAt=performance.now()):clearTimeout(p);const t=1-.01*e.deltaY;g*=t,g=Math.max(.1,Math.min(10,g)),E(g),p=performance.now()-pwAt>=100?(L(),g=1,null):setTimeout(()=>{p=null,L(),g=1},80)',
         1,
       ],
     ],
