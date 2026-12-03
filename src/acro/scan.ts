@@ -21,6 +21,7 @@ import type {
   ScanSource,
   Scanner,
 } from './desktop';
+import { isLinux } from './desktop';
 import { icon } from './icons';
 import { showModal } from './modal';
 import { getPrefs, setPrefs } from './prefs';
@@ -1516,7 +1517,9 @@ export function showScanDialog(
             {},
             options.isMac
               ? 'Scanners that work in Image Capture work here.'
-              : 'Scanners that work in Windows Scan or with a TWAIN driver work here.'
+              : isLinux
+                ? 'Scanners that work with SANE (Document Scanner, Skanlite, simple-scan) work here. Scanning needs the sane-utils package.'
+                : 'Scanners that work in Windows Scan or with a TWAIN driver work here.'
           ),
           el(
             'li',

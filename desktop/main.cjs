@@ -58,6 +58,11 @@ const ORIGIN = `${SCHEME}://${HOST}`;
 const TOOLS_HOST = 'tools';
 const IS_MAC = process.platform === 'darwin';
 
+// Read aloud on Linux: Chromium speaks through speech-dispatcher (the
+// system's voices: espeak-ng, Piper, RHVoice…) only when asked to
+if (process.platform === 'linux')
+  app.commandLine.appendSwitch('enable-speech-dispatcher');
+
 /* ------------------------------------------------------------------ */
 /* Portable mode: keep settings next to the executable                 */
 /* ------------------------------------------------------------------ */
