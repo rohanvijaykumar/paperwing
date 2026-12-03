@@ -126,7 +126,10 @@ const btn = await page.evaluate(() => {
     shown: !!b?.offsetParent,
     disabled: b?.disabled,
     afterPrint: p?.nextElementSibling === b,
-    label: b?.getAttribute('aria-label'),
+    label: b?.textContent.trim(),
+    // (the word shows, not only to screen readers)
+    labelShown:
+      (b?.querySelector('.gb-label')?.getBoundingClientRect().width ?? 0) > 20,
     icon: !!b?.querySelector('svg'),
   };
 });
@@ -135,8 +138,9 @@ check(
     !btn.disabled &&
     btn.afterPrint &&
     btn.label === 'Share' &&
+    btn.labelShown &&
     btn.icon,
-  'a Share button next to Print',
+  'a Share button next to Print: its icon and the word',
   JSON.stringify(btn)
 );
 
