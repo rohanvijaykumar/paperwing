@@ -31,6 +31,7 @@ import {
 import { Thumbnails, thumbUrl } from './thumbnails';
 import { ABOUT_ART } from './edition';
 import { desktop, isMac, key, toFile } from './desktop';
+import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
   FormLayer,
@@ -2975,7 +2976,7 @@ function renderDocChrome(tab: Tab) {
   syncFormLayer(tab);
   $('#doc-stage').classList.toggle('is-blank', tab.blank);
   $('#view-doc').classList.toggle('is-workspace', tab.blank);
-  for (const id of ['#save-btn', '#print-btn', '#download-btn']) {
+  for (const id of ['#save-btn', '#print-btn', '#share-btn', '#download-btn']) {
     $<HTMLButtonElement>(id).disabled = tab.blank;
   }
   renderQuickbar(tab);
@@ -4583,6 +4584,215 @@ if (desktop) {
   $('#download-btn').title = 'Save a copy';
 }
 
+/* Share --------------------------------------------------------------- */
+
+/** Share works here: the desktop app, or a browser that shares files */
+const canShare =
+  !!desktop?.share ||
+  (!desktop &&
+    typeof navigator.canShare === 'function' &&
+    (() => {
+      try {
+        return navigator.canShare({
+          files: [new File([], 'a.pdf', { type: 'application/pdf' })],
+        });
+      } catch {
+        return false;
+      }
+    })());
+if (!canShare) $('#share-btn').hidden = true;
+let shareAbilities: ShareAbilities | null = null;
+/** A share is being got ready (a second click meanwhile does nothing) */
+let sharing = false;
+
+/** What's shared: the file on disk when the document is saved and
+ *  unchanged (with its name, its signatures intact), else a copy of it as
+ *  it is now, edits and form values included */
+async function shareSource(
+  tab: Tab
+): Promise<{ path: string } | { name: string; data: ArrayBuffer } | null> {
+  await settleForms([tab]);
+  if (tab.path && !isDirty(tab) && tab.diskHash) {
+    const bytes = await bytesOnDisk(tab);
+    if (bytes) {
+      const [was, now] = await Promise.all([tab.diskHash, fingerprint(bytes)]);
+      if (was && was === now) return { path: tab.path };
+    }
+  }
+  const data = await docBytesAsIs(tab, 'share');
+  return data ? { name: tab.name, data } : null;
+}
+
+/** The Share menu, under `anchor` */
+async function showShareMenu(anchor: HTMLElement): Promise<void> {
+  const t = activeDoc();
+  if (!t) return;
+  if (!desktop?.share) {
+    void webShare(t);
+    return;
+  }
+  shareAbilities ??= await desktop.share.abilities();
+  const can = shareAbilities ?? { sheet: false, copy: false, email: true };
+  const paste = isMac ? '⌘V' : 'Ctrl+V';
+  showMenu(
+    anchor,
+    [
+      {
+        label: 'Email as attachment',
+        icon: icon('mail', 16),
+        hint: 'A new email with the PDF attached',
+        onClick: () => void shareDoc(t, 'email', anchor),
+      },
+      ...(can.sheet
+        ? [
+            {
+              label: isMac
+                ? 'AirDrop, Messages and more…'
+                : 'Share with an app…',
+              icon: icon('share', 16),
+              hint: isMac
+                ? 'Share with macOS: AirDrop, Mail, Messages, Notes'
+                : 'Share with Windows: Outlook, WhatsApp, Phone Link, Nearby sharing',
+              onClick: (): void => void shareDoc(t, 'sheet', anchor),
+            },
+          ]
+        : []),
+      ...(can.copy
+        ? [
+            {
+              label: 'Copy the file',
+              icon: icon('copy', 16),
+              hint: `Paste it (${paste}) into an email, a chat or a folder`,
+              onClick: (): void => void shareDoc(t, 'copy', anchor),
+            },
+          ]
+        : []),
+      { divider: true },
+      {
+        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        icon: icon('folder', 16),
+        disabled: !t.path,
+        onClick: () => void shareDoc(t, 'reveal', anchor),
+      },
+    ],
+    'below-end'
+  );
+}
+
+/** Shares the document (desktop app) */
+async function shareDoc(
+  tab: Tab,
+  action: ShareAction,
+  anchor: HTMLElement
+): Promise<void> {
+  if (!desktop?.share || sharing) return;
+  sharing = true;
+  try {
+    const source =
+      action === 'reveal'
+        ? tab.path
+          ? { path: tab.path }
+          : null
+        : await shareSource(tab);
+    if (!source) return;
+    const r = anchor.getBoundingClientRect();
+    const at = { x: r.left, y: r.bottom + 4 };
+    if (action === 'email')
+      toast(`Opening an email with ${tab.name} attached…`);
+    let res = await desktop.share.run(action, source, at);
+    // (a file Paperwing can't vouch for any more: its bytes instead)
+    if (
+      !res.ok &&
+      res.code === 'bad-request' &&
+      'path' in source &&
+      action !== 'reveal'
+    ) {
+      const data = await docBytesAsIs(tab, 'share');
+      if (data)
+        res = await desktop.share.run(action, { name: tab.name, data }, at);
+    }
+    shareFeedback(tab, action, res);
+  } catch (err) {
+    console.error(err);
+    shareFeedback(tab, action, { ok: false, code: 'failed' });
+  } finally {
+    sharing = false;
+  }
+}
+
+function shareFeedback(tab: Tab, action: ShareAction, res: ShareResult): void {
+  const paste = isMac ? '⌘V' : 'Ctrl+V';
+  if (res.ok) {
+    if (action === 'copy')
+      toast(
+        `${tab.name} is copied: paste it (${paste}) into an email, a chat or a folder`
+      );
+    else if (action === 'email' && res.via === 'mailto')
+      toast(
+        res.copied
+          ? `${tab.name} is copied: paste it (${paste}) into the email to attach it`
+          : `Attach ${tab.name} to the email (it couldn't be copied)`,
+        undefined,
+        9000
+      );
+    return;
+  }
+  const copyInstead = {
+    label: 'Copy the file',
+    onClick: () => {
+      const btn = $('#share-btn');
+      void shareDoc(tab, 'copy', btn.offsetParent ? btn : $('#menu-btn'));
+    },
+  };
+  switch (action) {
+    case 'email':
+      toast(`Couldn't open an email app for ${tab.name}`, copyInstead, 8000);
+      return;
+    case 'sheet':
+      toast(
+        isMac
+          ? `Couldn't open sharing for ${tab.name}`
+          : `Couldn't open Windows' sharing for ${tab.name}`,
+        copyInstead,
+        8000
+      );
+      return;
+    case 'copy':
+      toast(
+        res.code === 'clipboard-busy'
+          ? `Couldn't copy ${tab.name}: another app is using the clipboard. Try again`
+          : `Couldn't copy ${tab.name}`
+      );
+      return;
+    case 'reveal':
+      toast(`${tab.name} isn't on this computer any more`);
+      return;
+  }
+}
+
+/** In a browser: its own sharing, with the PDF as a file */
+async function webShare(tab: Tab): Promise<void> {
+  if (sharing) return;
+  sharing = true;
+  try {
+    const bytes = await docBytesAsIs(tab, 'share');
+    if (!bytes) return;
+    const name = /\.pdf$/i.test(tab.name) ? tab.name : `${tab.name}.pdf`;
+    const file = new File([bytes], name, { type: 'application/pdf' });
+    await navigator.share({ files: [file], title: tab.name });
+  } catch (err) {
+    if ((err as Error)?.name !== 'AbortError')
+      toast(`Couldn't share ${tab.name}`);
+  } finally {
+    sharing = false;
+  }
+}
+
+$('#share-btn').addEventListener(
+  'click',
+  (e) => void showShareMenu(e.currentTarget as HTMLElement)
+);
+
 function searchTools(q: string): AppTool[] {
   const query = q.trim().toLowerCase();
   const seen = new Set<string>();
@@ -5004,6 +5214,19 @@ $('#menu-btn').addEventListener('click', (e) => {
       disabled: !doc,
       onClick: () => void printActiveDoc(),
     },
+    ...(canShare
+      ? [
+          {
+            label: 'Share…',
+            icon: icon('share', 16),
+            disabled: !doc,
+            onClick: (): void => {
+              const btn = $('#share-btn');
+              void showShareMenu(btn.offsetParent ? btn : $('#menu-btn'));
+            },
+          },
+        ]
+      : []),
     {
       label: 'Document properties',
       shortcut: sc('properties'),

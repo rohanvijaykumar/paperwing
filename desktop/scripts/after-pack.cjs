@@ -11,6 +11,9 @@
  *   Digital IDs) built by native/win-certs/build.ps1 or
  *   native/mac-certs/build.sh, outside the app archive in resources/certs.
  *   Release builds set PAPERWING_REQUIRE_CERTS=1 so it can't be left out.
+ * - Windows: adds the share helper (the share sheet, an email with the PDF
+ *   attached, the PDF on the clipboard) built by native/win-share/build.ps1,
+ *   in resources/share. Release builds set PAPERWING_REQUIRE_SHARE=1.
  * - macOS: adds the scanner helper built by native/mac-scanner/build.sh.
  * - Windows: checks the scanner helpers built by native/win-scanner/build.mjs
  *   are in resources/scanner (electron-builder.yml copies them).
@@ -73,6 +76,21 @@ function addCertsHelper(appOutDir, platform, productName) {
   console.log('  • added the certificate helper');
 }
 
+function addShareHelper(appOutDir) {
+  const name = 'paperwing-share.exe';
+  const helper = join(__dirname, '..', 'native', 'win-share', 'out', name);
+  if (!existsSync(helper)) {
+    const msg = 'Share helper not built (run native/win-share/build.ps1)';
+    if (process.env.PAPERWING_REQUIRE_SHARE) throw new Error(msg);
+    console.warn(`  • ${msg}; packaging without it`);
+    return;
+  }
+  const dest = join(appOutDir, 'resources', 'share');
+  mkdirSync(dest, { recursive: true });
+  cpSync(helper, join(dest, name));
+  console.log('  • added the share helper');
+}
+
 function addScannerHelper(appOutDir, productName) {
   const helper = join(SCANNER, 'paperwing-scan');
   if (!existsSync(helper)) {
@@ -124,6 +142,7 @@ exports.default = async function afterPack({
   if (electronPlatformName === 'win32') {
     addThumbnailProvider(appOutDir);
     checkWindowsScanner(appOutDir);
+    addShareHelper(appOutDir);
   }
   if (electronPlatformName === 'darwin')
     addScannerHelper(appOutDir, packager.appInfo.productFilename);
