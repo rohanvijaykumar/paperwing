@@ -54,8 +54,10 @@ jobs:
           sudo sed -i 's/^#\s*test$/test/' /etc/sane.d/dll.conf
           grep -qx test /etc/sane.d/dll.conf || echo test | sudo tee -a /etc/sane.d/dll.conf
           scanimage -L
-          # The development Electron's sandbox helper must belong to root (an
-          # installed app's does; the AppImage is checked on its own below)
+          # The development Electron (downloaded on first use: fetched now)
+          # and its sandbox helper, which must belong to root (an installed
+          # app's does; the AppImage is checked on its own below)
+          node -e "console.log(require('./desktop/node_modules/electron'))"
           sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 desktop/node_modules/electron/dist/chrome-sandbox
 
@@ -117,7 +119,8 @@ jobs:
         working-directory: desktop
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 || true
-          node bench/check-appimage.mjs release/*.AppImage "$RUNNER_TEMP/linux-screens"
+          node bench/check-appimage.mjs release/*-x86_64.AppImage "$RUNNER_TEMP/linux-screens"
+          ls -la release/*.AppImage
 
       - name: Keep the screenshots and the AppImage
         if: ${{ always() }}

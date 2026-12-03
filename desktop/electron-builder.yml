@@ -137,6 +137,8 @@ linux:
     - build/icon-linux.png
   category: Office
   target:
+    # (arm64: ARM laptops and boards; the app has no native modules, so
+    # it's built on the same x64 machine)
     - target: AppImage
-      arch: [x64]
+      arch: [x64, arm64]
   synopsis: Free, open-source PDF editor
