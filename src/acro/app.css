@@ -220,6 +220,8 @@ button:disabled {
 }
 
 .tb-btn {
+  /* (never squeezed when the tabs fill the bar: they scroll instead) */
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -254,6 +256,10 @@ button:disabled {
   font-size: 13px;
   padding-right: 10px;
 }
+/* (Menu and Home: their highlights 4px apart, as the tabs are from Home) */
+.tb-home {
+  margin-left: 2px;
+}
 .tb-home.is-active {
   background: var(--surface);
   color: var(--text);
@@ -267,7 +273,7 @@ button:disabled {
   align-self: stretch;
   gap: 2px;
   min-width: 0;
-  margin-left: 4px;
+  margin-left: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -357,6 +363,7 @@ button:disabled {
 }
 
 .tb-create {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;

@@ -424,7 +424,10 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 export class ReadAloud {
   private session: Session | null = null;
-  private texts = new Map<number, Promise<PageText | null>>();
+  /** Each page's text, by tab and page ("tab:page"): kept while reading,
+   *  dropped when reading starts again (a page may have changed since:
+   *  its text recognized, the tab given another file) */
+  private texts = new Map<string, Promise<PageText | null>>();
   private voices: SpeechSynthesisVoice[] = [];
   /** Kept so the browser doesn't drop it (and its events) while speaking */
   private utterance: SpeechSynthesisUtterance | null = null;
@@ -464,6 +467,7 @@ export class ReadAloud {
     selection?: { from: TextPoint; to: TextPoint } | null
   ): Promise<void> {
     this.stop();
+    this.texts.clear();
     const viewer = this.host.viewer;
     const info = viewer.pageInfo(tabId);
     if (!info) return;
@@ -633,18 +637,21 @@ export class ReadAloud {
 
   /** The document changed (pages edited, another file in the tab) */
   documentChanged(tabId: string) {
+    for (const key of [...this.texts.keys()])
+      if (key.startsWith(`${tabId}:`)) this.texts.delete(key);
     if (this.session?.tabId !== tabId) return;
     this.stop();
   }
 
   private text(tabId: string, page: number): Promise<PageText | null> {
-    let t = this.texts.get(page);
+    const key = `${tabId}:${page}`;
+    let t = this.texts.get(key);
     if (!t) {
       t = this.host.viewer
         .pageText(tabId, page)
         .then((r) => (r ? prepareText(r.text, r.boxes) : null))
         .catch((): null => null);
-      this.texts.set(page, t);
+      this.texts.set(key, t);
     }
     return t;
   }
