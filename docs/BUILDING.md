@@ -258,7 +258,8 @@ catch that:
   still there (read from `src/acro`, so new uses are covered), and what each patch fixes still
   works: the store's state snapshot, PDFs whose spaces are tabs, fallback fonts chosen by name.
 - `desktop/bench/check-zoom.mjs`: Ctrl/⌘ + wheel and pinch zoom, which use the viewer's own
-  wheel handler and zoom preview.
+  wheel handler and zoom preview, and the centred pages and zoom preview patches (where the
+  page is painted, frame by frame).
 
 Every update:
 
