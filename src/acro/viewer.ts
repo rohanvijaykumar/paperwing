@@ -445,8 +445,8 @@ export class Viewer {
           }
         );
 
-      // A link clicked: it's selected (the viewer's own menu for links is off,
-      // reskin/viewer-patches.ts); the app shows where it goes
+      // A link clicked: it's selected (the viewer's own menu for links is
+      // hidden: skinViewerDialogs); the app shows where it goes
       this.shadow()?.addEventListener(
         'pointerdown',
         (e) => {
