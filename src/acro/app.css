@@ -952,16 +952,19 @@ body.is-dragging .drop-inner {
 .gb-actions .dark-pill {
   margin-left: 8px;
 }
-/* Share: a word and its icon, as in Acrobat */
+/* Share: a word and its icon on blue, as in Acrobat. (The same blue in
+   both themes: white text on dark mode's lighter accent would be too
+   faint) */
 .gb-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 32px;
   margin-left: 8px;
-  padding: 0 14px 0 11px;
-  border: 1px solid var(--border-strong);
+  padding: 0 14px 0 12px;
   border-radius: 16px;
+  background: #3b63fb;
+  color: #fff;
   font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
@@ -971,8 +974,14 @@ body.is-dragging .drop-inner {
   height: 16px;
 }
 .gb-pill:hover {
-  border-color: var(--border-hover);
-  background: var(--hover-soft);
+  background: #274dea;
+}
+.gb-pill:active {
+  background: #1d3ecf;
+}
+.gb-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .gb-pill:disabled {
   opacity: 0.45;
