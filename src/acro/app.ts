@@ -7,6 +7,7 @@ import '@phosphor-icons/web/duotone';
 // (first: its Escape handler runs before the app's own)
 import './dropdowns';
 import { icon, toolIcon, type IconName } from './icons';
+import { linkPopover, linkTarget } from './links';
 import {
   allToolGroups,
   convertTools,
@@ -237,7 +238,9 @@ function showPopover(
   content: HTMLElement,
   /** below-end: below, lined up with the anchor's right edge; above:
    *  over the anchor (a bar at the bottom of the window) */
-  placement: Placement = 'below'
+  placement: Placement = 'below',
+  /** Called once it closes, however it closes */
+  onClose?: () => void
 ) {
   closePopover?.();
   const layer = $('#popover-layer');
@@ -294,6 +297,7 @@ function showPopover(
     window.removeEventListener('resize', onResize);
     if (closePopover === close) closePopover = null;
     if (hadFocus) anchor.focus();
+    onClose?.();
   };
   // Escape works at once, even pressed right after opening; outside clicks
   // count from the next tick, so the click that opened it doesn't close it
@@ -5808,6 +5812,88 @@ function passwordDialog(name: string, wrong: boolean): Promise<string | null> {
 viewer.onTextCopied = (tabId) => {
   if (tabId === activeId) toast('Copied the highlighted text');
 };
+
+// A link clicked on a page: a page in this document is shown at once; for
+// a web or email link, where it goes, before anything opens (links.ts)
+viewer.onLinkClick((tabId, link) => {
+  const t = linkTarget(link.target);
+  if (t.kind === 'page') {
+    viewer.deselect(tabId);
+    viewer.goToPage(tabId, t.pageIndex + 1);
+    return;
+  }
+  if (t.kind === 'none') return;
+  // (an anchor over the link itself, which is inside the viewer)
+  const r =
+    link.anchor ??
+    (() => {
+      const v = $('#viewer-host').getBoundingClientRect();
+      return new DOMRect(
+        v.left + v.width / 2 - 100,
+        v.top + v.height / 3,
+        200,
+        0
+      );
+    })();
+  const anchor = h('div', { class: 'lk-anchor', 'aria-hidden': 'true' });
+  Object.assign(anchor.style, {
+    left: `${r.left}px`,
+    top: `${r.top}px`,
+    width: `${r.width}px`,
+    height: `${r.height}px`,
+  });
+  document.body.append(anchor);
+  const text =
+    t.kind === 'web' ? t.url : t.kind === 'email' ? t.address : t.text;
+  const done = () => closePopover?.();
+  const pop = showPopover(
+    anchor,
+    linkPopover(
+      t,
+      {
+        open: () => {
+          done();
+          if (t.kind !== 'other') window.open(t.url, '_blank', 'noopener');
+        },
+        copy: () => {
+          done();
+          void navigator.clipboard.writeText(text);
+          toast(t.kind === 'email' ? 'Copied the address' : 'Copied the link');
+        },
+        remove: () => {
+          // (while it's still selected: closing deselects it)
+          viewer.command(tabId, 'annotation:delete-selected');
+          done();
+        },
+      },
+      h,
+      icon
+    ),
+    // (above the link when there's no room under it)
+    r.bottom + 60 > innerHeight ? 'above' : 'below',
+    () => {
+      anchor.remove();
+      area?.removeEventListener('scroll', onScroll);
+      viewer.deselect(tabId);
+    }
+  );
+  pop.classList.add('lk-popover');
+  // Enter opens it; Escape closes it. (Again once the click is over: the
+  // viewer takes the focus as it handles the click)
+  const focusFirst = () =>
+    pop.isConnected && pop.querySelector<HTMLElement>('.lk-pop')?.focus();
+  focusFirst();
+  document.addEventListener('pointerup', () => setTimeout(focusFirst), {
+    once: true,
+    capture: true,
+  });
+  // (the link moves away from it as the page scrolls)
+  const area = viewer.scrollArea();
+  const onScroll = () => {
+    if (pop.isConnected) done();
+  };
+  area?.addEventListener('scroll', onScroll, { passive: true });
+});
 
 // Ctrl+C with a highlight (underline, strikethrough, squiggly) selected and
 // no text selected copies the text it marks (#38); a text selection is the
