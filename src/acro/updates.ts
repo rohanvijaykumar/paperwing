@@ -54,8 +54,9 @@ interface ReleaseAsset {
   browser_download_url: string;
 }
 
-/** The release file for this build: the DMG for the Mac's chip, or the
- *  portable zip. Null when there isn't one (the release page instead) */
+/** The release file for this build: the DMG for the Mac's chip, the
+ *  portable zip or the installer, or the AppImage for the chip. Null when
+ *  there isn't one (the release page instead) */
 export function pickAsset(
   assets: ReleaseAsset[],
   build: BuildInfo
@@ -70,6 +71,12 @@ export function pickAsset(
     return build.portable
       ? find(/-Portable-.*-win-x64\.zip$/i)
       : find(/-Setup-.*-x64\.exe$/i);
+  if (build.platform === 'linux')
+    return find(
+      build.arch === 'arm64'
+        ? /-linux-(arm64|aarch64)\.AppImage$/i
+        : /-linux-(x86_64|x64)\.AppImage$/i
+    );
   return null;
 }
 

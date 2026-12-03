@@ -131,7 +131,11 @@ dmg:
 
 linux:
   icon: build/icon-linux.png
+  # (the window's icon: Linux takes it from the window, not the executable)
+  files:
+    - build/icon-linux.png
   category: Office
   target:
-    - AppImage
+    - target: AppImage
+      arch: [x64]
   synopsis: Free, open-source PDF editor

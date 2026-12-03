@@ -33,7 +33,9 @@ const ASSETS = [
   asset('Paperwing-Portable-1.3.0-win-x64.zip'),
   asset('Paperwing-1.3.0-mac-arm64.dmg'),
   asset('Paperwing-1.3.0-mac-x64.dmg'),
+  asset('Paperwing-1.3.0-linux-x86_64.AppImage'),
   asset('latest.yml'),
+  asset('latest-linux.yml'),
 ];
 
 describe('pickAsset', () => {
@@ -53,8 +55,14 @@ describe('pickAsset', () => {
       /Setup-1\.3\.0-x64\.exe$/
     );
   });
+  it('picks the AppImage for the chip', () => {
+    expect(pickAsset(ASSETS, { platform: 'linux', arch: 'x64' })).toMatch(
+      /linux-x86_64\.AppImage$/
+    );
+    expect(pickAsset(ASSETS, { platform: 'linux', arch: 'arm64' })).toBeNull();
+  });
   it('gives nothing for a platform without a file (the release page instead)', () => {
-    expect(pickAsset(ASSETS, { platform: 'linux', arch: 'x64' })).toBeNull();
+    expect(pickAsset(ASSETS, { platform: 'freebsd', arch: 'x64' })).toBeNull();
     expect(pickAsset(ASSETS, {})).toBeNull();
     expect(pickAsset([], { platform: 'darwin', arch: 'arm64' })).toBeNull();
   });

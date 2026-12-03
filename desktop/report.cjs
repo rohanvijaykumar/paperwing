@@ -71,8 +71,26 @@ function sniff(b) {
   return null;
 }
 
-/** The operating system, as people know it ("Windows 11", "macOS 15.2") */
-function systemName(process_ = process, release = os.release()) {
+/** Linux's own name for itself ("Ubuntu 24.04.1 LTS"), from os-release */
+function linuxName(read = (f) => fs.readFileSync(f, 'utf8')) {
+  for (const file of ['/etc/os-release', '/usr/lib/os-release']) {
+    try {
+      const m = /^PRETTY_NAME=(["']?)(.*?)\1\s*$/m.exec(read(file));
+      if (m?.[2]) return m[2].slice(0, 80);
+    } catch {
+      // (the next one)
+    }
+  }
+  return 'Linux';
+}
+
+/** The operating system, as people know it ("Windows 11", "macOS 15.2",
+ *  "Ubuntu 24.04 LTS … GNOME, Wayland") */
+function systemName(
+  process_ = process,
+  release = os.release(),
+  readFile = undefined
+) {
   const arch = process_.arch;
   if (process_.platform === 'win32') {
     const build = Number(release.split('.')[2]) || 0;
@@ -84,6 +102,15 @@ function systemName(process_ = process, release = os.release()) {
         ? process_.getSystemVersion()
         : release;
     return `macOS ${v}, ${arch}`;
+  }
+  if (process_.platform === 'linux') {
+    // The desktop and display server: where Linux differs most
+    const env = process_.env ?? {};
+    const desktop = [env.XDG_CURRENT_DESKTOP, env.XDG_SESSION_TYPE]
+      .filter(Boolean)
+      .map((v) => String(v).slice(0, 40))
+      .join(', ');
+    return `${linuxName(readFile)} (${release}), ${arch}${desktop ? `, ${desktop}` : ''}`;
   }
   return `${process_.platform} ${release}, ${arch}`;
 }

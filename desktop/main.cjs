@@ -817,18 +817,20 @@ function createWindow() {
     ...(IS_MAC
       ? { trafficLightPosition: { x: 14, y: 13 } }
       : { titleBarOverlay: { ...chromeColors(), height: TITLEBAR_HEIGHT } }),
-    // Packaged apps use the executable's icon
-    icon: app.isPackaged
-      ? undefined
-      : path.join(
-          __dirname,
-          'build',
-          process.platform === 'win32'
-            ? 'icon.ico'
-            : process.platform === 'linux'
-              ? 'icon-linux.png'
-              : 'icon.png'
-        ),
+    // Packaged apps use the executable's icon (Linux has none: there the
+    // window gets it, for desktops that don't match it to a .desktop file)
+    icon:
+      app.isPackaged && process.platform !== 'linux'
+        ? undefined
+        : path.join(
+            __dirname,
+            'build',
+            process.platform === 'win32'
+              ? 'icon.ico'
+              : process.platform === 'linux'
+                ? 'icon-linux.png'
+                : 'icon.png'
+          ),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -1645,7 +1647,9 @@ function getReporting() {
           : 'Windows installer'
         : IS_MAC
           ? 'macOS .dmg'
-          : process.platform,
+          : process.env.APPIMAGE
+            ? 'Linux AppImage'
+            : process.platform,
     trace,
     relayUrl: reportUrlForTests || undefined,
   }));
@@ -1774,8 +1778,10 @@ ipcMain.handle('paperwing:share', async (e, action, doc, at) => {
 // feed (bench/check-update.mjs); it never installs anything in that mode
 const updateTestFeed =
   !app.isPackaged && process.env.PAPERWING_UPDATE_TEST_FEED;
+// (an AppImage replaces its own file; APPIMAGE is where it is)
 const canAutoUpdate =
   (app.isPackaged && process.platform === 'win32' && !portableDir) ||
+  (app.isPackaged && process.platform === 'linux' && !!process.env.APPIMAGE) ||
   !!updateTestFeed;
 let updater = null;
 let updateReady = null;

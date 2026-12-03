@@ -1,0 +1,116 @@
+name: Linux
+
+# The desktop app on Linux: the unit tests, the desktop shell's own tests and
+# the bench checks (real Electron, real mouse and keyboard, on a virtual
+# display), then the AppImage itself, started as a user would on a fresh
+# Ubuntu. Changes that can't affect the app skip it.
+on:
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'desktop/scripts/gen-*screenshots.mjs'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      HUSKY: 0
+      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix desktop
+          mkdir -p "$BENCH_TMP"
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          # The development Electron's sandbox helper must belong to root (an
+          # installed app's does; the AppImage is checked on its own below)
+          sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 desktop/node_modules/electron/dist/chrome-sandbox
+
+      - name: Unit tests
+        run: npm run test:run
+
+      - name: Desktop shell tests (scanning, network scanners, print, share, packaging)
+        if: ${{ !cancelled() }}
+        run: |
+          node --test desktop/tests/scan.test.mjs
+          node --test desktop/tests/escl.test.mjs
+          node --test desktop/tests/jpeg.test.mjs
+          node --test desktop/tests/print.test.mjs
+          node --test desktop/tests/share.test.mjs
+          node --test desktop/tests/packaging.test.mjs
+
+      - name: Build the web app
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: npm run build:web
+
+      - name: Bench checks
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        # Each one runs even if an earlier one fails; the step fails at the end
+        run: |
+          failed=""
+          for b in shell edition controls links qol wording forms copy-text \
+                   scrollbars small-window zoom viewer report share; do
+            echo "::group::$b"
+            xvfb-run -a -s '-screen 0 1600x1000x24' node "bench/check-$b.mjs" || failed="$failed $b"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+
+      - name: Screenshots of the app on Linux
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' node bench/shot-linux.mjs "$RUNNER_TEMP/linux-screens"
+
+      - name: Build the AppImage
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --linux --publish never
+
+      # As on a fresh Ubuntu 24.04 desktop: no libfuse2, and unprivileged
+      # user namespaces restricted by AppArmor (the default since 24.04)
+      - name: Start the AppImage as a user would
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1 || true
+          node bench/check-appimage.mjs release/*.AppImage "$RUNNER_TEMP/linux-screens"
+
+      - name: Keep the screenshots and the AppImage
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: paperwing-linux-check
+          path: |
+            ${{ runner.temp }}/linux-screens
+            desktop/release/*.AppImage
+          if-no-files-found: ignore
