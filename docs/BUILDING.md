@@ -106,6 +106,21 @@ pwsh desktop/native/win-certs/test-certs.ps1 -Remove -Out certs.json   # deletes
 
 CI does all of this on Windows (`windows-certs` in `tests.yml`) and macOS (`macos.yml`).
 
+### Share
+
+Share (the Share button, Menu ▸ Share…) sends the document as a PDF: an email with it attached,
+the system's sharing, the file on the clipboard, or the file in File Explorer / Finder
+(`desktop/share.cjs`). On macOS Electron's share menu and the mail app do it; on Windows a small
+helper, `paperwing-share.exe`, does the share sheet, the email (Simple MAPI) and the clipboard.
+It's built with the C# compiler that comes with .NET Framework 4.8 (nothing to install) and
+packaged into `resources/share` (release builds set `PAPERWING_REQUIRE_SHARE=1`):
+
+```bash
+powershell desktop/native/win-share/build.ps1 -Test   # Windows: paperwing-share.exe
+node --test desktop/tests/share.test.mjs              # the main process's side
+cd desktop && node bench/check-share.mjs              # the real app, real clicks (writes what it would share to a log)
+```
+
 ### Scanning
 
 `desktop/scan.cjs` is one service over every way of reaching a scanner; each speaks the same JSON

@@ -15,6 +15,11 @@ contextBridge.exposeInMainWorld('paperwing', {
   pathForFile: (file) => webUtils.getPathForFile(file),
   allowPath: (path) => ipcRenderer.invoke('paperwing:allow-path', path),
   showInFolder: (path) => ipcRenderer.invoke('paperwing:show-in-folder', path),
+  share: {
+    abilities: () => ipcRenderer.invoke('paperwing:share-abilities'),
+    run: (action, doc, at) =>
+      ipcRenderer.invoke('paperwing:share', action, doc, at),
+  },
   fileHash: (path) => ipcRenderer.invoke('paperwing:file-hash', path),
   watchFiles: (paths) => ipcRenderer.invoke('paperwing:watch-files', paths),
   onFileChanged: (callback) => {
