@@ -27,6 +27,9 @@
       #c9c2ff 98%
     );
   --home-sheen-opacity: 1;
+  /* (a band across the top: gone before the Recent list, whose grey text
+     needs the plain page behind it) */
+  --home-sheen-height: 400px;
   --home-welcome-rule: rgb(255 255 255 / 0.7);
   --home-row-rule: var(--border);
   --home-card-fill: linear-gradient(
@@ -89,6 +92,7 @@
         #2e2470 98%
       );
     --home-sheen-opacity: 1;
+    --home-sheen-height: 520px;
     --home-welcome-rule: rgb(255 255 255 / 0.07);
     --home-row-rule: rgb(255 255 255 / 0.07);
     --home-card-fill: linear-gradient(var(--surface), var(--surface));
@@ -131,6 +135,7 @@
       #2e2470 98%
     );
   --home-sheen-opacity: 1;
+  --home-sheen-height: 520px;
   --home-welcome-rule: rgb(255 255 255 / 0.07);
   --home-row-rule: rgb(255 255 255 / 0.07);
   --home-card-fill: linear-gradient(var(--surface), var(--surface));

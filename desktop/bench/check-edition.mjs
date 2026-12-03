@@ -172,8 +172,8 @@ for (const theme of ['light', 'dark']) {
     return {
       bg: css(view, 'background-color'),
       token: css(root, '--home-bg'),
-      sheen: getComputedStyle(view, '::before').backgroundImage.startsWith(
-        'conic-gradient'
+      sheen: /gradient\(/.test(
+        getComputedStyle(view, '::before').backgroundImage
       ),
       own,
       cards: cards.map((c) => ({
