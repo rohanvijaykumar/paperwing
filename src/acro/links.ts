@@ -1,15 +1,19 @@
 /**
- * Links in a PDF. A click on a web or email link shows where it goes before
- * anything opens: the address, with its site in bold (a link's text can say
- * one site and go to another), and Open and Copy. A link to a page in the
- * same document goes there at once. Links that would open a file, another
- * PDF or an address of another kind aren't followed; they can be copied.
+ * Links in a PDF. A click on a web link shows where it goes before anything
+ * opens: the address, with its site in bold (a link's text can say one site
+ * and go to another), and Open and Copy. An email link opens the mail app,
+ * and a phone link the app for calls (or texts), as in Acrobat; a link to a
+ * page in the same document goes there. Links that would open a file,
+ * another PDF or an address of another kind aren't followed; they can be
+ * copied.
  */
 
 /** What a link annotation's target says (the viewer's PdfLinkTarget) */
 export type LinkTarget =
   | { kind: 'web'; url: string }
-  | { kind: 'email'; url: string; address: string }
+  | { kind: 'email'; url: string }
+  /** tel: (a call) or sms: (a text) */
+  | { kind: 'phone'; url: string }
   | { kind: 'page'; pageIndex: number }
   /** Not followed: a file, another PDF, or an address of another kind */
   | { kind: 'other'; text: string; file: boolean }
@@ -47,12 +51,9 @@ export function linkTarget(target: any): LinkTarget {
     }
     if (url.protocol === 'http:' || url.protocol === 'https:')
       return { kind: 'web', url: url.href };
-    if (url.protocol === 'mailto:')
-      return {
-        kind: 'email',
-        url: url.href,
-        address: decodeURIComponent(url.pathname),
-      };
+    if (url.protocol === 'mailto:') return { kind: 'email', url: url.href };
+    if (url.protocol === 'tel:' || url.protocol === 'sms:')
+      return { kind: 'phone', url: url.href };
     return { kind: 'other', text: raw, file: url.protocol === 'file:' };
   }
   if (
@@ -86,14 +87,14 @@ type Make = (
   ...children: (Node | string | false | null | undefined)[]
 ) => HTMLElement;
 
-/** The popover's content for a web or email link (or a file's path): one
- * thin bar, the address and then the buttons */
+/** The popover's content for a web link (or one that isn't followed): one
+ * slim bar, the address and then the buttons */
 export function linkPopover(
-  t: Extract<LinkTarget, { kind: 'web' | 'email' | 'other' }>,
+  t: Extract<LinkTarget, { kind: 'web' | 'other' }>,
   actions: LinkActions,
   make: Make,
   icon: (
-    name: 'link' | 'mail' | 'file' | 'copy' | 'trash' | 'externalLink',
+    name: 'link' | 'file' | 'copy' | 'trash' | 'externalLink',
     size?: number
   ) => Node
 ): HTMLElement {
@@ -110,12 +111,8 @@ export function linkPopover(
         })()
       : make(
           'div',
-          { class: 'lk-address', title: t.kind === 'email' ? t.url : t.text },
-          make(
-            'span',
-            { class: 'lk-site' },
-            t.kind === 'email' ? t.address : t.text
-          )
+          { class: 'lk-address', title: t.text },
+          make('span', { class: 'lk-site' }, t.text)
         );
   const why =
     t.kind === 'other' &&
@@ -146,7 +143,7 @@ export function linkPopover(
     {
       class: 'lk-pop',
       role: 'dialog',
-      'aria-label': t.kind === 'email' ? 'Email link' : 'Link',
+      'aria-label': 'Link',
       'aria-description': why || undefined,
       // (it takes the focus when it opens, with no ring: Enter opens the
       // link, Tab goes on to the buttons)
@@ -165,31 +162,14 @@ export function linkPopover(
     make(
       'span',
       { class: 'lk-icon', 'aria-hidden': 'true' },
-      icon(
-        t.kind === 'email'
-          ? 'mail'
-          : t.kind === 'other' && t.file
-            ? 'file'
-            : 'link',
-        16
-      )
+      icon(t.kind === 'other' && t.file ? 'file' : 'link', 16)
     ),
     address,
     note,
     make('span', { class: 'lk-sep', 'aria-hidden': 'true' }),
     t.kind !== 'other' &&
-      button(
-        'lk-open',
-        t.kind === 'email' ? 'Write email' : 'Open link',
-        'externalLink',
-        actions.open
-      ),
-    button(
-      'lk-copy',
-      t.kind === 'email' ? 'Copy address' : 'Copy link',
-      'copy',
-      actions.copy
-    ),
+      button('lk-open', 'Open link', 'externalLink', actions.open),
+    button('lk-copy', 'Copy link', 'copy', actions.copy),
     actions.remove &&
       button('lk-remove', 'Remove link', 'trash', actions.remove)
   );

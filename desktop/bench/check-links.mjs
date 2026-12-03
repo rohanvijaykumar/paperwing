@@ -1,6 +1,7 @@
-// Links in a PDF: a click on a web or email link shows where it goes (the
-// site in bold), with Open and Copy, in place of the viewer's own menu; a
-// link to a page goes there at once; a script link isn't followed.
+// Links in a PDF: a click on a web link shows where it goes (the site in
+// bold), with Open and Copy, in place of the viewer's own menu; an email or
+// phone link opens its app at once, as a link to a page goes there; a script
+// link isn't followed.
 //   node bench/check-links.mjs
 import { createRequire } from 'node:module';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -25,6 +26,7 @@ const check = (ok, what, detail = '') => {
 
 const WEB = 'https://www.example.com/docs/getting-started?ref=pdf';
 const MAIL = 'mailto:hello@example.com?subject=Hi';
+const TEL = 'tel:+1-555-0100';
 const dir = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-links-'));
 const file = join(dir, 'links.pdf');
 {
@@ -37,6 +39,7 @@ const file = join(dir, 'links.pdf');
     'Write to us',
     'See page 3',
     'Run a script',
+    'Call us',
   ];
   lines.forEach((t, i) =>
     pages[0].drawText(t, {
@@ -74,6 +77,7 @@ const file = join(dir, 'links.pdf');
         })
       ),
       link(3, uri('javascript:alert(1)')),
+      link(4, uri(TEL)),
     ])
   );
   writeFileSync(file, await doc.save());
@@ -155,7 +159,7 @@ const click = async (p) => {
 };
 
 let at = await links();
-check(at.length === 4, 'the page has its four links', String(at.length));
+check(at.length === 5, 'the page has its five links', String(at.length));
 
 // A web link: where it goes, before anything opens
 await click(at[0]);
@@ -202,23 +206,20 @@ check(
   JSON.stringify(s.opened)
 );
 
-// An email link
+// An email link, a phone link: their apps at once
 await click(at[1]);
 s = await state();
 check(
-  s.site === 'hello@example.com' &&
-    s.buttons[0] === 'Write email' &&
-    s.buttons[1] === 'Copy address',
-  'an email link: the address, Write email, Copy address',
-  JSON.stringify({ site: s.site, buttons: s.buttons })
+  s.opened.at(-1) === MAIL && !s.pop && !s.selected,
+  'an email link: opens the mail app at once (no popover)',
+  JSON.stringify({ opened: s.opened, pop: s.pop, selected: s.selected })
 );
-await page.evaluate(() => document.querySelector('.lk-pop .lk-open').click());
-await sleep(300);
+await click(at[4]);
 s = await state();
 check(
-  s.opened.at(-1) === MAIL,
-  'Write email: opens the mail app',
-  JSON.stringify(s.opened)
+  s.opened.at(-1) === TEL && !s.pop && !s.selected,
+  'a phone link: opens the app for calls at once',
+  JSON.stringify({ opened: s.opened, pop: s.pop, selected: s.selected })
 );
 
 // Escape closes it
@@ -256,7 +257,7 @@ await click(at[3]);
 await page.evaluate(() => document.querySelector('.lk-pop .lk-remove').click());
 await sleep(800);
 check(
-  (await links()).length === 3,
+  (await links()).length === 4,
   'Remove link removes it',
   String((await links()).length)
 );

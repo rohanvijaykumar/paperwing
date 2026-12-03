@@ -88,7 +88,6 @@ import {
   Paperclip,
   Send,
   ExternalLink,
-  Mail,
   File,
   Copy,
   Megaphone,
@@ -192,7 +191,6 @@ const ICONS = {
   copy: Copy,
   report: Megaphone,
   hide: EyeOff,
-  mail: Mail,
   file: File,
 } satisfies Record<string, IconNode>;
 

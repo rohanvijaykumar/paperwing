@@ -15,11 +15,18 @@ describe('links in a PDF', () => {
     });
   });
 
-  it('an email address', () => {
+  it('an email address, a phone number', () => {
     expect(linkTarget(uri('mailto:hello%40example.com?subject=Hi'))).toEqual({
       kind: 'email',
       url: 'mailto:hello%40example.com?subject=Hi',
-      address: 'hello@example.com',
+    });
+    expect(linkTarget(uri('tel:+1-555-0100'))).toEqual({
+      kind: 'phone',
+      url: 'tel:+1-555-0100',
+    });
+    expect(linkTarget(uri('sms:+15550100'))).toEqual({
+      kind: 'phone',
+      url: 'sms:+15550100',
     });
   });
 
