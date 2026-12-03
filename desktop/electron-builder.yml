@@ -16,6 +16,7 @@ files:
   - escl.cjs
   - jpeg.cjs
   - mdns.cjs
+  - report.cjs
   - engines.json
   - package.json
 

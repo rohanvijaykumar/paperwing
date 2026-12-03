@@ -5,9 +5,14 @@ are all welcome.
 
 ## Reporting bugs and suggesting features
 
-Use the [issue templates](https://github.com/rohanvijaykumar/paperwing/issues/new/choose). For bugs,
-please include your Paperwing version (**Menu ▸ About Paperwing**), your OS, the steps to reproduce,
-and — if you can share it — a PDF that shows the problem.
+The easiest way is in the app: **Help ▸ Report a problem…** (or **Suggest a feature…**). No GitHub
+account is needed. It fills in your version and system, takes screenshots (with a box to cover
+anything private) and short screen recordings, and posts the issue here for you. Add your name or
+GitHub username if you'd like credit when it's fixed.
+
+You can also use the [issue templates](https://github.com/rohanvijaykumar/paperwing/issues/new/choose).
+For bugs, please include your Paperwing version (**Menu ▸ About Paperwing**), your OS, the steps to
+reproduce, and — if you can share it — a PDF that shows the problem.
 
 **Engine or interface?** Paperwing's PDF tools come from [BentoPDF](https://github.com/alam00000/bentopdf).
 If a tool produces the wrong _output_ (e.g. a conversion loses formatting), the fix usually belongs

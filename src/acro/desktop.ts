@@ -217,6 +217,113 @@ export interface ScanImport {
   mime: string;
 }
 
+/** A frame of a screen recording (desktop/report.cjs) */
+export interface ReportFrame {
+  /** Milliseconds since recording started */
+  t: number;
+  /** A new picture of the page, if it repainted since the last frame */
+  jpeg: Uint8Array | null;
+  width: number | null;
+  height: number | null;
+  /** The page's size in CSS pixels (the cursor and clicks are in these) */
+  viewWidth: number;
+  viewHeight: number;
+  cursor: { x: number; y: number } | null;
+  clicks: { x: number; y: number }[];
+}
+
+export type ReportSendResult =
+  | {
+      ok: true;
+      issue: number;
+      url: string;
+      reportId: string;
+      comment?: boolean;
+    }
+  | {
+      ok: false;
+      kind: 'limit' | 'paused' | 'rejected' | 'offline' | 'cancelled';
+      error?: string;
+      retryAfter?: number | null;
+      /** Saved in the outbox, to send when the connection is back */
+      queued?: boolean;
+    };
+
+export interface SentReport {
+  issue: number;
+  url: string;
+  reportId: string;
+  comment: boolean;
+  summary: string;
+  category: string;
+  sentAt: number;
+}
+
+export interface WaitingReport {
+  id: string;
+  summary: string;
+  category: string;
+  savedAt: number;
+  /** The relay turned it down (it can't go as it is) */
+  failed: string | null;
+}
+
+/** Report a problem (desktop/report.cjs) */
+export interface ReportBridge {
+  details(): Promise<{
+    version: string;
+    install: string;
+    system: string;
+    display: string;
+  }>;
+  /** A PNG of the window's page */
+  capture(): Promise<Uint8Array>;
+  startRecording(): Promise<{
+    ok: boolean;
+    error?: string;
+    fps?: number;
+    maxSeconds?: number;
+  }>;
+  stopRecording(): Promise<void>;
+  onFrame(callback: (frame: ReportFrame) => void): () => void;
+  onRecordingStopped(
+    callback: (info: {
+      reason: 'stopped' | 'limit' | 'closed';
+      seconds: number;
+    }) => void
+  ): () => void;
+  send(
+    input: unknown,
+    files: { name: string; data: Uint8Array }[]
+  ): Promise<ReportSendResult>;
+  cancel(): Promise<void>;
+  onProgress(callback: (fraction: number) => void): () => void;
+  outbox(): Promise<WaitingReport[]>;
+  sendOutbox(): Promise<{ sent: number }>;
+  discardOutbox(id: string): Promise<void>;
+  onSent(
+    callback: (result: { issue: number; url: string; summary: string }) => void
+  ): () => void;
+  history(): Promise<SentReport[]>;
+  forget(reportId: string): Promise<void>;
+  status(
+    numbers: number[]
+  ): Promise<Record<string, import('./report/logic').IssueStatus> | null>;
+  search(
+    q: string
+  ): Promise<
+    { number: number; title: string; url: string; comments: number }[]
+  >;
+  /** Saves the pictures to a new folder in Downloads and shows it */
+  saveFiles(files: { name: string; data: Uint8Array }[]): Promise<string>;
+  /** The crash from last time, once */
+  lastCrash(): Promise<{
+    reason: string;
+    exitCode: number | null;
+    at: number;
+  } | null>;
+}
+
 export interface DesktopBridge {
   platform: string;
   ready(): Promise<void>;
@@ -344,6 +451,8 @@ export interface DesktopBridge {
     dir: string,
     files: { name: string; data: Uint8Array }[]
   ): Promise<{ path: string; name: string }[] | null>;
+  /** Report a problem */
+  report?: ReportBridge;
   onOpenFile(callback: (file: DesktopFile) => void): () => void;
   /** The window is about to close; call confirmClose() to let it */
   onCloseRequested?(callback: () => void): () => void;
