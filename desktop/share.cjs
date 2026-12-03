@@ -4,15 +4,16 @@
  *
  * - email: a new email with the PDF attached, in the email app. On Windows
  *   through Simple MAPI (Outlook, Thunderbird…), on macOS by opening the
- *   file with the mail app; where the email app can't take an attachment
- *   that way (a web mail, the new Outlook) the PDF is copied and a mailto:
- *   link opens, so it's pasted into the email
+ *   file with the mail app, on Linux through xdg-email (Thunderbird,
+ *   Evolution, KMail…); where the email app can't take an attachment that
+ *   way (a web mail, the new Outlook) the PDF is copied and a mailto: link
+ *   opens, so it's pasted into the email
  * - sheet: the system's own sharing, Windows' share sheet (Outlook, Teams,
  *   WhatsApp, Phone Link, Nearby sharing…) or the macOS share menu
- *   (AirDrop, Mail, Messages, Notes…)
+ *   (AirDrop, Mail, Messages, Notes…). Linux has none
  * - copy: the PDF on the clipboard as a file, pasted into an email, a chat
  *   or a folder
- * - reveal: the file in File Explorer / Finder
+ * - reveal: the file in File Explorer / Finder / the file manager
  *
  * The file shared is the one on disk when the document is saved and
  * unchanged; otherwise a copy of the document as it is now, named after it,
@@ -31,6 +32,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 /** Shared copies are kept this long (the app shared with may read later) */
 const KEEP_MS = 24 * 60 * 60 * 1000;
@@ -71,6 +73,10 @@ const BROWSERS =
   /^(safari|google chrome|chrome|chromium|firefox|microsoft edge|edge|brave|arc|opera|vivaldi|orion|duckduckgo)/i;
 /** macOS mail apps that open a PDF as a new email with it attached */
 const MAC_MAIL_APPS = /^(mail|microsoft outlook|outlook|spark|airmail)/i;
+/** Linux email apps (their .desktop file) that xdg-email gives an
+ *  attachment to; with any other (a browser: a web mail) it would be lost */
+const LINUX_MAIL_APPS =
+  /(^|[.-])(thunderbird|betterbird|icedove|seamonkey|evolution|kmail2?|claws-mail)[^/]*\.desktop$/i;
 
 /**
  * @param {{
@@ -81,6 +87,7 @@ const MAC_MAIL_APPS = /^(mail|microsoft outlook|outlook|spark|airmail)/i;
  *   shell: { openExternal: (url: string) => Promise<void>, showItemInFolder: (p: string) => void },
  *   mailApp?: () => Promise<{ name?: string, path?: string } | null>,
  *   shareMenu?: (file: string, win: any, at: { x: number, y: number }) => Promise<boolean>,
+ *   clipboard?: { writeBuffer: (format: string, data: Buffer) => void },
  *   run?: typeof spawn,
  *   exec?: typeof execFile,
  * }} deps
@@ -93,6 +100,7 @@ function createSharing({
   shell,
   mailApp = async () => null,
   shareMenu,
+  clipboard,
   run = spawn,
   exec = execFile,
 }) {
@@ -223,7 +231,32 @@ function createSharing({
         )
       );
     }
+    if (platform === 'linux' && clipboard) {
+      // A file on the clipboard is its address in a uri-list (what file
+      // managers, email apps and chats paste as a file)
+      try {
+        clipboard.writeBuffer(
+          'text/uri-list',
+          Buffer.from(`${pathToFileURL(file, { windows: false }).href}\r\n`)
+        );
+        return { ok: true };
+      } catch {
+        return { ok: false, code: 'failed' };
+      }
+    }
     return { ok: false, code: 'unsupported' };
+  }
+
+  /** Linux: the email app (its .desktop file), or null */
+  function linuxMailApp() {
+    return new Promise((resolve) =>
+      exec(
+        'xdg-mime',
+        ['query', 'default', 'x-scheme-handler/mailto'],
+        { timeout: 5000 },
+        (err, out) => resolve(err ? null : String(out ?? '').trim() || null)
+      )
+    );
   }
 
   function copyWithPowerShell(file) {
@@ -303,6 +336,29 @@ function createSharing({
       }
       return mailto(file, subject);
     }
+    if (platform === 'linux') {
+      const app = await linuxMailApp();
+      if (app && LINUX_MAIL_APPS.test(app)) {
+        if (logFile)
+          return log({
+            action: 'email',
+            via: 'app',
+            app,
+            file,
+            result: { via: 'app' },
+          });
+        const opened = await new Promise((resolve) =>
+          exec(
+            'xdg-email',
+            ['--utf8', '--subject', subject, '--attach', file],
+            { timeout: 15000 },
+            (err) => resolve(!err)
+          )
+        );
+        if (opened) return { ok: true, via: 'app' };
+      }
+      return mailto(file, subject);
+    }
     return mailto(file, subject);
   }
 
@@ -353,7 +409,10 @@ function createSharing({
     /** What this system can share with (the menu shows these) */
     abilities: () => ({
       sheet: platform === 'win32' || (platform === 'darwin' && !!shareMenu),
-      copy: platform === 'win32' || platform === 'darwin',
+      copy:
+        platform === 'win32' ||
+        platform === 'darwin' ||
+        (platform === 'linux' && !!clipboard),
       email: true,
     }),
     /** Helpers still running (a share sheet or an email open) */

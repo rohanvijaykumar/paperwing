@@ -49,7 +49,11 @@ jobs:
           npm ci --prefix desktop
           mkdir -p "$BENCH_TMP"
           sudo apt-get update
-          sudo apt-get install -y xvfb
+          sudo apt-get install -y xvfb sane-utils xclip
+          # SANE's own test scanner (test:0), for scanning for real
+          sudo sed -i 's/^#\s*test$/test/' /etc/sane.d/dll.conf
+          grep -qx test /etc/sane.d/dll.conf || echo test | sudo tee -a /etc/sane.d/dll.conf
+          scanimage -L
           # The development Electron's sandbox helper must belong to root (an
           # installed app's does; the AppImage is checked on its own below)
           sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
@@ -66,7 +70,14 @@ jobs:
           node --test desktop/tests/jpeg.test.mjs
           node --test desktop/tests/print.test.mjs
           node --test desktop/tests/share.test.mjs
+          node --test desktop/tests/sane.test.mjs
           node --test desktop/tests/packaging.test.mjs
+
+      - name: Scanning for real (SANE's test scanner)
+        if: ${{ !cancelled() }}
+        env:
+          SANE_REAL: '1'
+        run: node --test desktop/tests/sane-real.test.mjs
 
       - name: Build the web app
         if: ${{ !cancelled() }}

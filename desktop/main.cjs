@@ -9,6 +9,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  clipboard,
   dialog,
   ipcMain,
   nativeTheme,
@@ -1697,6 +1698,7 @@ function getSharing() {
         ? path.join(app.getPath('userData'), 'share-log.jsonl')
         : null,
     shell,
+    clipboard,
     mailApp: () =>
       IS_MAC ? app.getApplicationInfoForProtocol('mailto:') : null,
     shareMenu: IS_MAC

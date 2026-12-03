@@ -30,7 +30,7 @@ import {
 } from './viewer';
 import { Thumbnails, thumbUrl } from './thumbnails';
 import { ABOUT_ART } from './edition';
-import { desktop, isMac, key, toFile } from './desktop';
+import { desktop, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
@@ -977,7 +977,7 @@ function tabMenu(tab: Tab, e: MouseEvent) {
     items.push(
       { divider: true },
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         onClick: () => void desktop!.showInFolder!(tab.path!),
       },
       {
@@ -4669,7 +4669,7 @@ async function showShareMenu(anchor: HTMLElement): Promise<void> {
         : []),
       { divider: true },
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         icon: icon('folder', 16),
         disabled: !t.path,
         onClick: () => void shareDoc(t, 'reveal', anchor),
@@ -4886,7 +4886,7 @@ function recentMenu(entry: RecentFile, e: MouseEvent) {
   if (onDisk) {
     items.push(
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         onClick: () => void desktop!.showInFolder!(entry.path!),
       },
       {

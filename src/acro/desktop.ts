@@ -504,6 +504,16 @@ export const isMac = desktop
   ? desktop.platform === 'darwin'
   : /Mac|iPhone|iPad/.test(navigator.platform);
 
+export const isLinux = desktop?.platform === 'linux';
+
+/** Showing a file where it is: in Finder, File Explorer or (Linux) the
+ *  file manager */
+export const revealLabel = isMac
+  ? 'Show in Finder'
+  : isLinux
+    ? 'Show in folder'
+    : 'Show in File Explorer';
+
 /** Shortcut label helpers: "Ctrl+S" on Windows, "⌘S" on macOS */
 export const key = (combo: string) =>
   isMac
