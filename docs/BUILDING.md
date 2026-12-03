@@ -232,14 +232,49 @@ and pre-releases are invisible to it: installed copies start downloading only on
 published as the latest one. Don't replace an installer after publishing; `latest.yml` holds its
 SHA-512, and a mismatch makes every update fail.
 
-## Pulling in new BentoPDF versions
+## Updating BentoPDF
+
+BentoPDF comes in two parts, both pinned: its code, merged from a BentoPDF release (below), and
+its viewer and PDF engine, the `bentopdf-viewer` and `bentopdf-pdfium` packages, installed from
+the exact files in `vendor/` (never from npm, so nothing changes until those files are replaced).
+Paperwing patches the viewer while building (`reskin/viewer-patches.ts`) and relies on parts of
+it (`src/acro/viewer.ts`), so an update can break a feature without a single error. These checks
+catch that:
+
+- The build stops if a viewer patch no longer fits (`reskin/vite-plugin-reskin.ts`), naming it.
+- `src/tests/paperwing-viewer-patches.test.ts`: every patch fits the installed viewer exactly
+  once, and the patched code still parses.
+- `desktop/bench/check-viewer.mjs`: every viewer plugin, method and element Paperwing uses is
+  still there (read from `src/acro`, so new uses are covered), and what each patch fixes still
+  works: the store's state snapshot, PDFs whose spaces are tabs, fallback fonts chosen by name.
+- `desktop/bench/check-zoom.mjs`: Ctrl/⌘ + wheel and pinch zoom, which use the viewer's own
+  wheel handler and zoom preview.
+
+Every update:
+
+1. One BentoPDF version per pull request, on its own branch (`update/bentopdf-2.8.12`), with
+   nothing else in it, so that if something breaks it can be reverted alone.
+2. Merge the release (below). If it comes with a new viewer or engine, replace the files in
+   `vendor/` and the two `file:` entries in `package.json` in the same pull request.
+3. `npm ci && npx vitest run`, then `cd desktop && npm run build:web`.
+4. If the build stops on a patch: find what the code it replaces became in
+   `node_modules/bentopdf-viewer/dist/` and update the patch's `from` and `to`; if the viewer
+   now fixes the problem itself, delete the patch and its row in `docs/UPSTREAM-PATCHES.md`.
+   `PAPERWING_VIEWER_SKIP="name,name"` builds without a patch, for trying things out only.
+5. If `check-viewer.mjs` reports something missing, find what replaced it in the viewer and
+   update `src/acro` to match.
+6. Both CI workflows green (Tests, macOS), which run all of the above and the other desktop
+   checks; then look over a few tool pages in both themes.
+7. Go through `docs/UPSTREAM-PATCHES.md`: take upstream's version of anything it now fixes.
+
+Merging a BentoPDF release:
 
 ```bash
 # upstream = https://github.com/alam00000/bentopdf (fetched without its tags, so BentoPDF's
 # version tags never mix with Paperwing's)
 git fetch upstream refs/tags/v2.8.11:refs/tags/upstream/v2.8.11
 git merge upstream/v2.8.11           # the BentoPDF release you want
-npm ci && npx vitest run && (cd desktop && npm run dev)
+npm ci && npx vitest run && (cd desktop && npm run build:web)
 ```
 
 Conflicts are rare because Paperwing's code lives in its own folders. When they happen they're

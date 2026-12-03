@@ -262,6 +262,20 @@ function showPopover(
       close();
   };
   const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  // The window resized: snapping it or Split View would leave the popover
+  // floating where its button used to be, so it closes, as native menus do.
+  // (Not when only the height changed and it still fits: a docked touch
+  // keyboard does that while you type into Find)
+  const openWidth = innerWidth;
+  const onResize = () => {
+    const b = pop.getBoundingClientRect();
+    if (
+      innerWidth !== openWidth ||
+      b.bottom > innerHeight ||
+      b.right > innerWidth
+    )
+      close();
+  };
   const close = () => {
     // Keyboard users carry on from the button that opened it
     const hadFocus = pop.contains(document.activeElement);
@@ -270,6 +284,7 @@ function showPopover(
     document.removeEventListener('pointerdown', onDown, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('blur', close);
+    window.removeEventListener('resize', onResize);
     if (closePopover === close) closePopover = null;
     if (hadFocus) anchor.focus();
   };
@@ -280,6 +295,7 @@ function showPopover(
     if (closePopover !== close) return; // already closed
     document.addEventListener('pointerdown', onDown, true);
     window.addEventListener('blur', close);
+    window.addEventListener('resize', onResize);
   });
   closePopover = close;
   return pop;
@@ -1042,6 +1058,11 @@ async function findOpenTab(
   return undefined;
 }
 
+/** A small window (snapped to half or a quarter of the screen, Split
+ *  View): the tools panel floats over the page instead of beside it
+ *  (app.css, "Small windows") */
+const smallWindow = matchMedia('(max-width: 720px)');
+
 /** Create a tab (document or empty workspace) and its tools panel */
 function createTab(name: string, blank: boolean): Tab {
   const id = `doc-${++tabSeq}`;
@@ -1055,7 +1076,9 @@ function createTab(name: string, blank: boolean): Tab {
     starred: false,
     loading: !blank,
     panel: 'all',
-    panelOpen: true,
+    // (in a small window the panel would cover the document just opened;
+    // a workspace has nothing else to show)
+    panelOpen: blank || !smallWindow.matches,
     panelEl,
     page: { current: 1, total: 0 },
     activeAnnot: null,
@@ -2558,6 +2581,8 @@ function mountTool(tab: Tab, tool: AppTool, files: File[]) {
     ft.el.hidden = tab.id !== activeId;
     $('#tool-full').append(ft.el);
     tab.fullTool = ft;
+    // (a small window's panel would float over it)
+    if (smallWindow.matches) tab.panelOpen = false;
   } else {
     disposeFrameTool(tab.panelTool);
     tab.panelTool = createFrameTool(tool, files, tab.id);
@@ -2719,7 +2744,18 @@ function renderLeftPanel(tab: Tab) {
         disposeFrameTool(tab.panelTool);
         tab.panelTool = undefined;
         void openToolOnDoc(tab, { ...t, full: true });
-      })
+      }),
+      // (only in a small window, where the panel covers the page: the tool
+      // keeps its settings, and its tab in the bar above brings it back)
+      iconBtn(
+        'close',
+        'Close panel',
+        () => {
+          tab.panelOpen = false;
+          renderDocChrome(tab);
+        },
+        'tb-btn lp-close-small'
+      )
     );
     if (!el.contains(tab.panelTool.el)) {
       el.replaceChildren(head, tab.panelTool.el);
@@ -2928,6 +2964,10 @@ $('#gb-tabs').addEventListener('click', (e) => {
   const kind = btn.dataset.panel as PanelKind;
   if (tab.panelOpen && tab.panel === kind && !tab.panelTool) {
     tab.panelOpen = false;
+  } else if (!tab.panelOpen && tab.panel === kind && tab.panelTool) {
+    // A tool put away (Close panel, the tools pane shortcut) comes back
+    // as it was
+    tab.panelOpen = true;
   } else {
     tab.panel = kind;
     tab.panelOpen = true;
@@ -3321,13 +3361,24 @@ function renderQuickbar(tab: Tab) {
   );
   bar.replaceChildren(grip, ...buttons, h('div', { class: 'qb-item' }, more));
   makeDraggable(bar, grip);
-  const pos = getPrefs().quickbarPos;
-  if (pos) {
-    const stage = $('#doc-stage');
-    bar.style.left = `${Math.max(4, Math.min(pos.x, stage.clientWidth - 48))}px`;
-    bar.style.top = `${Math.max(4, Math.min(pos.y, stage.clientHeight - 60))}px`;
-  }
+  placeQuickbar();
 }
+
+/** Puts the quick toolbar where it was dragged to, kept inside the page
+ *  area: a smaller window (snapped, Split View) moves it in, and a bigger
+ *  one lets it go back */
+function placeQuickbar() {
+  const pos = getPrefs().quickbarPos;
+  const bar = $('#quickbar');
+  const stage = $('#doc-stage');
+  // (hidden: Home is showing; it's placed when the document shows again)
+  if (!pos || !stage.clientWidth) return;
+  const w = bar.offsetWidth || 48;
+  const h = bar.offsetHeight || 60;
+  bar.style.left = `${Math.max(4, Math.min(pos.x, stage.clientWidth - w - 4))}px`;
+  bar.style.top = `${Math.max(4, Math.min(pos.y, stage.clientHeight - h - 4))}px`;
+}
+new ResizeObserver(() => placeQuickbar()).observe($('#doc-stage'));
 
 function makeDraggable(el: HTMLElement, handle: HTMLElement) {
   handle.onpointerdown = (e) => {
@@ -4491,7 +4542,10 @@ $('#download-btn').addEventListener('click', async () => {
 });
 // In the desktop app the copy goes through a save dialog: nothing is
 // downloaded, and "Download" made people think files went to a server
-if (desktop) $('#download-btn').textContent = 'Save a copy';
+if (desktop) {
+  $('#download-btn .gb-label').textContent = 'Save a copy';
+  $('#download-btn').title = 'Save a copy';
+}
 
 function searchTools(q: string): AppTool[] {
   const query = q.trim().toLowerCase();
@@ -4845,6 +4899,10 @@ function createMenuItems(): MenuItem[] {
 $('#create-btn').addEventListener('click', (e) =>
   showMenu(e.currentTarget as HTMLElement, createMenuItems())
 );
+/** Where Create's choices open: its button, or the Menu button in a
+ *  window too narrow to show it (app.css, "Small windows") */
+const createAnchor = () =>
+  $('#create-btn').getClientRects().length ? $('#create-btn') : $('#menu-btn');
 
 /** First combo of a shortcut, formatted for this platform */
 const shortcutLabel = (id: string) =>
@@ -4866,7 +4924,7 @@ $('#menu-btn').addEventListener('click', (e) => {
       label: 'Create PDF',
       shortcut: sc('create'),
       icon: icon('plus', 16),
-      onClick: () => showMenu($('#create-btn'), createMenuItems()),
+      onClick: () => showMenu(createAnchor(), createMenuItems()),
     },
     ...(desktop?.scan
       ? [
@@ -6423,7 +6481,7 @@ function runShortcut(id: string): boolean {
       void openFromDialog();
       return true;
     case 'create':
-      showMenu($('#create-btn'), createMenuItems());
+      showMenu(createAnchor(), createMenuItems());
       return true;
     case 'save':
       return needDoc((d) => void saveDoc(d));

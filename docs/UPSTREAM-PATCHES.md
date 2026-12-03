@@ -72,15 +72,17 @@ to `desktop-words.mjs` and a case to `src/tests/paperwing-desktop-words.test.ts`
 ## Patches to the viewer package
 
 The EmbedPDF viewer (`bentopdf-viewer`, a BentoPDF dependency) is patched while
-building, by `reskin/vite-plugin-reskin.ts`; the package itself isn't changed.
-Each patch checks that the code it replaces is there exactly as expected and is
-skipped with a warning otherwise (for example after a viewer update).
-`PAPERWING_VIEWER_PATCHES=0` builds without them.
+building (`reskin/viewer-patches.ts`, applied by `reskin/vite-plugin-reskin.ts`);
+the package itself isn't changed. Each patch checks that the code it replaces is
+there exactly as expected; if a viewer update has moved it, the build stops and
+`src/tests/paperwing-viewer-patches.test.ts` fails, naming the patch.
+`desktop/bench/check-viewer.mjs` checks what each one fixes. See
+[Updating BentoPDF](BUILDING.md#updating-bentopdf). `PAPERWING_VIEWER_PATCHES=0`
+builds without them, `PAPERWING_VIEWER_SKIP="name,name"` without the ones named.
 
 | Patch          | Why                                                                                                                                                                                     |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State snapshot | The viewer's store copied its whole state on every read, once per listener on every change: half of the main thread while scrolling. One snapshot per change now                        |
-| Wheel zoom     | Ctrl+mouse wheel zoomed out to the minimum in one notch (and doubled per notch in). About 15% per notch now, eased; trackpad pinches unchanged                                          |
 | Tab spaces     | PDFs whose space character is a tab (wkhtmltopdf's): copied text was full of tabs and phrase searches found nothing. Tabs read as spaces; phrase searches on such pages also match tabs |
 | Font faces     | Fonts a PDF doesn't embed were all drawn in one sans-serif face. Latin text now gets a fallback chosen by name with matching widths (Liberation Serif/Sans/Mono, Carlito, Caladea)      |
 
