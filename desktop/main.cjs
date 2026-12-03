@@ -835,17 +835,27 @@ function createWindow() {
     if (quitting) app.quit();
   });
   // Full screen on a Mac hides the window buttons: the title bar stops
-  // keeping room for them (#62)
-  const sendFullScreen = () => {
-    if (mainWindow && !mainWindow.isDestroyed())
-      mainWindow.webContents.send(
-        'paperwing:full-screen',
-        mainWindow.isFullScreen()
-      );
+  // keeping room for them (#62). A Mac resizes the window as its full-screen
+  // animation starts, and already says it's full screen (or not) then;
+  // 'enter-full-screen' and 'leave-full-screen' only come at the end, 0.7
+  // to 1 s later, so the title bar moved after the window had (and, leaving,
+  // the buttons came back over the Home button for a moment)
+  let fullScreenSent = null;
+  const sendFullScreen = (always = false) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const on = mainWindow.isFullScreen();
+    if (on === fullScreenSent && !always) return;
+    fullScreenSent = on;
+    mainWindow.webContents.send('paperwing:full-screen', on);
   };
-  mainWindow.on('enter-full-screen', sendFullScreen);
-  mainWindow.on('leave-full-screen', sendFullScreen);
-  mainWindow.webContents.on('did-finish-load', sendFullScreen);
+  for (const event of [
+    'will-resize',
+    'resize',
+    'enter-full-screen',
+    'leave-full-screen',
+  ])
+    mainWindow.on(event, () => sendFullScreen());
+  mainWindow.webContents.on('did-finish-load', () => sendFullScreen(true));
   // A crashed page can't answer the unsaved-changes check: let it close
   mainWindow.webContents.on('render-process-gone', () => {
     rendererReady = false;
