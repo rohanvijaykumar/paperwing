@@ -66,8 +66,13 @@ describe('wheel zoom', () => {
     // ⌘ held, or no ctrlKey at all
     expect(isPinch(ev(-2, { metaKey: true }), false, true)).toBe(false);
     expect(isPinch(ev(-2, { ctrlKey: false }), false, false)).toBe(false);
+    // a quick pinch (12% in one event, or events merged): still a pinch
+    expect(isPinch(ev(-12), false, false)).toBe(true);
+    expect(isPinch(ev(20), false, false)).toBe(true);
     // a notch-sized delta on Windows is a wheel even if the key went unseen
+    // (100 px; 33 px with the wheel set to one line a notch)
     expect(isPinch(ev(100), false, false)).toBe(false);
+    expect(isPinch(ev(-33.3), false, false)).toBe(false);
     // a Mac sends pinches of any size
     expect(isPinch(ev(30), false, true)).toBe(true);
     // lines, or sideways: not a pinch

@@ -17,6 +17,11 @@
  * wheel event with ctrlKey set while the Ctrl key isn't actually down.
  */
 
+/** On Windows and Linux, a ctrlKey wheel event this big or bigger is a
+ *  mouse wheel's notch (100 px, or 33 px or more at other settings) whose
+ *  Ctrl key went unseen, not a pinch */
+const PINCH_MAX = 30;
+
 /** One notch of a mouse wheel (Windows: 100 px) zooms by this much */
 export const ZOOM_STEP = 1.15;
 
@@ -46,14 +51,16 @@ export function wheelPixels(e: Pick<WheelLike, 'deltaY' | 'deltaMode'>) {
 
 /**
  * A trackpad pinch (or a touchpad's on Windows): the browser sends it as a
- * wheel event with ctrlKey set, though nobody is holding Ctrl. On Windows
- * its deltas are also tiny (PDF.js: under 5%); macOS sends nothing else
- * that way.
+ * wheel event with ctrlKey set, though nobody is holding Ctrl; macOS sends
+ * nothing else that way. On Windows a pinch's delta is under PINCH_MAX.
+ * (PDF.js takes only those under 5% a pinch: a quick pinch, or events the
+ * browser merged while the page was busy drawing, went over that and were
+ * taken for a sliver of a wheel's notch, so the zoom lagged the fingers.)
  */
 export function isPinch(e: WheelLike, ctrlHeld: boolean, mac: boolean) {
   if (!e.ctrlKey || e.metaKey || ctrlHeld) return false;
   if (e.deltaMode !== 0 || e.deltaX !== 0) return false;
-  return mac || Math.abs(Math.exp(-e.deltaY / 100) - 1) < 0.05;
+  return mac || Math.abs(e.deltaY) < PINCH_MAX;
 }
 
 /**

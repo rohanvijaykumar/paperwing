@@ -8,7 +8,8 @@
  *    narrower than the window stays centred, as in Acrobat)
  *  - it stops at the smallest and largest zoom, also while previewing
  *  - a trackpad pinch (ctrlKey without the Ctrl key held) follows the
- *    fingers
+ *    fingers, a quick one too (9% an event, as when the browser merges
+ *    events while the page is busy drawing)
  *  - the wheel without Ctrl scrolls; Ctrl + wheel over the panels and rail
  *    zooms nothing (nor the app itself)
  *  - Ctrl+= / Ctrl+-, the rail's zoom buttons, and the zoom menu
@@ -259,6 +260,24 @@ check(
   near(pinched, Math.exp(0.3), 0.03),
   'a pinch follows the fingers',
   `${pinched} (want ${Math.exp(0.3).toFixed(3)})`
+);
+await setZoom(1);
+for (let i = 0; i < 15; i++) {
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseWheel',
+    x: mid.x,
+    y: mid.y,
+    deltaX: 0,
+    deltaY: -9,
+    modifiers: 2,
+  });
+  await sleep(16);
+}
+const quick = await settled();
+check(
+  near(quick, Math.exp(1.35), 0.03),
+  'a quick pinch follows the fingers too',
+  `${quick} (want ${Math.exp(1.35).toFixed(3)})`
 );
 
 // The wheel alone scrolls (zoomed in, from the top)
