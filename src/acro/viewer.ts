@@ -171,6 +171,16 @@ const fontFallback = (() => {
 })();
 
 type Unsub = () => void;
+
+/** The viewer's PdfAnnotationSubtype.LINK */
+const LINK = 2;
+
+export interface LinkClick {
+  /** Where it goes (the viewer's PdfLinkTarget) */
+  target: unknown;
+  /** Where it is on the screen, if it was clicked with the mouse */
+  anchor: DOMRect | null;
+}
 // The plugin capabilities are loosely typed in the published d.ts; keep the
 // surface we use small and explicit.
 type Cap = Record<string, any>;
@@ -280,6 +290,11 @@ export class Viewer {
   /** The right-hand panel (comments, thumbnails, find…) opened or closed */
   private sidebarListeners = new Set<(tabId: string) => void>();
   private zoomListeners = new Set<(tabId: string) => void>();
+  private linkListeners = new Set<(tabId: string, link: LinkClick) => void>();
+  /** The link last pressed on a page (the element it's drawn as), to place
+   *  the popover next to it */
+  private pressedLink: { el: HTMLElement; at: number } | null = null;
+  private selectedLink: string | null = null;
   /** Opened documents waiting for their first layout to get their zoom (and
    *  page): the view they were left at, or null for the preferred zoom */
   private pendingView = new Map<string, DocView | null>();
@@ -432,6 +447,24 @@ export class Viewer {
             this.printTo(tabId, new Uint8Array(e.buffer));
           }
         );
+
+      // A link clicked: it's selected (the viewer's own menu for links is off,
+      // reskin/viewer-patches.ts); the app shows where it goes
+      this.shadow()?.addEventListener(
+        'pointerdown',
+        (e) => {
+          const t = e.target as Element | null;
+          const svg = t?.closest?.('svg');
+          if (
+            t instanceof SVGRectElement &&
+            svg?.parentElement &&
+            getComputedStyle(t).cursor === 'pointer'
+          )
+            this.pressedLink = { el: svg.parentElement, at: Date.now() };
+        },
+        true
+      );
+      this.cap('annotation').onStateChange?.(() => this.checkLinkSelection());
 
       this.cap('annotation').onActiveToolChange((e: any) => {
         const tabId = this.tabFor(e.documentId);
@@ -1360,6 +1393,48 @@ export class Viewer {
     if (id) this.cap('zoom').forDocument(id).requestZoom(level);
   }
 
+  /** A link on a page was clicked */
+  onLinkClick(fn: (tabId: string, link: LinkClick) => void): Unsub {
+    this.linkListeners.add(fn);
+    return () => this.linkListeners.delete(fn);
+  }
+
+  private checkLinkSelection() {
+    const id = this.cap('document-manager').getActiveDocumentId?.();
+    const tabId = id && this.tabFor(id);
+    const selected = tabId
+      ? this.cap('annotation').forDocument(id)?.getSelectedAnnotation?.()
+      : null;
+    const link =
+      selected?.object?.type === LINK && !selected.object.inReplyToId
+        ? selected.object
+        : null;
+    if (!link || !tabId) {
+      this.selectedLink = null;
+      return;
+    }
+    if (this.selectedLink === link.id) return;
+    this.selectedLink = link.id;
+    const pressed =
+      this.pressedLink && Date.now() - this.pressedLink.at < 1500
+        ? this.pressedLink.el
+        : null;
+    this.pressedLink = null;
+    const anchor = pressed?.isConnected
+      ? pressed.getBoundingClientRect()
+      : null;
+    this.linkListeners.forEach((fn) =>
+      fn(tabId, { target: link.target, anchor })
+    );
+  }
+
+  /** Clears the annotation selection (a link the app has handled) */
+  deselect(tabId: string) {
+    const id = this.docIds.get(tabId);
+    if (!id) return;
+    this.cap('annotation').forDocument(id)?.deselectAnnotation?.();
+  }
+
   onZoom(fn: (tabId: string) => void): Unsub {
     this.zoomListeners.add(fn);
     return () => this.zoomListeners.delete(fn);
@@ -1492,6 +1567,11 @@ function skinViewerDialogs(host: HTMLElement) {
   const style = document.createElement('style');
   style.id = 'pw-dialog-skin';
   style.textContent = `
+    /* A link's menu (Go to Link, Delete): the app shows its own link
+       popover in its place (links.ts) */
+    [data-epdf-i='annotation']:has([data-epdf-i='goto-link']) {
+      display: none !important;
+    }
     .fixed.inset-0.z-50 {
       font-family: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif;
       background: rgb(0 0 0 / 0.35) !important;
