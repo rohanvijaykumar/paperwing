@@ -47,12 +47,11 @@
   --home-card-shadow:
     0 1px 2px rgb(110 80 140 / 0.06), 0 12px 30px -14px rgb(110 80 140 / 0.28);
   --home-drop-border: rgb(150 120 190 / 0.35);
-  /* Home's search, on the sweep: a frosted field, so its text reads on
-     the bright colours behind it */
-  --home-search-bg: rgb(255 255 255 / 0.78);
-  --home-search-border: rgb(255 255 255 / 0.9);
+  /* Home's search sits on the sweep with no box until it's pointed at or
+     clicked: its text and hint are dark (light) or near-white (dark) so
+     they read on the bright colours behind them */
   --home-search-text: #1f1b24;
-  --home-search-hint: #4a4352;
+  --home-search-hint: #2a2431;
 
   /* About: the picture (edition/about-*.webp) on its own background colour,
      the details on frosted glass. Text colours are checked for 4.5:1 on the
@@ -106,8 +105,6 @@
     --home-card-blur: none;
     --home-card-shadow: var(--card-shadow);
     --home-drop-border: var(--border-strong);
-    --home-search-bg: rgb(20 18 26 / 0.6);
-    --home-search-border: rgb(255 255 255 / 0.22);
     --home-search-text: #f4f2f7;
     --home-search-hint: #d6d1de;
 
@@ -153,8 +150,6 @@
   --home-card-blur: none;
   --home-card-shadow: var(--card-shadow);
   --home-drop-border: var(--border-strong);
-  --home-search-bg: rgb(20 18 26 / 0.6);
-  --home-search-border: rgb(255 255 255 / 0.22);
   --home-search-text: #f4f2f7;
   --home-search-hint: #d6d1de;
 
