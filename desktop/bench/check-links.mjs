@@ -144,6 +144,14 @@ const state = () =>
           const r = e.getBoundingClientRect();
           return `${e.tagName}.${e.className} ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)} vis=${getComputedStyle(e).visibility} op=${getComputedStyle(e).opacity}`;
         }),
+      // The viewer's menu for a selected comment or link (Comment, Link,
+      // Style, Delete)
+      annotationMenu: [
+        ...v.shadow().querySelectorAll("[data-epdf-i='annotation']"),
+      ].some(
+        (e) =>
+          e.getClientRects().length && getComputedStyle(e).display !== 'none'
+      ),
       selected: !!v
         .cap('annotation')
         .forDocument(v.docIds.get(tab))
@@ -210,14 +218,23 @@ check(
 await click(at[1]);
 s = await state();
 check(
-  s.opened.at(-1) === MAIL && !s.pop && !s.selected,
-  'an email link: opens the mail app at once (no popover)',
-  JSON.stringify({ opened: s.opened, pop: s.pop, selected: s.selected })
+  s.opened.at(-1) === MAIL && !s.pop && !s.selected && !s.annotationMenu,
+  'an email link: opens the mail app at once (no popover, no menu left)',
+  JSON.stringify({
+    opened: s.opened,
+    pop: s.pop,
+    selected: s.selected,
+    menu: s.annotationMenu,
+  })
 );
+// (and a click elsewhere leaves nothing behind)
+await click({ x: 900, y: 600 });
+s = await state();
+check(!s.annotationMenu, 'then a click elsewhere: still no menu');
 await click(at[4]);
 s = await state();
 check(
-  s.opened.at(-1) === TEL && !s.pop && !s.selected,
+  s.opened.at(-1) === TEL && !s.pop && !s.selected && !s.annotationMenu,
   'a phone link: opens the app for calls at once',
   JSON.stringify({ opened: s.opened, pop: s.pop, selected: s.selected })
 );
@@ -268,9 +285,14 @@ await click(at[2]);
 await sleep(600);
 s = await state();
 check(
-  !s.pop && s.page === 3 && !s.selected,
-  'a link to page 3: goes there at once, no popover',
-  JSON.stringify({ pop: s.pop, page: s.page, selected: s.selected })
+  !s.pop && s.page === 3 && !s.selected && !s.annotationMenu,
+  'a link to page 3: goes there at once, no popover, no menu left',
+  JSON.stringify({
+    pop: s.pop,
+    page: s.page,
+    selected: s.selected,
+    menu: s.annotationMenu,
+  })
 );
 
 if (process.env.LINK_SHOT) {

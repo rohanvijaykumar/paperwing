@@ -1425,11 +1425,16 @@ export class Viewer {
     );
   }
 
-  /** Clears the annotation selection (a link the app has handled) */
+  /** Clears the annotation selection (a link the app has handled). Not
+   *  while the viewer is still selecting it (a link's click is handled as
+   *  it's selected): its menu would be left on the page, and a click
+   *  elsewhere, with nothing selected, wouldn't take it away. */
   deselect(tabId: string) {
     const id = this.docIds.get(tabId);
     if (!id) return;
-    this.cap('annotation').forDocument(id)?.deselectAnnotation?.();
+    setTimeout(() =>
+      this.cap('annotation').forDocument(id)?.deselectAnnotation?.()
+    );
   }
 
   onZoom(fn: (tabId: string) => void): Unsub {
