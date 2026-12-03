@@ -233,7 +233,7 @@ check(
       'Copy path',
       'Reopen closed document',
     ].every((l) => items.includes(l)) &&
-    items.some((l) => /^Show in (File Explorer|Finder)$/.test(l)),
+    items.some((l) => /^Show in (File Explorer|Finder|folder)$/.test(l)),
   'right-clicking a tab offers close, close others, close to the right, show in folder, copy path, reopen',
   JSON.stringify(items)
 );
