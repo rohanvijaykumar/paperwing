@@ -430,8 +430,9 @@ export function selfSignedCertificate(commonName = 'Paperwing test scanner') {
   const name = seq(
     der(0x31, seq(oid('2.5.4.3'), der(0x0c, Buffer.from(commonName))))
   );
+  // (positive, and its first byte never 0: DER allows no leading zeros)
   const serial = crypto.randomBytes(8);
-  serial[0] &= 0x7f;
+  serial[0] = (serial[0] & 0x7f) | 0x40;
   const now = Date.now();
   const tbs = seq(
     der(0x02, serial),
