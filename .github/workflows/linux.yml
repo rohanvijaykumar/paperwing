@@ -92,6 +92,10 @@ jobs:
       - name: Bench checks
         if: ${{ !cancelled() }}
         working-directory: desktop
+        # (CI's Linux machines have no graphics card, as CI's Macs: how soon
+        # a zoomed page is sharp is shown, not counted. Windows CI counts it)
+        env:
+          BENCH_DRAW_SLOW: '1'
         # Each one runs even if an earlier one fails; the step fails at the end
         run: |
           failed=""

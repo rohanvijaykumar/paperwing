@@ -256,11 +256,19 @@ const speaks = await page.evaluate(
     new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance('Testing.');
       u.volume = 0;
-      const timer = setTimeout(() => resolve('never started'), 12000);
+      const timer = setTimeout(
+        () => resolve(started ? 'ok' : 'never started'),
+        12000
+      );
+      // (let it finish: cancelled the moment it started, CI's Mac VMs'
+      // speech service at times stopped answering after it)
+      let started = false;
       u.onstart = () => {
+        started = true;
+      };
+      u.onend = () => {
         clearTimeout(timer);
-        speechSynthesis.cancel();
-        resolve('ok');
+        resolve(started ? 'ok' : 'never started');
       };
       u.onerror = (e) => {
         clearTimeout(timer);
@@ -392,12 +400,37 @@ const pixelsAt = async (w) => {
 // tries again, then says the voice didn't start): then stopped and asked
 // again, as someone would, up to three times. A voice that never starts
 // still fails
+// What the app asks of the voice and what it answers, shown after the
+// checks that depend on it (CI's speech services are at times unwell)
+await page.evaluate(() => {
+  const log = (window.__raVoiceLog = []);
+  const t0 = performance.now();
+  const at = () => Math.round(performance.now() - t0);
+  const speak = speechSynthesis.speak.bind(speechSynthesis);
+  const cancel = speechSynthesis.cancel.bind(speechSynthesis);
+  speechSynthesis.cancel = () => {
+    log.push(`${at()} cancel`);
+    cancel();
+  };
+  speechSynthesis.speak = (u) => {
+    log.push(`${at()} speak "${u.text.slice(0, 20)}"`);
+    for (const ev of ['start', 'end', 'error', 'boundary'])
+      u.addEventListener(ev, (e) =>
+        log.push(`${at()} ${ev}${e.error ? `:${e.error}` : ''}`)
+      );
+    speak(u);
+  };
+});
 await sleep(1500);
 let started = null;
 for (let attempt = 1; attempt <= 3 && !started; attempt++) {
   if (attempt > 1) {
     console.log(
       `note the voice didn't start (try ${attempt - 1}): stopped, asked again`
+    );
+    console.log(
+      '   voice:',
+      (await page.evaluate(() => window.__raVoiceLog.splice(0))).join(' | ')
     );
     await shortcut('e');
     await sleep(5000);
@@ -780,6 +813,8 @@ await page.evaluate(() => {
       w.seen.push({ at, speaking: speechSynthesis.speaking });
   }, 10);
 });
+// (what the voice does from here, shown after the check)
+await page.evaluate(() => window.__raVoiceLog.splice(0));
 await page.click('.ra-prev');
 // (a while: CI's speech services can be slow to start again)
 await until(async () => {
@@ -806,6 +841,10 @@ check(
       .some((at) => at > paras[2] && at <= secondSentence),
   'reading, Read previous paragraph mid-paragraph: that paragraph again',
   JSON.stringify({ was: intoIt?.at, ...watched })
+);
+console.log(
+  '   voice:',
+  (await page.evaluate(() => window.__raVoiceLog.splice(0))).join(' | ')
 );
 // Next from the last paragraph of the page being read: reading ends
 await page.click('.ra-next');
