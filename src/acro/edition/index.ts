@@ -3,8 +3,9 @@
  * the files in this folder (see README.md); the colours that go with them
  * are in edition.css.
  */
-import aboutLight from './about-light.webp';
-import aboutDark from './about-dark.webp';
+import about from './about.webp';
 
-/** The About box's picture, for the light and the dark theme */
-export const ABOUT_ART = { light: aboutLight, dark: aboutDark };
+/** The About box's picture (one for both themes) */
+export const ABOUT_ART = about;
+/** Its title, credited in About */
+export const ABOUT_ART_TITLE = 'Folded airplane taking off';

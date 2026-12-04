@@ -134,7 +134,7 @@ async function run(name, policies) {
   );
   await page.waitForSelector('.dlg-about', { visible: true, timeout: 5000 });
   const about = await page.evaluate(
-    () => document.querySelector('.dlg-about .about-legal')?.textContent ?? ''
+    () => document.querySelector('.dlg-about .about-chips')?.textContent ?? ''
   );
   const managedNote = await page.evaluate(
     () => document.querySelector('.dlg-about .about-managed')?.textContent ?? ''

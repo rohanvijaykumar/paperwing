@@ -1,1 +1,35 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs></defs><rect x="62" y="62" width="900" height="900" rx="210" fill="#D7193A"/><polygon points="322,248 452,248 452,806 322,740" fill="#fff"/><polygon points="322,248 452,248 452,290 322,290" fill="#fff"/><polygon points="452,248 772,398 452,414" fill="#FFE1DC"/><polygon points="452,414 772,398 452,586" fill="#FF9C8F"/><polygon points="322,740 452,806 452,586 322,640" fill="#F3D6D1"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Paperwing's icon (2.0): the folded flag, in cream, lifted off the red
+       tile by its shadow. scripts/gen-icons.mjs reads the tile <rect>, the
+       <defs> and the mark between the markers below; public/paperwing.svg
+       is a copy of this file. -->
+  <defs>
+    <linearGradient id="pw-red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E8213F"/>
+      <stop offset="1" stop-color="#C8102E"/>
+    </linearGradient>
+    <linearGradient id="pw-pole" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F6EFE8"/>
+    </linearGradient>
+    <filter id="pw-lift" x="-40%" y="-40%" width="180%" height="190%">
+      <feDropShadow dx="0" dy="10" stdDeviation="9" flood-color="#3a0010" flood-opacity=".42"/>
+      <feDropShadow dx="0" dy="44" stdDeviation="30" flood-color="#3a0010" flood-opacity=".45"/>
+      <feDropShadow dx="0" dy="80" stdDeviation="50" flood-color="#3a0010" flood-opacity=".25"/>
+    </filter>
+    <clipPath id="pw-tile">
+      <rect x="62" y="62" width="900" height="900" rx="210"/>
+    </clipPath>
+  </defs>
+  <rect x="62" y="62" width="900" height="900" rx="210" fill="url(#pw-red)"/>
+  <g clip-path="url(#pw-tile)">
+    <!-- mark -->
+    <g filter="url(#pw-lift)" transform="translate(512 497) scale(1.28) translate(-512 -527)">
+      <polygon points="322,248 452,248 452,806 322,740" fill="url(#pw-pole)"/>
+      <polygon points="452,248 772,398 452,414" fill="#FFE6E0"/>
+      <polygon points="452,414 772,398 452,586" fill="#F2B3A9"/>
+      <polygon points="322,740 452,806 452,586 322,640" fill="#EBCBC4"/>
+    </g>
+    <!-- /mark -->
+  </g>
+</svg>

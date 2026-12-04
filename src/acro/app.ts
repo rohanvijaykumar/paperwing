@@ -30,7 +30,7 @@ import {
   type ViewMode,
 } from './viewer';
 import { Thumbnails, thumbUrl } from './thumbnails';
-import { ABOUT_ART } from './edition';
+import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
@@ -5478,34 +5478,33 @@ function dialog(
 function showAbout() {
   const link = (href: string, text: string) =>
     h('a', { href, target: '_blank', rel: 'noopener' }, text);
-  // The edition's artwork across the top (one picture per theme, edition/);
-  // decorative, so hidden from screen readers
+  const chip = (href: string, text: string) =>
+    h(
+      'a',
+      { class: 'about-chip', href, target: '_blank', rel: 'noopener' },
+      text
+    );
+  // The edition's artwork (edition/): on the left, and blurred behind the
+  // whole box, which the glass picks up. Decorative, so hidden from screen
+  // readers
   const art = h(
     'div',
     { class: 'about-art', 'aria-hidden': 'true' },
-    h('img', { class: 'about-art-light', src: ABOUT_ART.light, alt: '' }),
-    h('img', { class: 'about-art-dark', src: ABOUT_ART.dark, alt: '' })
+    h('img', { class: 'about-glow', src: ABOUT_ART, alt: '' }),
+    h(
+      'div',
+      { class: 'about-frame' },
+      h('img', { class: 'about-pic', src: ABOUT_ART, alt: '' })
+    )
   );
   const closeAbout = dialog(
     'About Paperwing',
     h(
       'div',
       { class: 'dlg-body about' },
-      h(
-        'div',
-        { class: 'about-brand' },
-        h('span', { class: 'app-logo about-logo' }),
-        h(
-          'div',
-          {},
-          h('div', { class: 'about-name' }, 'Paperwing'),
-          h(
-            'div',
-            { class: 'about-version' },
-            `Version ${__PAPERWING_VERSION__}`
-          )
-        )
-      ),
+      h('span', { class: 'app-logo about-logo' }),
+      h('div', { class: 'about-version' }, `Version ${__PAPERWING_VERSION__}`),
+      h('div', { class: 'about-name' }, 'Paperwing'),
       h(
         'p',
         {},
@@ -5519,30 +5518,30 @@ function showAbout() {
         ` ${__APP_VERSION__}: every tool and all PDF processing come from BentoPDF, using the EmbedPDF viewer, PDFium, pdf-lib, PDF.js, qpdf, LibreOffice and other open-source projects. Paperwing adds this interface and the desktop app.`
       ),
       h(
+        'div',
+        { class: 'about-chips' },
+        chip(WEBSITE_URL, 'paperwingapp.com'),
+        chip(REPO_URL, 'Source code'),
+        chip(`${REPO_URL}/blob/main/NOTICE.md`, 'Third-party notices'),
+        !reportsOff &&
+          h(
+            'a',
+            {
+              class: 'about-chip',
+              href: '#',
+              onClick: (e: MouseEvent) => {
+                e.preventDefault();
+                closeAbout();
+                openReport();
+              },
+            },
+            'Report a problem'
+          )
+      ),
+      h(
         'p',
         { class: 'about-legal' },
-        link(WEBSITE_URL, 'paperwingapp.com'),
-        ' · Licensed under the GNU AGPL-3.0. ',
-        link(REPO_URL, 'Source code'),
-        ' · ',
-        link(`${REPO_URL}/blob/main/NOTICE.md`, 'Third-party notices'),
-        ...(reportsOff
-          ? []
-          : [
-              ' · ',
-              h(
-                'a',
-                {
-                  href: '#',
-                  onClick: (e: MouseEvent) => {
-                    e.preventDefault();
-                    closeAbout();
-                    openReport();
-                  },
-                },
-                'Report a problem'
-              ),
-            ])
+        `Licensed under the GNU AGPL-3.0. Artwork: ${ABOUT_ART_TITLE}.`
       ),
       // (what's missing, such as Report a problem, was turned off on purpose)
       anyManaged &&

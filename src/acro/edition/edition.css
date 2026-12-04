@@ -53,26 +53,32 @@
   --home-search-text: #1f1b24;
   --home-search-hint: #2a2431;
 
-  /* About: the picture (edition/about-*.webp) on its own background colour,
-     the details on frosted glass. Text colours are checked for 4.5:1 on the
-     glass over the picture (desktop/bench/check-edition.mjs) */
-  --about-bg: #fefefe;
-  --about-art-light: block;
-  --about-art-dark: none;
+  /* About: the picture (edition/about.webp) on the left, and blurred behind
+     the whole box, faintly, over a near-white (light) or near-black (dark)
+     colour: the frosted glass. Text colours are checked for 4.5:1 on the rendered glass
+     (desktop/bench/check-edition.mjs) */
+  --about-bg: #ffffff;
+  /* how much of the blurred picture shows through */
+  --about-glow-opacity: 0.1;
   --about-shadow:
-    0 30px 80px -20px rgb(40 0 20 / 0.45), 0 0 0 1px rgb(0 0 0 / 0.06);
-  --about-glass: rgb(255 255 255 / 0.74);
-  --about-glass-solid: rgb(255 255 255 / 0.95);
-  --about-glass-shadow:
-    0 0 46px -8px rgb(255 107 94 / 0.3), 0 14px 36px -14px rgb(90 20 60 / 0.28),
-    0 24px 50px -20px rgb(142 63 214 / 0.3);
+    0 40px 90px -20px rgb(20 12 18 / 0.4), 0 0 0 1px rgb(0 0 0 / 0.08);
+  --about-pic-shadow:
+    0 1px 2px rgb(60 10 20 / 0.12), 0 8px 18px -6px rgb(60 10 20 / 0.22),
+    0 28px 56px -14px rgb(60 10 20 / 0.4);
+  --about-title: #1d1a20;
   --about-text: #3f3a44;
   --about-text-2: #5b5560;
+  --about-pill-bg: rgb(215 25 58 / 0.1);
+  --about-pill-text: #b3122f;
   --about-link: #a30d29;
   --about-link-line: rgb(163 13 41 / 0.4);
-  --about-close: #3a0a18;
+  --about-chip-text: #2a2530;
+  --about-chip-bg: rgb(255 255 255 / 0.7);
+  --about-chip-bg-hover: #ffffff;
+  --about-chip-ring: rgb(0 0 0 / 0.07);
+  --about-close: #3a2a30;
   --about-close-bg: rgb(255 255 255 / 0.6);
-  --about-close-bg-hover: rgb(255 255 255 / 0.85);
+  --about-close-bg-hover: rgb(255 255 255 / 0.9);
 }
 
 /* Dark: follows the OS unless the user picked a theme (as in app.css) */
@@ -108,22 +114,27 @@
     --home-search-text: #f4f2f7;
     --home-search-hint: #d6d1de;
 
-    --about-bg: #090517;
-    --about-art-light: none;
-    --about-art-dark: block;
+    --about-bg: #0a080c;
+    --about-glow-opacity: 0.1;
     --about-shadow:
-      0 30px 80px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
-    --about-glass: rgb(38 28 50 / 0.62);
-    --about-glass-solid: rgb(38 28 50 / 0.96);
-    --about-glass-shadow:
-      0 0 50px -6px rgb(232 67 127 / 0.3), 0 18px 44px -14px rgb(0 0 0 / 0.95);
+      0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
+    --about-pic-shadow:
+      0 1px 2px rgb(0 0 0 / 0.5), 0 10px 22px -6px rgb(0 0 0 / 0.6),
+      0 32px 64px -14px rgb(0 0 0 / 0.85);
+    --about-title: #f4f1f6;
     --about-text: #d6d1dc;
     --about-text-2: #aaa3b2;
+    --about-pill-bg: rgb(255 120 140 / 0.16);
+    --about-pill-text: #ff9aa8;
     --about-link: #ff8f80;
     --about-link-line: rgb(255 143 128 / 0.45);
+    --about-chip-text: #ece8f0;
+    --about-chip-bg: rgb(255 255 255 / 0.08);
+    --about-chip-bg-hover: rgb(255 255 255 / 0.15);
+    --about-chip-ring: rgb(255 255 255 / 0.08);
     --about-close: #ffffff;
-    --about-close-bg: rgb(255 255 255 / 0.1);
-    --about-close-bg-hover: rgb(255 255 255 / 0.2);
+    --about-close-bg: rgb(10 8 12 / 0.5);
+    --about-close-bg-hover: rgb(255 255 255 / 0.16);
   }
 }
 :root[data-theme='dark'] {
@@ -153,20 +164,25 @@
   --home-search-text: #f4f2f7;
   --home-search-hint: #d6d1de;
 
-  --about-bg: #090517;
-  --about-art-light: none;
-  --about-art-dark: block;
+  --about-bg: #0a080c;
+  --about-glow-opacity: 0.1;
   --about-shadow:
-    0 30px 80px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
-  --about-glass: rgb(38 28 50 / 0.62);
-  --about-glass-solid: rgb(38 28 50 / 0.96);
-  --about-glass-shadow:
-    0 0 50px -6px rgb(232 67 127 / 0.3), 0 18px 44px -14px rgb(0 0 0 / 0.95);
+    0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
+  --about-pic-shadow:
+    0 1px 2px rgb(0 0 0 / 0.5), 0 10px 22px -6px rgb(0 0 0 / 0.6),
+    0 32px 64px -14px rgb(0 0 0 / 0.85);
+  --about-title: #f4f1f6;
   --about-text: #d6d1dc;
   --about-text-2: #aaa3b2;
+  --about-pill-bg: rgb(255 120 140 / 0.16);
+  --about-pill-text: #ff9aa8;
   --about-link: #ff8f80;
   --about-link-line: rgb(255 143 128 / 0.45);
+  --about-chip-text: #ece8f0;
+  --about-chip-bg: rgb(255 255 255 / 0.08);
+  --about-chip-bg-hover: rgb(255 255 255 / 0.15);
+  --about-chip-ring: rgb(255 255 255 / 0.08);
   --about-close: #ffffff;
-  --about-close-bg: rgb(255 255 255 / 0.1);
-  --about-close-bg-hover: rgb(255 255 255 / 0.2);
+  --about-close-bg: rgb(10 8 12 / 0.5);
+  --about-close-bg-hover: rgb(255 255 255 / 0.16);
 }

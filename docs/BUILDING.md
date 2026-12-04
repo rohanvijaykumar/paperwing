@@ -189,8 +189,9 @@ cd desktop && npm run build:web && npm run docs:screenshots:desktop   # or only 
 Packaging is configured in `desktop/electron-builder.yml`. The app icons are generated from
 `desktop/build/icon.svg` by `node scripts/gen-icons.mjs`: `icon.ico` for Windows (16–256 px, edge
 to edge like other Windows apps), `icon-mac.png` (on Apple's icon grid, with its margin and shadow)
-and `icon-linux.png` (512 px, edge to edge). `icon.png` is the artwork as drawn. Run it again after
-changing the SVG.
+and `icon-linux.png` (512 px, edge to edge), plus `icon.png`, the artwork as drawn (the
+development app's window icon and the README's logo). Run it again after changing the SVG, and copy
+the SVG to `public/paperwing.svg`, the logo inside the app.
 
 ### Linux
 

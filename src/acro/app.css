@@ -482,11 +482,13 @@ button:disabled {
 /* Home                                                                */
 /* ------------------------------------------------------------------ */
 
+/* The red tile is 900 of the icon's 1024 units: enlarged by 1024/900 it
+   fills the box edge to edge with its rounded corners whole */
 .app-logo {
   width: 26px;
   height: 26px;
   flex: none;
-  background: url('/paperwing.svg') center / 118% no-repeat;
+  background: url('/paperwing.svg') center / 113.78% no-repeat;
 }
 
 /* The edition's page colour, with its sheen softly behind the top */
@@ -2080,41 +2082,86 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   display: none;
 }
 
-/* About dialog: the edition's picture across the top (edition/), with the
-   details on a frosted-glass panel over its lower part. No outline: a soft
-   shadow and glow set the panel apart from the picture */
+/* About dialog: the edition's picture on the left (edition/), the details on
+   the right. The whole box is frosted glass: the picture blurred behind it,
+   faintly, over a near-white (light) or near-black (dark) colour */
 .dlg.dlg-about {
+  --about-pic-w: 344px;
   position: relative;
+  isolation: isolate;
   overflow: hidden;
-  width: min(620px, calc(100vw - 32px));
-  border-radius: 14px;
-  color: var(--text);
+  width: min(820px, calc(100vw - 32px));
+  min-height: min(500px, calc(100vh - 48px));
+  border-radius: 22px;
+  color: var(--about-title);
   background: var(--about-bg);
   box-shadow: var(--about-shadow);
 }
 .about-art {
   position: absolute;
-  inset: 0 0 auto 0;
+  inset: 0;
+  z-index: -1;
   pointer-events: none;
 }
-.about-art img {
+.about-glow {
+  position: absolute;
+  inset: -80px;
+  width: calc(100% + 160px);
+  height: calc(100% + 160px);
+  object-fit: cover;
+  object-position: left center;
+  /* faint over the box's own near-white or near-black colour: one layer, so
+     the rounded edge can't show a fringe of the bright picture (a separate
+     tint over it did) */
+  opacity: var(--about-glow-opacity);
+  filter: blur(60px) saturate(1.6);
+}
+/* The picture is raised off the glass: layered shadows below it and a soft
+   glassy sheen across its top */
+.about-frame {
+  position: absolute;
+  z-index: 1;
+  top: 18px;
+  left: 18px;
+  width: var(--about-pic-w);
+  height: calc(100% - 36px);
+  border-radius: 16px;
+  box-shadow: var(--about-pic-shadow);
+}
+.about-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    160deg,
+    rgb(255 255 255 / 0.2),
+    rgb(255 255 255 / 0.04) 30%,
+    transparent 45%
+  );
+}
+.about-pic {
+  display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+  border-radius: inherit;
 }
-.about-art-light {
-  display: var(--about-art-light);
-}
-.about-art-dark {
-  display: var(--about-art-dark);
+/* Without see-through effects the box is solid */
+@media (prefers-reduced-transparency: reduce) {
+  .about-glow {
+    display: none;
+  }
 }
 .dlg-about .dlg-head {
   position: absolute;
   top: 0;
   right: 0;
   z-index: 3;
-  padding: 10px;
+  padding: 12px;
 }
-/* The brand lockup is the title; keep it for screen readers */
+/* The big name is the title; keep this one for screen readers */
 .dlg-about .dlg-head h2 {
   position: absolute;
   width: 1px;
@@ -2132,68 +2179,119 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   background: var(--about-close-bg-hover);
 }
 .dlg-about > .dlg-body.about {
-  position: relative;
-  z-index: 2;
-  margin: 168px 16px 16px;
-  padding: 22px 26px 18px;
-  border-radius: 14px;
-  background: var(--about-glass);
-  backdrop-filter: blur(22px) saturate(1.5);
-  box-shadow: var(--about-glass-shadow);
-  font-size: 13.5px;
-  line-height: 1.5;
-}
-/* Without see-through effects the panel is (nearly) solid */
-@supports not (backdrop-filter: blur(1px)) {
-  .dlg-about > .dlg-body.about {
-    background: var(--about-glass-solid);
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .dlg-about > .dlg-body.about {
-    background: var(--about-glass-solid);
-    backdrop-filter: none;
-  }
-}
-.about-brand {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 0 0 14px;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-left: calc(var(--about-pic-w) + 18px);
+  padding: 34px 44px 30px 46px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+/* (centred when there's room; scrolls from the top when there isn't) */
+.about > :first-child {
+  margin-top: auto;
+}
+.about > :last-child {
+  margin-bottom: auto !important;
 }
 .about-logo {
-  width: 52px;
-  height: 52px;
-  filter: drop-shadow(0 6px 14px rgb(160 10 40 / 0.35));
-}
-.about-name {
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(0 6px 16px rgb(215 25 58 / 0.35));
 }
 .about-version {
-  color: var(--about-text-2);
+  margin-top: 22px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  color: var(--about-pill-text);
+  background: var(--about-pill-bg);
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.about-name {
+  margin: 12px 0 18px;
+  font-size: 60px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.025em;
 }
 .about p {
   color: var(--about-text);
-}
-.about-legal {
-  margin-top: 16px !important;
-  font-size: 12px;
-}
-.about p.about-legal {
-  color: var(--about-text-2);
-}
-.about p.about-managed {
-  margin-top: 6px !important;
 }
 .about a {
   color: var(--about-link);
   text-decoration: underline;
   text-decoration-color: var(--about-link-line);
   text-underline-offset: 2px;
+}
+.about-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+.about a.about-chip {
+  padding: 6px 13px;
+  border-radius: 10px;
+  color: var(--about-chip-text);
+  background: var(--about-chip-bg);
+  box-shadow: 0 0 0 1px var(--about-chip-ring);
+  font-weight: 500;
+  text-decoration: none;
+}
+.about a.about-chip:hover {
+  background: var(--about-chip-bg-hover);
+}
+.about p.about-legal {
+  margin: 0;
+  color: var(--about-text-2);
+  font-size: 12px;
+}
+/* Short windows: a smaller name and less space */
+@media (max-height: 560px) {
+  .dlg-about > .dlg-body.about {
+    padding-top: 24px;
+    padding-bottom: 20px;
+  }
+  .about-version {
+    margin-top: 14px;
+  }
+  .about-name {
+    margin: 8px 0 12px;
+    font-size: 44px;
+  }
+}
+/* Narrow windows: a slimmer picture and less space; in the narrowest only
+   the glass stays (a slice of a tall picture says little) */
+@media (max-width: 720px) {
+  .dlg.dlg-about {
+    --about-pic-w: 34vw;
+    min-height: 0;
+  }
+  .dlg-about > .dlg-body.about {
+    padding: 22px 24px 20px;
+  }
+  .about-logo {
+    width: 46px;
+    height: 46px;
+  }
+  .about-version {
+    margin-top: 14px;
+  }
+  .about-name {
+    margin: 8px 0 12px;
+    font-size: 40px;
+  }
+}
+@media (max-width: 520px) {
+  .about-frame {
+    display: none;
+  }
+  .dlg-about > .dlg-body.about {
+    margin-left: 0;
+  }
 }
 
 /* ------------------------------------------------------------------ */
