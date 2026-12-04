@@ -105,14 +105,19 @@ jobs:
           done
           if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
 
-      # The system's voices through speech-dispatcher (espeak-ng); the
-      # runner has no sound card, so audio goes nowhere
+      # The system's voices through speech-dispatcher (espeak-ng). The
+      # runner has no sound card, and without a sound server speech hangs
+      # after its first word (spd-say too): a PulseAudio sink that plays
+      # into nothing stands in for the speakers
       - name: Read aloud with Linux's voices
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: |
-          sudo apt-get install -y speech-dispatcher speech-dispatcher-espeak-ng
-          spd-say -L | head -5 || true
+          sudo apt-get install -y speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+          timeout 20 spd-say -w -l en 'testing' && echo 'speech-dispatcher speaks'
           xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-read-aloud.mjs
 
       - name: Screenshots of the app on Linux
