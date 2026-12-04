@@ -430,8 +430,14 @@ await until(async () => {
   if (s.at != null) seen.add(s.at);
   return seen.size >= 4;
 }, 15000);
+// (word by word: steps of a word, not only from sentence to sentence; on
+// Linux, whose voices report no words, the app's word clock moves it)
+const steps = [...seen]
+  .sort((x, y) => x - y)
+  .map((at, i, all) => (i ? at - all[i - 1] : 0))
+  .slice(1);
 check(
-  seen.size >= 4,
+  seen.size >= 4 && steps.filter((d) => d > 0 && d < 15).length >= 2,
   'the highlight moves from word to word',
   [...seen].join(',')
 );

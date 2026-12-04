@@ -8,6 +8,8 @@ import {
   readAloudPrefs,
   onePerLanguage,
   defaultVoice,
+  wordStarts,
+  wordAtTime,
   voiceName,
   paragraphAt,
   wordAt,
@@ -319,5 +321,26 @@ describe('the voice before one is picked', () => {
   it('no default: the user’s language (underscores too)', () => {
     const voices = [v('Amy', 'en_GB'), v('Lessac', 'en_US')];
     expect(defaultVoice(voices, 'en-US', 'win32')?.name).toBe('Lessac');
+  });
+});
+
+describe('the word clock (voices that report no words: Linux)', () => {
+  const words = wordStarts('One two  three, four.');
+  it('finds where each word starts', () => {
+    expect(words).toEqual([
+      { at: 0, length: 3 },
+      { at: 4, length: 3 },
+      { at: 9, length: 6 },
+      { at: 16, length: 5 },
+    ]);
+  });
+  it('the word reached at an even pace', () => {
+    expect(wordAtTime(words, 0, 10)).toEqual({ at: 0, length: 3 });
+    expect(wordAtTime(words, 0.5, 10)).toEqual({ at: 4, length: 3 });
+    expect(wordAtTime(words, 1, 10)).toEqual({ at: 9, length: 6 });
+    expect(wordAtTime(words, 9, 10)).toEqual({ at: 16, length: 5 });
+  });
+  it('nothing in an empty piece', () => {
+    expect(wordAtTime(wordStarts('   '), 1, 10)).toBeNull();
   });
 });
