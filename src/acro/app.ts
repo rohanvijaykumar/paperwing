@@ -5570,7 +5570,33 @@ async function enhanceScanned(): Promise<void> {
 
 /* What's new ---------------------------------------------------------- */
 
+/** The tour of what's new (tour.ts) is about 2.0: What's new shows it in
+ *  any 2.0.x, and later versions get their release notes until it's
+ *  replaced */
+const TOUR_FOR = '2.0.';
+const hasTour = () => __PAPERWING_VERSION__.startsWith(TOUR_FOR);
+
+async function openTour() {
+  const tour = await import('./tour');
+  tour.showTour({
+    readAloud: () => {
+      const doc = activeDoc();
+      if (!doc) return false;
+      readAloudFrom(doc.id, 'page');
+      return true;
+    },
+    report: () => openReport(),
+    notes: () => void showReleaseNotes(),
+    say: (message) => toast(message, undefined, 6000),
+    shortcut: (id) => shortcutLabel(id),
+  });
+}
+
 async function showWhatsNew() {
+  return hasTour() ? openTour() : showReleaseNotes();
+}
+
+async function showReleaseNotes() {
   const { releaseNotes } = await import('./whats-new');
   const notes = releaseNotes(__PAPERWING_VERSION__);
   const changes = h(
@@ -5606,6 +5632,16 @@ function noteUpdated() {
   // (1.2.3 and earlier didn't note their version: having run before is
   // enough.)
   if (seen ? !isNewer(now, seen) : !ranBefore) return;
+  // Updated into 2.0 from an older version: the tour, once (unless a
+  // dialog is up already)
+  if (
+    hasTour() &&
+    !seen.startsWith(TOUR_FOR) &&
+    !document.querySelector('.dlg-backdrop')
+  ) {
+    void openTour();
+    return;
+  }
   toast(
     `Paperwing was updated to ${now}`,
     { label: "What's new", onClick: () => void showWhatsNew() },
