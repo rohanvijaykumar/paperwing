@@ -164,7 +164,7 @@ jobs:
           nohup python3 -u "$BENCH_TMP/printer.py" "$PRINTED" > "$BENCH_TMP/printer.log" 2>&1 &
           sleep 1
           lpinfo -m | grep -i generic | head -5
-          model=$(lpinfo -m | grep -i -m1 'generic' | cut -d' ' -f1)
+          model=$(lpinfo -m | grep -m1 'Generic PostScript Printer' | cut -d' ' -f1)
           echo "model: $model"
           sudo lpadmin -p PaperwingTest -E -v socket://127.0.0.1:9100 -m "$model"
           sudo cupsenable PaperwingTest
