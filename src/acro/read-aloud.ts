@@ -113,6 +113,36 @@ const START_TIMEOUT = 10000;
  *  spoken just after a cancel is sometimes dropped, with no event at all */
 const START_RETRY = 2500;
 const START_TRIES = 3;
+/** A voice's speed at rate 1, in characters a second, until it's measured
+ *  (espeak-ng and most voices are near 14) */
+const CHARS_PER_SECOND = 14;
+
+/** Where each word of a piece starts, and its length */
+export function wordStarts(text: string): { at: number; length: number }[] {
+  return [...text.matchAll(/\S+/g)].map((m) => ({
+    at: m.index ?? 0,
+    length: m[0].length,
+  }));
+}
+
+/**
+ * The word being spoken `seconds` into a piece, for voices that don't say
+ * (Linux: Chromium reports no words there): the words are taken to come
+ * at an even pace of `cps` characters a second.
+ */
+export function wordAtTime(
+  words: { at: number; length: number }[],
+  seconds: number,
+  cps: number
+): { at: number; length: number } | null {
+  const reached = seconds * cps;
+  let found: { at: number; length: number } | null = null;
+  for (const w of words) {
+    if (w.at > reached) break;
+    found = w;
+  }
+  return found;
+}
 
 /** Prefs as stored, with anything missing or broken put right */
 export function readAloudPrefs(): ReadAloudPrefs {
@@ -393,6 +423,12 @@ export function defaultVoice<T extends { lang: string; default: boolean }>(
   );
 }
 
+/** The user's language: the system's (the app's own is always English) */
+function userLanguage(): string {
+  const w = window as { paperwing?: { languages?: string[] } };
+  return w.paperwing?.languages?.[0] || navigator.language || 'en';
+}
+
 function languageName(lang: string): string {
   try {
     const names = new Intl.DisplayNames([navigator.language || 'en'], {
@@ -488,6 +524,14 @@ export class ReadAloud {
   private playBtn: HTMLButtonElement | null = null;
   private offs: (() => void)[] = [];
   private watchdog = 0;
+  /** Voices that report no words (Linux): the highlight is moved through
+   *  the piece by a clock instead, at the voice's measured pace */
+  private noWordEvents =
+    (window as { paperwing?: { platform?: string } }).paperwing?.platform ===
+    'linux';
+  /** Characters a second at rate 1, measured on the pieces spoken */
+  private cps = CHARS_PER_SECOND;
+  private wordClock = 0;
   /** Tests turn the voice down (times the reader's volume) */
   volume = 1;
 
@@ -653,6 +697,7 @@ export class ReadAloud {
     s.paused = true;
     s.gen++;
     clearTimeout(this.watchdog);
+    clearInterval(this.wordClock);
     speechSynthesis.cancel();
     this.updateBar();
   }
@@ -677,6 +722,7 @@ export class ReadAloud {
     s.gen++;
     this.session = null;
     clearTimeout(this.watchdog);
+    clearInterval(this.wordClock);
     speechSynthesis.cancel();
     this.utterance = null;
     this.word = null;
@@ -728,7 +774,7 @@ export class ReadAloud {
       this.voices.find((v) => v.voiceURI === voice) ??
       defaultVoice(
         this.voices,
-        navigator.language || 'en',
+        userLanguage(),
         (window as { paperwing?: { platform?: string } }).paperwing?.platform
       )
     );
@@ -747,6 +793,7 @@ export class ReadAloud {
     const s = this.session;
     if (!s) return;
     const gen = ++s.gen;
+    clearInterval(this.wordClock);
     if (restart) {
       speechSynthesis.cancel();
       // (speaking straight after cancelling loses the new words on some
@@ -802,22 +849,63 @@ export class ReadAloud {
         if (started || gen !== s.gen || this.session !== s) return;
         void this.speakFrom(page, pos, true, false, tries + 1);
       }, START_RETRY);
+    const words = wordStarts(t.spoken.slice(a, b));
+    let wordEvents = 0;
+    let startedAt = 0;
     u.onstart = () => {
       started = true;
       clearTimeout(this.watchdog);
       if (gen !== s.gen) return;
       s.pos = a;
       this.mark(page, a);
+      startedAt = performance.now();
+      if (!this.noWordEvents) return;
+      // No words from this voice: a clock moves the highlight on
+      let shown = 0;
+      const rate = u.rate || 1;
+      this.wordClock = window.setInterval(() => {
+        if (gen !== s.gen || this.session !== s || s.paused) {
+          clearInterval(this.wordClock);
+          return;
+        }
+        const w = wordAtTime(
+          words,
+          (performance.now() - startedAt) / 1000,
+          this.cps * rate
+        );
+        if (!w || w.at === shown) return;
+        shown = w.at;
+        s.pos = a + w.at;
+        this.mark(page, s.pos, w.length);
+      }, 50);
     };
     u.onboundary = (e) => {
       started = true;
       // (macOS also reports the end of the text as a word)
       if (gen !== s.gen || e.name !== 'word' || e.charIndex >= b - a) return;
+      // The voice says which word: no clock needed
+      wordEvents++;
+      if (this.noWordEvents) {
+        this.noWordEvents = false;
+        clearInterval(this.wordClock);
+      }
       s.pos = a + e.charIndex;
       this.mark(page, s.pos, e.charLength);
     };
     u.onend = () => {
-      if (gen === s.gen) void this.speakFrom(page, b);
+      if (gen !== s.gen) return;
+      clearInterval(this.wordClock);
+      // A piece of several words, and not one reported: from now on the
+      // clock moves the highlight. Its pace is learned from the pieces
+      // (a long enough one, so the pauses around it count little)
+      if (words.length > 1 && !wordEvents) this.noWordEvents = true;
+      const seconds = startedAt ? (performance.now() - startedAt) / 1000 : 0;
+      if (this.noWordEvents && seconds > 1.5 && b - a > 20) {
+        const measured = (b - a) / seconds / (u.rate || 1);
+        if (measured > 4 && measured < 60)
+          this.cps = this.cps * 0.5 + measured * 0.5;
+      }
+      void this.speakFrom(page, b);
     };
     u.onerror = (e) => {
       clearTimeout(this.watchdog);
@@ -1245,7 +1333,7 @@ export class ReadAloud {
 
   private fillVoices(select: HTMLSelectElement) {
     const current = this.voice();
-    const mine = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    const mine = userLanguage().slice(0, 2).toLowerCase();
     const groups = new Map<string, SpeechSynthesisVoice[]>();
     for (const v of this.voices) {
       const name = languageName(v.lang);

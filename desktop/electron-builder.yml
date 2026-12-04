@@ -192,7 +192,16 @@ linux:
       arch: [x64, arm64]
   synopsis: Free, open-source PDF editor
 
+appImage:
+  # No version in the name: an AppImage updates itself in place, and
+  # shortcuts to it (and AppImageLauncher's) keep working after an update
+  artifactName: ${productName}-${os}-${arch}.${ext}
+
 deb:
+  # The menu entry passes files as paths (%F): a PDF on a network share
+  # (smb://, sftp://…) opened from the file manager comes as the local path
+  # the system mounted it at. (The AppImage's entry is its own, %U.)
+  executableArgs: ['%F']
   # electron-builder's own list plus sound (ALSA) and GBM, which Electron
   # needs to start and minimal installs lack (Ubuntu 24.04 and Debian 13
   # renamed the sound library libasound2t64)
@@ -215,6 +224,8 @@ deb:
     - speech-dispatcher
 
 rpm:
+  # (as for the .deb)
+  executableArgs: ['%F']
   # Names differ between Fedora/RHEL and openSUSE: either will do
   depends:
     - (gtk3 or libgtk-3-0)

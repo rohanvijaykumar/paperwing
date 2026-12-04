@@ -21,6 +21,15 @@ const policies = (() => {
 
 contextBridge.exposeInMainWorld('paperwing', {
   platform: process.platform,
+  /** The system's languages, the user's first (navigator.language is the
+   *  app's own, English: the build carries only that one) */
+  languages: (() => {
+    try {
+      return ipcRenderer.sendSync('paperwing:languages');
+    } catch {
+      return [];
+    }
+  })(),
   /** Linux AppImage started without Chromium's sandbox (see main.cjs) */
   unsandboxed: process.argv.includes('--paperwing-unsandboxed'),
   policies: Object.freeze({ ...policies }),

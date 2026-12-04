@@ -19,7 +19,13 @@ import { join, basename, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createSharing, sharePath, copyName, KEEP_MS } = require('../share.cjs');
+const {
+  createSharing,
+  sharePath,
+  copyName,
+  hostEnv,
+  KEEP_MS,
+} = require('../share.cjs');
 
 const TMP = process.env.BENCH_TMP || tmpdir();
 
@@ -292,9 +298,18 @@ function linuxSetup(t, mailApp, { xdgEmailFails = false } = {}) {
           mailApp ? null : new Error('none'),
           mailApp ? `${mailApp}\n` : ''
         );
-      if (cmd === 'xdg-email')
-        return cb(xdgEmailFails ? new Error('no') : null, '', '');
       cb(new Error(`unexpected ${cmd}`));
+    },
+    // xdg-email: started on its own; it fails at once, or keeps running
+    // (the email app it started is open)
+    run: (cmd, args, opts) => {
+      calls.push([cmd, ...args]);
+      if (cmd !== 'xdg-email') throw new Error(`unexpected ${cmd}`);
+      assert.equal(opts.detached, true);
+      const child = new EventEmitter();
+      child.unref = () => {};
+      if (xdgEmailFails) setImmediate(() => child.emit('exit', 1));
+      return child;
     },
   });
   return { ...s, calls, written };
@@ -372,4 +387,23 @@ test('Linux has no share sheet', async (t) => {
     ok: false,
     code: 'unsupported',
   });
+});
+
+test('the system’s programs get the environment without the AppImage’s folders', () => {
+  const env = {
+    APPDIR: '/tmp/.mount_Paper1',
+    LD_LIBRARY_PATH: '/tmp/.mount_Paper1/usr/lib:/opt/lib',
+    PATH: '/tmp/.mount_Paper1/usr/bin:/usr/bin:/bin',
+    XDG_DATA_DIRS: '/tmp/.mount_Paper1/usr/share',
+    HOME: '/home/a',
+  };
+  const out = hostEnv(env);
+  assert.equal(out.LD_LIBRARY_PATH, '/opt/lib');
+  assert.equal(out.PATH, '/usr/bin:/bin');
+  assert.equal('XDG_DATA_DIRS' in out, false);
+  assert.equal(out.HOME, '/home/a');
+  assert.equal(env.PATH, '/tmp/.mount_Paper1/usr/bin:/usr/bin:/bin');
+  // Not an AppImage: left as it is
+  const plain = { PATH: '/usr/bin' };
+  assert.equal(hostEnv(plain), plain);
 });

@@ -179,12 +179,12 @@ cd desktop && npm run build:web && npm run docs:screenshots:desktop   # or only 
 
 ## Packaging
 
-| Command (in `desktop/`) | Output in `desktop/release/`                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------- |
-| `npm run dist:win`      | `Paperwing-Setup-<v>-x64.exe` and `Paperwing-Portable-<v>-win-x64.zip`                  |
-| `npm run dist:mac`      | `Paperwing-<v>-mac-arm64.dmg` and `…-mac-x64.dmg` (must run on macOS)                   |
-| `npm run dist:linux`    | `Paperwing-<v>-linux-x86_64.AppImage`, `…-amd64.deb`, `…-x86_64.rpm` and the arm64 ones |
-| `npm run pack`          | Unpacked app folder only, for quick checks                                              |
+| Command (in `desktop/`) | Output in `desktop/release/`                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dist:win`      | `Paperwing-Setup-<v>-x64.exe` and `Paperwing-Portable-<v>-win-x64.zip`                                                                         |
+| `npm run dist:mac`      | `Paperwing-<v>-mac-arm64.dmg` and `…-mac-x64.dmg` (must run on macOS)                                                                          |
+| `npm run dist:linux`    | `Paperwing-linux-x86_64.AppImage` (no version: it updates itself in place), `Paperwing-<v>-linux-amd64.deb`, `…-x86_64.rpm` and the arm64 ones |
+| `npm run pack`          | Unpacked app folder only, for quick checks                                                                                                     |
 
 Packaging is configured in `desktop/electron-builder.yml`. The app icons are generated from
 `desktop/build/icon.svg` by `node scripts/gen-icons.mjs`: `icon.ico` for Windows (16–256 px, edge
