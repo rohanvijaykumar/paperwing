@@ -352,12 +352,17 @@ await app.close({ keepProfile: true });
 for (const l of entries())
   if (l.file && basename(dirname(dirname(l.file))) === 'Paperwing Share')
     rmSync(dirname(l.file), { recursive: true, force: true });
-rmSync(profile, {
-  recursive: true,
-  force: true,
-  maxRetries: 10,
-  retryDelay: 200,
-});
+// (the app may still be writing there as it goes: a slow CI machine)
+try {
+  rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 30,
+    retryDelay: 300,
+  });
+} catch (e) {
+  console.log(`note the profile was left behind: ${e.code}`);
+}
 console.log(
   failures ? `${failures} check(s) failed` : 'all share checks passed'
 );
