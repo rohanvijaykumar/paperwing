@@ -1,0 +1,136 @@
+# Builds Edit a PDF's engine (bentopdf-pdfium: PDFium + BentoPDF's EditCore,
+# compiled to WebAssembly) from BentoPDF's own source, at the commit the
+# vendored engine was published from, with Paperwing's patches applied
+# (vendor/bentopdf-pdfium/patches/*.patch, in name order; none fit → the build
+# stops). The result is packed exactly like BentoPDF packs it
+# (vendor/bentopdf-pdfium/*.tgz) and uploaded as an artifact.
+#
+# When updating BentoPDF's engine: set VIEWER_SHA to the commit the new
+# vendored engine names, and check each patch still applies (or drop the
+# ones upstream has fixed). See docs/UPSTREAM-PATCHES.md.
+name: Engine
+
+on:
+  push:
+    paths:
+      - 'vendor/bentopdf-pdfium/patches/**'
+      - '.github/workflows/engine.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VIEWER_URL: https://github.com/alam00000/bentopdf-pdfium-viewer
+  VIEWER_SHA: 3f6b6114b166760de18923d9e737932a5c0adbcb
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch BentoPDF's engine source
+        run: |
+          set -euo pipefail
+          git init -q _viewer
+          git -C _viewer remote add origin "$VIEWER_URL"
+          git -C _viewer fetch -q --depth 1 origin "$VIEWER_SHA"
+          git -C _viewer checkout -q FETCH_HEAD
+          git -C _viewer submodule update --init --depth 1 packages/pdfium/pdfium-src \
+            || git -C _viewer submodule update --init packages/pdfium/pdfium-src
+
+      - name: Apply BentoPDF's PDFium patches
+        working-directory: _viewer/packages/pdfium
+        run: |
+          for p in security-fixes editcore-pdfium; do
+            if ! git -C pdfium-src apply --reverse --check "$PWD/build/patch/$p.patch" 2>/dev/null; then
+              git -C pdfium-src apply "$PWD/build/patch/$p.patch"
+            fi
+          done
+
+      - name: Apply Paperwing's patches
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for p in vendor/bentopdf-pdfium/patches/*.patch; do
+            echo "Applying $p"
+            git -C _viewer apply --check "$GITHUB_WORKSPACE/$p"
+            git -C _viewer apply "$GITHUB_WORKSPACE/$p"
+          done
+          git -C _viewer status --short
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the build container
+        uses: docker/build-push-action@v6
+        with:
+          context: _viewer/packages/pdfium
+          target: pdfium-deps
+          tags: embedpdf/pdfium-dev
+          load: true
+          cache-from: type=gha,scope=engine
+          cache-to: type=gha,mode=min,scope=engine
+
+      - name: Build the engine
+        working-directory: _viewer/packages/pdfium
+        run: docker compose run --rm pdfium-build
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: BentoPDF's engine tests
+        working-directory: _viewer/packages/pdfium
+        run: node --test test/*.test.mjs
+
+      - name: Pack like BentoPDF
+        id: pack
+        run: |
+          set -euo pipefail
+          VENDOR=_viewer/packages/pdfium/src/vendor
+          test -s "$VENDOR/pdfium.wasm"
+          SHA=${VIEWER_SHA:0:12}
+          SUFFIX=$(cat vendor/bentopdf-pdfium/patches/*.patch 2>/dev/null | sha256sum | cut -c1-8)
+          VER="0.0.0-$SHA-pw.$SUFFIX"
+          STAGE=$(mktemp -d)/package
+          mkdir -p "$STAGE"
+          cp "$VENDOR/pdfium.js" "$STAGE/editcore.js"
+          cp "$VENDOR/pdfium.wasm" "$STAGE/editcore.wasm"
+          cat > "$STAGE/package.json" <<JSON
+          {
+            "name": "bentopdf-pdfium",
+            "version": "$VER",
+            "type": "module",
+            "main": "editcore.js",
+            "exports": { ".": "./editcore.js", "./editcore.wasm": "./editcore.wasm" },
+            "license": "AGPL-3.0"
+          }
+          JSON
+          mkdir -p out
+          tar -czf "out/bentopdf-pdfium-$SHA-pw.$SUFFIX.tgz" -C "$(dirname "$STAGE")" package
+          sha256sum "$STAGE"/* out/*.tgz
+          # the PDFium library too, so later EditCore-only builds can link
+          # against it without building PDFium again
+          docker compose -f _viewer/packages/pdfium/docker-compose.yml run --rm \
+            --entrypoint /bin/bash pdfium-build -c \
+            'cp /workspace/packages/pdfium/pdfium-src/out/wasm/obj/libembedpdf.a /workspace/libembedpdf.a' \
+            && mv _viewer/libembedpdf.a out/ || echo "libembedpdf.a unavailable"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bentopdf-pdfium
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
