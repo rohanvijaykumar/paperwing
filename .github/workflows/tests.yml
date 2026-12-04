@@ -82,7 +82,7 @@ jobs:
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/langs/fonts"
-          cp /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf /usr/share/fonts/truetype/noto/NotoSans*-Regular.ttf \
+          cp /usr/share/fonts/truetype/noto/*-Regular.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
             /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc "$RUNNER_TEMP/langs/fonts/" 2>/dev/null || true
           fc-match -s sans-serif | head -20 > "$RUNNER_TEMP/langs/fonts/fc-match.txt"
 
