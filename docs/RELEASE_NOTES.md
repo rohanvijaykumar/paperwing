@@ -1,4 +1,4 @@
-## Paperwing 2.0.0-test.1204.2
+## Paperwing 2.0.0-test.1204.3
 
 Paperwing comes to Linux, reads your PDFs aloud, shares them, and has a new look. Organizations can
 deploy it and manage it centrally, and zooming, scanning and small windows are better everywhere.
@@ -34,6 +34,10 @@ deploy it and manage it centrally, and zooming, scanning and small windows are b
 
 ### Better in 2.0
 
+- **Edit a PDF in your language.** Arabic, Hebrew, Persian, Urdu, Hindi and the other Indian
+  scripts, Thai, Lao, Khmer, Myanmar and Vietnamese now read and edit correctly: no lost or extra
+  spaces, letters stay joined with the fonts on your computer, right-to-left paragraphs keep their
+  right edge, and editing one paragraph leaves the rest untouched.
 - **A new look.** A new icon, the folded flag lifted off its red tile; a deeper, more vivid sweep
   of colour on Home; and a new About Paperwing with "Folded airplane taking off" artwork. The
   installers have the new artwork too.
