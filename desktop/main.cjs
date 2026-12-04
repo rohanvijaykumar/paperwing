@@ -2182,6 +2182,9 @@ app.whenReady().then(() => {
   // Exports that aren't PDFs (images, Word, ZIP...) ask where to save
   session.defaultSession.on('will-download', (_e, item) => {
     item.setSaveDialogOptions({
+      // (without a title, Electron puts the download's address there:
+      // blob:app://paperwing/…, as Linux's save dialog showed)
+      title: 'Save As',
       defaultPath: path.join(app.getPath('downloads'), item.getFilename()),
     });
   });
