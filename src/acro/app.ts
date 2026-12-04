@@ -5484,13 +5484,11 @@ function showAbout() {
       { class: 'about-chip', href, target: '_blank', rel: 'noopener' },
       text
     );
-  // The edition's artwork (edition/): on the left, and blurred behind the
-  // whole box, which the glass picks up. Decorative, so hidden from screen
-  // readers
+  // The edition's artwork (edition/), on the left. Decorative, so hidden
+  // from screen readers
   const art = h(
     'div',
     { class: 'about-art', 'aria-hidden': 'true' },
-    h('img', { class: 'about-glow', src: ABOUT_ART, alt: '' }),
     h(
       'div',
       { class: 'about-frame' },

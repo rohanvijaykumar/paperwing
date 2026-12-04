@@ -53,13 +53,14 @@
   --home-search-text: #1f1b24;
   --home-search-hint: #2a2431;
 
-  /* About: the picture (edition/about.webp) on the left, and blurred behind
-     the whole box, faintly, over a near-white (light) or near-black (dark)
-     colour: the frosted glass. Text colours are checked for 4.5:1 on the rendered glass
-     (desktop/bench/check-edition.mjs) */
-  --about-bg: #ffffff;
-  /* how much of the blurred picture shows through */
-  --about-glow-opacity: 0.1;
+  /* About: the picture (edition/about.webp) on the left, the details over
+     a faint wash of the app's red (top) and blue (bottom) on near-white
+     (light) or near-black (dark). Text colours are checked for 4.5:1 on the
+     rendered box (desktop/bench/check-edition.mjs) */
+  --about-bg:
+    radial-gradient(90% 70% at 100% 0%, rgb(236 31 63 / 0.09), transparent),
+    radial-gradient(90% 70% at 100% 100%, rgb(59 99 251 / 0.1), transparent),
+    #ffffff;
   --about-shadow:
     0 40px 90px -20px rgb(20 12 18 / 0.4), 0 0 0 1px rgb(0 0 0 / 0.08);
   --about-pic-shadow:
@@ -114,8 +115,14 @@
     --home-search-text: #f4f2f7;
     --home-search-hint: #d6d1de;
 
-    --about-bg: #0a080c;
-    --about-glow-opacity: 0.1;
+    --about-bg:
+      radial-gradient(90% 70% at 100% 0%, rgb(236 28 51 / 0.16), transparent),
+      radial-gradient(
+        90% 70% at 100% 100%,
+        rgb(76 111 255 / 0.18),
+        transparent
+      ),
+      #0a080c;
     --about-shadow:
       0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
     --about-pic-shadow:
@@ -164,8 +171,10 @@
   --home-search-text: #f4f2f7;
   --home-search-hint: #d6d1de;
 
-  --about-bg: #0a080c;
-  --about-glow-opacity: 0.1;
+  --about-bg:
+    radial-gradient(90% 70% at 100% 0%, rgb(236 28 51 / 0.16), transparent),
+    radial-gradient(90% 70% at 100% 100%, rgb(76 111 255 / 0.18), transparent),
+    #0a080c;
   --about-shadow:
     0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
   --about-pic-shadow:
