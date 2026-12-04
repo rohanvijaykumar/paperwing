@@ -57,6 +57,7 @@ const ORIGIN = `${SCHEME}://${HOST}`;
  */
 const TOOLS_HOST = 'tools';
 const IS_MAC = process.platform === 'darwin';
+const IS_LINUX = process.platform === 'linux';
 
 // Read aloud on Linux: Chromium speaks through speech-dispatcher (the
 // system's voices: espeak-ng, Piper, RHVoice…) only when asked to
@@ -124,7 +125,16 @@ const pathKey = (p) =>
  *  .deb and .rpm carry resources/package-type), else null */
 const linuxPackage = (() => {
   if (process.platform !== 'linux' || !app.isPackaged) return null;
-  if (process.env.APPIMAGE) return 'AppImage';
+  // (APPIMAGE alone isn't enough: programs an AppImage starts inherit it,
+  // and this copy runs from inside the AppImage's own folder only if it
+  // is the AppImage)
+  const appDir = process.env.APPDIR;
+  if (
+    process.env.APPIMAGE &&
+    appDir &&
+    process.execPath.startsWith(path.join(appDir, path.sep))
+  )
+    return 'AppImage';
   try {
     const type = fs
       .readFileSync(path.join(process.resourcesPath, 'package-type'), 'utf8')
@@ -281,7 +291,8 @@ function clearRecent() {
 
 /** The PDFs named on a command line, relative to the folder it ran in */
 function pdfArgs(argv, cwd = process.cwd()) {
-  return argv
+  const links = [];
+  const files = argv
     .slice(app.isPackaged ? 1 : 2)
     .map((p) => {
       if (typeof p !== 'string') return p;
@@ -292,9 +303,25 @@ function pdfArgs(argv, cwd = process.cwd()) {
         } catch {
           return null;
         }
+      // Other links (a PDF on a network share, smb://…) can't be read
+      // here: the user is told, not left wondering
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(p)) {
+        if (/\.pdf$/i.test(p)) links.push(p);
+        return null;
+      }
       return path.resolve(cwd, p);
     })
     .filter(isPdfPath);
+  if (links.length)
+    void app
+      .whenReady()
+      .then(() =>
+        dialog.showErrorBox(
+          'Could not open file',
+          `${links.join('\n')}\n\nPaperwing opens files on this computer. Copy the file here first, or open it from the network folder once your file manager has connected to it.`
+        )
+      );
+  return files;
 }
 
 async function sendFile(filePath) {
@@ -1733,7 +1760,10 @@ function getSharing() {
       packaged: app.isPackaged,
       resourcesPath: process.resourcesPath,
     }),
-    tempDir: app.getPath('temp'),
+    // Linux: email apps and others installed as snaps (Ubuntu's own
+    // Thunderbird) have a /tmp of their own and can't open files in the
+    // system's, nor in hidden folders, so the copies go in Downloads
+    tempDir: IS_LINUX ? app.getPath('downloads') : app.getPath('temp'),
     logFile:
       !app.isPackaged && process.env.PAPERWING_SHARE_DRY_RUN
         ? path.join(app.getPath('userData'), 'share-log.jsonl')
@@ -1821,12 +1851,24 @@ ipcMain.handle('paperwing:share', async (e, action, doc, at) => {
 // feed (bench/check-update.mjs); it never installs anything in that mode
 const updateTestFeed =
   !app.isPackaged && process.env.PAPERWING_UPDATE_TEST_FEED;
+/** Whether this AppImage can replace its own file (the new one is put in
+ *  its folder, then over it): one in a folder the user can't write to
+ *  (/opt, a read-only disk) downloads the new AppImage for them instead */
+function appImageWritable() {
+  try {
+    fs.accessSync(process.env.APPIMAGE, fs.constants.W_OK);
+    fs.accessSync(path.dirname(process.env.APPIMAGE), fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 // (an AppImage replaces its own file; APPIMAGE is where it is. The .deb
 // and .rpm builds download the new package for the user to open: installing
 // it needs an administrator, which is the system's software app's job)
 const canAutoUpdate =
   (app.isPackaged && process.platform === 'win32' && !portableDir) ||
-  (app.isPackaged && process.platform === 'linux' && !!process.env.APPIMAGE) ||
+  (linuxPackage === 'AppImage' && appImageWritable()) ||
   !!updateTestFeed;
 let updater = null;
 let updateReady = null;
@@ -1927,13 +1969,39 @@ ipcMain.handle('paperwing:update-download', async (e) => {
   }
 });
 
+// The system's languages (preload: window.paperwing.languages)
+ipcMain.on('paperwing:languages', (e) => {
+  try {
+    e.returnValue = app.getPreferredSystemLanguages();
+  } catch {
+    e.returnValue = [];
+  }
+});
+
 // "Restart now" (the page has dealt with unsaved documents first)
 ipcMain.handle('paperwing:update-install', (e) => {
   if (!senderIsApp(e) || !updater || !updateReady || updateTestFeed)
     return false;
   allowClose = true;
-  // Silent install, then start the new version
+  // Silent install, then start the new version. If it can't install (the
+  // AppImage's file can't be replaced, say), the app stays and says so
+  let failed = null;
+  const onError = (err) => (failed ??= err);
+  updater.once('error', onError);
   updater.quitAndInstall(true, true);
+  setTimeout(
+    () => {
+      updater.removeListener('error', onError);
+      allowClose = false;
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      void dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        message: 'The update could not be installed',
+        detail: `${failed ? `${failed.message ?? failed}\n\n` : ''}Download the new version from paperwingapp.com instead.`,
+      });
+    },
+    failed ? 0 : 15000
+  ).unref();
   return true;
 });
 

@@ -423,6 +423,12 @@ export function defaultVoice<T extends { lang: string; default: boolean }>(
   );
 }
 
+/** The user's language: the system's (the app's own is always English) */
+function userLanguage(): string {
+  const w = window as { paperwing?: { languages?: string[] } };
+  return w.paperwing?.languages?.[0] || navigator.language || 'en';
+}
+
 function languageName(lang: string): string {
   try {
     const names = new Intl.DisplayNames([navigator.language || 'en'], {
@@ -761,7 +767,7 @@ export class ReadAloud {
       this.voices.find((v) => v.voiceURI === voice) ??
       defaultVoice(
         this.voices,
-        navigator.language || 'en',
+        userLanguage(),
         (window as { paperwing?: { platform?: string } }).paperwing?.platform
       )
     );
@@ -1320,7 +1326,7 @@ export class ReadAloud {
 
   private fillVoices(select: HTMLSelectElement) {
     const current = this.voice();
-    const mine = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    const mine = userLanguage().slice(0, 2).toLowerCase();
     const groups = new Map<string, SpeechSynthesisVoice[]>();
     for (const v of this.voices) {
       const name = languageName(v.lang);

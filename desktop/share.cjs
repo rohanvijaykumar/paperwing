@@ -75,8 +75,34 @@ const BROWSERS =
 const MAC_MAIL_APPS = /^(mail|microsoft outlook|outlook|spark|airmail)/i;
 /** Linux email apps (their .desktop file) that xdg-email gives an
  *  attachment to; with any other (a browser: a web mail) it would be lost */
+/** How long xdg-email may take to fail before it counts as done */
+const XDG_EMAIL_WAIT_MS = 3000;
 const LINUX_MAIL_APPS =
   /(^|[.-])(thunderbird|betterbird|icedove|seamonkey|evolution|kmail2?|claws-mail)[^/]*\.desktop$/i;
+
+/**
+ * The environment for the system's own programs (xdg-email, xdg-mime and
+ * the email app they start): inside an AppImage the AppImage's own
+ * libraries and folders come first in it, which the system's programs
+ * mustn't load.
+ */
+function hostEnv(env = process.env) {
+  const appDir = env.APPDIR;
+  if (!appDir) return env;
+  const out = { ...env };
+  for (const key of [
+    'LD_LIBRARY_PATH',
+    'PATH',
+    'XDG_DATA_DIRS',
+    'GSETTINGS_SCHEMA_DIR',
+  ]) {
+    if (!env[key]) continue;
+    const kept = env[key].split(':').filter((p) => p && !p.startsWith(appDir));
+    if (kept.length) out[key] = kept.join(':');
+    else delete out[key];
+  }
+  return out;
+}
 
 /**
  * @param {{
@@ -253,7 +279,7 @@ function createSharing({
       exec(
         'xdg-mime',
         ['query', 'default', 'x-scheme-handler/mailto'],
-        { timeout: 5000 },
+        { timeout: 5000, env: hostEnv() },
         (err, out) => resolve(err ? null : String(out ?? '').trim() || null)
       )
     );
@@ -347,14 +373,35 @@ function createSharing({
             file,
             result: { via: 'app' },
           });
-        const opened = await new Promise((resolve) =>
-          exec(
-            'xdg-email',
-            ['--utf8', '--subject', subject, '--attach', file],
-            { timeout: 15000 },
-            (err) => resolve(!err)
-          )
-        );
+        // xdg-email runs the email app itself when it isn't open already,
+        // and then lasts as long as it does: it's left running, and counts
+        // as done unless it fails within a few seconds (waiting for it,
+        // then falling back to mailto:, made a second email)
+        const opened = await new Promise((resolve) => {
+          let child;
+          try {
+            child = run(
+              'xdg-email',
+              ['--utf8', '--subject', subject, '--attach', file],
+              { detached: true, stdio: 'ignore', env: hostEnv() }
+            );
+          } catch {
+            resolve(false);
+            return;
+          }
+          const timer = setTimeout(() => {
+            child.unref?.();
+            resolve(true);
+          }, XDG_EMAIL_WAIT_MS);
+          child.on('error', () => {
+            clearTimeout(timer);
+            resolve(false);
+          });
+          child.on('exit', (code) => {
+            clearTimeout(timer);
+            resolve(code === 0);
+          });
+        });
         if (opened) return { ok: true, via: 'app' };
       }
       return mailto(file, subject);
@@ -420,4 +467,4 @@ function createSharing({
   };
 }
 
-module.exports = { createSharing, sharePath, copyName, KEEP_MS };
+module.exports = { createSharing, sharePath, copyName, hostEnv, KEEP_MS };

@@ -348,6 +348,8 @@ export interface ReportBridge {
 
 export interface DesktopBridge {
   platform: string;
+  /** The system's languages, the user's first */
+  languages?: string[];
   /** Linux AppImage started without Chromium's sandbox (see main.cjs) */
   unsandboxed?: boolean;
   ready(): Promise<void>;
