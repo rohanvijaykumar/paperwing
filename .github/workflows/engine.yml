@@ -102,7 +102,7 @@ jobs:
           VENDOR=_viewer/packages/pdfium/src/vendor
           test -s "$VENDOR/pdfium.wasm"
           SHA=${VIEWER_SHA:0:12}
-          SUFFIX=$(cat vendor/bentopdf-pdfium/patches/*.patch 2>/dev/null | sha256sum | cut -c1-8)
+          SUFFIX=$( (cat vendor/bentopdf-pdfium/patches/*.patch 2>/dev/null || true) | sha256sum | cut -c1-8)
           VER="0.0.0-$SHA-pw.$SUFFIX"
           STAGE=$(mktemp -d)/package
           mkdir -p "$STAGE"
