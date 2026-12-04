@@ -363,22 +363,28 @@ const underHighlight = async (ok) => {
   await page.evaluate(() => window.__acro.readAloud.resume());
   return result;
 };
+// (the whole window, then the highlight's part of it: on CI's Mac VMs a
+// screenshot of just that part came back blank where a turned page is
+// wider than the window, while the whole window showed it right)
 const pixelsAt = async (w) => {
-  const png = PNG.sync.read(
-    await page.screenshot({
-      clip: { x: w.x, y: w.y, width: w.w, height: w.h },
-      type: 'png',
-    })
-  );
+  const png = PNG.sync.read(await page.screenshot({ type: 'png' }));
+  const k = png.width / (await page.evaluate(() => innerWidth));
+  const x0 = Math.max(0, Math.round(w.x * k));
+  const y0 = Math.max(0, Math.round(w.y * k));
+  const x1 = Math.min(png.width, Math.round((w.x + w.w) * k));
+  const y1 = Math.min(png.height, Math.round((w.y + w.h) * k));
   let dark = 0;
   let tinted = 0;
-  const n = png.width * png.height;
-  for (let i = 0; i < n; i++) {
-    const [r, g, b] = png.data.subarray(i * 4, i * 4 + 3);
-    if (r + g + b < 200) dark++;
-    else if (Math.max(r, g, b) - Math.min(r, g, b) > 60) tinted++;
-  }
-  return { dark: dark / n, tinted: tinted / n };
+  let n = 0;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = (y * png.width + x) * 4;
+      const [r, g, b] = png.data.subarray(i, i + 3);
+      n++;
+      if (r + g + b < 200) dark++;
+      else if (Math.max(r, g, b) - Math.min(r, g, b) > 60) tinted++;
+    }
+  return { dark: dark / (n || 1), tinted: tinted / (n || 1) };
 };
 
 // Read this page (⇧⌃V). CI's Mac virtual machines' speech service at times
@@ -775,10 +781,11 @@ await page.evaluate(() => {
   }, 10);
 });
 await page.click('.ra-prev');
+// (a while: CI's speech services can be slow to start again)
 await until(async () => {
   const s = await state();
   return s.speaking && s.at > paras[2] && s.at <= secondSentence;
-}, 6000);
+}, 15000);
 const watched = await page.evaluate(() => {
   const w = window.__raWatch;
   clearInterval(w.timer);

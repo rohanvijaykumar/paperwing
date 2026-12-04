@@ -94,27 +94,6 @@ const IS_LINUX = process.platform === 'linux';
 // system's voices: espeak-ng, Piper, RHVoice…) only when asked to
 if (process.platform === 'linux')
   app.commandLine.appendSwitch('enable-speech-dispatcher');
-// A Wayland desktop with no X server to fall back on, that doesn't say it's
-// Wayland (XDG_SESSION_TYPE, which Chromium goes by): Paperwing starts again
-// on Wayland. (Chromium picks Wayland or X before this file runs, so a switch
-// set here would come too late. This process waits for that one and goes
-// with it: it never draws anything itself, and the AppImage stays mounted.)
-if (
-  process.platform === 'linux' &&
-  process.env.WAYLAND_DISPLAY &&
-  !process.env.DISPLAY &&
-  process.env.XDG_SESSION_TYPE !== 'wayland' &&
-  !app.commandLine.hasSwitch('ozone-platform') &&
-  !app.commandLine.hasSwitch('ozone-platform-hint')
-) {
-  const run = require('node:child_process').spawnSync(
-    process.execPath,
-    [...process.argv.slice(1), '--ozone-platform=wayland'],
-    { stdio: 'inherit' }
-  );
-  process.exit(run.status ?? 1);
-  return;
-}
 
 /* ------------------------------------------------------------------ */
 /* Portable mode: keep settings next to the executable                 */

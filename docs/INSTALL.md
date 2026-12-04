@@ -123,6 +123,13 @@ AppImage use Chromium's sandbox; Paperwing then runs without it and says so once
 - **Read aloud** uses the system's voices through speech-dispatcher. If it offers no voices,
   install `speech-dispatcher` and a voice such as `espeak-ng`.
 
+### If Paperwing doesn't start
+
+On Wayland, Paperwing runs as a Wayland app when your session says it's Wayland (as GNOME, KDE
+and most desktops do). On a setup without XWayland that doesn't say so, start it with
+`paperwing --ozone-platform=wayland` (the AppImage:
+`./Paperwing-linux-x86_64.AppImage --ozone-platform=wayland`).
+
 ---
 
 ## Updating
