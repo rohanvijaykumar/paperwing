@@ -16,6 +16,7 @@ files:
   - escl.cjs
   - jpeg.cjs
   - mdns.cjs
+  - sane.cjs
   - report.cjs
   - share.cjs
   - engines.json
@@ -61,6 +62,12 @@ publish:
 electronLanguages: [en-US, en]
 compression: maximum
 afterPack: scripts/after-pack.cjs
+
+# The AppImage's own runtime: the static one runs on systems without
+# libfuse2 (Ubuntu 22.04 and later don't install it). It also leaves
+# Chromium's sandbox on wherever the system allows it.
+toolsets:
+  appimage: '1.0.3'
 
 win:
   # Platform icons come from build/icon.svg (scripts/gen-icons.mjs)
@@ -131,7 +138,51 @@ dmg:
 
 linux:
   icon: build/icon-linux.png
+  # (the window's icon: Linux takes it from the window, not the executable)
+  files:
+    - build/icon-linux.png
   category: Office
+  # The .desktop file is named after desktopName (package.json), which is
+  # also the window's app id: the dock shows Paperwing's icon on its window
+  syncDesktopName: true
+  maintainer: Rohan Vijaykumar <hello@paperwingapp.com>
+  vendor: Paperwing
+  # AppImage: runs anywhere, updates itself. .deb (Ubuntu, Debian, Mint,
+  # Pop!_OS…) and .rpm (Fedora, openSUSE, RHEL…): installed like any other
+  # app, with Chromium's sandbox on (the .deb brings the AppArmor profile
+  # Ubuntu 24.04 and later ask for).
+  # (arm64: ARM laptops and boards; the app has no native modules, so
+  # it's built on the same x64 machine)
   target:
-    - AppImage
+    - target: AppImage
+      arch: [x64, arm64]
+    - target: deb
+      arch: [x64, arm64]
+    - target: rpm
+      arch: [x64, arm64]
   synopsis: Free, open-source PDF editor
+
+deb:
+  # Installed with Paperwing unless the user opts out: scanning (scanimage)
+  # and read aloud (the system's voices)
+  recommends:
+    - sane-utils
+    - speech-dispatcher
+
+rpm:
+  # Names differ between Fedora/RHEL and openSUSE: either will do
+  depends:
+    - (gtk3 or libgtk-3-0)
+    - (libnotify or libnotify4)
+    - (nss or mozilla-nss)
+    - (libXScrnSaver or libXss1)
+    - (libXtst or libXtst6)
+    - xdg-utils
+    - (at-spi2-core or libatspi0)
+    - (libuuid or libuuid1)
+  fpm:
+    # Two Electron apps' packages would both claim the same
+    # /usr/lib/.build-id links and refuse to install side by side
+    - --rpm-rpmbuild-define=_build_id_links none
+    - '--rpm-tag=Recommends: sane-backends'
+    - '--rpm-tag=Recommends: speech-dispatcher'

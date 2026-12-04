@@ -250,9 +250,126 @@ test('what each system offers', (t) => {
       email: true,
     }
   );
+  assert.deepEqual(
+    setup(t, {
+      platform: 'linux',
+      clipboard: { writeBuffer: () => {} },
+    }).share.abilities(),
+    { sheet: false, copy: true, email: true }
+  );
   assert.deepEqual(setup(t, { platform: 'linux' }).share.abilities(), {
     sheet: false,
     copy: false,
     email: true,
+  });
+});
+
+/** Linux: exec answering xdg-mime with `mailApp`, recording every call */
+function linuxSetup(t, mailApp, { xdgEmailFails = false } = {}) {
+  const written = [];
+  const s = setup(t, {
+    platform: 'linux',
+    clipboard: {
+      writeBuffer: (format, data) => void written.push([format, String(data)]),
+    },
+  });
+  const calls = [];
+  s.share = createSharing({
+    helper: null,
+    tempDir: s.dir,
+    platform: 'linux',
+    shell: {
+      openExternal: async (url) => void s.opened.push(url),
+      showItemInFolder: (p) => void s.opened.push(`reveal:${p}`),
+    },
+    clipboard: {
+      writeBuffer: (format, data) => void written.push([format, String(data)]),
+    },
+    exec: (cmd, args, opts, cb) => {
+      calls.push([cmd, ...args]);
+      if (cmd === 'xdg-mime')
+        return cb(
+          mailApp ? null : new Error('none'),
+          mailApp ? `${mailApp}\n` : ''
+        );
+      if (cmd === 'xdg-email')
+        return cb(xdgEmailFails ? new Error('no') : null, '', '');
+      cb(new Error(`unexpected ${cmd}`));
+    },
+  });
+  return { ...s, calls, written };
+}
+
+test('Linux email: Thunderbird, Evolution or KMail get the PDF attached (xdg-email)', async (t) => {
+  for (const app of [
+    'thunderbird.desktop',
+    'org.mozilla.Thunderbird.desktop',
+    'net.thunderbird.Thunderbird.desktop',
+    'org.gnome.Evolution.desktop',
+    'org.kde.kmail2.desktop',
+    'claws-mail.desktop',
+  ]) {
+    const { share, calls, opened } = linuxSetup(t, app);
+    assert.deepEqual(
+      await share.email('/home/a/Offer 2.pdf', 'Offer 2'),
+      {
+        ok: true,
+        via: 'app',
+      },
+      app
+    );
+    assert.deepEqual(calls[1], [
+      'xdg-email',
+      '--utf8',
+      '--subject',
+      'Offer 2',
+      '--attach',
+      '/home/a/Offer 2.pdf',
+    ]);
+    assert.deepEqual(opened, []);
+  }
+});
+
+test('Linux email with a browser, no email app or xdg-email failing: the PDF copied, a mailto: link', async (t) => {
+  for (const [app, opts] of [
+    ['firefox.desktop', {}],
+    ['google-chrome.desktop', {}],
+    ['org.mozilla.firefox.desktop', {}],
+    [null, {}],
+    ['thunderbird.desktop', { xdgEmailFails: true }],
+  ]) {
+    const { share, opened, written, calls } = linuxSetup(t, app, opts);
+    const r = await share.email('/home/a/Offer.pdf', 'Offer');
+    assert.equal(r.via, 'mailto', String(app));
+    assert.equal(r.copied, true);
+    assert.deepEqual(opened, ['mailto:?subject=Offer']);
+    assert.deepEqual(written, [
+      ['text/uri-list', 'file:///home/a/Offer.pdf\r\n'],
+    ]);
+    assert.equal(
+      calls.some((c) => c[0] === 'xdg-email'),
+      !!opts.xdgEmailFails
+    );
+  }
+});
+
+test('Linux copy: the file as a uri-list (spaces and non-ASCII encoded)', async (t) => {
+  const { share, written } = linuxSetup(t, null);
+  assert.deepEqual(await share.copy('/home/a/Résumé 2026.pdf'), { ok: true });
+  assert.deepEqual(written, [
+    ['text/uri-list', 'file:///home/a/R%C3%A9sum%C3%A9%202026.pdf\r\n'],
+  ]);
+  const none = setup(t, { platform: 'linux' });
+  assert.deepEqual(await none.share.copy('/a.pdf'), {
+    ok: false,
+    code: 'unsupported',
+  });
+});
+
+test('Linux has no share sheet', async (t) => {
+  const { share } = linuxSetup(t, null);
+  assert.deepEqual(await share.sheet('/a.pdf', 'a', null, null), {
+    ok: false,
+    code: 'unsupported',
   });
 });

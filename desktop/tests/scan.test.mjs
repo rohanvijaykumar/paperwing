@@ -512,7 +512,7 @@ describe('one entry per scanner', () => {
   });
 
   test('no helpers (and no network scanning): no scanners, no error', async () => {
-    const s = createScanning({ platform: 'linux', env: {} });
+    const s = createScanning({ platform: 'freebsd', env: {} });
     assert.deepEqual(await s.list(), { ok: true, scanners: [], drivers: [] });
   });
 

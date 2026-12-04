@@ -344,6 +344,33 @@ function loadVoices(): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
+/**
+ * Linux's espeak-ng lists every language about 70 times, once for each of
+ * its variants ("English (America)+Annie", "+Adam"…): the same voice a
+ * little deeper or breathier. One voice per language is kept: the plain
+ * one, or else its first variant. Voices without variants (Piper,
+ * RHVoice…) all stay.
+ */
+export function onePerLanguage<T extends { name: string; lang: string }>(
+  voices: T[]
+): T[] {
+  const base = (name: string) => name.split('+')[0].trim();
+  // (a plain voice's name may carry more, such as its engine: it counts
+  // if it starts with the variant's base name)
+  const plain = voices.filter((v) => !v.name.includes('+'));
+  const seen = new Set<string>();
+  return voices.filter((v) => {
+    if (!v.name.includes('+')) return true;
+    const b = base(v.name);
+    if (plain.some((p) => p.lang === v.lang && p.name.startsWith(b)))
+      return false;
+    const key = `${v.lang}|${b}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function languageName(lang: string): string {
   try {
     const names = new Intl.DisplayNames([navigator.language || 'en'], {
@@ -475,7 +502,12 @@ export class ReadAloud {
       this.host.toast("Read aloud isn't available on this computer.");
       return;
     }
-    this.voices = await loadVoices();
+    const all = await loadVoices();
+    this.voices =
+      (window as { paperwing?: { platform?: string } }).paperwing?.platform ===
+      'linux'
+        ? onePerLanguage(all)
+        : all;
     if (!this.voices.length) {
       this.host.toast(
         'No voices are installed on this computer. Add one in your system’s speech settings, then try again.'

@@ -31,7 +31,7 @@ import {
 } from './viewer';
 import { Thumbnails, thumbUrl } from './thumbnails';
 import { ABOUT_ART } from './edition';
-import { desktop, isMac, key, toFile } from './desktop';
+import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
@@ -469,6 +469,27 @@ function updateReadyToast(version: string) {
   $('#toasts').append(el);
 }
 
+/** Once: this Linux system keeps the AppImage from using Chromium's
+ *  sandbox (see main.cjs), so Paperwing runs without it */
+function unsandboxedNotice() {
+  const KEY = 'paperwing-unsandboxed-notice';
+  try {
+    if (localStorage.getItem(KEY)) return;
+    localStorage.setItem(KEY, '1');
+  } catch {
+    return;
+  }
+  toast(
+    "This system doesn't let AppImages use Chromium's sandbox, a wall between the PDFs you open and the rest of your computer. Paperwing runs without it. The .deb and .rpm versions use it.",
+    {
+      label: 'Downloads',
+      onClick: () =>
+        window.open('https://paperwingapp.com/download', '_blank', 'noopener'),
+    },
+    20000
+  );
+}
+
 /** A newer version for a build that doesn't update itself (macOS, the
  *  portable build): stays until the user downloads it or puts it off */
 function updateAvailableToast(update: AvailableUpdate) {
@@ -544,7 +565,9 @@ function downloadUpdate(update: AvailableUpdate) {
   toast(
     /\.dmg$/i.test(update.download)
       ? `Downloading Paperwing ${update.version}. Open it and drag Paperwing to Applications, replacing the old one.`
-      : `Downloading Paperwing ${update.version}. Unzip it and copy your Paperwing Data folder into it.`
+      : /\.(deb|rpm)$/i.test(update.download)
+        ? `Downloading Paperwing ${update.version}. Open it to install it over this version.`
+        : `Downloading Paperwing ${update.version}. Unzip it and copy your Paperwing Data folder into it.`
   );
 }
 
@@ -982,7 +1005,7 @@ function tabMenu(tab: Tab, e: MouseEvent) {
     items.push(
       { divider: true },
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         onClick: () => void desktop!.showInFolder!(tab.path!),
       },
       {
@@ -1491,6 +1514,7 @@ async function startDigitalSign(tab: Tab): Promise<void> {
   await flow.digitallySign({
     bridge: certs,
     mac: isMac,
+    linux: isLinux,
     docName: tab.name,
     box,
     getPdf: async () => {
@@ -4674,7 +4698,7 @@ async function showShareMenu(anchor: HTMLElement): Promise<void> {
         : []),
       { divider: true },
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         icon: icon('folder', 16),
         disabled: !t.path,
         onClick: () => void shareDoc(t, 'reveal', anchor),
@@ -4891,7 +4915,7 @@ function recentMenu(entry: RecentFile, e: MouseEvent) {
   if (onDisk) {
     items.push(
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         onClick: () => void desktop!.showInFolder!(entry.path!),
       },
       {
@@ -7189,6 +7213,8 @@ void desktop?.setTheme(getThemePref());
 // the right (Windows) or left (macOS) end of our title bar.
 if (desktop) {
   document.body.classList.add('is-desktop', isMac ? 'is-mac' : 'is-win');
+  if (isLinux) document.body.classList.add('is-linux');
+  if (desktop.unsandboxed) unsandboxedNotice();
   // (a Mac in full screen hides its window buttons: no room kept for them)
   desktop.onFullScreen?.((on) =>
     document.body.classList.toggle('is-full-screen', on)

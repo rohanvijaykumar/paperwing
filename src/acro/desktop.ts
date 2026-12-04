@@ -348,6 +348,8 @@ export interface ReportBridge {
 
 export interface DesktopBridge {
   platform: string;
+  /** Linux AppImage started without Chromium's sandbox (see main.cjs) */
+  unsandboxed?: boolean;
   ready(): Promise<void>;
   setTheme(pref: 'system' | 'light' | 'dark'): Promise<void>;
   openDialog(): Promise<DesktopFile[]>;
@@ -392,6 +394,8 @@ export interface DesktopBridge {
     platform?: string;
     arch?: string;
     portable?: boolean;
+    /** Linux: how it was installed ('AppImage', 'deb', 'rpm') */
+    package?: string | null;
   }>;
   /** The user chose Update: download it (self-updating builds) */
   downloadUpdate?(): Promise<{ ok: boolean; error?: string }>;
@@ -503,6 +507,16 @@ export const desktop: DesktopBridge | undefined = (window as any).paperwing;
 export const isMac = desktop
   ? desktop.platform === 'darwin'
   : /Mac|iPhone|iPad/.test(navigator.platform);
+
+export const isLinux = desktop?.platform === 'linux';
+
+/** Showing a file where it is: in Finder, File Explorer or (Linux) the
+ *  file manager */
+export const revealLabel = isMac
+  ? 'Show in Finder'
+  : isLinux
+    ? 'Show in folder'
+    : 'Show in File Explorer';
 
 /** Shortcut label helpers: "Ctrl+S" on Windows, "⌘S" on macOS */
 export const key = (combo: string) =>

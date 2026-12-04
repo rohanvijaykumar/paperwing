@@ -9,6 +9,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  clipboard,
   dialog,
   ipcMain,
   nativeTheme,
@@ -21,7 +22,7 @@ const {
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const crypto = require('node:crypto');
@@ -56,6 +57,11 @@ const ORIGIN = `${SCHEME}://${HOST}`;
  */
 const TOOLS_HOST = 'tools';
 const IS_MAC = process.platform === 'darwin';
+
+// Read aloud on Linux: Chromium speaks through speech-dispatcher (the
+// system's voices: espeak-ng, Piper, RHVoice…) only when asked to
+if (process.platform === 'linux')
+  app.commandLine.appendSwitch('enable-speech-dispatcher');
 
 /* ------------------------------------------------------------------ */
 /* Portable mode: keep settings next to the executable                 */
@@ -113,6 +119,28 @@ const pathKey = (p) =>
   process.platform === 'win32'
     ? path.resolve(p).toLowerCase()
     : path.resolve(p);
+
+/** How this Linux build was installed: 'AppImage', 'deb' or 'rpm' (the
+ *  .deb and .rpm carry resources/package-type), else null */
+const linuxPackage = (() => {
+  if (process.platform !== 'linux' || !app.isPackaged) return null;
+  if (process.env.APPIMAGE) return 'AppImage';
+  try {
+    const type = fs
+      .readFileSync(path.join(process.resourcesPath, 'package-type'), 'utf8')
+      .trim();
+    return /^(deb|rpm)$/.test(type) ? type : null;
+  } catch {
+    return null;
+  }
+})();
+
+/** The AppImage was started without Chromium's sandbox: its launcher does
+ *  that only where the system won't let it run (Ubuntu 24.04 and later
+ *  block the user namespaces it needs for apps without an AppArmor profile;
+ *  the .deb brings one) */
+const linuxUnsandboxed =
+  linuxPackage === 'AppImage' && app.commandLine.hasSwitch('no-sandbox');
 
 const isPdfPath = (p) =>
   typeof p === 'string' && /\.pdf$/i.test(p) && fs.existsSync(p);
@@ -255,7 +283,17 @@ function clearRecent() {
 function pdfArgs(argv, cwd = process.cwd()) {
   return argv
     .slice(app.isPackaged ? 1 : 2)
-    .map((p) => (typeof p === 'string' ? path.resolve(cwd, p) : p))
+    .map((p) => {
+      if (typeof p !== 'string') return p;
+      // (Linux file managers may pass file:// URLs: the .desktop file's %U)
+      if (/^file:\/\//i.test(p))
+        try {
+          return fileURLToPath(p);
+        } catch {
+          return null;
+        }
+      return path.resolve(cwd, p);
+    })
     .filter(isPdfPath);
 }
 
@@ -817,24 +855,30 @@ function createWindow() {
     ...(IS_MAC
       ? { trafficLightPosition: { x: 14, y: 13 } }
       : { titleBarOverlay: { ...chromeColors(), height: TITLEBAR_HEIGHT } }),
-    // Packaged apps use the executable's icon
-    icon: app.isPackaged
-      ? undefined
-      : path.join(
-          __dirname,
-          'build',
-          process.platform === 'win32'
-            ? 'icon.ico'
-            : process.platform === 'linux'
-              ? 'icon-linux.png'
-              : 'icon.png'
-        ),
+    // Packaged apps use the executable's icon (Linux has none: there the
+    // window gets it, for desktops that don't match it to a .desktop file)
+    icon:
+      app.isPackaged && process.platform !== 'linux'
+        ? undefined
+        : path.join(
+            __dirname,
+            'build',
+            process.platform === 'win32'
+              ? 'icon.ico'
+              : process.platform === 'linux'
+                ? 'icon-linux.png'
+                : 'icon.png'
+          ),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      // (the page says so once: see linuxUnsandboxed)
+      ...(linuxUnsandboxed
+        ? { additionalArguments: ['--paperwing-unsandboxed'] }
+        : {}),
     },
   });
 
@@ -1647,7 +1691,9 @@ function getReporting() {
           : 'Windows installer'
         : IS_MAC
           ? 'macOS .dmg'
-          : process.platform,
+          : linuxPackage
+            ? `Linux ${linuxPackage === 'AppImage' ? 'AppImage' : `.${linuxPackage}`}`
+            : process.platform,
     trace,
     relayUrl: reportUrlForTests || undefined,
   }));
@@ -1695,6 +1741,7 @@ function getSharing() {
         ? path.join(app.getPath('userData'), 'share-log.jsonl')
         : null,
     shell,
+    clipboard,
     mailApp: () =>
       IS_MAC ? app.getApplicationInfoForProtocol('mailto:') : null,
     shareMenu: IS_MAC
@@ -1776,8 +1823,12 @@ ipcMain.handle('paperwing:share', async (e, action, doc, at) => {
 // feed (bench/check-update.mjs); it never installs anything in that mode
 const updateTestFeed =
   !app.isPackaged && process.env.PAPERWING_UPDATE_TEST_FEED;
+// (an AppImage replaces its own file; APPIMAGE is where it is. The .deb
+// and .rpm builds download the new package for the user to open: installing
+// it needs an administrator, which is the system's software app's job)
 const canAutoUpdate =
   (app.isPackaged && process.platform === 'win32' && !portableDir) ||
+  (app.isPackaged && process.platform === 'linux' && !!process.env.APPIMAGE) ||
   !!updateTestFeed;
 let updater = null;
 let updateReady = null;
@@ -1834,6 +1885,7 @@ ipcMain.handle('paperwing:update-check', async (e) => {
       platform: process.platform,
       arch: app.runningUnderARM64Translation ? 'arm64' : process.arch,
       portable: !!portableDir,
+      package: linuxPackage,
     };
   if (updateReady) {
     // Already downloaded: offer the restart again

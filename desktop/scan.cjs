@@ -6,7 +6,8 @@
  *   paperwing-twain32.exe (x86: 32-bit TWAIN drivers), built on NAPS2's
  *   scanning libraries (native/win-scanner).
  * - macOS: paperwing-scan (Swift, ImageCaptureCore; native/mac-scanner).
- * - Both: network scanners (eSCL/AirScan) through escl.cjs, in this process.
+ * - Linux: the system's SANE, through scanimage (sane.cjs).
+ * - All: network scanners (eSCL/AirScan) through escl.cjs, in this process.
  * - Development builds stand in scanners when PAPERWING_SCAN_TEST is set
  *   (scan-test.cjs), so the benches can run the whole flow without one.
  *
@@ -47,6 +48,7 @@ const COLORS = ['color', 'gray', 'bw'];
 const DRIVER_ORDER = {
   win32: ['twain', 'wia', 'escl', 'twain32', 'wia1'],
   darwin: ['escl', 'ica'],
+  linux: ['sane', 'escl'],
 };
 const DRIVER_LABELS = {
   twain: 'TWAIN',
@@ -55,6 +57,7 @@ const DRIVER_LABELS = {
   twain32: 'TWAIN (32-bit)',
   wia1: 'WIA 1.0',
   ica: 'Image Capture',
+  sane: 'SANE',
 };
 /** Resolutions offered from a scanner that gives a range */
 const USUAL_DPI = [75, 100, 150, 200, 240, 300, 400, 600, 1200];
@@ -762,6 +765,12 @@ function createScanning({
         cancelKillMs,
         windowHandle,
         driverFor: () => 'ica',
+      });
+    } else if (platform === 'linux') {
+      map.sane = require('./sane.cjs').saneBackend({
+        spawnProcess,
+        env,
+        cancelKillMs,
       });
     }
     // (escl.cjs itself, or something already shaped as a backend)

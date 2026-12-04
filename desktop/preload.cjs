@@ -6,6 +6,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('paperwing', {
   platform: process.platform,
+  /** Linux AppImage started without Chromium's sandbox (see main.cjs) */
+  unsandboxed: process.argv.includes('--paperwing-unsandboxed'),
   ready: () => ipcRenderer.invoke('paperwing:ready'),
   setTheme: (pref) => ipcRenderer.invoke('paperwing:set-theme', pref),
   openDialog: () => ipcRenderer.invoke('paperwing:open-dialog'),

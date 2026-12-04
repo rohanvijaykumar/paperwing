@@ -1,8 +1,8 @@
 /**
  * Share (the Share button and Menu ▸ Share…), with real clicks:
  *  - the menu offers an email with the PDF attached, the system's sharing
- *    (Windows' share sheet, the macOS share menu), copying the file and
- *    showing it in File Explorer / Finder
+ *    (Windows' share sheet, the macOS share menu; Linux has none), copying
+ *    the file and showing it in File Explorer / Finder / its folder
  *  - a saved, unchanged document is shared as its own file
  *  - with a change, a copy of it as it is now (the change in it), named
  *    after it, in a folder of its own
@@ -115,8 +115,13 @@ const share = async (label) => {
 const pdfText = (p) => readFileSync(p).toString('latin1');
 
 const mac = process.platform === 'darwin';
+const linux = process.platform === 'linux';
 const sheetLabel = mac ? 'AirDrop, Messages and more…' : 'Share with an app…';
-const revealLabel = mac ? 'Show in Finder' : 'Show in File Explorer';
+const revealLabel = mac
+  ? 'Show in Finder'
+  : linux
+    ? 'Show in folder'
+    : 'Show in File Explorer';
 
 // The button, next to Print
 const btn = await page.evaluate(() => {
@@ -150,34 +155,42 @@ check(
   JSON.stringify(labels) ===
     JSON.stringify([
       'Email as attachment',
-      sheetLabel,
+      ...(linux ? [] : [sheetLabel]),
       'Copy the file',
       revealLabel,
     ]) && items.every((i) => !i.disabled),
-  'its menu: email, the system’s sharing, copy, show in folder',
+  linux
+    ? 'its menu: email, copy, show in folder (Linux has no share sheet)'
+    : 'its menu: email, the system’s sharing, copy, show in folder',
   JSON.stringify(labels)
 );
 
-// A saved, unchanged document: its own file
+// A saved, unchanged document: its own file. (On Linux with no email
+// app for attachments, as on the test machine, a mailto: link: the PDF
+// is copied to paste into the email)
 const sameFile = (e) => e && e.file.toLowerCase() === file.toLowerCase();
 let e = await share('Email as attachment');
 check(
-  sameFile(e) && e.action === 'email' && e.via === (mac ? 'mailto' : 'mapi'),
+  sameFile(e) &&
+    e.action === 'email' &&
+    e.via === (mac || linux ? 'mailto' : 'mapi'),
   'email: a new email with the file itself attached',
   JSON.stringify(e)
 );
-if (!mac)
+if (!mac && !linux)
   check(
     e?.subject === 'Invoice INV-2048',
     'the email’s subject is the document’s name',
     e?.subject
   );
-e = await share(sheetLabel);
-check(
-  sameFile(e) && e.action === 'sheet' && e.title === 'Invoice INV-2048.pdf',
-  'the system’s sharing: the file itself, titled with its name',
-  JSON.stringify(e)
-);
+if (!linux) {
+  e = await share(sheetLabel);
+  check(
+    sameFile(e) && e.action === 'sheet' && e.title === 'Invoice INV-2048.pdf',
+    'the system’s sharing: the file itself, titled with its name',
+    JSON.stringify(e)
+  );
+}
 e = await share('Copy the file');
 check(
   sameFile(e) && e.action === 'copy',

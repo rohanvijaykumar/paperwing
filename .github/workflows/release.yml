@@ -1,6 +1,6 @@
 name: Release desktop apps
 
-# Push a tag like v1.0.0 to build Windows and macOS apps and attach them to a
+# Push a tag like v1.0.0 to build Windows, macOS and Linux apps and attach them to a
 # draft GitHub Release. Review the draft, then click "Publish release".
 on:
   push:
@@ -27,6 +27,12 @@ jobs:
           - name: macOS
             os: macos-latest
             target: --mac
+          # The oldest supported Ubuntu: an AppImage runs on systems with the
+          # same or a newer glibc than the one it was built on. AppImage,
+          # .deb and .rpm, for x64 and arm64
+          - name: Linux
+            os: ubuntu-22.04
+            target: --linux
     runs-on: ${{ matrix.os }}
     env:
       HUSKY: 0
@@ -93,6 +99,11 @@ jobs:
         shell: powershell
         run: desktop/native/win-share/build.ps1 -Test
 
+      # (rpmbuild makes the .rpm)
+      - name: Install the Linux packaging tools
+        if: matrix.name == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
       - name: Package desktop app
         working-directory: desktop
         env:
@@ -111,6 +122,9 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.zip
             desktop/release/*.dmg
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.rpm
             desktop/release/latest*.yml
             desktop/release/*.blockmap
 
