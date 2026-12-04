@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paperwing policies: English text for Paperwing.admx -->
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Paperwing</displayName>
+  <description>Policies for Paperwing, the free, open-source PDF editor.</description>
+  <resources>
+    <stringTable>
+      <string id="Paperwing">Paperwing</string>
+      <string id="Paperwing_Explain">Settings for Paperwing that users can't change. See https://paperwingapp.com for the admin guide.</string>
+      <string id="SUPPORTED_Paperwing_2_0">Paperwing 2.0 and later</string>
+      <string id="DisableUpdateChecks">Turn off update checks</string>
+      <string id="DisableUpdateChecks_Explain">If you enable this policy, Paperwing never checks for new versions, never downloads or installs updates, and doesn't tell users when a new version is out. Help > Check for updates says updates are managed by your organization, and the Check for updates setting is locked off.
+
+Use this when you deploy new versions of Paperwing yourself (for example with Intune or Configuration Manager).
+
+If you disable or don't configure this policy, users choose in Paperwing's settings.</string>
+      <string id="DisableReportProblem">Turn off Report a problem</string>
+      <string id="DisableReportProblem_Explain">If you enable this policy, Report a problem and Suggest a feature are removed from Paperwing, so users can't send reports from the app. Paperwing also stops offering to report a crash, doesn't send reports saved earlier, and doesn't check on reports sent before.
+
+If you disable or don't configure this policy, users can send reports.</string>
+    </stringTable>
+  </resources>
+</policyDefinitionResources>

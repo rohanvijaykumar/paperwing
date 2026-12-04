@@ -3,7 +3,8 @@
 ; File Explorer thumbnails for PDFs: registers resources\thumbnails\
 ; PaperwingThumbnails.dll (see native/win-thumbnails) as the thumbnail
 ; provider of Paperwing's PDF file type, so Explorer shows the first page while
-; Paperwing is the default PDF app. Per-user, like the rest of the install.
+; Paperwing is the default PDF app. For the user or for everyone, like the
+; install (SHELL_CONTEXT: HKCU, or HKLM for /allusers).
 
 !define PW_THUMB_CLSID "{4EB59494-E569-4EDF-B77F-06CEDDC45EE2}"
 !define PW_THUMB_DLL "$INSTDIR\resources\thumbnails\PaperwingThumbnails.dll"

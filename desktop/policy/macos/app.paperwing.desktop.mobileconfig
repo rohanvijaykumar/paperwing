@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Sample configuration profile with Paperwing's policies (docs/ADMIN.md).
+  Set each policy to true to turn the feature off, or delete its key.
+  Upload it to your MDM (Jamf, Iru, Intune, Mosyle...) as a custom profile,
+  or deploy just the inner dictionary as a custom settings payload for the
+  preference domain app.paperwing.desktop. Change the PayloadIdentifier
+  values and UUIDs to your own if you edit this file.
+-->
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadType</key>
+			<string>app.paperwing.desktop</string>
+			<key>PayloadIdentifier</key>
+			<string>app.paperwing.desktop.policies.settings</string>
+			<key>PayloadUUID</key>
+			<string>EA5541D0-21FA-44B3-9697-8C63A4F4619D</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadDisplayName</key>
+			<string>Paperwing</string>
+			<key>DisableUpdateChecks</key>
+			<true/>
+			<key>DisableReportProblem</key>
+			<true/>
+		</dict>
+	</array>
+	<key>PayloadDisplayName</key>
+	<string>Paperwing policies</string>
+	<key>PayloadDescription</key>
+	<string>Settings for Paperwing that users can't change.</string>
+	<key>PayloadIdentifier</key>
+	<string>app.paperwing.desktop.policies</string>
+	<key>PayloadOrganization</key>
+	<string>Your organization</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>4C2C33E7-565F-4FD0-A078-EAEE6F74A360</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

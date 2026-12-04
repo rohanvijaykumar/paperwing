@@ -125,6 +125,7 @@ jobs:
             desktop/release/*.AppImage
             desktop/release/*.deb
             desktop/release/*.rpm
+            desktop/release/Paperwing-*.pkg
             desktop/release/latest*.yml
             desktop/release/*.blockmap
 
