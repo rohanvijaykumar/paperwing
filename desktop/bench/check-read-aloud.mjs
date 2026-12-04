@@ -643,6 +643,12 @@ check(
 // Paused: the buttons move where it will go on from, and it stays paused.
 // Back to the start: previous restarts the paragraph being read (if past
 // its first sentence), then goes to the one before, and the one before that
+// (paused for the colours wherever the voice was: it reads on into the
+// third paragraph first, which a quick voice may not have reached)
+if (!((await state()).at > paras[2])) {
+  await page.evaluate(() => window.__acro.readAloud.resume());
+  await until(async () => (await state()).at > paras[2], 30000);
+}
 await page.evaluate(() => window.__acro.readAloud.pause());
 await sleep(300);
 const fromAt = (await state()).at;
