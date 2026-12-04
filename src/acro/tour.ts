@@ -467,15 +467,7 @@ export function showTour(actions: TourActions): void {
   });
   const arts = CARDS.map((c) => c.art());
 
-  const stage = el(
-    'div',
-    { class: 'tour-stage' },
-    el('span', { class: 'tour-blob b1' }),
-    el('span', { class: 'tour-blob b2' }),
-    el('span', { class: 'tour-blob b3' }),
-    el('span', { class: 'tour-sheen' }),
-    ...arts
-  );
+  const stage = el('div', { class: 'tour-stage' }, ...arts);
   const dots = CARDS.map((c, i) => {
     const d = el('button', {
       type: 'button',
@@ -509,14 +501,28 @@ export function showTour(actions: TourActions): void {
       role: 'dialog',
       'aria-label': "What's new in Paperwing 2.0",
     },
-    stage,
-    closeBtn,
-    el('div', { class: 'tour-slides' }, ...slides),
+    // soft colour that drifts behind everything, and moves on with each card
     el(
       'div',
-      { class: 'tour-foot' },
-      el('div', { class: 'tour-dots' }, ...dots),
-      el('div', { class: 'tour-nav' }, back, next)
+      { class: 'tour-bg', 'aria-hidden': 'true' },
+      el('span', { class: 'tour-blob b1' }),
+      el('span', { class: 'tour-blob b2' }),
+      el('span', { class: 'tour-blob b3' }),
+      el('span', { class: 'tour-blob b4' })
+    ),
+    stage,
+    closeBtn,
+    // the words and buttons on a pane of frosted glass over the colours
+    el(
+      'div',
+      { class: 'tour-panel' },
+      el('div', { class: 'tour-slides' }, ...slides),
+      el(
+        'div',
+        { class: 'tour-foot' },
+        el('div', { class: 'tour-dots' }, ...dots),
+        el('div', { class: 'tour-nav' }, back, next)
+      )
     ),
     live
   );

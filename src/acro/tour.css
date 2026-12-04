@@ -14,7 +14,14 @@
   --tour-blob-1: rgb(255 80 60 / 0.55);
   --tour-blob-2: rgb(200 60 210 / 0.42);
   --tour-blob-3: rgb(70 110 255 / 0.45);
+  --tour-blob-4: rgb(255 150 90 / 0.4);
   --tour-glass: rgb(255 255 255 / 0.65);
+  /* frosted glass: the words' pane, and the cards in the pictures */
+  --tour-pane: rgb(255 255 255 / 0.62);
+  --tour-pane-rim: rgb(255 255 255 / 0.75);
+  --tour-pane-shadow: 0 12px 32px -16px rgb(60 30 90 / 0.4);
+  --tour-glass-card: rgb(255 255 255 / 0.58);
+  --tour-glass-rim: rgb(255 255 255 / 0.85);
   --tour-mark: #ffd23f;
   --tour-red: #e5213e;
   --ease-out: cubic-bezier(0.2, 0.85, 0.25, 1);
@@ -25,13 +32,13 @@
 
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   width: min(600px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow: hidden;
   border-radius: 20px;
   color: var(--text);
-  background: var(--surface);
+  background: var(--tour-stage);
   box-shadow:
     0 30px 80px -20px rgb(20 10 30 / 0.45),
     0 0 0 1px rgb(0 0 0 / 0.06);
@@ -50,6 +57,12 @@
     --tour-blob-2: rgb(178 30 166 / 0.45);
     --tour-blob-3: rgb(80 70 255 / 0.5);
     --tour-glass: rgb(20 18 26 / 0.55);
+    --tour-blob-4: rgb(255 90 40 / 0.3);
+    --tour-pane: rgb(28 26 36 / 0.58);
+    --tour-pane-rim: rgb(255 255 255 / 0.09);
+    --tour-pane-shadow: 0 14px 36px -16px rgb(0 0 0 / 0.7);
+    --tour-glass-card: rgb(255 255 255 / 0.08);
+    --tour-glass-rim: rgb(255 255 255 / 0.14);
     box-shadow:
       0 30px 80px -20px rgb(0 0 0 / 0.8),
       0 0 0 1px rgb(255 255 255 / 0.08);
@@ -66,6 +79,12 @@
   --tour-blob-2: rgb(178 30 166 / 0.45);
   --tour-blob-3: rgb(80 70 255 / 0.5);
   --tour-glass: rgb(20 18 26 / 0.55);
+  --tour-blob-4: rgb(255 90 40 / 0.3);
+  --tour-pane: rgb(28 26 36 / 0.58);
+  --tour-pane-rim: rgb(255 255 255 / 0.09);
+  --tour-pane-shadow: 0 14px 36px -16px rgb(0 0 0 / 0.7);
+  --tour-glass-card: rgb(255 255 255 / 0.08);
+  --tour-glass-rim: rgb(255 255 255 / 0.14);
   box-shadow:
     0 30px 80px -20px rgb(0 0 0 / 0.8),
     0 0 0 1px rgb(255 255 255 / 0.08);
@@ -107,37 +126,51 @@
 
 .tour-stage {
   position: relative;
+  z-index: 1;
   height: 240px;
   overflow: hidden;
-  background: var(--tour-stage);
   touch-action: pan-y;
+}
+.tour-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
 }
 .tour-blob {
   position: absolute;
-  width: 70%;
+  width: 75%;
   aspect-ratio: 1;
   border-radius: 50%;
   transition: translate 1.1s var(--ease-out);
   animation: tour-drift 16s ease-in-out infinite alternate;
 }
 .tour-blob.b1 {
-  left: -18%;
-  top: -40%;
+  left: -20%;
+  top: -24%;
   background: radial-gradient(closest-side, var(--tour-blob-1), transparent);
 }
 .tour-blob.b2 {
-  left: 30%;
-  top: -10%;
+  left: 28%;
+  top: -8%;
   background: radial-gradient(closest-side, var(--tour-blob-2), transparent);
   animation-duration: 19s;
   animation-delay: -6s;
 }
 .tour-blob.b3 {
-  right: -20%;
-  top: -30%;
+  right: -24%;
+  top: 14%;
   background: radial-gradient(closest-side, var(--tour-blob-3), transparent);
   animation-duration: 22s;
   animation-delay: -11s;
+}
+.tour-blob.b4 {
+  left: -14%;
+  bottom: -40%;
+  background: radial-gradient(closest-side, var(--tour-blob-4), transparent);
+  animation-duration: 25s;
+  animation-delay: -3s;
 }
 @keyframes tour-drift {
   50% {
@@ -190,16 +223,6 @@
 .tour[data-step='7'] .b3 {
   translate: -55% 20%;
 }
-.tour-sheen {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to bottom,
-    transparent 55%,
-    color-mix(in srgb, var(--surface) 70%, transparent)
-  );
-  pointer-events: none;
-}
 
 /* ---- the pictures: 360 x 200, centred and fitted to the stage */
 
@@ -237,7 +260,7 @@
     transform: translateY(14px) scale(0.9);
   }
 }
-.tour-card-base,
+/* (frosted glass: the colours behind show through, blurred) */
 .tour-page,
 .tour-doc,
 .tour-form,
@@ -245,10 +268,16 @@
 .tour-edit,
 .tour-mini,
 .tour-zoom,
-.tour-screen {
+.tour-screen,
+.tour-sent,
+.tour-pkg,
+.tour-script {
   border-radius: 12px;
-  background: var(--tour-card);
-  box-shadow: var(--tour-card-shadow);
+  background: var(--tour-glass-card);
+  box-shadow:
+    inset 0 0 0 1px var(--tour-glass-rim),
+    var(--tour-card-shadow);
+  backdrop-filter: blur(14px) saturate(1.6);
 }
 
 /* 1. Hello: a paper plane loops in on its trail to the logo and "2.0" */
@@ -665,8 +694,6 @@
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  background: var(--tour-card);
-  box-shadow: var(--tour-card-shadow);
 }
 .tour-report.is-on .tour-sent {
   animation:
@@ -726,8 +753,6 @@
   padding: 4px 11px;
   border-radius: 999px;
   color: var(--text);
-  background: var(--tour-glass);
-  box-shadow: var(--tour-card-shadow);
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -834,8 +859,6 @@
   padding: 8px 16px;
   border-radius: 10px;
   color: var(--text);
-  background: var(--tour-card);
-  box-shadow: var(--tour-card-shadow);
   font-size: 14px;
   font-weight: 700;
 }
@@ -1180,11 +1203,26 @@
 
 /* ---- the words */
 
+.tour-panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  margin: 0 10px 10px;
+  border-radius: 16px;
+  background: var(--tour-pane);
+  box-shadow:
+    inset 0 0 0 1px var(--tour-pane-rim),
+    var(--tour-pane-shadow);
+  backdrop-filter: blur(24px) saturate(1.5);
+}
 .tour-slides {
   display: grid;
   min-height: 0;
-  padding: 22px 30px 4px;
-  overflow-y: auto;
+  padding: 20px 22px 4px;
+  /* (the words slide sideways: no sideways scrollbar for that) */
+  overflow: hidden auto;
   user-select: text;
 }
 .tour-slide {
@@ -1254,7 +1292,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px 18px 30px;
+  padding: 14px 14px 14px 22px;
 }
 .tour-dots {
   display: flex;
@@ -1410,21 +1448,27 @@
   .tour-stage {
     display: none;
   }
+  .tour-panel {
+    margin-top: 8px;
+  }
   .tour-slides {
-    padding-top: 18px;
-    padding-right: 56px;
+    padding-top: 16px;
+    padding-right: 52px;
   }
 }
 @media (max-width: 460px) {
   .tour {
     --fit-w: 0.8;
   }
+  .tour-panel {
+    margin: 0 8px 8px;
+  }
   .tour-slides {
-    padding-left: 20px;
-    padding-right: 20px;
+    padding-left: 16px;
+    padding-right: 16px;
   }
   .tour-foot {
-    padding-left: 20px;
+    padding-left: 16px;
   }
   .tour-back,
   .tour-next {
@@ -1463,5 +1507,28 @@
   }
   .tour-spotlight {
     opacity: 1;
+  }
+}
+
+/* ---- Reduce transparency: the glass is solid */
+
+@media (prefers-reduced-transparency: reduce) {
+  .tour-panel {
+    background: var(--surface);
+    backdrop-filter: none;
+  }
+  .tour-page,
+  .tour-doc,
+  .tour-form,
+  .tour-edit,
+  .tour-mini,
+  .tour-zoom,
+  .tour-screen,
+  .tour-sent,
+  .tour-pkg,
+  .tour-script,
+  .tour-close {
+    background: var(--tour-card);
+    backdrop-filter: none;
   }
 }
