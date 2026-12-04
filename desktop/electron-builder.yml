@@ -163,6 +163,21 @@ linux:
   synopsis: Free, open-source PDF editor
 
 deb:
+  # electron-builder's own list plus sound (ALSA) and GBM, which Electron
+  # needs to start and minimal installs lack (Ubuntu 24.04 and Debian 13
+  # renamed the sound library libasound2t64)
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libgbm1
+    - libasound2t64 | libasound2
   # Installed with Paperwing unless the user opts out: scanning (scanimage)
   # and read aloud (the system's voices)
   recommends:
@@ -180,6 +195,8 @@ rpm:
     - xdg-utils
     - (at-spi2-core or libatspi0)
     - (libuuid or libuuid1)
+    - (mesa-libgbm or libgbm1)
+    - (alsa-lib or libasound2)
   fpm:
     # Two Electron apps' packages would both claim the same
     # /usr/lib/.build-id links and refuse to install side by side
