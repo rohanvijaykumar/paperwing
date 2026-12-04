@@ -71,7 +71,28 @@ jobs:
         run: CHROME=$(command -v google-chrome) node scripts/make-language-pdfs.mjs "$RUNNER_TEMP/langs"
 
       - name: Edit them
-        run: LANGUAGE_PDFS="$RUNNER_TEMP/langs" npx vitest run src/tests/edit-languages.test.ts
+        run: |
+          mkdir -p "$RUNNER_TEMP/langs/edited"
+          LANGUAGE_PDFS="$RUNNER_TEMP/langs" LANGUAGE_PDFS_OUT="$RUNNER_TEMP/langs/edited" \
+            npx vitest run src/tests/edit-languages.test.ts
+
+      # to reproduce a failure elsewhere: the PDFs, the edited ones and the
+      # fonts they were made and edited with (LANGUAGE_FONTS=<folder>/fonts)
+      - name: Keep the PDFs and fonts
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/langs/fonts"
+          cp /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf /usr/share/fonts/truetype/noto/NotoSans*-Regular.ttf \
+            /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc "$RUNNER_TEMP/langs/fonts/" 2>/dev/null || true
+          fc-match -s sans-serif | head -20 > "$RUNNER_TEMP/langs/fonts/fc-match.txt"
+
+      - name: Upload them
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-pdfs
+          path: ${{ runner.temp }}/langs
+          retention-days: 7
 
   # The File Explorer thumbnail provider (desktop/native/win-thumbnails):
   # builds it and renders real PDFs through it the way Explorer does

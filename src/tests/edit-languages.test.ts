@@ -43,12 +43,14 @@ const texts = (paras: ModelParagraph[]) =>
     .map((p) => norm(paragraphText(p)));
 
 // --- the system's fonts, by family (name table, ID 1), read only when needed
-const FONT_DIRS =
-  {
-    win32: [join(process.env.WINDIR || 'C:/Windows', 'Fonts')],
-    darwin: ['/System/Library/Fonts', '/Library/Fonts'],
-    linux: ['/usr/share/fonts', '/usr/local/share/fonts'],
-  }[process.platform as 'win32' | 'darwin' | 'linux'] || [];
+// (LANGUAGE_FONTS: other folders, e.g. the Tests workflow's Linux fonts)
+const FONT_DIRS = process.env.LANGUAGE_FONTS
+  ? process.env.LANGUAGE_FONTS.split(/[;,]/)
+  : {
+      win32: [join(process.env.WINDIR || 'C:/Windows', 'Fonts')],
+      darwin: ['/System/Library/Fonts', '/Library/Fonts'],
+      linux: ['/usr/share/fonts', '/usr/local/share/fonts'],
+    }[process.platform as 'win32' | 'darwin' | 'linux'] || [];
 
 function familyOf(file: string): string | null {
   const fd = openSync(file, 'r');
