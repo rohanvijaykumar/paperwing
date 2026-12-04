@@ -3,7 +3,7 @@
  *  - full screen: one page at a time on black (portrait, landscape and
  *    rotated pages), turned by keys, the wheel and a click; Esc leaves at
  *    the zoom it had, on the page it got to; read mode stays its own mode
- *  - What's new: offered once after an update (also from 1.2.3, which
+ *  - What's new: offered once after an update (2.0.x opens its tour; also from 1.2.3, which
  *    didn't note its version), never on a first launch or going back
  *  - shortcuts follow the keyboard layout (#29): the key marked H is H on
  *    Colemak, a Russian layout uses the US places, and characters typed
@@ -218,28 +218,69 @@ const relaunch = async (prefs) => {
   await sleep(2500);
   return toasts();
 };
+// 2.0.x offers the tour of what's new (tour.ts) after an update from an
+// older version, instead of the notice
+const tourFor = /^2\.0\./.test(version);
+const tourShown = () => page.evaluate(() => !!document.querySelector('.tour'));
+const offered = async (prefs) => {
+  const t = await relaunch(prefs);
+  await sleep(600);
+  return tourFor ? await tourShown() : /was updated to/.test(t);
+};
 check(
-  /was updated to/.test(await relaunch({ restoreSession: false })),
-  "updated from 1.2.3 (which didn't note its version): What's new is offered"
+  await offered({ restoreSession: false }),
+  `updated from 1.2.3 (which didn't note its version): ${tourFor ? 'the tour' : "What's new"} is offered`
 );
+if (tourFor) {
+  await press('Escape', 'Escape');
+  await sleep(500);
+  check(!(await tourShown()), 'Esc closes the tour');
+}
 check(
   !/was updated/.test(
     await relaunch({ restoreSession: false, seenVersion: version })
-  ),
+  ) && !(await tourShown()),
   'the same version again: nothing'
 );
 check(
-  /was updated to/.test(
-    await relaunch({ restoreSession: false, seenVersion: '1.2.3' })
-  ),
-  "updated from a version that noted itself: What's new is offered"
+  await offered({ restoreSession: false, seenVersion: '1.2.3' }),
+  `updated from a version that noted itself: ${tourFor ? 'the tour' : "What's new"} is offered`
 );
-await page.evaluate(() =>
-  [...document.querySelectorAll('.toast button')]
-    .find((b) => b.textContent === "What's new")
-    ?.click()
-);
-await sleep(800);
+if (tourFor) {
+  // Next goes through the cards; the last one's "All the changes" opens
+  // the release notes
+  const tour = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const cards = document.querySelectorAll('.tour-slide').length;
+    for (let i = 1; i < cards; i++) {
+      document.querySelector('.tour-next').click();
+      await wait(120);
+    }
+    const last = {
+      step: document.querySelector('.tour').dataset.step,
+      next: document.querySelector('.tour-next').textContent,
+      title: document.querySelector('.tour-slide.is-on .tour-title')
+        .textContent,
+    };
+    document.querySelector('.tour-slide.is-on .tour-action').click();
+    return { cards, ...last };
+  });
+  check(
+    tour.cards >= 6 &&
+      tour.step === String(tour.cards - 1) &&
+      tour.next === 'Get started',
+    'the tour goes card by card to "Get started"',
+    JSON.stringify(tour)
+  );
+  await sleep(800);
+} else {
+  await page.evaluate(() =>
+    [...document.querySelectorAll('.toast button')]
+      .find((b) => b.textContent === "What's new")
+      ?.click()
+  );
+  await sleep(800);
+}
 const dialog = await page.evaluate(() => {
   const d = document.querySelector('.dlg-whats-new');
   return (
