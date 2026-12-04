@@ -45,11 +45,13 @@ const opt = (name) =>
 const sandbox = opt('sandbox') ?? 'auto';
 const pkg = opt('package');
 const shots = opt('shots');
+// --wayland: on a Wayland compositor with no X server (DISPLAY unset)
+const wayland = flags.includes('--wayland');
 let command = dash < 0 ? null : argv.slice(dash + 1);
 const image = dash < 0 ? flags.find((f) => !f.startsWith('--')) : null;
 if ((!command || !command.length) && !image) {
   console.error(
-    'usage: node bench/check-linux-app.mjs [--sandbox=on|off|auto|skip] [--package=deb|rpm] [--shots=folder] (<file.AppImage> | -- <command> [args…])'
+    'usage: node bench/check-linux-app.mjs [--sandbox=on|off|auto|skip] [--package=deb|rpm] [--shots=folder] [--wayland] (<file.AppImage> | -- <command> [args…])'
   );
   process.exit(2);
 }
@@ -61,6 +63,12 @@ const check = (ok, what, detail = '') => {
   if (!ok) failures++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`);
 };
+if (wayland)
+  check(
+    !process.env.DISPLAY && !!process.env.WAYLAND_DISPLAY,
+    'Wayland only: no X server to fall back on',
+    `DISPLAY=${process.env.DISPLAY ?? ''} WAYLAND_DISPLAY=${process.env.WAYLAND_DISPLAY ?? ''}`
+  );
 
 const freePort = () =>
   new Promise((done, fail) => {
@@ -234,7 +242,9 @@ if (page) {
   }
   if (shots) {
     mkdirSync(shots, { recursive: true });
-    const name = (pkg ?? (isAppImage ? 'appimage' : 'app')).toLowerCase();
+    const name =
+      (pkg ?? (isAppImage ? 'appimage' : 'app')).toLowerCase() +
+      (wayland ? '-wayland' : '');
     await page.screenshot({ path: join(shots, `${name}-home.png`) });
   }
 }

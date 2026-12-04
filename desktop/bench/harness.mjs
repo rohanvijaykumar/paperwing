@@ -3,7 +3,7 @@
  * profile and connects to its window, for the performance benchmarks.
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -16,6 +16,30 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** The app to measure (BENCH_DESKTOP: another checkout's desktop folder) */
 export const DESKTOP = process.env.BENCH_DESKTOP || resolve(here, '..');
 const ELECTRON = require('electron');
+/** BENCH_APP: an installed (packaged) Paperwing to test instead, such as
+ *  /opt/Paperwing/paperwing on Linux. Its test hooks are off (it's
+ *  packaged), so only benches that drive it as a user would work */
+const BENCH_APP = process.env.BENCH_APP || '';
+/** How to start the app, with these arguments */
+const command = (args) =>
+  BENCH_APP ? [BENCH_APP, args] : [ELECTRON, ['.', ...args]];
+/** The environment that points the app at a profile folder: a packaged app
+ *  ignores PAPERWING_USER_DATA and keeps its profile under the system's
+ *  config folder (Linux: $XDG_CONFIG_HOME/Paperwing), so the profile is
+ *  linked in there */
+function profileEnv(userData) {
+  if (!BENCH_APP) return { PAPERWING_USER_DATA: userData };
+  if (process.platform !== 'linux')
+    throw new Error('BENCH_APP: only Linux packages are supported');
+  const config = `${userData}.config`;
+  try {
+    mkdirSync(config, { recursive: true });
+    symlinkSync(userData, join(config, 'Paperwing'));
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+  }
+  return { XDG_CONFIG_HOME: config };
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -59,15 +83,14 @@ export async function launch({
     '--disable-renderer-backgrounding',
   ];
   const child = spawn(
-    ELECTRON,
-    ['.', `--remote-debugging-port=${debugPort}`, ...flags, ...args],
+    ...command([`--remote-debugging-port=${debugPort}`, ...flags, ...args]),
     {
       cwd: DESKTOP,
       env: {
         ...process.env,
         ...env,
         PAPERWING_TRACE: '1',
-        PAPERWING_USER_DATA: userData,
+        ...profileEnv(userData),
         TEMP: TMP_ROOT,
         TMP: TMP_ROOT,
       },
@@ -151,11 +174,11 @@ export async function launch({
   }
   /** Opens a file the way Explorer/Finder does while the app is running */
   function openFile(file) {
-    const second = spawn(ELECTRON, ['.', file], {
+    const second = spawn(...command([file]), {
       cwd: DESKTOP,
       env: {
         ...process.env,
-        PAPERWING_USER_DATA: userData,
+        ...profileEnv(userData),
         TEMP: TMP_ROOT,
         TMP: TMP_ROOT,
       },
