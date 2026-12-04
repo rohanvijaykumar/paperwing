@@ -15,6 +15,7 @@ on:
     paths:
       - 'vendor/bentopdf-pdfium/patches/**'
       - '.github/workflows/engine.yml'
+      - 'scripts/engine-keep-exports.mjs'
 
 permissions:
   contents: read
@@ -108,6 +109,14 @@ jobs:
           mkdir -p "$STAGE"
           cp "$VENDOR/pdfium.js" "$STAGE/editcore.js"
           cp "$VENDOR/pdfium.wasm" "$STAGE/editcore.wasm"
+          # the viewer keeps its own copy of the engine's glue: give the new
+          # engine's exports the names that glue calls (scripts/engine-keep-exports.mjs)
+          REF=$(mktemp -d)
+          tar -xzf vendor/bentopdf-pdfium/*.tgz -C "$REF"
+          tar -xzf vendor/bentopdf-viewer/*.tgz -C "$REF" --wildcards 'package/dist/worker-engine-*.js'
+          mv "$REF/package" "$REF/viewer"
+          tar -xzf vendor/bentopdf-pdfium/*.tgz -C "$REF"
+          node scripts/engine-keep-exports.mjs "$STAGE" "$REF/package/editcore.js" "$REF"/viewer/dist/worker-engine-*.js
           cat > "$STAGE/package.json" <<JSON
           {
             "name": "bentopdf-pdfium",

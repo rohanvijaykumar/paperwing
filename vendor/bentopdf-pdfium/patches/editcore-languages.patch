@@ -1,8 +1,34 @@
 diff --git a/packages/pdfium/build/code/editcore/model.cpp b/packages/pdfium/build/code/editcore/model.cpp
-index b1f0ec9..2e6e092 100644
+index b1f0ec9..3be51e8 100644
 --- a/packages/pdfium/build/code/editcore/model.cpp
 +++ b/packages/pdfium/build/code/editcore/model.cpp
-@@ -360,6 +360,11 @@ void unreverseGlyphClusters(ExtractedRun& r) {
+@@ -188,6 +188,25 @@ void unreverseGlyphClustersInPlace(std::u16string& text,
+             bool allRtl = true;
+             for (size_t k = i; k < j; k++)
+                 if (!isRtlChar(text[k])) { allRtl = false; break; }
++            // Paperwing: the letters of one glyph (a ligature) come in
++            // logical order from Chrome, Paperwing's own edits and most
++            // makers, reversed from some. Arabic tells which: every letter
++            // but the last of a ligature joins the one after it (لا, never
++            // ال), so keep an order that only reads right as it is.
++            auto joinsNext = [](char16_t c) {
++                const ArabicJoin* jn = joinInfoForBase(c);
++                return jn && jn->nforms == 4;
++            };
++            auto readsRight = [&](bool reversed) {
++                const size_t m = j - i;
++                for (size_t q = 0; q + 1 < m; q++) {
++                    const char16_t c = text[reversed ? j - 1 - q : i + q];
++                    if (isArabicTransparent(c)) continue;
++                    if (!joinsNext(c)) return false;
++                }
++                return true;
++            };
++            if (allRtl && readsRight(false) && !readsRight(true)) allRtl = false;
+             if (allRtl) std::reverse(text.begin() + static_cast<long>(i),
+                                      text.begin() + static_cast<long>(j));
+         }
+@@ -360,6 +379,11 @@ void unreverseGlyphClusters(ExtractedRun& r) {
      unreverseGlyphClustersInPlace(r.text, r.cx);
  }
  
@@ -14,7 +40,7 @@ index b1f0ec9..2e6e092 100644
  void relogicalizeRtlRun(ExtractedRun& r) {
      if (r.rtlAsc < 1) return;
      const size_t n = r.text.size();
-@@ -373,7 +378,7 @@ void relogicalizeRtlRun(ExtractedRun& r) {
+@@ -373,7 +397,7 @@ void relogicalizeRtlRun(ExtractedRun& r) {
          if (isArabicTransparent(c) || (c >= 0x0300 && c <= 0x036F) ||
              (c >= 0x0591 && c <= 0x05C7 && !isRtlChar(c)))
              return;
@@ -23,7 +49,7 @@ index b1f0ec9..2e6e092 100644
          if (isWhitespaceChar(c)) continue;
  
          if ((c >= u'A' && c <= u'Z') || (c >= u'a' && c <= u'z') ||
-@@ -568,6 +573,61 @@ void appendUnicode(std::u16string& out, unsigned int cp) {
+@@ -568,6 +592,61 @@ void appendUnicode(std::u16string& out, unsigned int cp) {
  
  }
  
@@ -85,7 +111,7 @@ index b1f0ec9..2e6e092 100644
  PageState buildPageModel(Session& s, FPDF_PAGE page) {
      PageState state;
  
-@@ -753,6 +813,95 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -753,6 +832,154 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
      };
      const int charCount = FPDFText_CountChars(tp);
  
@@ -149,6 +175,65 @@ index b1f0ec9..2e6e092 100644
 +        }
 +    }
 +
++    // Paperwing: a short piece of an Indic, Thai, … word drawn as one text
++    // object may hold glyphs that map to no letter (part of a conjunct or a
++    // mark): its letters' boxes miss them, and the gap after them reads as a
++    // space ("పత్రం ."). Such an object's runs reach over all it draws.
++    std::map<FPDF_PAGEOBJECT, std::array<float, 2>> objInk;
++    {
++        struct Tally { int n = 0; bool ok = true; };
++        std::map<FPDF_PAGEOBJECT, Tally> tally;
++        for (int i = 0; i < charCount; i++) {
++            if (FPDFText_IsGenerated(tp, i) == 1) continue;
++            FPDF_PAGEOBJECT o = FPDFText_GetTextObject(tp, i);
++            if (!o) continue;
++            const unsigned int u = FPDFText_GetUnicode(tp, i);
++            Tally& t = tally[o];
++            t.n++;
++            if (u > 0xFFFF || !(cpNeedsComplexShaping(u) || u == 0x200B ||
++                                u == 0x200C || u == 0x200D))
++                t.ok = false;
++        }
++        for (const auto& [o, t] : tally) {
++            if (!t.ok || t.n > 8 || containerOf.count(o) == 0 || containerOf.at(o))
++                continue;
++            float l = 0, b = 0, r = 0, tp2 = 0;
++            if (FPDFPageObj_GetBounds(o, &l, &b, &r, &tp2) && r > l)
++                objInk[o] = {l, r};
++        }
++        // a glyph drawn in an object of its own that maps to no letter at all
++        // (Chrome with Noto: the anusvara of "త్రం") belongs to the piece
++        // drawn just before it
++        FPDF_PAGEOBJECT last = nullptr;
++        float lb2 = 0, lt2 = 0;
++        const int nObj = FPDFPage_CountObjects(page);
++        for (int k = 0; k < nObj; k++) {
++            FPDF_PAGEOBJECT o = FPDFPage_GetObject(page, k);
++            if (!o || FPDFPageObj_GetType(o) != FPDF_PAGEOBJ_TEXT) continue;
++            auto it = objInk.find(o);
++            if (it != objInk.end()) {
++                float l = 0, r = 0;
++                FPDFPageObj_GetBounds(o, &l, &lb2, &r, &lt2);
++                last = o;
++                continue;
++            }
++            if (tally.count(o)) { last = nullptr; continue; }
++            float l = 0, b = 0, r = 0, t = 0;
++            if (!last || !FPDFPageObj_GetBounds(o, &l, &b, &r, &t) || r <= l)
++                continue;
++            // (several in a row: a mark below, then one after)
++            auto& ink = objInk[last];
++            const float h = lt2 - lb2;
++            if (l >= ink[0] - 0.3f * h && l - ink[1] < 0.6f * h &&
++                b < lt2 + 0.3f * h && t > lb2 - 0.3f * h) {
++                ink[0] = std::min(ink[0], l);
++                ink[1] = std::max(ink[1], r);
++            } else {
++                last = nullptr;
++            }
++        }
++    }
++
 +    // a span's letters given again to one of its later objects
 +    auto spanRepeat = [&](int i) {
 +        if (spanOf.empty()) return false;
@@ -181,7 +266,7 @@ index b1f0ec9..2e6e092 100644
      struct Gutter {
          float x0, x1, yTop, yBot;
      };
-@@ -1453,6 +1602,29 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -1453,6 +1680,42 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
  
          if (uc == 0x200B) continue;
  
@@ -196,6 +281,19 @@ index b1f0ec9..2e6e092 100644
 +            int pv = i - 1, nx = i + 1;
 +            while (pv >= 0 && i - pv < 8 && passOver(pv)) pv--;
 +            while (nx < charCount && nx - i < 8 && passOver(nx)) nx++;
++            // Paperwing: see objInk (the gap is a glyph with no letter)
++            if (pv >= 0 && nx < charCount) {
++                FPDF_PAGEOBJECT po = FPDFText_GetTextObject(tp, pv);
++                auto oi = po ? objInk.find(po) : objInk.end();
++                double nl = 0, nr = 0, nb = 0, nt = 0;
++                if (oi != objInk.end() &&
++                    FPDFText_GetCharBox(tp, nx, &nl, &nr, &nb, &nt)) {
++                    const double fs = FPDFText_GetFontSize(tp, pv);
++                    if (nl - oi->second[1] < 0.2 * (fs > 0.5 ? fs : 10.0) &&
++                        nl > oi->second[0])
++                        continue;
++                }
++            }
 +            if (pv >= 0 && nx < charCount &&
 +                joinsLetters(FPDFText_GetUnicode(tp, pv)) &&
 +                joinsLetters(FPDFText_GetUnicode(tp, nx))) {
@@ -211,7 +309,7 @@ index b1f0ec9..2e6e092 100644
          if (uc > u' ' && obj && !lyingFonts.empty() &&
              lyingFonts.count(FPDFTextObj_GetFont(obj))) {
              uc = 0xFFFD;
-@@ -1826,6 +1998,8 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -1826,6 +2089,8 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
          if (haveOrigin && current.prevValid && current.prevCp <= 0xFFFF &&
              uc <= 0xFFFF && isRtlChar(static_cast<char16_t>(current.prevCp)) &&
              isRtlChar(static_cast<char16_t>(uc)) &&
@@ -220,10 +318,15 @@ index b1f0ec9..2e6e092 100644
              static_cast<float>(ox) - current.prevOriginX > 0.05f) {
              current.rtlAsc++;
          }
-@@ -1989,6 +2163,19 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -1989,6 +2254,24 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
          } else if (FPDFText_GetLooseCharBox(tp, i, &lb)) {
              addRotatedBox(std::min(lb.left, lb.right), std::min(lb.bottom, lb.top),
                            std::max(lb.left, lb.right), std::max(lb.bottom, lb.top));
++            // Paperwing: see objInk
++            auto oi = objInk.find(obj);
++            if (oi != objInk.end() && rot == 0)
++                addRotatedBox(oi->second[0], std::min(lb.bottom, lb.top),
++                              oi->second[1], std::max(lb.bottom, lb.top));
 +            // Paperwing: see zwX
 +            auto zw = zwX.find(obj);
 +            if (zw != zwX.end() && rot == 0)
@@ -240,7 +343,7 @@ index b1f0ec9..2e6e092 100644
          } else {
              double l, r, b, t;
              if (FPDFText_GetCharBox(tp, i, &l, &r, &b, &t)) {
-@@ -2226,7 +2413,11 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -2226,7 +2509,11 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
                  std::min(last.maxX, run.maxX) - std::max(last.minX, run.minX);
              const float narrowW = std::max(
                  1.0f, std::min(last.maxX - last.minX, run.maxX - run.minX));
@@ -253,7 +356,7 @@ index b1f0ec9..2e6e092 100644
              bool cellBorder = false;
              if (run.rotation == 0 && gap > 0) {
                  const float bx0 = last.maxX < run.minX ? last.maxX : run.maxX;
-@@ -2302,7 +2493,16 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -2302,7 +2589,16 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
                      const float ovX = std::min(a.maxX, b.maxX) - std::max(a.minX, b.minX);
                      const float nw =
                          std::max(1.0f, std::min(a.maxX - a.minX, b.maxX - b.minX));
@@ -271,7 +374,7 @@ index b1f0ec9..2e6e092 100644
                  }
                  if (a.rotation == 0 && gap > 0 &&
                      verticalRulingBetween(std::min(a.maxX, b.maxX), std::max(a.minX, b.minX),
-@@ -2624,9 +2824,22 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -2624,9 +2920,22 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
                      nextGap = aheadGap;
                      break;
                  }
@@ -295,12 +398,31 @@ index b1f0ec9..2e6e092 100644
              }
  
              bool overlapsSettled = false;
-@@ -3006,8 +3219,19 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
-                     if (textIsRtl(ln.runs[walk[is]].text)) { is++; continue; }
+@@ -3001,13 +3310,36 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+             for (size_t k = 0; k < walk.size(); k++) walk[k] = k;
+             if (ln.rtl) {
+                 std::reverse(walk.begin(), walk.end());
++                // Paperwing: a run of only Arabic-Indic digits (each digit
++                // drawn on its own, as Chrome does with Noto) reads left to
++                // right like other numbers
++                auto rtlRun = [&](size_t k) {
++                    const std::u16string& t = ln.runs[walk[k]].text;
++                    if (!textIsRtl(t)) return false;
++                    for (char16_t c : t)
++                        if (!isArabicIndicDigit(c) && !isWhitespaceChar(c) &&
++                            c != 0x066B && c != 0x066C)
++                            return true;
++                    return false;
++                };
+                 size_t is = 0;
+                 while (is < walk.size()) {
+-                    if (textIsRtl(ln.runs[walk[is]].text)) { is++; continue; }
++                    if (rtlRun(is)) { is++; continue; }
                      size_t ie = is;
-                     while (ie < walk.size() && !textIsRtl(ln.runs[walk[ie]].text)) ie++;
+-                    while (ie < walk.size() && !textIsRtl(ln.runs[walk[ie]].text)) ie++;
 -                    std::reverse(walk.begin() + static_cast<long>(is),
 -                                 walk.begin() + static_cast<long>(ie));
++                    while (ie < walk.size() && !rtlRun(ie)) ie++;
 +                    // Paperwing: punctuation and spaces at either end of a
 +                    // left-to-right stretch belong to the right-to-left text
 +                    // around it ("… המילה English." read back as ".English")
@@ -317,28 +439,23 @@ index b1f0ec9..2e6e092 100644
                      is = ie;
                  }
              }
-@@ -3032,6 +3256,20 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -3032,6 +3364,15 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
                              if (!other.hasBounds || other.text.empty()) continue;
                              if (er.minX < other.maxX - 0.05f &&
                                  er.maxX > other.minX + 0.05f) {
-+                                // Paperwing: Devanagari and other letters
-+                                // reach a little past their advance, into
-+                                // the space glyph beside them; that space is
-+                                // not hidden
-+                                bool joins = false;
-+                                for (char16_t c : other.text)
-+                                    if (cpNeedsComplexShaping(c) || isRtlChar(c)) {
-+                                        joins = true;
-+                                        break;
-+                                    }
++                                // Paperwing: letters often reach a little
++                                // past their advance (Devanagari, Arabic,
++                                // Vietnamese with its stacked marks, italics),
++                                // into the space glyph beside them; that space
++                                // is not hidden
 +                                const float ov = std::min(er.maxX, other.maxX) -
 +                                                 std::max(er.minX, other.minX);
-+                                if (joins && ov < 0.5f * (er.maxX - er.minX))
++                                if (ov < 0.5f * (er.maxX - er.minX))
 +                                    continue;
                                  buried = true;
                                  break;
                              }
-@@ -3302,7 +3540,9 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -3302,7 +3643,9 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
                          float spaceW = nominalAdvance(er.font, u' ', er.size);
                          if (spaceW <= 0.0f) spaceW = 0.3f * er.size;
                          const float gap = nx.minX - er.maxX;
@@ -349,7 +466,7 @@ index b1f0ec9..2e6e092 100644
                              !nx.text.empty() && nx.text.front() != u' ') {
                              text += u' ';
                              adv.push_back(-1.0f);
-@@ -3333,7 +3573,9 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -3333,7 +3676,9 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
                          const float gap = nx.startX < er.startX
                                                ? er.minX - nx.maxX
                                                : nx.minX - er.maxX;
@@ -360,7 +477,7 @@ index b1f0ec9..2e6e092 100644
                              text += u' ';
                              adv.push_back(-1.0f);
                          }
-@@ -3794,6 +4036,19 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
+@@ -3794,6 +4139,19 @@ PageState buildPageModel(Session& s, FPDF_PAGE page) {
              for (const auto& oo : state.paras[pi].objects)
                  if (oo.object) ownerOf.emplace(oo.object, pi);
  
