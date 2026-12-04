@@ -96,7 +96,8 @@ jobs:
         run: |
           failed=""
           for b in shell edition controls links qol wording forms copy-text \
-                   scrollbars small-window zoom viewer report share; do
+                   scrollbars small-window zoom viewer report share ui12 \
+                   policy open-running update; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }
@@ -105,14 +106,115 @@ jobs:
           done
           if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
 
-      # The system's voices through speech-dispatcher (espeak-ng); the
-      # runner has no sound card, so audio goes nowhere
+      - name: Branding (BentoPDF's name nowhere in what Paperwing shows)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-branding.mjs
+
+      - name: Viewer, engine, signatures and results benches
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          node bench/make-fixture.mjs "$BENCH_TMP/long.pdf" 60
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-view.mjs "$BENCH_TMP/long.pdf"
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-engine.mjs ../src/tests/fixtures/sample.pdf
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-signatures.mjs ../src/tests/fixtures/sample.pdf
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-results.mjs ../src/tests/fixtures/sample.pdf
+
+      # Scanning in the real app with the stand-in scanners (as SANE and
+      # network devices: scan-test.cjs), each bench run even if one fails
+      - name: 'Scanning: the dialog, settings, presets, what it makes, network scanners'
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          failed=""
+          for b in scan scan-more scan-output scan-network; do
+            echo "::group::$b"
+            xvfb-run -a -s '-screen 0 1600x1000x24' node "bench/check-$b.mjs" || failed="$failed $b"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+
+      # CUPS, as on a Linux desktop, with a printer that sends its jobs to
+      # 127.0.0.1:9100, where a small listener saves each one to a file
+      - name: Set up a virtual printer
+        if: ${{ !cancelled() }}
+        env:
+          PRINTED: ${{ runner.temp }}/printed
+        run: |
+          sudo apt-get install -y cups cups-client
+          sudo systemctl start cups
+          mkdir -p "$PRINTED"
+          cat > "$BENCH_TMP/printer.py" <<'EOF'
+          import os, socket, sys
+          out, n = sys.argv[1], 0
+          s = socket.socket()
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind(('127.0.0.1', 9100))
+          s.listen(5)
+          while True:
+              c, _ = s.accept()
+              n += 1
+              with open(os.path.join(out, f'job-{n}.out'), 'wb') as f:
+                  while b := c.recv(65536):
+                      f.write(b)
+              c.close()
+              print('job', n, flush=True)
+          EOF
+          nohup python3 -u "$BENCH_TMP/printer.py" "$PRINTED" > "$BENCH_TMP/printer.log" 2>&1 &
+          sleep 1
+          lpinfo -m | grep -i generic | head -5
+          model=$(lpinfo -m | grep -i -m1 'generic' | cut -d' ' -f1)
+          echo "model: $model"
+          sudo lpadmin -p PaperwingTest -E -v socket://127.0.0.1:9100 -m "$model"
+          sudo cupsenable PaperwingTest
+          sudo cupsaccept PaperwingTest
+          sudo lpadmin -d PaperwingTest
+          lpstat -p -d
+
+      - name: Print bench, with a real print
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        env:
+          PAPERWING_PRINT_TO: PaperwingTest
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-print.mjs
+
+      # Two jobs (the printer's paper, then Letter landscape), with pages in them
+      - name: What reached the printer
+        if: ${{ !cancelled() }}
+        env:
+          PRINTED: ${{ runner.temp }}/printed
+        run: |
+          for i in $(seq 1 60); do [ -z "$(lpstat -o PaperwingTest)" ] && break; sleep 2; done
+          lpstat -W completed -o PaperwingTest || true
+          cat "$BENCH_TMP/printer.log" || true
+          ls -l "$PRINTED"
+          jobs=$(ls "$PRINTED" | wc -l | tr -d ' ')
+          size=$(cat "$PRINTED"/* 2>/dev/null | wc -c | tr -d ' ')
+          pages=$(cat "$PRINTED"/* 2>/dev/null | grep -acE '^%%Page:|/Type ?/Page[^s]' || true)
+          echo "jobs: $jobs, $size bytes, $pages page(s)"
+          [ "$jobs" -ge 2 ] && [ "$size" -gt 1000 ] && [ "$pages" -ge 2 ]
+
+      - name: End-to-end tests
+        if: ${{ !cancelled() }}
+        run: |
+          npx vite preview --port 4173 --strictPort > "$BENCH_TMP/preview.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
+          PAPERWING_URL=http://localhost:4173 xvfb-run -a npm run test:e2e --prefix desktop
+
+      # The system's voices through speech-dispatcher (espeak-ng). The
+      # runner has no sound card, and without a sound server speech hangs
+      # after its first word (spd-say too): a PulseAudio sink that plays
+      # into nothing stands in for the speakers
       - name: Read aloud with Linux's voices
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: |
-          sudo apt-get install -y speech-dispatcher speech-dispatcher-espeak-ng
-          spd-say -L | head -5 || true
+          sudo apt-get install -y speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+          timeout 20 spd-say -w -l en 'testing' && echo 'speech-dispatcher speaks'
           xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-read-aloud.mjs
 
       - name: Screenshots of the app on Linux
@@ -169,7 +271,38 @@ jobs:
           grep -q '^MimeType=.*application/pdf' /usr/share/applications/paperwing.desktop
           grep -qx 'StartupWMClass=paperwing' /usr/share/applications/paperwing.desktop
           command -v paperwing
+          sudo apt-get install -y desktop-file-utils
+          desktop-file-validate /usr/share/applications/paperwing.desktop && echo "desktop file: valid"
           xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-linux-app.mjs --sandbox=on --package=deb --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port}
+
+      # Every tool, in the installed app (its engines, workers and files as
+      # packaged, under its sandbox and AppArmor profile)
+      - name: Every tool in the installed .deb
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        env:
+          BENCH_APP: /opt/Paperwing/paperwing
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-tools.mjs "$RUNNER_TEMP/tools-deb" | tee "$RUNNER_TEMP/tools-deb.txt"
+          node bench/tools-summary.mjs "$RUNNER_TEMP/tools-deb/report.json"
+          ! grep -q 'WORKSPACE CRASHED\|WORKSPACE RELOADED' "$RUNNER_TEMP/tools-deb.txt"
+
+      # Wayland (GNOME and KDE use it by default): the installed app on a
+      # Wayland compositor, with no X server at all
+      - name: The installed .deb on Wayland
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          sudo apt-get install -y weston
+          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=wayland-pw --width=1600 --height=1000 > "$BENCH_TMP/weston.log" 2>&1 &
+          for i in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/wayland-pw" ] && break; sleep 0.2; done
+          ls -l "$XDG_RUNTIME_DIR" || true
+          env -u DISPLAY WAYLAND_DISPLAY=wayland-pw node bench/check-linux-app.mjs --sandbox=on --package=deb --wayland --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port} || { cat "$BENCH_TMP/weston.log"; exit 1; }
+
+      - name: Remove the .deb
+        if: ${{ !cancelled() }}
+        run: |
           sudo apt-get remove -y paperwing
           test ! -e /etc/apparmor.d/paperwing && echo "AppArmor profile: removed with the app"
           ! command -v paperwing
@@ -179,7 +312,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: paperwing-linux-check
-          path: ${{ runner.temp }}/linux-screens
+          path: |
+            ${{ runner.temp }}/linux-screens
+            ${{ runner.temp }}/tools-deb
+            ${{ runner.temp }}/printed
           if-no-files-found: ignore
 
       - name: Keep the packages (the other distributions and arm64 get them)

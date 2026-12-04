@@ -227,6 +227,9 @@ rpm:
     - (libuuid or libuuid1)
     - (mesa-libgbm or libgbm1)
     - (alsa-lib or libasound2)
+    # A font: Chromium stops at once without one, and unlike Fedora's,
+    # openSUSE's fontconfig doesn't bring any
+    - (dejavu-sans-fonts or dejavu-fonts)
   fpm:
     # Two Electron apps' packages would both claim the same
     # /usr/lib/.build-id links and refuse to install side by side

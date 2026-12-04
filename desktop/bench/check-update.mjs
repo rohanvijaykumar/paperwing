@@ -7,16 +7,18 @@
  *   node bench/check-update.mjs
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, sleep } from './harness.mjs';
 
-// Only the Windows installer updates itself; macOS and the portable build
-// show a "new version available" notice (src/tests/paperwing-updates.test.ts)
-if (process.platform !== 'win32') {
-  console.log('skipped: only the Windows installer updates itself');
+// The Windows installer and the Linux AppImage update themselves; macOS,
+// the portable build and Linux's .deb and .rpm show a "new version
+// available" notice (src/tests/paperwing-updates.test.ts)
+const linux = process.platform === 'linux';
+if (process.platform !== 'win32' && !linux) {
+  console.log('skipped: only Windows and the Linux AppImage update themselves');
   process.exit(0);
 }
 
@@ -29,7 +31,11 @@ const check = (ok, label) => {
 // The feed: latest.yml and a stand-in installer
 const installer = randomBytes(256 * 1024);
 const sha512 = createHash('sha512').update(installer).digest('base64');
-const name = 'Paperwing-Setup-9.9.9-x64.exe';
+// (Linux: the feed electron-updater reads for an x64 AppImage)
+const name = linux
+  ? 'Paperwing-9.9.9-linux-x86_64.AppImage'
+  : 'Paperwing-Setup-9.9.9-x64.exe';
+const feedFile = linux ? '/latest-linux.yml' : '/latest.yml';
 const latest = `version: 9.9.9
 files:
   - url: ${name}
@@ -42,7 +48,7 @@ releaseDate: '2026-10-14T00:00:00.000Z'
 const served = [];
 const server = createServer((req, res) => {
   served.push(req.url);
-  if (req.url.startsWith('/latest.yml')) {
+  if (req.url.startsWith(feedFile)) {
     res.writeHead(200, { 'Content-Type': 'text/yaml' });
     res.end(latest);
   } else if (req.url.startsWith(`/${name}`)) {
@@ -63,8 +69,17 @@ const feed = `http://127.0.0.1:${server.address().port}/`;
 const cache = mkdtempSync(
   join(process.env.BENCH_TMP || tmpdir(), 'pw-updater-')
 );
+// (Linux: an AppImage knows where its own file is, APPIMAGE; a stand-in
+// file here, which nothing replaces in this test mode. The download goes
+// to XDG_CACHE_HOME)
+const appImage = join(cache, 'Paperwing-old.AppImage');
+if (linux) writeFileSync(appImage, randomBytes(64 * 1024));
 const app = await launch({
-  env: { PAPERWING_UPDATE_TEST_FEED: feed, LOCALAPPDATA: cache },
+  env: {
+    PAPERWING_UPDATE_TEST_FEED: feed,
+    LOCALAPPDATA: cache,
+    ...(linux ? { APPIMAGE: appImage, XDG_CACHE_HOME: cache } : {}),
+  },
 });
 const { page } = app;
 const updaterLog = [];
@@ -88,7 +103,7 @@ for (let i = 0; i < 120 && !toast; i++) {
   toast = await toastText();
 }
 check(
-  served.some((u) => u.startsWith('/latest.yml')),
+  served.some((u) => u.startsWith(feedFile)),
   'checked the feed'
 );
 check(
