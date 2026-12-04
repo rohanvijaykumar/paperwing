@@ -41,6 +41,38 @@ jobs:
       - name: Run tests
         run: npm run test:run
 
+  # Edit a PDF in 28 languages (src/tests/edit-languages.test.ts): PDFs made
+  # by Chrome with the Noto fonts must read back as written, and an edit must
+  # change only its own paragraph
+  languages:
+    runs-on: ubuntu-latest
+    env:
+      HUSKY: 0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fonts
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q fonts-noto-core fonts-noto-cjk
+          fc-cache -f
+
+      - name: Make the PDFs
+        run: CHROME=$(command -v google-chrome) node scripts/make-language-pdfs.mjs "$RUNNER_TEMP/langs"
+
+      - name: Edit them
+        run: LANGUAGE_PDFS="$RUNNER_TEMP/langs" npx vitest run src/tests/edit-languages.test.ts
+
   # The File Explorer thumbnail provider (desktop/native/win-thumbnails):
   # builds it and renders real PDFs through it the way Explorer does
   windows-thumbnails:
