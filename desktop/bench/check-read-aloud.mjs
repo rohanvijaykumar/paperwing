@@ -698,14 +698,16 @@ await page.evaluate(() => {
 await page.click('.ra-prev');
 await until(async () => {
   const s = await state();
-  return s.speaking && s.at > paras[2] && s.at < secondSentence;
+  return s.speaking && s.at > paras[2] && s.at <= secondSentence;
 }, 6000);
 const watched = await page.evaluate(() => {
   const w = window.__raWatch;
   clearInterval(w.timer);
   return { clicked: w.clicked, seen: w.seen.map((x) => x.at) };
 });
-// (the first step back lands on the paragraph's start, then reads on)
+// (the first step back lands on the paragraph's start, then reads on:
+// word by word, or on Linux, whose voices report no words, to the next
+// sentence)
 const back = watched.seen.findIndex(
   (at, i) => i > 0 && at < watched.seen[i - 1]
 );
@@ -715,7 +717,7 @@ check(
     watched.seen[back] === paras[2] &&
     watched.seen
       .slice(back + 1)
-      .some((at) => at > paras[2] && at < secondSentence),
+      .some((at) => at > paras[2] && at <= secondSentence),
   'reading, Read previous paragraph mid-paragraph: that paragraph again',
   JSON.stringify({ was: intoIt?.at, ...watched })
 );
@@ -741,7 +743,8 @@ await page.evaluate(() => {
 await page.click('.ra-next');
 const retried = await until(async () => {
   const s = await state();
-  return s.speaking && s.at > paras[1] && s.at < paras[2] && s;
+  // (at the paragraph's start or in it: Linux reports no words)
+  return s.speaking && s.at >= paras[1] && s.at < paras[2] && s;
 }, 9000);
 const dropped = await page.evaluate(() => {
   delete speechSynthesis.speak;
