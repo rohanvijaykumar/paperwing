@@ -10,6 +10,9 @@
  *                        grid: an 824 px tile on the 1024 px canvas, with
  *                        the standard soft shadow, as every Mac app has.
  *   build/icon-linux.png Linux (taskbars and docks): full-bleed, 512 px.
+ *   build/icons-linux/   The same at each size the packages install (16 to
+ *                        512 px, named 16x16.png and so on), each drawn on
+ *                        its own so small panels and menus show it sharp.
  *   build/icon.png       The artwork as drawn (1024 px): the development
  *                        app's window icon and the README's logo.
  *
@@ -18,7 +21,7 @@
  *
  *   node scripts/gen-icons.mjs        (CHROME_PATH if Chrome isn't found)
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -125,11 +128,17 @@ writeFileSync(
   await png(iconSvg(1024, { inset: 100, radius: 0.225, shadow: true }), 1024)
 );
 
-// Linux: full-bleed too
-writeFileSync(
-  join(build, 'icon-linux.png'),
-  await png(iconSvg(512, { inset: 0, radius: 0.2 }), 512)
-);
+// Linux: full-bleed too. The window's icon, and one per size for the
+// desktop's menus and panels (electron-builder installs them in hicolor)
+const linuxIcon = (size) => png(iconSvg(size, { inset: 0, radius: 0.2 }), size);
+writeFileSync(join(build, 'icon-linux.png'), await linuxIcon(512));
+const LINUX_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
+mkdirSync(join(build, 'icons-linux'), { recursive: true });
+for (const size of LINUX_SIZES)
+  writeFileSync(
+    join(build, 'icons-linux', `${size}x${size}.png`),
+    await linuxIcon(size)
+  );
 
 // The artwork as drawn
 writeFileSync(
@@ -141,5 +150,7 @@ await browser.close();
 console.log(
   'icon.ico (' +
     WIN_SIZES.join(', ') +
-    ' px), icon-mac.png, icon-linux.png, icon.png'
+    ' px), icon-mac.png, icon-linux.png, icons-linux/ (' +
+    LINUX_SIZES.join(', ') +
+    ' px), icon.png'
 );
