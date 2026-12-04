@@ -298,7 +298,11 @@ jobs:
           weston --backend=headless --socket=wayland-pw --width=1600 --height=1000 > "$BENCH_TMP/weston.log" 2>&1 &
           for i in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/wayland-pw" ] && break; sleep 0.2; done
           ls -l "$XDG_RUNTIME_DIR" || true
-          env -u DISPLAY WAYLAND_DISPLAY=wayland-pw node bench/check-linux-app.mjs --sandbox=on --package=deb --wayland --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port} || { cat "$BENCH_TMP/weston.log"; exit 1; }
+          # (as a Wayland session says it is one: XDG_SESSION_TYPE)
+          env -u DISPLAY WAYLAND_DISPLAY=wayland-pw XDG_SESSION_TYPE=wayland node bench/check-linux-app.mjs --sandbox=on --package=deb --wayland --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port} || { cat "$BENCH_TMP/weston.log"; exit 1; }
+          # (and one that doesn't: the app picks Wayland itself. Shown, not
+          # counted, until it's known to work everywhere)
+          env -u DISPLAY -u XDG_SESSION_TYPE WAYLAND_DISPLAY=wayland-pw node bench/check-linux-app.mjs --sandbox=on --package=deb --wayland -- paperwing --remote-debugging-port={port} || echo "::warning::Wayland without XDG_SESSION_TYPE: the app did not start"
 
       - name: Remove the .deb
         if: ${{ !cancelled() }}

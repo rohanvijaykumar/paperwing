@@ -63,6 +63,15 @@ const IS_LINUX = process.platform === 'linux';
 // system's voices: espeak-ng, Piper, RHVoice…) only when asked to
 if (process.platform === 'linux')
   app.commandLine.appendSwitch('enable-speech-dispatcher');
+// A Wayland desktop with no X server to fall back on, that doesn't say it's
+// Wayland (XDG_SESSION_TYPE, which Chromium goes by): Wayland it is
+if (
+  process.platform === 'linux' &&
+  process.env.WAYLAND_DISPLAY &&
+  !process.env.DISPLAY &&
+  process.env.XDG_SESSION_TYPE !== 'wayland'
+)
+  app.commandLine.appendSwitch('ozone-platform', 'wayland');
 
 /* ------------------------------------------------------------------ */
 /* Portable mode: keep settings next to the executable                 */
