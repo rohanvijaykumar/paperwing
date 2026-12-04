@@ -30,8 +30,10 @@
   /* (a band across the top: gone before the Recent list, whose grey text
      needs the plain page behind it) */
   --home-sheen-height: 400px;
-  --home-welcome-rule: rgb(255 255 255 / 0.7);
-  --home-row-rule: var(--border);
+  /* (lines that darken what's behind them a little: an opaque light grey or
+     white showed as white streaks across the sweep) */
+  --home-welcome-rule: rgb(40 20 50 / 0.12);
+  --home-row-rule: rgb(40 20 50 / 0.12);
   --home-card-fill: linear-gradient(
     rgb(255 255 255 / 0.9),
     rgb(255 255 255 / 0.9)
