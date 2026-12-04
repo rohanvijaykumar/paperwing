@@ -287,7 +287,10 @@ const near = (a, b, d = 4) =>
   Math.abs(a.y + a.h - (b.y + b.h)) <= d;
 /** Pixels under the highlight: some dark (the text), most tinted (paused
  *  meanwhile, so the highlight stays on one word) */
-const underHighlight = async () => {
+// ok: what the pixels should show. Until they do, they are looked at again
+// for a few seconds, still paused (a slow computer may not have drawn the
+// page there yet: CI's Mac virtual machines)
+const underHighlight = async (ok) => {
   await page.evaluate(() => window.__acro.readAloud.pause());
   // Until the highlight stays put (the page may still be moving there)
   let w = null;
@@ -312,7 +315,11 @@ const underHighlight = async () => {
     );
   }, w);
   if (!inView) console.log(`  (highlight not on screen: ${JSON.stringify(w)})`);
-  const result = w && inView ? await pixelsAt(w) : null;
+  let result = w && inView ? await pixelsAt(w) : null;
+  for (let i = 0; result && ok && !ok(result) && i < 15; i++) {
+    await sleep(300);
+    result = await pixelsAt(w);
+  }
   await page.evaluate(() => window.__acro.readAloud.resume());
   return result;
 };
@@ -837,9 +844,9 @@ const onRotated = await until(async () => {
   const s = await state();
   return s.page === 2 && s.word && s;
 }, 8000);
-const rotatedPixels = await underHighlight();
-const rotatedOk =
-  !!onRotated && rotatedPixels?.dark > 0.08 && rotatedPixels?.tinted > 0.3;
+const wordShown = (p) => p.dark > 0.08 && p.tinted > 0.3;
+const rotatedPixels = await underHighlight(wordShown);
+const rotatedOk = !!onRotated && !!rotatedPixels && wordShown(rotatedPixels);
 check(
   rotatedOk,
   'a turned page: the highlight is on its words',
