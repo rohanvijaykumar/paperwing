@@ -381,12 +381,27 @@ const pixelsAt = async (w) => {
   return { dark: dark / n, tinted: tinted / n };
 };
 
-// Read this page (⇧⌃V)
-await shortcut('v');
-const started = await until(async () => {
-  const s = await state();
-  return s.active && s.word && s;
-});
+// Read this page (⇧⌃V). CI's Mac virtual machines' speech service at times
+// doesn't answer for a while (no events at all, from any voice; the app
+// tries again, then says the voice didn't start): then stopped and asked
+// again, as someone would, up to three times. A voice that never starts
+// still fails
+await sleep(1500);
+let started = null;
+for (let attempt = 1; attempt <= 3 && !started; attempt++) {
+  if (attempt > 1) {
+    console.log(
+      `note the voice didn't start (try ${attempt - 1}): stopped, asked again`
+    );
+    await shortcut('e');
+    await sleep(5000);
+  }
+  await shortcut('v');
+  started = await until(async () => {
+    const s = await state();
+    return s.active && s.word && s;
+  });
+}
 check(
   !!started?.bar && /Reading page 1 of 4/.test(started.status ?? ''),
   '⇧+Ctrl+V reads this page: the control bar shows',
