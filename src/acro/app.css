@@ -1764,7 +1764,7 @@ body.is-reading-aloud #toasts {
   filter: brightness(1.1);
 }
 .ra-status {
-  min-width: 0;
+  flex: none;
   padding: 0 8px;
   overflow: hidden;
   color: var(--text-2);
@@ -1961,16 +1961,15 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 }
 
 /* About dialog: the edition's picture on the left (edition/), the details on
-   the right. The whole box is frosted glass: the picture blurred behind it,
-   faintly, over a near-white (light) or near-black (dark) colour */
+   the right, over a faint wash of the theme's red and blue */
 .dlg.dlg-about {
-  --about-pic-w: 344px;
+  --about-pic-w: 300px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  width: min(820px, calc(100vw - 32px));
-  min-height: min(500px, calc(100vh - 48px));
-  border-radius: 22px;
+  width: min(780px, calc(100vw - 32px));
+  min-height: min(400px, calc(100vh - 48px));
+  border-radius: 20px;
   color: var(--about-title);
   background: var(--about-bg);
   box-shadow: var(--about-shadow);
@@ -1981,29 +1980,16 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   z-index: -1;
   pointer-events: none;
 }
-.about-glow {
-  position: absolute;
-  inset: -80px;
-  width: calc(100% + 160px);
-  height: calc(100% + 160px);
-  object-fit: cover;
-  object-position: left center;
-  /* faint over the box's own near-white or near-black colour: one layer, so
-     the rounded edge can't show a fringe of the bright picture (a separate
-     tint over it did) */
-  opacity: var(--about-glow-opacity);
-  filter: blur(60px) saturate(1.6);
-}
-/* The picture is raised off the glass: layered shadows below it and a soft
+/* The picture is raised off the box: layered shadows below it and a soft
    glassy sheen across its top */
 .about-frame {
   position: absolute;
   z-index: 1;
-  top: 18px;
-  left: 18px;
+  top: 16px;
+  left: 16px;
   width: var(--about-pic-w);
-  height: calc(100% - 36px);
-  border-radius: 16px;
+  height: calc(100% - 32px);
+  border-radius: 14px;
   box-shadow: var(--about-pic-shadow);
 }
 .about-frame::after {
@@ -2022,15 +2008,10 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   display: block;
   width: 100%;
   height: 100%;
+  /* (a little off the top: the sky above the spire) */
   object-fit: cover;
-  object-position: 50% 30%;
+  object-view-box: inset(12% 0 0 0);
   border-radius: inherit;
-}
-/* Without see-through effects the box is solid */
-@media (prefers-reduced-transparency: reduce) {
-  .about-glow {
-    display: none;
-  }
 }
 .dlg-about .dlg-head {
   position: absolute;
@@ -2061,10 +2042,10 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   flex: 1 1 auto;
   flex-direction: column;
   align-items: flex-start;
-  margin-left: calc(var(--about-pic-w) + 18px);
-  padding: 34px 44px 30px 46px;
-  font-size: 12.5px;
-  line-height: 1.6;
+  margin-left: calc(var(--about-pic-w) + 16px);
+  padding: 26px 32px 22px 34px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 /* (centred when there's room; scrolls from the top when there isn't) */
 .about > :first-child {
@@ -2074,26 +2055,26 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   margin-bottom: auto !important;
 }
 .about-logo {
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   filter: drop-shadow(0 6px 16px rgb(215 25 58 / 0.35));
 }
 .about-version {
-  margin-top: 22px;
-  padding: 4px 11px;
+  margin-top: 14px;
+  padding: 3px 10px;
   border-radius: 999px;
   color: var(--about-pill-text);
   background: var(--about-pill-bg);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
 }
+/* (bold, like the app's other headings) */
 .about-name {
-  margin: 12px 0 18px;
-  font-size: 60px;
-  font-weight: 600;
+  margin: 8px 0 12px;
+  font-size: 42px;
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
 }
 .about p {
   color: var(--about-text);
@@ -2108,7 +2089,7 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 8px 0 16px;
+  margin: 6px 0 14px;
 }
 .about a.about-chip {
   padding: 6px 13px;
@@ -2116,7 +2097,7 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   color: var(--about-chip-text);
   background: var(--about-chip-bg);
   box-shadow: 0 0 0 1px var(--about-chip-ring);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 .about a.about-chip:hover {
@@ -2138,7 +2119,7 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   }
   .about-name {
     margin: 8px 0 12px;
-    font-size: 44px;
+    font-size: 36px;
   }
 }
 /* Narrow windows: a slimmer picture and less space; in the narrowest only
@@ -2160,7 +2141,7 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   }
   .about-name {
     margin: 8px 0 12px;
-    font-size: 40px;
+    font-size: 34px;
   }
 }
 @media (max-width: 520px) {
@@ -3671,13 +3652,15 @@ body.is-dragging-page * {
   max-width: calc(100vw - 16px);
 }
 
-/* Read aloud's bar: the voice list gives way first */
+/* Read aloud's bar: the voice list gives way first. (Its width, not a flex
+   basis, so the bar measures it at 200px: with a short voice name it
+   measured the name, and the status was cut to "Paused · p…") */
 .ra-bar {
   width: max-content;
 }
 .ra-bar .ra-voice {
-  flex: 0 1 200px;
-  width: auto;
+  flex: 0 1 auto;
+  width: 200px;
   min-width: 96px;
 }
 

@@ -263,14 +263,12 @@ for (const theme of ['light', 'dark']) {
     const art = dlg.querySelector('.about-art');
     const imgs = [...art.querySelectorAll('img')];
     const pic = art.querySelector('.about-pic');
-    const glow = art.querySelector('.about-glow');
     const panel = dlg.querySelector('.dlg-body.about');
     const box = dlg.getBoundingClientRect();
     const p = pic.getBoundingClientRect();
     const t = panel.getBoundingClientRect();
     return {
       loaded: imgs.every((i) => i.complete && i.naturalWidth > 0),
-      sameSrc: pic.currentSrc === glow.currentSrc,
       size: `${pic.naturalWidth}x${pic.naturalHeight}`,
       // the picture on the left, the details to its right (side by side when
       // the window is wide enough)
@@ -280,36 +278,25 @@ for (const theme of ['light', 'dark']) {
       artHidden:
         art.getAttribute('aria-hidden') === 'true' &&
         imgs.every((i) => i.getAttribute('alt') === ''),
-      blur: getComputedStyle(glow).filter,
-      glowShown: getComputedStyle(glow).display !== 'none',
-      glowOpacity: Number(getComputedStyle(glow).opacity),
-      // (macOS runners, for one, have Reduce transparency on)
-      reduced: matchMedia('(prefers-reduced-transparency: reduce)').matches,
+      wash: getComputedStyle(dlg).backgroundImage,
       title: dlg.getAttribute('aria-label'),
       text: panel.textContent,
       links: [...panel.querySelectorAll('a')].map((a) => a.textContent),
     };
   });
   check(
-    about.loaded && about.sameSrc,
-    `About's picture is loaded, the same one on the left and behind (${about.size})`
+    about.loaded,
+    `About's picture is loaded (${about.size})`
   );
   check(
     !about.wide || (about.picLeft && about.textRight),
     'the picture is on the left, the details on the right'
   );
   check(about.artHidden, 'the picture is decorative (aria-hidden, alt="")');
-  // the glass: the picture blurred and faint over the box's colour; with
-  // Reduce transparency on, the box is solid
+  // the theme's red and blue, faintly, behind the details
   check(
-    about.reduced
-      ? !about.glowShown
-      : about.glowShown &&
-          about.blur.includes('blur') &&
-          about.glowOpacity <= 0.2,
-    about.reduced
-      ? 'reduced transparency: the box is solid'
-      : `the box is frosted glass (${about.blur}, picture at ${about.glowOpacity})`
+    (about.wash.match(/radial-gradient/g) || []).length === 2,
+    'the box has its red and blue wash'
   );
   check(
     about.title === 'About Paperwing',
