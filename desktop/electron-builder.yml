@@ -167,7 +167,8 @@ dmg:
       path: /Applications
 
 linux:
-  icon: build/icon-linux.png
+  # One icon per size (build/icons-linux/16x16.png …), for menus and panels
+  icon: build/icons-linux
   # (the window's icon: Linux takes it from the window, not the executable)
   files:
     - build/icon-linux.png
