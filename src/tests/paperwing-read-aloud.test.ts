@@ -7,6 +7,7 @@ import {
   prepareText,
   readAloudPrefs,
   onePerLanguage,
+  defaultVoice,
   voiceName,
   paragraphAt,
   wordAt,
@@ -272,5 +273,51 @@ describe('Linux voices (espeak-ng variants)', () => {
       v('Eddy (English (United States))', 'en-US'),
     ];
     expect(onePerLanguage(voices)).toEqual(voices);
+  });
+});
+
+describe('the voice before one is picked', () => {
+  const v = (name: string, lang: string, isDefault = false) => ({
+    name,
+    lang,
+    default: isDefault,
+  });
+  // Chromium on Linux lists espeak-ng's voices alphabetically and flags the
+  // first one, Afrikaans, as the default
+  const linux = [
+    v('Afrikaans espeak-ng', 'af', true),
+    v('English (Great Britain)', 'en-GB'),
+    v('English (America)', 'en-US'),
+    v('German', 'de'),
+  ];
+  it('Linux: one in the user’s language, their region first', () => {
+    expect(defaultVoice(linux, 'en-US', 'linux')?.name).toBe(
+      'English (America)'
+    );
+    expect(defaultVoice(linux, 'en-IN', 'linux')?.name).toBe(
+      'English (Great Britain)'
+    );
+    expect(defaultVoice(linux, 'de-DE', 'linux')?.name).toBe('German');
+  });
+  it('Linux: the first voice when none speaks the user’s language', () => {
+    expect(defaultVoice(linux, 'ja-JP', 'linux')?.name).toBe(
+      'Afrikaans espeak-ng'
+    );
+  });
+  it('Windows and macOS: the system’s default voice comes first', () => {
+    const voices = [
+      v('Microsoft David - English (United States)', 'en-US'),
+      v('Microsoft Hazel - English (United Kingdom)', 'en-GB', true),
+    ];
+    expect(defaultVoice(voices, 'en-US', 'win32')?.name).toBe(
+      'Microsoft Hazel - English (United Kingdom)'
+    );
+    expect(defaultVoice(linux, 'en-US', 'darwin')?.name).toBe(
+      'Afrikaans espeak-ng'
+    );
+  });
+  it('no default: the user’s language (underscores too)', () => {
+    const voices = [v('Amy', 'en_GB'), v('Lessac', 'en_US')];
+    expect(defaultVoice(voices, 'en-US', 'win32')?.name).toBe('Lessac');
   });
 });

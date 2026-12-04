@@ -371,6 +371,28 @@ export function onePerLanguage<T extends { name: string; lang: string }>(
   });
 }
 
+/**
+ * The voice to use until the user picks one: the system's default voice,
+ * else one in the user's language (their region first: en-US before
+ * en-GB), else the first. On Linux Chromium flags the first voice it lists
+ * as the default, not speech-dispatcher's (with espeak-ng that's
+ * Afrikaans), so there the flag is ignored.
+ */
+export function defaultVoice<T extends { lang: string; default: boolean }>(
+  voices: T[],
+  language: string,
+  platform?: string
+): T | undefined {
+  const tag = (lang: string) => lang.replace('_', '-').toLowerCase();
+  const mine = tag(language);
+  return (
+    (platform === 'linux' ? undefined : voices.find((v) => v.default)) ??
+    voices.find((v) => tag(v.lang) === mine) ??
+    voices.find((v) => tag(v.lang).startsWith(mine.slice(0, 2))) ??
+    voices[0]
+  );
+}
+
 function languageName(lang: string): string {
   try {
     const names = new Intl.DisplayNames([navigator.language || 'en'], {
@@ -697,13 +719,11 @@ export class ReadAloud {
     const { voice } = readAloudPrefs();
     return (
       this.voices.find((v) => v.voiceURI === voice) ??
-      this.voices.find((v) => v.default) ??
-      this.voices.find((v) =>
-        v.lang
-          .toLowerCase()
-          .startsWith((navigator.language || 'en').slice(0, 2))
-      ) ??
-      this.voices[0]
+      defaultVoice(
+        this.voices,
+        navigator.language || 'en',
+        (window as { paperwing?: { platform?: string } }).paperwing?.platform
+      )
     );
   }
 
