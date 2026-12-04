@@ -8,6 +8,22 @@ import { applyType3LeftoverSurgery } from './type3surgery.js';
 import { probePdfBytes } from './shadingsurgery.js';
 import { needsFontEmbedding } from '../utils/freetext-script';
 
+// Paperwing: scripts whose letters change shape or order by context
+// (Arabic, Hebrew, the Indic scripts, Thai, Lao, Khmer, Myanmar, …). A PDF's
+// embedded font is a subset with the shaped glyphs and no shaping rules, so
+// this text is drawn and measured with an installed font instead.
+export const COMPLEX_SCRIPT_RE =
+  /[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0FFF\u1000-\u109F\u1780-\u18AF\uA8E0-\uA8FF\uAA60-\uAA7F\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+
+// Paperwing: the family an edited complex-script run is sent with. The
+// engine would otherwise set it again in the PDF's own subset of that font
+// (it counts the subset as covering the text), which has the glyphs but not
+// the rules to put them together: empty boxes and unjoined letters. Under a
+// name no document font has, the run comes to the font provider, which hands
+// over the installed font (the name is only a key: the font embedded keeps
+// its own name).
+const INSTALLED_TAG = ' (installed)';
+
 const RUN_SIZE = 60;
 const FMT_SIZE = 36;
 
@@ -154,6 +170,11 @@ export function scriptFallbackFamilies(cps) {
         'Damascus',
         'Baghdad',
         'Noto Naskh Arabic',
+        'Segoe UI',
+        'Tahoma',
+        'Noto Sans Arabic UI',
+        'KacstOne',
+        'DejaVu Sans',
         'Noto Sans Arabic',
         'Arial Unicode MS',
         'Arial',
@@ -166,6 +187,10 @@ export function scriptFallbackFamilies(cps) {
       ],
       [
         'Arial Hebrew',
+        'Segoe UI',
+        'David',
+        'Tahoma',
+        'DejaVu Sans',
         'Lucida Grande',
         'Noto Sans Hebrew',
         'Arial Unicode MS',
@@ -180,6 +205,10 @@ export function scriptFallbackFamilies(cps) {
         'ITF Devanagari',
         'Nirmala UI',
         'Mangal',
+        'Lohit Devanagari',
+        'Lohit Hindi',
+        'Lohit Marathi',
+        'FreeSans',
         'Noto Sans Devanagari',
         'Arial Unicode MS',
       ],
@@ -191,6 +220,8 @@ export function scriptFallbackFamilies(cps) {
         'Bangla MN',
         'Nirmala UI',
         'Vrinda',
+        'Lohit Bengali',
+        'Lohit Assamese',
         'Noto Sans Bengali',
         'Arial Unicode MS',
       ],
@@ -201,6 +232,8 @@ export function scriptFallbackFamilies(cps) {
         'Gurmukhi MN',
         'Nirmala UI',
         'Raavi',
+        'Lohit Gurmukhi',
+        'Lohit Punjabi',
         'Noto Sans Gurmukhi',
         'Arial Unicode MS',
       ],
@@ -212,6 +245,7 @@ export function scriptFallbackFamilies(cps) {
         'Gujarati MT',
         'Nirmala UI',
         'Shruti',
+        'Lohit Gujarati',
         'Noto Sans Gujarati',
         'Arial Unicode MS',
       ],
@@ -223,6 +257,7 @@ export function scriptFallbackFamilies(cps) {
         'InaiMathi',
         'Nirmala UI',
         'Latha',
+        'Lohit Tamil',
         'Noto Sans Tamil',
         'Arial Unicode MS',
       ],
@@ -234,6 +269,7 @@ export function scriptFallbackFamilies(cps) {
         'Telugu MN',
         'Nirmala UI',
         'Gautami',
+        'Lohit Telugu',
         'Noto Sans Telugu',
         'Arial Unicode MS',
       ],
@@ -244,6 +280,7 @@ export function scriptFallbackFamilies(cps) {
         'Kannada MN',
         'Nirmala UI',
         'Tunga',
+        'Lohit Kannada',
         'Noto Sans Kannada',
         'Arial Unicode MS',
       ],
@@ -254,6 +291,8 @@ export function scriptFallbackFamilies(cps) {
         'Malayalam MN',
         'Nirmala UI',
         'Kartika',
+        'Lohit Malayalam',
+        'Noto Sans Malayalam UI',
         'Noto Sans Malayalam',
         'Arial Unicode MS',
       ],
@@ -266,6 +305,10 @@ export function scriptFallbackFamilies(cps) {
         'Leelawadee UI',
         'Tahoma',
         'Noto Sans Thai',
+        'Noto Serif Thai',
+        'Garuda',
+        'Loma',
+        'TlwgTypo',
         'Arial Unicode MS',
       ],
     ],
@@ -307,23 +350,60 @@ export function scriptFallbackFamilies(cps) {
     ],
     [
       [[0x0b00, 0x0b7f]],
-      ['Oriya MN', 'Nirmala UI', 'Kalinga', 'Noto Sans Oriya'],
+      [
+        'Oriya MN',
+        'Nirmala UI',
+        'Kalinga',
+        'Lohit Odia',
+        'Lohit Oriya',
+        'Noto Sans Oriya',
+      ],
     ],
     [
       [[0x0d80, 0x0dff]],
-      ['Sinhala MN', 'Nirmala UI', 'Iskoola Pota', 'Noto Sans Sinhala'],
+      [
+        'Sinhala MN',
+        'Nirmala UI',
+        'Iskoola Pota',
+        'Noto Serif Sinhala',
+        'LKLUG',
+        'Noto Sans Sinhala',
+      ],
     ],
     [
       [[0x0e80, 0x0eff]],
-      ['Lao MN', 'Lao Sangam MN', 'Leelawadee UI', 'Noto Sans Lao'],
+      [
+        'Lao MN',
+        'Lao Sangam MN',
+        'Leelawadee UI',
+        'Lao UI',
+        'Noto Serif Lao',
+        'Phetsarath OT',
+        'Noto Sans Lao',
+      ],
     ],
     [
       [[0x1000, 0x109f]],
-      ['Myanmar MN', 'Myanmar Sangam MN', 'Myanmar Text', 'Noto Sans Myanmar'],
+      [
+        'Myanmar MN',
+        'Myanmar Sangam MN',
+        'Myanmar Text',
+        'Padauk',
+        'Noto Serif Myanmar',
+        'Noto Sans Myanmar',
+      ],
     ],
     [
       [[0x1780, 0x17ff]],
-      ['Khmer MN', 'Khmer Sangam MN', 'Leelawadee UI', 'Noto Sans Khmer'],
+      [
+        'Khmer MN',
+        'Khmer Sangam MN',
+        'Leelawadee UI',
+        'Khmer UI',
+        'Noto Serif Khmer',
+        'Khmer OS',
+        'Noto Sans Khmer',
+      ],
     ],
     [
       [[0x0530, 0x058f]],
@@ -395,6 +475,8 @@ export class PdfEngine {
       (ctx, familyPtr, bold, italic, cps, n, outData, outSize) => {
         let fam = M.UTF8ToString(familyPtr);
         fam = fam.replace(/ (serif|mono)$/, '');
+        if (fam.endsWith(INSTALLED_TAG))
+          fam = fam.slice(0, -INSTALLED_TAG.length);
         const want = [];
         for (let i = 0; i < n; i++) want.push(M.HEAPU32[(cps >> 2) + i]);
         const styleKey = (bold ? 1 : 0) + '' + (italic ? 1 : 0);
@@ -721,6 +803,13 @@ export class PdfEngine {
     return !!this._reencoded?.has(this.pageIndex);
   }
 
+  // Paperwing: set by the editor for the page in view
+  setComplexScriptPage(on) {
+    this._complexPages ||= new Set();
+    if (on) this._complexPages.add(this.pageIndex);
+    else this._complexPages.delete(this.pageIndex);
+  }
+
   normalizeFontsForEdit() {
     if (!this.session || this._normalized?.has(this.pageIndex)) return;
     (this._normalized ||= new Set()).add(this.pageIndex);
@@ -736,6 +825,12 @@ export class PdfEngine {
     if (lossy === 3) {
       return 0;
     }
+    // Paperwing: re-encoding rewrites every text object on the page from its
+    // extracted letters, without shaping or direction, and Arabic, Hindi,
+    // Thai, … text fails its check almost by design: paragraphs nobody
+    // touched came out as empty boxes, loose letters or reversed words. On
+    // those pages the fonts stay as they are.
+    if (this._complexPages?.has(this.pageIndex)) return 0;
     if (lossy) {
       const rebuilt = this.M._ec_reencode_page_fonts(this.session, this.page);
       this._pageDirty = true;
@@ -858,8 +953,13 @@ export class PdfEngine {
     const strs = [];
     runs.forEach((r, i) => {
       const b = arr + i * RUN_SIZE;
+      const text = r.text || '';
+      const installed =
+        COMPLEX_SCRIPT_RE.test(text) && !text.includes('\uFFFC');
       const tp = this._allocStr(r.text);
-      const fp = this._allocStr(r.family || '');
+      const fp = this._allocStr(
+        (r.family || '') + (installed ? INSTALLED_TAG : '')
+      );
       strs.push(tp, fp);
       M.HEAPU32[(b + 0) >> 2] = tp;
       M.HEAPU32[(b + 4) >> 2] = fp;
@@ -870,7 +970,8 @@ export class PdfEngine {
       M.HEAP32[(b + 24) >> 2] = r.underline ? 1 : 0;
       M.HEAP32[(b + 28) >> 2] = r.strike ? 1 : 0;
       M.HEAP32[(b + 32) >> 2] = r.script | 0;
-      M.HEAP32[(b + 36) >> 2] = r.sourceIndex == null ? -1 : r.sourceIndex;
+      M.HEAP32[(b + 36) >> 2] =
+        r.sourceIndex == null || installed ? -1 : r.sourceIndex;
       M.HEAP32[(b + 40) >> 2] = r.renderMode | 0;
       M.HEAPU32[(b + 44) >> 2] = (r.strokeRgba || 0) >>> 0;
       M.HEAPF32[(b + 48) >> 2] = r.strokeWidth || 1;

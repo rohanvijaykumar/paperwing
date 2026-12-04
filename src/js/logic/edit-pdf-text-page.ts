@@ -506,6 +506,15 @@ function setupFallbackFonts(
 
   void loadFallbackFonts(fonts, ['eng']);
 
+  // Paperwing: the fonts for the scripts already on the page, too (an edit
+  // lays its whole paragraph out again, not just the typed letters). Quietly:
+  // nothing is held or warned about until there is an edit.
+  window.addEventListener('editcore:pagescripts', (e) => {
+    const langs = fallbackFontLanguages(String((e as CustomEvent).detail));
+    if (langs.size && !hasFallbackFonts(fonts, langs))
+      void loadFallbackFonts(fonts, langs);
+  });
+
   document.addEventListener(
     'beforeinput',
     (e) => track(e.data ?? e.dataTransfer?.getData('text/plain')),

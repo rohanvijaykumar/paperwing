@@ -13,7 +13,12 @@ window.addEventListener('unhandledrejection', (e) => {
     'UNHANDLED: ' +
     ((e.reason && (e.reason.stack || e.reason.message)) || e.reason);
 });
-import { PdfEngine, OBJ } from './core.js';
+import {
+  PdfEngine,
+  OBJ,
+  scriptFallbackFamilies,
+  COMPLEX_SCRIPT_RE,
+} from './core.js';
 import { applyTagSurgery } from './tagsurgery.js';
 import { pageHasPatternFill, protectPatternArtwork } from './shadingsurgery.js';
 import {
@@ -3030,12 +3035,28 @@ let scanningPages = false;
 function refreshModel() {
   engineStepEnd();
   state.paragraphs = P().buildModel();
+  anchorRtlParagraphs();
   if (scanningPages) return;
   refreshPageExtras();
 }
 
+// Paperwing: the engine only finds a paragraph's alignment from two or more
+// lines, so a one-line Arabic or Hebrew paragraph came in left-aligned, and
+// text added to it pushed it out to the right. Such a paragraph starts at
+// its right edge (the user can still align it otherwise).
+function anchorRtlParagraphs() {
+  for (const p of state.paragraphs || [])
+    if (p.format && (p.format.align | 0) === 0 && paraIsRtl(p))
+      p.format.align = 2;
+  const complex = state.paragraphs?.some((p) =>
+    p.runs?.some((r) => COMPLEX_SCRIPT_RE.test(r.text || ''))
+  );
+  P().setComplexScriptPage(!!complex);
+}
+
 function refreshPageExtras() {
   prewarmDocFonts();
+  preloadPageScriptFonts();
   const invisibles = state.paragraphs.filter((p) => p.invisible).length;
   if (
     invisibles &&
@@ -4251,6 +4272,7 @@ function buildLockedLineExact(div, segs, cx, runs, z) {
   if (cx.length !== core.length + 1)
     return no('cx ' + cx.length + ' vs core ' + (core.length + 1));
   if (/[֐-׿؀-ࣿיִ-ﻼ]/.test(core)) return no('rtl');
+  if (COMPLEX_SCRIPT_RE.test(core)) return no('complex script');
   const isWS = (ch) => ch === ' ' || ch === '\t';
   const emit = (a, b, host) => {
     let s = a;
@@ -5621,6 +5643,7 @@ function applySpanStyle(s) {
   const useDoc =
     s.dataset.docfont &&
     s.dataset.docfontFor === s.dataset.family &&
+    !COMPLEX_SCRIPT_RE.test(s.textContent) &&
     (s.dataset.docfontB ?? '0') ===
       (s.dataset.bold === '2' ? '2' : s.dataset.bold === '1' ? '1' : '0') &&
     (s.dataset.docfontI ?? '0') ===
@@ -10218,6 +10241,38 @@ const SCRIPT_FONT_CANDIDATES = [
 function preloadScriptFonts() {
   for (const fam of SCRIPT_FONT_CANDIDATES)
     if (localFontMeta.has(fam)) ensureLocalFontBytes(fam);
+  preloadPageScriptFonts();
+}
+
+// Paperwing: an edited paragraph is laid out again with whole fonts, which
+// the engine asks for while it works (and can't wait for). So when a page
+// opens, the installed fonts for its scripts are read in ahead of time,
+// whatever the system (Windows: Nirmala UI, Leelawadee UI, …; Linux: Noto,
+// Lohit, …), and the editor's own fallback fonts are fetched for the rest.
+function preloadPageScriptFonts() {
+  // Only for those scripts, and one installed font per script (the first
+  // that has it), so a page in English reads nothing in.
+  const cps = new Set();
+  const blocks = new Map();
+  for (const p of state.paragraphs || [])
+    for (const r of p.runs || [])
+      for (const ch of r.text || '')
+        if (COMPLEX_SCRIPT_RE.test(ch)) {
+          const cp = ch.codePointAt(0);
+          cps.add(cp);
+          if (!blocks.has(cp >> 7)) blocks.set(cp >> 7, cp);
+        }
+  if (!cps.size) return;
+  const want = [...cps];
+  for (const cp of blocks.values()) {
+    const fam = scriptFallbackFamilies([cp]).find((f) => localFontMeta.has(f));
+    if (fam) ensureLocalFontBytes(fam);
+  }
+  window.dispatchEvent(
+    new CustomEvent('editcore:pagescripts', {
+      detail: String.fromCodePoint(...want.slice(0, 4096)),
+    })
+  );
 }
 
 async function addImageFromFile(file) {
