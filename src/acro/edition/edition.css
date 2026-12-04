@@ -116,9 +116,13 @@
     --home-search-hint: #d6d1de;
 
     --about-bg:
-    radial-gradient(90% 70% at 100% 0%, rgb(236 28 51 / 0.16), transparent),
-    radial-gradient(90% 70% at 100% 100%, rgb(76 111 255 / 0.18), transparent),
-    #0a080c;
+      radial-gradient(90% 70% at 100% 0%, rgb(236 28 51 / 0.16), transparent),
+      radial-gradient(
+        90% 70% at 100% 100%,
+        rgb(76 111 255 / 0.18),
+        transparent
+      ),
+      #0a080c;
     --about-shadow:
       0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
     --about-pic-shadow:
@@ -168,9 +172,9 @@
   --home-search-hint: #d6d1de;
 
   --about-bg:
-  radial-gradient(90% 70% at 100% 0%, rgb(236 28 51 / 0.16), transparent),
-  radial-gradient(90% 70% at 100% 100%, rgb(76 111 255 / 0.18), transparent),
-  #0a080c;
+    radial-gradient(90% 70% at 100% 0%, rgb(236 28 51 / 0.16), transparent),
+    radial-gradient(90% 70% at 100% 100%, rgb(76 111 255 / 0.18), transparent),
+    #0a080c;
   --about-shadow:
     0 40px 90px -20px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08);
   --about-pic-shadow:
