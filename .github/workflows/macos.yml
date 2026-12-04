@@ -285,9 +285,11 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: desktop
         shell: bash
-        # (and on a computer six times slower, where frames come late)
+        # (and on a computer six times slower, where frames come late; CI's
+        # Mac virtual machines draw slowly, so how soon the page is sharp
+        # is shown but not counted here: Windows CI and real Macs count it)
         run: |
-          node bench/check-zoom.mjs
+          BENCH_DRAW_SLOW=1 node bench/check-zoom.mjs
           BENCH_CPU_SLOW=6 node bench/check-zoom.mjs
 
       - name: Small windows (Split View, down to 360×280)
