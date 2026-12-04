@@ -540,6 +540,10 @@ check(
 );
 await press('Escape', 'Escape');
 await sleep(200);
+// Paused from here on: the colour checks don't need the voice, and a fast
+// one (espeak-ng at 2×) reaches the end of the page, closing the bar
+await page.evaluate(() => window.__acro.readAloud.pause());
+await sleep(300);
 
 // A custom colour, from the app's colour picker
 const colourMenu = async (name) => {
