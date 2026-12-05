@@ -4862,8 +4862,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-layout]').forEach((b) =>
   })
 );
 $('#home-search').addEventListener('input', () => void refreshRecent());
-// The sheen belongs to the top of the page: it scrolls away with it, so the
-// Recent list never sits on its brightest part
+// The sheen softens as the page scrolls, so the Recent list scrolling over
+// it stays readable
 {
   const home = $('#view-home');
   const main = home.querySelector<HTMLElement>('.home-main')!;
@@ -4874,7 +4874,10 @@ $('#home-search').addEventListener('input', () => void refreshRecent());
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        home.style.setProperty('--home-scroll', `${main.scrollTop}px`);
+        home.style.setProperty(
+          '--home-scrolled',
+          String(Math.min(1, main.scrollTop / 360))
+        );
       });
     },
     { passive: true }

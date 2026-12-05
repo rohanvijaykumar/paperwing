@@ -488,10 +488,13 @@ button:disabled {
   background: var(--home-sheen);
   filter: blur(46px) saturate(1.15);
   mask-image: linear-gradient(to bottom, #000 30%, transparent 92%);
-  opacity: var(--home-sheen-opacity);
-  /* (scrolls up with the page: set from .home-main's scroll) */
-  transform: translateY(calc(-1 * var(--home-scroll, 0px)));
-  will-change: transform;
+  /* It stays put but softens as the page scrolls, to a fifth by 360 px, so
+     the Recent list scrolling over it stays readable (--home-scrolled: 0 at
+     the top to 1, set from .home-main's scroll) */
+  opacity: calc(
+    var(--home-sheen-opacity) * (1 - 0.8 * var(--home-scrolled, 0))
+  );
+  will-change: opacity;
   pointer-events: none;
 }
 #view-home > .home-welcome,
