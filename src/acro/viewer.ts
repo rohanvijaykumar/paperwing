@@ -1593,6 +1593,23 @@ export class Viewer {
       this.cap('annotation').setActiveTool(toolId);
   }
 
+  /**
+   * The picture the Stamp tool ('stamp') puts down where the page is
+   * clicked, centred there (Add stamps). It's placed one PDF point per
+   * pixel: the engine draws a stamp's image at its pixel size whatever the
+   * annotation's size, so the picture must already be the size it's placed
+   * at. With null it asks for an image file again, as Comment ▸ Stamp
+   * does. The tool's defaults are shared by every document: set it before
+   * the tool is used and clear it after.
+   */
+  setStampImage(src: string | null): void {
+    if (!this.registry) return;
+    this.cap('annotation').setToolDefaults('stamp', {
+      imageSrc: src ?? undefined,
+      imageSize: undefined,
+    });
+  }
+
   /** How the mouse acts on the page: selecting (or an annotation tool),
    *  dragging it around, or zooming into a dragged rectangle */
   mode(tabId: string): ViewMode {
