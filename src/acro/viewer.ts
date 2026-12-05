@@ -210,6 +210,29 @@ const WIDGET = 20;
 /** Annotations that mark text: highlight, underline, squiggly, strikethrough */
 const TEXT_MARKUP = new Set([9, 10, 11, 12]);
 
+/** A picture resampled to width × height pixels (null: no canvas) */
+function scaledImage(
+  image: ImageData,
+  width: number,
+  height: number
+): ImageData | null {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const from = document.createElement('canvas');
+  from.width = image.width;
+  from.height = image.height;
+  const to = document.createElement('canvas');
+  to.width = w;
+  to.height = h;
+  const a = from.getContext('2d');
+  const b = to.getContext('2d');
+  if (!a || !b) return null;
+  a.putImageData(image, 0, 0);
+  b.imageSmoothingQuality = 'high';
+  b.drawImage(from, 0, 0, w, h);
+  return b.getImageData(0, 0, w, h);
+}
+
 /** A form field's widget on a page, as PDFium reads it */
 export interface PageWidget {
   /** PDFium's name for the widget (its /NM, assigned if missing) */
@@ -1594,20 +1617,80 @@ export class Viewer {
   }
 
   /**
-   * The picture the Stamp tool ('stamp') puts down where the page is
-   * clicked, centred there (Add stamps). It's placed one PDF point per
-   * pixel: the engine draws a stamp's image at its pixel size whatever the
-   * annotation's size, so the picture must already be the size it's placed
-   * at. With null it asks for an image file again, as Comment ▸ Stamp
-   * does. The tool's defaults are shared by every document: set it before
-   * the tool is used and clear it after.
+   * A Stamp annotation showing `image`, at `rect` (PDF points from the
+   * unrotated page's top left), for Add stamps. The engine draws a new
+   * stamp's image at its pixel size whatever the annotation's size, so it's
+   * made that size, centred on the rect, then resized to the rect in the
+   * same undo step: the picture keeps all its pixels (sharp when zoomed).
+   * Redo makes it again at the rect's size in one go, so from then on it
+   * has the picture at one pixel per point. True once it's in place.
    */
-  setStampImage(src: string | null): void {
-    if (!this.registry) return;
-    this.cap('annotation').setToolDefaults('stamp', {
-      imageSrc: src ?? undefined,
-      imageSize: undefined,
+  async addStamp(
+    tabId: string,
+    pageIndex: number,
+    image: ImageData,
+    rect: { x: number; y: number; width: number; height: number }
+  ): Promise<boolean> {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return false;
+    const annotations = this.cap('annotation');
+    const doc = annotations.forDocument(docId);
+    const id = crypto.randomUUID();
+    const committed = new Promise<boolean>((resolve) => {
+      const done = (ok: boolean) => {
+        clearTimeout(timer);
+        off?.();
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(false), 5000);
+      const off = annotations.onAnnotationEvent((e: any) => {
+        if (e?.type === 'create' && e.committed && e.annotation?.id === id)
+          done(true);
+      });
     });
+    // (as the viewer's own Stamp tool makes them: its icon, subject, flags)
+    const { imageSrc, imageSize, ...defaults } =
+      annotations.getTool?.('stamp')?.defaults ?? {};
+    void imageSrc;
+    void imageSize;
+    const ctx = { imageData: image };
+    const redoImage = scaledImage(image, rect.width, rect.height);
+    doc.createAnnotation(
+      pageIndex,
+      {
+        flags: ['print'],
+        subject: 'Stamp',
+        ...defaults,
+        type: 13, // PdfAnnotationSubtype.STAMP
+        rect: {
+          origin: {
+            x: rect.x + rect.width / 2 - image.width / 2,
+            y: rect.y + rect.height / 2 - image.height / 2,
+          },
+          size: { width: image.width, height: image.height },
+        },
+        pageIndex,
+        id,
+        created: new Date(),
+      },
+      ctx
+    );
+    if (!(await committed) || this.docIds.get(tabId) !== docId) return false;
+    // Redo makes it from this (the engine reads it again then, and draws it
+    // at its pixel size: it must be the rect's size)
+    if (redoImage) ctx.imageData = redoImage;
+    doc.updateAnnotation(
+      pageIndex,
+      id,
+      {
+        rect: {
+          origin: { x: rect.x, y: rect.y },
+          size: { width: rect.width, height: rect.height },
+        },
+      },
+      { amendPrevious: true }
+    );
+    return true;
   }
 
   /** How the mouse acts on the page: selecting (or an annotation tool),
