@@ -94,15 +94,20 @@ function engineHost(): HTMLElement {
   host.className = 'tool-engines';
   host.setAttribute('aria-hidden', 'true');
   host.inert = true;
-  // Full size (tools lay out and measure), but off screen
+  // Full size (tools lay out and measure) and on screen, but unseen,
+  // behind everything: Chromium runs an off-screen cross-origin frame's
+  // timers once a second, which made every step of a run wait a second
   Object.assign(host.style, {
     position: 'fixed',
-    left: '-20000px',
+    left: '0',
     top: '0',
+    zIndex: '-1',
     width: '1280px',
     height: '900px',
     overflow: 'hidden',
+    opacity: '0',
     pointerEvents: 'none',
+    contain: 'strict',
   });
   document.body.append(host);
   return host;
@@ -117,6 +122,7 @@ export class ToolEngine {
   /** Run once already: the next run starts from a fresh page (tools keep
    *  their last result on screen, or start over half way) */
   private used = false;
+  private disposed = false;
   /** The files it works on (the document first), given again before each
    *  run: many tools start over once they've made their result */
   private files: File[] = [];
@@ -219,11 +225,23 @@ export class ToolEngine {
   }
 
   /** Forgets what the page was given (passwords): it's loaded afresh
-   *  before the next run */
+   *  now, ready for the next run */
   clear(): void {
     this.used = true;
     this.mirrored = null;
-    this.frame.src = 'about:blank';
+    this.freshen();
+  }
+
+  /** A used page loaded afresh while nothing needs it (just after a run),
+   *  so the next run doesn't wait for it. In turn with everything else
+   *  on the page; a failed load leaves it to the next run. */
+  private freshen(): void {
+    void this.exclusive(async () => {
+      if (!this.used || this.disposed) return;
+      await this.reload();
+      this.used = false;
+      this.mirrored = null;
+    }).catch(() => {});
   }
 
   /** Gives the page its files, as the shell's tool frames do */
@@ -246,7 +264,7 @@ export class ToolEngine {
     button: string,
     options: RunOptions = {}
   ): Promise<EngineResult> {
-    return this.exclusive(async () => {
+    const run = this.exclusive(async () => {
       this.runPassword = options.onPassword ?? null;
       try {
         return await this.performNow(files, steps, button, options);
@@ -254,6 +272,9 @@ export class ToolEngine {
         this.runPassword = null;
       }
     });
+    // (queued behind the run: the page is fresh for the next one)
+    this.freshen();
+    return run;
   }
 
   private async performNow(
@@ -611,6 +632,7 @@ export class ToolEngine {
   }
 
   dispose() {
+    this.disposed = true;
     window.removeEventListener('message', this.onMessage);
     this.listeners.clear();
     this.frame.remove();

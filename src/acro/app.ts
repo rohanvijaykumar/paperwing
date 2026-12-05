@@ -3099,6 +3099,12 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
     });
     return engine;
   };
+  // Its page loads while the options are being chosen, so the first run
+  // doesn't wait for it
+  if (!tab.blank)
+    setTimeout(() => {
+      if (tab.panelTool === made.nt) void getEngine();
+    }, 300);
   // Notes whose words are read from the hidden page as the options change
   // (duplex's summary, Bates' preview): the page is given the document and
   // the values, a moment after the last change
