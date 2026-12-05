@@ -22,6 +22,10 @@
  *   page  -> shell { type: 'acro:confirm', title: string, text: string }
  *   shell -> page  { type: 'acro:confirm-answer', yes: boolean }
  *       (a page's own confirm dialog, #confirm-modal: the shell asks)
+ *   shell -> page  { type: 'acro:settle', id }
+ *   page  -> shell { type: 'acro:settle', id }  (no change for a moment)
+ *   shell -> page  { type: 'acro:find', id, keys: string[] }
+ *   page  -> shell { type: 'acro:find', id, missing: string[] }
  *   shell -> page  { type: 'acro:watch', selector: string }
  *       (that element's text is a message too: a status line)
  *
@@ -216,13 +220,12 @@ function watchStatus(selector: string, toShell: (m: unknown) => void) {
         : '';
     if (t === last) return;
     last = t;
-    if (t)
-      toShell({
-        type: 'acro:message',
-        title: '',
-        text: t,
-        kind: messageKind('', t),
-      });
+    if (!t) return;
+    const kind = messageKind('', t);
+    // ("Converting…" is the work going on, not its end)
+    if (kind === 'info')
+      toShell({ type: 'acro:progress', text: t, note: true });
+    else toShell({ type: 'acro:message', title: '', text: t, kind });
   };
   new MutationObserver(check).observe(document.documentElement, {
     subtree: true,
@@ -307,6 +310,56 @@ function watchMessages(toShell: (m: unknown) => void) {
   window.confirm = () => true;
 }
 
+/** What an element shows, as HTML: a text box's text is its value, which
+ *  innerHTML leaves out (OCR's recognised text) */
+function readShown(selector: string): string | null {
+  const el = document.querySelector<HTMLElement>(selector);
+  if (!el || el.closest('.hidden')) return null;
+  const pre = (text: string) => {
+    const p = document.createElement('pre');
+    p.textContent = text;
+    return p.outerHTML;
+  };
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)
+    return el.value ? pre(el.value) : null;
+  const copy = el.cloneNode(true) as HTMLElement;
+  const from = el.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>(
+    'textarea, input[type=text]'
+  );
+  copy
+    .querySelectorAll<HTMLElement>('textarea, input[type=text]')
+    .forEach((c, i) => {
+      const v = from[i]?.value ?? '';
+      const p = document.createElement('pre');
+      p.textContent = v;
+      c.replaceWith(p);
+    });
+  return copy.innerHTML;
+}
+
+/** Replies once the page has stopped changing for a moment (it has read
+ *  its files and drawn their options), or after `max` regardless */
+function settle(reply: () => void, quiet = 400, max = 20000) {
+  let timer = window.setTimeout(done, quiet);
+  const cap = window.setTimeout(done, max);
+  const obs = new MutationObserver(() => {
+    clearTimeout(timer);
+    timer = window.setTimeout(done, quiet);
+  });
+  obs.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+  function done() {
+    clearTimeout(timer);
+    clearTimeout(cap);
+    obs.disconnect();
+    reply();
+  }
+}
+
 /** Starts answering the shell, for a page loaded as an engine */
 export function initEngine(shell: string): void {
   const toShell = (m: unknown) => window.parent.postMessage(m, shell);
@@ -326,6 +379,14 @@ export function initEngine(shell: string): void {
       const b = find(d.button);
       b?.click();
       toShell({ type: 'acro:run', id: d.id, ok: !!b });
+    } else if (d?.type === 'acro:settle') {
+      settle(() => toShell({ type: 'acro:settle', id: d.id }));
+    } else if (d?.type === 'acro:find' && Array.isArray(d.keys)) {
+      toShell({
+        type: 'acro:find',
+        id: d.id,
+        missing: (d.keys as string[]).filter((k) => !find(k)),
+      });
     } else if (d?.type === 'acro:confirm-answer') {
       document
         .getElementById(d.yes ? 'confirm-proceed' : 'confirm-cancel')
@@ -337,12 +398,7 @@ export function initEngine(shell: string): void {
     } else if (d?.type === 'acro:read' && typeof d.selector === 'string') {
       // Information the tool shows (page sizes, metadata): the shell keeps
       // only the structure (sanitized there)
-      const el = document.querySelector(d.selector);
-      toShell({
-        type: 'acro:read',
-        id: d.id,
-        html: el && !el.closest('.hidden') ? el.innerHTML : null,
-      });
+      toShell({ type: 'acro:read', id: d.id, html: readShown(d.selector) });
     }
   });
 }

@@ -92,6 +92,8 @@ let nextId = 1;
 
 export class ToolEngine {
   readonly frame: HTMLIFrameElement;
+  /** The page's address (to load it afresh) */
+  private readonly href: string;
   /** Run once already: the next run starts from a fresh page (tools keep
    *  their last result on screen, or start over half way) */
   private used = false;
@@ -113,6 +115,7 @@ export class ToolEngine {
     src.searchParams.set('embed', 'engine');
     src.searchParams.set('theme', getThemePref());
     src.searchParams.set('doc', '1');
+    this.href = src.href;
     this.frame = document.createElement('iframe');
     this.frame.className = 'tool-engine';
     this.frame.src = src.href;
@@ -149,11 +152,17 @@ export class ToolEngine {
 
   /** The page again, as it first was */
   private async reload() {
-    const src = this.frame.src;
     const loaded = this.ready();
     this.frame.src = 'about:blank';
-    this.frame.src = src;
+    this.frame.src = this.href;
     await loaded;
+  }
+
+  /** Forgets what the page was given (passwords): it's loaded afresh
+   *  before the next run */
+  clear(): void {
+    this.used = true;
+    this.frame.src = 'about:blank';
   }
 
   /** Gives the page its files, as the shell's tool frames do */
@@ -181,13 +190,15 @@ export class ToolEngine {
     if (options.status)
       this.post({ type: 'acro:watch', selector: options.status });
     await this.load(files);
-    // (the page reads its file asynchronously: let it draw its options)
-    await sleep(300);
+    // (the page reads its files asynchronously: let it draw its options)
+    await this.settle();
     for (const values of steps) {
       const missing = await this.set(values);
       if (missing.length)
         throw new Error(`The tool has no ${missing.join(', ')} any more`);
-      if (steps.length > 1) await sleep(STEP_MS);
+      // Files given here are read before anything depends on them
+      await sleep(STEP_MS);
+      await this.settle();
     }
     const earlier: EngineMessage[] = [];
     for (const b of options.before ?? []) {
@@ -216,8 +227,18 @@ export class ToolEngine {
     if (this.used) await this.reload();
     this.used = true;
     await this.load(files);
-    await sleep(600);
+    await this.settle();
     return this.controls();
+  }
+
+  /** Once the page has stopped changing for a moment */
+  settle(): Promise<unknown> {
+    return this.ask({ type: 'acro:settle' }, 'id', LOAD_TIMEOUT_MS);
+  }
+
+  /** Which of these keys reach nothing on the page */
+  missing(keys: string[]): Promise<string[]> {
+    return this.ask<string[]>({ type: 'acro:find', keys }, 'missing');
   }
 
   /** The HTML of an element on the page (null if it's missing or hidden) */
@@ -318,7 +339,10 @@ export class ToolEngine {
           settle = window.setTimeout(() => finish(), QUIET_MS);
       };
       const fn = (d: Record<string, unknown>) => {
-        if (d.type === 'acro:progress') {
+        if (d.type === 'acro:progress' && d.note) {
+          // A status line saying what's going on: only words for the button
+          onProgress?.({ text: String(d.text ?? '') });
+        } else if (d.type === 'acro:progress') {
           if (busy && d.done) worked = true;
           busy = !d.done;
           if (busy)

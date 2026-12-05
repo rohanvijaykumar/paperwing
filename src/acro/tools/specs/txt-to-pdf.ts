@@ -1,0 +1,155 @@
+import { defineTool } from '../spec';
+
+/** Text to PDF (src/pages/txt-to-pdf.html, logic/txt-to-pdf-page.ts):
+ *  PyMuPDF textToPdf, margin fixed at 72 pt. Several files are joined, in
+ *  order, into one PDF (text_to_pdf.pdf). Source is the page's two mode
+ *  buttons. */
+export default defineTool({
+  id: 'txt-to-pdf',
+  input: 'none',
+  groups: [
+    {
+      fields: [
+        {
+          kind: 'segmented',
+          key: 'source',
+          label: 'Source',
+          default: 'files',
+          options: [
+            { value: 'files', label: 'Files' },
+            { value: 'text', label: 'Type text' },
+          ],
+          // The page's two mode buttons: the chosen one is pressed
+          bento: (v) => ({
+            [v === 'text' ? '#txt-mode-text-btn' : '#txt-mode-upload-btn']:
+              true,
+          }),
+        },
+        {
+          kind: 'files',
+          key: 'files',
+          label: 'Files',
+          hint: 'Text files (.txt)',
+          default: [],
+          accept: 'text/plain,.txt',
+          multiple: true,
+          min: 1,
+          order: true,
+          bento: '#file-input',
+          when: (v) => v.source === 'files',
+        },
+        {
+          kind: 'textarea',
+          key: 'text',
+          label: 'Text',
+          default: '',
+          placeholder: 'Start typing here…',
+          bento: '#text-input',
+          when: (v) => v.source === 'text',
+        },
+      ],
+    },
+    {
+      title: 'Text',
+      fields: [
+        {
+          kind: 'select',
+          key: 'font',
+          label: 'Font',
+          default: 'helv',
+          options: [
+            { value: 'helv', label: 'Helvetica (sans-serif)' },
+            { value: 'tiro', label: 'Tiro (serif)' },
+            { value: 'cour', label: 'Courier (monospace)' },
+            { value: 'times', label: 'Times (serif)' },
+          ],
+          bento: '#font-family',
+        },
+        {
+          kind: 'number',
+          key: 'size',
+          label: 'Size',
+          default: 12,
+          min: 6,
+          max: 72,
+          unit: 'pt',
+          bento: '#font-size',
+        },
+        {
+          kind: 'color',
+          key: 'color',
+          label: 'Colour',
+          default: '#000000',
+          bento: '#text-color',
+        },
+        {
+          kind: 'select',
+          key: 'pageSize',
+          label: 'Page size',
+          default: 'A4',
+          options: [
+            { value: 'A0', label: 'A0 (841 × 1189 mm)' },
+            { value: 'A1', label: 'A1 (594 × 841 mm)' },
+            { value: 'A2', label: 'A2 (420 × 594 mm)' },
+            { value: 'A3', label: 'A3 (297 × 420 mm)' },
+            { value: 'A4', label: 'A4 (210 × 297 mm)' },
+            { value: 'A5', label: 'A5 (148 × 210 mm)' },
+            { value: 'A6', label: 'A6 (105 × 148 mm)' },
+            { value: 'A7', label: 'A7 (74 × 105 mm)' },
+            { value: 'A8', label: 'A8 (52 × 74 mm)' },
+            { value: 'A9', label: 'A9 (37 × 52 mm)' },
+            { value: 'A10', label: 'A10 (26 × 37 mm)' },
+            { value: 'B0', label: 'B0 (1000 × 1414 mm)' },
+            { value: 'B1', label: 'B1 (707 × 1000 mm)' },
+            { value: 'B2', label: 'B2 (500 × 707 mm)' },
+            { value: 'B3', label: 'B3 (353 × 500 mm)' },
+            { value: 'B4', label: 'B4 (250 × 353 mm)' },
+            { value: 'B5', label: 'B5 (176 × 250 mm)' },
+            { value: 'B6', label: 'B6 (125 × 176 mm)' },
+            { value: 'B7', label: 'B7 (88 × 125 mm)' },
+            { value: 'B8', label: 'B8 (62 × 88 mm)' },
+            { value: 'B9', label: 'B9 (44 × 62 mm)' },
+            { value: 'B10', label: 'B10 (31 × 44 mm)' },
+            { value: 'C0', label: 'C0 envelope (917 × 1297 mm)' },
+            { value: 'C1', label: 'C1 envelope (648 × 917 mm)' },
+            { value: 'C2', label: 'C2 envelope (458 × 648 mm)' },
+            { value: 'C3', label: 'C3 envelope (324 × 458 mm)' },
+            { value: 'C4', label: 'C4 envelope (229 × 324 mm)' },
+            { value: 'C5', label: 'C5 envelope (162 × 229 mm)' },
+            { value: 'C6', label: 'C6 envelope (114 × 162 mm)' },
+            { value: 'C7', label: 'C7 envelope (81 × 114 mm)' },
+            { value: 'C8', label: 'C8 envelope (57 × 81 mm)' },
+            { value: 'C9', label: 'C9 envelope (40 × 57 mm)' },
+            { value: 'C10', label: 'C10 envelope (28 × 40 mm)' },
+            { value: 'Letter', label: 'Letter (8.5 × 11 in)' },
+            { value: 'Legal', label: 'Legal (8.5 × 14 in)' },
+            { value: 'Tabloid', label: 'Tabloid (11 × 17 in)' },
+            { value: 'Ledger', label: 'Ledger (17 × 11 in)' },
+            { value: '11x17', label: '11 × 17 (11 × 17 in)' },
+          ],
+          bento: '#page-size',
+        },
+        {
+          kind: 'note',
+          key: 'rtl',
+          label:
+            'Right-to-left languages (Arabic, Urdu, Persian…) are detected automatically.',
+          default: '',
+        },
+      ],
+    },
+  ],
+  action: {
+    label: 'Create PDF',
+    busy: 'Creating the PDF…',
+    bento: '#process-btn',
+  },
+  result: 'tab',
+  done: 'Created the PDF',
+  ignore: {
+    '#add-more-btn': "the panel's Files list adds files",
+    '#clear-files-btn': "the panel's Files list removes files",
+    '#alert-ok': "the page's alert, answered by the engine",
+  },
+  sequence: ['source'],
+});

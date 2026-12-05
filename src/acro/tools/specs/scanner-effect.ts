@@ -1,0 +1,142 @@
+import { defineTool } from '../spec';
+
+/** Scanner effect (src/pages/scanner-effect.html,
+ *  logic/scanner-effect-page.ts, utils/image-effects.ts): every page is
+ *  redrawn as an image with the effect. The page's live preview (page 1,
+ *  preview-canvas) isn't expressible here: see spec-notes-D.md. */
+export default defineTool({
+  id: 'scanner-effect',
+  groups: [
+    {
+      title: 'Scan settings',
+      fields: [
+        {
+          kind: 'checkbox',
+          key: 'greyscale',
+          label: 'Greyscale',
+          default: false,
+          bento: '#setting-grayscale',
+        },
+        {
+          kind: 'checkbox',
+          key: 'border',
+          label: 'Border',
+          default: false,
+          bento: '#setting-border',
+        },
+        {
+          kind: 'range',
+          key: 'tilt',
+          label: 'Tilt',
+          default: 0,
+          min: -5,
+          max: 5,
+          step: 0.1,
+          unit: '°',
+          bento: '#setting-rotate',
+        },
+        {
+          kind: 'range',
+          key: 'tiltVariance',
+          label: 'Random tilt per page',
+          default: 0,
+          min: 0,
+          max: 3,
+          step: 0.1,
+          unit: '°',
+          bento: '#setting-rotate-variance',
+        },
+        {
+          kind: 'range',
+          key: 'brightness',
+          label: 'Brightness',
+          default: 0,
+          min: -50,
+          max: 50,
+          step: 1,
+          bento: '#setting-brightness',
+        },
+        {
+          kind: 'range',
+          key: 'contrast',
+          label: 'Contrast',
+          default: 0,
+          min: -50,
+          max: 50,
+          step: 1,
+          bento: '#setting-contrast',
+        },
+        {
+          kind: 'range',
+          key: 'blur',
+          label: 'Blur',
+          default: 0,
+          min: 0,
+          max: 3,
+          step: 0.1,
+          unit: 'px',
+          bento: '#setting-blur',
+        },
+        {
+          kind: 'range',
+          key: 'noise',
+          label: 'Noise',
+          default: 10,
+          min: 0,
+          max: 50,
+          step: 1,
+          bento: '#setting-noise',
+        },
+        {
+          kind: 'range',
+          key: 'yellowish',
+          label: 'Yellow tint',
+          default: 0,
+          min: 0,
+          max: 50,
+          step: 1,
+          bento: '#setting-yellowish',
+        },
+      ],
+    },
+    {
+      more: true,
+      fields: [
+        {
+          kind: 'range',
+          key: 'resolution',
+          label: 'Resolution',
+          default: 150,
+          min: 72,
+          max: 300,
+          step: 1,
+          unit: ' DPI',
+          bento: '#setting-resolution',
+        },
+      ],
+    },
+    {
+      fields: [
+        {
+          kind: 'note',
+          key: 'images',
+          label:
+            'Pages become images: text can no longer be selected or searched.',
+          default: '',
+        },
+      ],
+    },
+  ],
+  action: {
+    label: 'Apply scanner effect',
+    busy: 'Applying…',
+    bento: '#process-btn',
+  },
+  result: 'apply',
+  done: 'Applied the scanner effect',
+  ignore: {
+    '#file-input': 'the open document, given by the shell',
+    '#reset-settings-btn': 'Reset: the panel resets its own fields',
+    '#alert-ok': "the page's alert, answered by the engine",
+  },
+});

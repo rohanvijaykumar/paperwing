@@ -68,14 +68,17 @@ async function coverage(id: string, doc?: File): Promise<CoverageReport> {
         report.anonymous.push({ tag: c.tag, type: c.type, label: c.label });
         continue;
       }
-      if (!covered.has(c.key))
+      // ('#page-angle-*' in ignore: every control so named)
+      const byPrefix = [...covered].some(
+        (k) => k.endsWith('*') && c.key.startsWith(k.slice(0, -1))
+      );
+      if (!covered.has(c.key) && !byPrefix)
         report.uncovered.push({ key: c.key, label: c.label, type: c.type });
     }
-    const onPage = new Set(controls.map((c) => c.key));
-    for (const s of steps)
-      for (const k of Object.keys(s))
-        if (!onPage.has(k)) report.missing.push(k);
-    if (!onPage.has(spec.action.bento)) report.missing.push(spec.action.bento);
+    const wanted = [
+      ...new Set([...steps.flatMap((s) => Object.keys(s)), spec.action.bento]),
+    ];
+    report.missing = await engine.missing(wanted);
   } catch (err) {
     report.error = (err as Error).message;
   } finally {

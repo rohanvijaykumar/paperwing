@@ -1,0 +1,35 @@
+import { defineTool } from '../spec';
+
+/**
+ * PDF to greyscale (src/pages/pdf-to-greyscale.html,
+ * logic/pdf-to-greyscale-page.ts). Moved to Edit: it changes the open
+ * document, with a live greyscale preview in the viewer while the tool is
+ * open (Paperwing's own drawing, not the engine).
+ */
+export default defineTool({
+  id: 'pdf-to-greyscale',
+  groups: [
+    {
+      fields: [
+        {
+          kind: 'note',
+          key: 'note',
+          label:
+            "Pages become images: text can't be selected afterwards, and the file may get bigger.",
+          default: '',
+        },
+      ],
+    },
+  ],
+  action: {
+    label: 'Convert to greyscale',
+    busy: 'Converting to greyscale…',
+    bento: '#process-btn',
+  },
+  result: 'apply',
+  done: 'Converted to greyscale',
+  ignore: {
+    '#file-input': 'the open document, given by the shell',
+    '#alert-ok': "the page's alert, answered by the engine",
+  },
+});

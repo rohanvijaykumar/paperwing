@@ -3146,6 +3146,12 @@ async function runNativeTool(
   } finally {
     nt.running = false;
     nt.panel.idle();
+    // Passwords given to the hidden page don't stay there
+    if (fieldsOf(spec).some((f) => f.kind === 'password'))
+      void nt
+        .engine()
+        .then((e) => e.clear())
+        .catch(() => {});
   }
 }
 
