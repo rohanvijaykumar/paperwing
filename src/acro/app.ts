@@ -2995,7 +2995,7 @@ function mountCustomTool(
       engines.push(e);
       return e;
     },
-    documentArea: () => {
+    documentArea: (opts) => {
       if (area?.isConnected) return area;
       // (asked after the tool closed, by work still finishing: an element
       // that's never shown)
@@ -3004,6 +3004,7 @@ function mountCustomTool(
         class: 'tool-doc-area',
         'data-owner': tab.id,
         'data-tool': tool.id,
+        'data-viewer-controls': opts?.viewerControls ? '' : undefined,
       });
       area.hidden = activeId !== tab.id;
       const stage = $('#doc-stage');
@@ -5494,8 +5495,12 @@ function renderRightRail(tab: Tab) {
     )
   );
   // (a tool's own view over the pages: the viewer's page and zoom
-  // controls would move pages no one can see)
-  if (covered) bottom.style.display = 'none';
+  // controls would move pages no one can see, unless the view follows
+  // them, as Edit text's does)
+  const follows = !!document.querySelector(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"][data-viewer-controls]`
+  );
+  if (covered && !follows) bottom.style.display = 'none';
   rail.replaceChildren(top, bottom);
   updateRailPanels(tab);
 }

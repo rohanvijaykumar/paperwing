@@ -216,7 +216,7 @@ class TextEditor {
       this.loading,
       this.selMenu
     );
-    host.documentArea().append(this.wrap);
+    host.documentArea({ viewerControls: true }).append(this.wrap);
 
     this.status = el('p', { class: 'tp-field tp-hint', role: 'status' });
     this.el = el(

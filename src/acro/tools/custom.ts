@@ -101,7 +101,11 @@ export interface CustomToolHost {
    * while this tab is in front; removed when the tool closes. The same
    * element each call.
    */
-  documentArea(): HTMLElement;
+  documentArea(opts?: {
+    /** The tool's view follows the viewer's page and zoom (Edit text):
+     *  the rail keeps its page and zoom controls */
+    viewerControls?: boolean;
+  }): HTMLElement;
   /** Opens or closes the Form fields panel (a document with a form) */
   formPanel(open: boolean): void;
 }
