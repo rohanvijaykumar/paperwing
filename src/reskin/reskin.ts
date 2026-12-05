@@ -33,6 +33,7 @@ import {
 } from './frames';
 import { SHELL_ORIGIN, shellOrigin } from './origins';
 import { initTooltips } from './tooltip';
+import { initScrollbars } from './scrollbars';
 import { initLabels } from './labels';
 import { initEngine } from './engine';
 import { initEditTextBridge } from './edit-text-bridge';
@@ -60,6 +61,7 @@ onThemeChange(() => {});
 initApps();
 initFrames();
 initTooltips();
+initScrollbars();
 initLabels();
 
 if (embedded) {

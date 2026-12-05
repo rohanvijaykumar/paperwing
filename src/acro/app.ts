@@ -130,6 +130,7 @@ import { engineSettingsSection } from './tools/engine-settings';
 if (new URLSearchParams(location.search).get('qa') === 'native')
   void import('./tools/qa');
 import { initTooltips } from '../reskin/tooltip';
+import { initScrollbars } from '../reskin/scrollbars';
 import {
   initReports,
   noteError,
@@ -8362,6 +8363,7 @@ initReports({
 
 hydrateIcons();
 initTooltips();
+initScrollbars();
 renderRecommended();
 activate('home');
 document.documentElement.dataset.ready = '';
