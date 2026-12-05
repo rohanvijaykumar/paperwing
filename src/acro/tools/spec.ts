@@ -29,6 +29,8 @@ export interface Choice {
 export interface DocContext {
   /** Its page count (0 with no document) */
   pageCount: number;
+  /** How many top-level bookmarks it has (undefined: not known yet) */
+  bookmarks?: number;
 }
 
 interface Base {
@@ -180,6 +182,9 @@ export interface DoneInfo {
 
 export interface ToolSpec {
   id: string;
+  /** Why the tool can't run on this document now (a notice in the panel,
+   *  and the button waits), or null when it can */
+  blocked?: (ctx: DocContext) => string | null;
   /** What it works on: the open document (the default), or nothing, for a
    *  tool that starts empty and takes its files from a 'files' field
    *  (converters to PDF) */

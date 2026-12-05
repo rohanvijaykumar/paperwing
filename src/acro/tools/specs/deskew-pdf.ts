@@ -54,7 +54,8 @@ export default defineTool({
         {
           kind: 'note',
           key: 'raster',
-          label: 'Every page becomes an image.',
+          label:
+            "Pages become images: text can't be selected or searched afterwards.",
           default: '',
         },
       ],

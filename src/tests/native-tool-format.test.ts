@@ -264,4 +264,13 @@ describe('panel', () => {
     )!;
     level.value = 'high';
     level.dispatchEvent(new Event('change', { bubbles: true }));
-    expe
+    expect(p.values().imageQuality).toBe(20);
+    const clip = p.el.querySelector<HTMLInputElement>(
+      'input[id^="tp-compress-pdf-clipImages-"]'
+    )!;
+    clip.checked = !clip.checked;
+    clip.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(p.values().level).toBe('custom');
+    p.el.remove();
+  });
+});

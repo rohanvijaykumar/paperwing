@@ -7,6 +7,11 @@ import { defineTool } from '../spec';
  *  line (errors included), and the download ends a run. */
 export default defineTool({
   id: 'table-of-contents',
+  // (its contents come from the bookmarks: BentoPDF's worker fails without)
+  blocked: (ctx) =>
+    ctx.bookmarks === 0
+      ? 'This document has no bookmarks. Add some in Bookmarks first.'
+      : null,
   groups: [
     {
       fields: [

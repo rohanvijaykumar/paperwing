@@ -113,7 +113,8 @@ export default defineTool({
         {
           kind: 'note',
           key: 'raster',
-          label: 'Pages become images. Text stops being selectable.',
+          label:
+            "Pages become images: text can't be selected or searched afterwards.",
           default: '',
         },
       ],

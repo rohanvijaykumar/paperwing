@@ -15,7 +15,7 @@ export default defineTool({
           kind: 'note',
           key: 'note',
           label:
-            "Pages become images: text can't be selected afterwards, and the file may get bigger.",
+            "Pages become images: text can't be selected or searched afterwards, and the file may get bigger.",
           default: '',
         },
       ],

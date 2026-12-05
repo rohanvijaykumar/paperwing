@@ -12,7 +12,7 @@ export default defineTool({
           kind: 'note',
           key: 'about',
           label:
-            "Inverts every colour on every page. Pages become images: text can't be selected afterwards.",
+            "Inverts every colour on every page. Pages become images: text can't be selected or searched afterwards.",
           default: '',
         },
       ],

@@ -28,7 +28,7 @@ import {
   type PageInfo,
   type ViewMode,
 } from './viewer';
-import { Thumbnails, thumbUrl } from './thumbnails';
+import { Thumbnails, thumbUrl, loadPdfjs } from './thumbnails';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isMac, key, toFile } from './desktop';
 import type { FormInfo } from './forms';
@@ -3095,6 +3095,20 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
     clearTimeout(liveTimer);
     liveTimer = window.setTimeout((): void => void refreshLive(), 350);
   };
+  // Tools that need bookmarks (Table of contents) know how many there are
+  let bookmarks: number | undefined;
+  let marksRun = 0;
+  const countMarks = () => {
+    if (!spec.blocked || tab.blank) return;
+    const run = ++marksRun;
+    void countBookmarks(tab)
+      .then((n) => {
+        if (run !== marksRun) return;
+        bookmarks = n;
+        nt.panel.update();
+      })
+      .catch(() => {});
+  };
   const nt: NativeTool = {
     native: true,
     tool,
@@ -3112,6 +3126,7 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
         },
         pageCount: () => (tab.blank ? 0 : tab.page.total),
         currentPage: () => tab.page.current || 1,
+        bookmarkCount: () => bookmarks,
       },
       (values) => void runNativeTool(tab, nt, values),
       (index, values) => void runNativeTool(tab, nt, values, index)
@@ -3135,7 +3150,16 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
   const offDoc = listen(docChangedFns, tab.id, () => {
     nt.panel.update();
     scheduleLive();
+    countMarks();
   });
+  countMarks();
+  // The password the document was opened with fills Unlock's and Remove
+  // restrictions' password (PLACEMENT: the shell passes it; never stored)
+  if (/^(unlock-pdf|remove-restrictions)$/.test(spec.id)) {
+    const known = viewer.password(tab.id);
+    const field = fieldsOf(spec).find((f) => f.kind === 'password');
+    if (known && field) nt.panel.setValues({ [field.key]: known });
+  }
   nt.el.append(nt.panel.el);
   // A pages field and the thumbnail selection fill each other
   const unlinkPages = tab.blank
@@ -3243,6 +3267,23 @@ async function toolOutputs(
     others.push(f);
   }
   return { pdfs, others };
+}
+
+/** A document's top-level bookmarks, as shown now (unsaved edits count) */
+async function countBookmarks(tab: Tab): Promise<number> {
+  const bytes = await viewer.exportBytes(tab.id);
+  if (!bytes) return 0;
+  const { lib, worker } = await loadPdfjs();
+  const doc = await lib.getDocument({
+    data: new Uint8Array(bytes),
+    worker,
+    isEvalSupported: false,
+  }).promise;
+  try {
+    return ((await doc.getOutline()) ?? []).length;
+  } finally {
+    void doc.destroy();
+  }
 }
 
 /** Most PDFs a run opens as tabs: more go to the folder as a ZIP would */
@@ -3368,6 +3409,7 @@ async function runNativeTool(
     if (result === 'apply') {
       let more: EngineFile[] = [];
       const totalBefore = tab.page.total;
+      let ownBytes: ArrayBuffer | null = null;
       const applied = await changePages(
         tab,
         async (bytes) => {
@@ -3387,7 +3429,9 @@ async function runNativeTool(
                 'the tool made nothing'
             );
           more = [...pdfs.filter((p) => p !== own), ...others];
-          return own.blob.arrayBuffer();
+          const out = await own.blob.arrayBuffer();
+          ownBytes = out;
+          return out;
         },
         tab.page.current || 1,
         undefined,
@@ -3397,6 +3441,13 @@ async function runNativeTool(
       // (the document shows it now, not the preview)
       if (applied) {
         nt.preview?.hide();
+        // Signed (a certificate, a timestamp): saved byte for byte while
+        // unchanged, as writing it anew would break the signature
+        if (SIGNATURE_TOOLS.has(tool.id) && ownBytes)
+          tab.asOpened = {
+            version: tab.version,
+            file: new File([ownBytes], tab.name, { type: 'application/pdf' }),
+          };
         // Pages went or came (Delete pages): a range naming the old pages
         // no longer fits, so the page fields and selection start again
         if (tab.page.total !== totalBefore) {

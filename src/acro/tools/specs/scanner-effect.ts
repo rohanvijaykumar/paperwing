@@ -143,7 +143,7 @@ export default defineTool({
           kind: 'note',
           key: 'images',
           label:
-            'Pages become images: text can no longer be selected or searched.',
+            "Pages become images: text can't be selected or searched afterwards.",
           default: '',
         },
       ],

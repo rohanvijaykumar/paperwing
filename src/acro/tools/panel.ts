@@ -33,6 +33,8 @@ export interface PanelHost {
   pageCount?(): number;
   /** The page shown in the viewer, 1-based (per-page settings) */
   currentPage?(): number;
+  /** The document's top-level bookmark count (undefined: not known yet) */
+  bookmarkCount?(): number | undefined;
 }
 
 /** The open document's place in a file list (see 'files', includeDoc) */
@@ -181,7 +183,17 @@ export function toolPanel(
   const unitOwner = new Map<string, string>();
   for (const f of fieldsOf(spec))
     if (f.kind === 'number' && f.unitField) unitOwner.set(f.unitField, f.key);
-  const ctx = (): DocContext => ({ pageCount: host.pageCount?.() ?? 0 });
+  /** Files a list needs before the button works: as the spec says, else
+   *  one for a tool that starts empty (a converter) and none for a tool on
+   *  the open document, whose lists are "More files" */
+  const minFiles = (f: Field) =>
+    f.kind === 'files' ? (f.min ?? (spec.input === 'none' ? 1 : 0)) : 0;
+  /** Why the tool can't run on this document (spec.blocked) */
+  let blockedEl: HTMLElement | null = null;
+  const ctx = (): DocContext => ({
+    pageCount: host.pageCount?.() ?? 0,
+    bookmarks: host.bookmarkCount?.(),
+  });
   // Per-page settings (BentoPDF's watermark with "Apply to all pages" off)
   const per = spec.perPage;
   const pages = per
@@ -281,7 +293,7 @@ export function toolPanel(
         (f) =>
           f.kind === 'files' &&
           (!f.when || f.when(values)) &&
-          ((values[f.key] as unknown[]) ?? []).length < (f.min ?? 1)
+          ((values[f.key] as unknown[]) ?? []).length < minFiles(f)
       );
       const empty = fieldsOf(spec).find(
         (f) =>
@@ -291,12 +303,19 @@ export function toolPanel(
             ? !(values[f.key] as unknown[]).length
             : !String(values[f.key] ?? '').trim())
       );
-      run.disabled = !!short || !!empty;
-      run.title = short
-        ? `Add ${short.kind === 'files' && (short.min ?? 1) > 1 ? `at least ${short.min} files` : 'a file'} first`
-        : empty
-          ? `Fill in ${empty.label} first`
-          : '';
+      const why = spec.blocked?.(c) ?? null;
+      if (blockedEl) {
+        blockedEl.textContent = why ?? '';
+        blockedEl.hidden = !why;
+      }
+      run.disabled = !!short || !!empty || !!why;
+      run.title = why
+        ? why
+        : short
+          ? `Add ${short.kind === 'files' && minFiles(short) > 1 ? `at least ${minFiles(short)} files` : 'a file'} first`
+          : empty
+            ? `Fill in ${empty.label} first`
+            : '';
       for (const b of extraBtns) b.disabled = run.disabled;
       if (!run.classList.contains('is-busy'))
         label.textContent = actionLabel(spec, values, ctx());
@@ -865,6 +884,11 @@ export function toolPanel(
   };
 
   const body = el('div', { class: 'tp-body' });
+  if (spec.blocked) {
+    blockedEl = el('p', { class: 'tp-note tp-blocked', role: 'status' });
+    blockedEl.hidden = true;
+    body.append(blockedEl);
+  }
   for (const g of spec.groups.filter((x) => !x.more)) body.append(drawGroup(g));
   const more = spec.groups.filter((x) => x.more);
   if (more.length) {

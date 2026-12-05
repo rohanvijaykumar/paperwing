@@ -401,6 +401,13 @@ select.pref-select.tp-control {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+.tp-note.tp-blocked {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-tint);
+  color: var(--text);
+  border-left: 3px solid var(--accent);
+}
 .tp-run:disabled {
   opacity: 0.5;
   cursor: default;
