@@ -3087,7 +3087,7 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
         Object.fromEntries(liveNotes.map((n, i) => [n.key, texts[i]]))
       );
     } catch (err) {
-      console.error(err);
+      if (tab.panelTool === nt && tabs.includes(tab)) console.error(err);
     }
   };
   const scheduleLive = (): void => {
@@ -3225,7 +3225,8 @@ async function startNativeTool(tab: Tab, nt: NativeTool) {
       nt.panel.setValues(found);
     }
   } catch (err) {
-    console.error(err);
+    // (closed while its page loaded: nothing to say)
+    if (tab.panelTool === nt && tabs.includes(tab)) console.error(err);
   }
   if (spec.runOnOpen && tab.panelTool === nt && !tab.blank)
     void runNativeTool(tab, nt, nt.panel.values());
@@ -5763,9 +5764,9 @@ function searchTools(q: string): AppTool[] {
   const found: { t: AppTool; rank: number; i: number }[] = [];
   for (const g of allToolGroups()) {
     for (const t of g.tools) {
-      if (seen.has(t.id)) continue;
-      seen.add(t.id);
       if (!query) {
+        if (seen.has(t.id)) continue;
+        seen.add(t.id);
         found.push({ t, rank: 0, i: found.length });
         continue;
       }
@@ -5790,7 +5791,12 @@ function searchTools(q: string): AppTool[] {
       found.push({ t, rank, i: found.length });
     }
   }
-  return found.sort((a, b) => a.rank - b.rank || a.i - b.i).map((f) => f.t);
+  // (a tool listed twice, under another name too: its best match)
+  const best = new Set<string>();
+  return found
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .filter((f) => !best.has(f.t.id) && !!best.add(f.t.id))
+    .map((f) => f.t);
 }
 
 $('#find-btn').addEventListener('click', (e) =>
