@@ -667,3 +667,44 @@ select.pref-select optgroup option:checked {
 .tp-tips li + li {
   margin-top: 3px;
 }
+
+/* Tools to pick in a left panel (a tool's own set: field types, markup,
+   shapes…), instead of a long floating toolbar */
+.tp-tool-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.tp-tool-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.tp-tool-btn:hover {
+  background: var(--hover-soft);
+}
+.tp-tool-btn.is-on,
+.tp-tool-btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.tp-tool-btn svg {
+  flex: none;
+}
+/* (a long name never leaves its button) */
+.tp-tool-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

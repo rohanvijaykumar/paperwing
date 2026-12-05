@@ -244,33 +244,7 @@
 }
 
 /* The left panel: the tools, and the saved signatures and initials */
-.fs-tools {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
-  gap: 6px;
-}
-.fs-tool {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.fs-tool:hover {
-  background: var(--hover-soft);
-}
-.fs-tool[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--text);
-}
+/* (the tools: panel.css's .tp-tool-grid, as every tool's set) */
 .fs-tool:focus-visible,
 .fs-card :is(button):focus-visible {
   outline: 2px solid var(--accent);

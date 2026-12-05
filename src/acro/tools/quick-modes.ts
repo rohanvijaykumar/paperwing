@@ -1,9 +1,8 @@
 /**
- * The floating toolbar's own sets for tools used on the page
- * (review/tool-audit/RULES.md): while Fill & Sign or Prepare a form is open,
- * the toolbar shows that tool's set (Text, Check, Signature… or Text field,
- * Checkbox, Radio…) instead of the comment tools. Pick one, then use it on
- * the page; Select goes back to selecting.
+ * The floating toolbar while a tool that works on the page is open
+ * (review/tool-audit/RULES.md): Select, the picked tool (while one is
+ * picked) and Close. The tool's set itself is picked in its left panel;
+ * `tools` names them so the toolbar can show the one picked.
  *
  * A tool sets its mode on a tab while it's open (setQuickMode) and clears it
  * when it closes. app.ts draws the toolbar from it.
@@ -16,6 +15,9 @@ export interface QuickModeTool {
   icon: IconName;
   /** Shown in its tooltip, as "Text field (T)" */
   key?: string;
+  /** Its options (a menu beside the button): the button gets the small
+   *  arrow the main toolbar's buttons with options have */
+  menu?: (anchor: HTMLElement) => void;
 }
 
 export interface QuickMode {

@@ -4606,9 +4606,41 @@ function quickModeButtons(qm: QuickMode): HTMLElement[] {
       )
     );
   };
+  // A tool's set is picked in its left panel (review/tool-audit/RULES.md):
+  // the toolbar has Select, the picked tool and Close, for every tool
+  const shown = qm.tools.filter((t) => t.id === active);
   return [
     btn(null, 'Select', 'select'),
-    ...qm.tools.map((t) => btn(t.id, t.label, t.icon, t.key)),
+    ...shown.map((t) => {
+      const item = btn(t.id, t.label, t.icon, t.key);
+      const menu = t.menu;
+      if (!menu) return item;
+      // Options: the small arrow, as on the main toolbar's buttons
+      const main = item.querySelector<HTMLElement>('.qb-btn')!;
+      item.classList.add('has-menu');
+      item.append(
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'qb-arrow',
+            title: `${t.label} options`,
+            'aria-label': `${t.label} options`,
+            'aria-haspopup': 'menu',
+            onClick: (e: MouseEvent) => {
+              e.stopPropagation();
+              menu(main);
+            },
+          },
+          icon('chevronDown', 10, 2.4)
+        )
+      );
+      main.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        menu(main);
+      });
+      return item;
+    }),
     ...(qm.close
       ? [
           h('div', { class: 'qb-div' }),

@@ -116,8 +116,7 @@ const EDIT_SPEC = defineTool({
         {
           key: 'hint',
           kind: 'note',
-          label:
-            'Pick a field type here or in the toolbar, then click or drag on the page.',
+          label: 'Pick a field type, then click or drag on the page.',
           default: '',
         },
       ],
@@ -343,7 +342,7 @@ class FormPrep {
     const types = TYPE_ORDER.map((t) => {
       const b = el(
         'button',
-        { type: 'button', class: 'ffc-type', 'aria-pressed': 'false' },
+        { type: 'button', class: 'tp-tool-btn', 'aria-pressed': 'false' },
         icon(TYPES[t].icon, 16),
         el('span', {}, TYPES[t].label)
       );
@@ -362,7 +361,7 @@ class FormPrep {
           'div',
           { class: 'tp-field' },
           el('span', { class: 'tp-label' }, 'Field types'),
-          el('div', { class: 'ffc-types' }, ...types)
+          el('div', { class: 'tp-tool-grid' }, ...types)
         ),
         el('div', { class: 'tp-field' }, this.countEl),
         el(
@@ -404,8 +403,9 @@ class FormPrep {
 
   /** The left panel: the picked type, and the count of fields */
   private syncLeft() {
-    for (const b of this.panel?.el.querySelectorAll<HTMLElement>('.ffc-type') ??
-      []) {
+    for (const b of this.panel?.el.querySelectorAll<HTMLElement>(
+      '.tp-tool-btn'
+    ) ?? []) {
       const on = b.dataset.type === this.pickedType;
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-pressed', String(on));

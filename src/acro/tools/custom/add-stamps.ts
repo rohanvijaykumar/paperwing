@@ -292,7 +292,16 @@ class AddStamps {
     return {
       id: 'add-stamps',
       label: 'Add stamps',
-      tools: [{ id: STAMP_TOOL, label: TOOL_LABEL, icon: 'stamp' }],
+      tools: [
+        {
+          id: STAMP_TOOL,
+          label: TOOL_LABEL,
+          icon: 'stamp',
+          menu: () => {
+            if (!this.picker?.isConnected) this.openPicker();
+          },
+        },
+      ],
       active: () => (this.placing ? STAMP_TOOL : null),
       pick: (id) => this.pick(id),
       close: () => this.host.close(),

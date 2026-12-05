@@ -311,17 +311,21 @@ class FillSign {
     // The tools, as in the floating toolbar
     const tools = el(
       'div',
-      { class: 'fs-tools', role: 'group', 'aria-label': 'Add to the page' },
+      {
+        class: 'tp-tool-grid fs-tools',
+        role: 'group',
+        'aria-label': 'Add to the page',
+      },
       ...TOOLS.map((t) => {
         const b = el(
           'button',
           {
             type: 'button',
-            class: 'fs-tool',
+            class: 'tp-tool-btn fs-tool',
             'aria-pressed': 'false',
             title: TOOL_TIPS[t.id],
           },
-          icon(t.icon as Parameters<typeof icon>[0], 18),
+          icon(t.icon as Parameters<typeof icon>[0], 16),
           el('span', {}, t.label)
         );
         b.addEventListener('click', () =>
@@ -431,7 +435,15 @@ class FillSign {
     return {
       id: 'sign-pdf',
       label: 'Fill & Sign',
-      tools: TOOLS,
+      tools: TOOLS.map((t) =>
+        isSig(t.id)
+          ? {
+              ...t,
+              menu: (anchor: HTMLElement) =>
+                void this.chooseSig(t.id as SigKind, anchor),
+            }
+          : t
+      ),
       active: () => this.picked,
       pick: (id) => this.pick(id as Kind | null),
       close: () => void this.closeTool(),
@@ -440,8 +452,14 @@ class FillSign {
 
   private toolbarButton(kind: Kind): HTMLElement | null {
     const label = TOOLS.find((t) => t.id === kind)?.label;
-    return document.querySelector<HTMLElement>(
-      `#quickbar .qb-btn[aria-label="${label}"]`
+    // (the toolbar shows a tool only while it's picked: else the left
+    // panel's button)
+    return (
+      document.querySelector<HTMLElement>(
+        `#quickbar .qb-btn[aria-label="${label}"]`
+      ) ??
+      this.toolBtns.get(kind) ??
+      null
     );
   }
 

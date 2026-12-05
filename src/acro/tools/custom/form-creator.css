@@ -156,37 +156,6 @@
   outline-offset: 2px;
 }
 
-/* The left panel's field types */
-.ffc-types {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-.ffc-type {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-.ffc-type:hover {
-  background: var(--hover-soft);
-}
-.ffc-type.is-on {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-}
-.ffc-type svg {
-  flex: none;
-}
 .ffc-count {
   margin: 0;
 }

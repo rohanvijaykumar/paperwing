@@ -1238,9 +1238,13 @@ export function infoContent(
       const parts = [...from.children];
       const [label, value] = parts;
       const text = (e: Element) => e.textContent?.trim() ?? '';
+      // (not a section: a heading over a list or other blocks)
       if (
         parts.length === 2 &&
         !label.children.length &&
+        !/^H[1-6]$/.test(label.tagName) &&
+        !value.matches('ul, ol, table') &&
+        !value.querySelector('li, table, div, p') &&
         text(label).length <= 40 &&
         text(value)
       )

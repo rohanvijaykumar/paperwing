@@ -227,6 +227,13 @@ check(
   JSON.stringify(presetRuns).slice(0, 200)
 );
 
+// (Markdown to PDF has its own tab: back to the document)
+await page.evaluate(() =>
+  [...document.querySelectorAll('#tabs .tab')]
+    .find((t) => /rich\.pdf/.test(t.textContent))
+    ?.click()
+);
+await sleep(1500);
 // A tool's own verdict: plain message, no Report
 check(await openTool('Extract tables'), 'Extract tables opens');
 await run(180000);
