@@ -1,13 +1,15 @@
 /**
- * What's new in 2.0: a short tour of cards, shown once after updating to
- * 2.0 and from Help ▸ What's new. Loaded only when it's shown (with its
+ * A tour of Paperwing's main features, those new in 2.0 marked as such:
+ * shown once after updating to 2.0, from Help ▸ What's new, and from the
+ * welcome on a first launch (then without the "New in 2.0"s). Loaded only when it's shown (with its
  * styles, tour.css). The pictures are mockups of the app's own controls.
  * Their animations are light (transforms, opacity, a few colours), run only
  * on the card shown, and stop with Reduce motion.
  */
 import './tour.css';
 import { isMac } from './desktop';
-import { icon, type IconName } from './icons';
+import { groups, quickTools, recommendedTools } from './catalog';
+import { icon, toolIcon, type IconName } from './icons';
 import { showModal } from './modal';
 
 export interface TourActions {
@@ -59,35 +61,6 @@ const part = (cls: string, i: number, ...children: Child[]) =>
   el('div', { class: cls, style: `--i:${i}` }, ...children);
 
 /* ---- the pictures ---------------------------------------------------- */
-
-function helloArt(): HTMLElement {
-  // A paper plane loops up across the stage, its dashed trail drawn behind
-  // it, and lands by the logo and "2.0"
-  const trail = svg(
-    '0 0 360 200',
-    'tour-trail',
-    `<path pathLength="1" d="M18 170 C 90 160, 110 60, 180 80 S 290 150, 330 46"/>`
-  );
-  const plane = svg(
-    '0 0 24 24',
-    'tour-plane',
-    `<path d="M2 11.5 22 3l-6.5 18-3.6-7.4Z" fill="currentColor"/><path d="M11.9 13.6 22 3" stroke="rgb(0 0 0 / .18)" stroke-width="1.2"/>`
-  );
-  return el(
-    'div',
-    { class: 'tour-art tour-hello' },
-    trail,
-    el('div', { class: 'tour-plane-wrap' }, plane),
-    part('tour-hello-logo app-logo', 0),
-    part(
-      'tour-hello-num',
-      1,
-      ...[...'2.0'].map((c, i) =>
-        el('span', { style: `--j:${i}` }, c === '.' ? '.' : c)
-      )
-    )
-  );
-}
 
 /* The pictures below show Paperwing's own controls, drawn at their real
    size in a box (.tour-ui, 720 x 300) that's shrunk to fit the stage. Their
@@ -419,11 +392,142 @@ function langArt(): HTMLElement {
   );
 }
 
-function smoothArt(): HTMLElement {
-  // A PDF zooming in and out around its middle, the level changing in the
-  // right rail as it goes, and the scrollbar showing only while it moves
+function homeArt(): HTMLElement {
+  // Home as it opens: the sweep of colour, the welcome, the drop box and
+  // the recommended tools (the app's own list, icons and colours)
   return wide(
-    'tour-smooth',
+    'tour-homeart',
+    part(
+      'tour-win tour-home',
+      0,
+      el('span', { class: 'tour-home-sheen' }),
+      el(
+        'div',
+        { class: 'tour-home-bar' },
+        el('span', { class: 'tour-home-menu' }, ic('menu'), 'Menu'),
+        el('span', { class: 'tour-home-tab' }, ic('home')),
+        el('span', { class: 'tour-home-create' }, ic('plus', 14), 'Create')
+      ),
+      el(
+        'div',
+        { class: 'tour-home-welcome' },
+        el(
+          'span',
+          { class: 'tour-home-brand' },
+          el('span', { class: 'app-logo tour-home-logo' }),
+          'Welcome to Paperwing.'
+        ),
+        el('span', { class: 'tour-home-search' }, ic('search'), 'Search')
+      ),
+      el(
+        'div',
+        { class: 'tour-home-body' },
+        el(
+          'div',
+          { class: 'tour-home-head' },
+          el('b', {}, 'Recommended tools for you'),
+          el('span', { class: 'tour-pill tour-home-all' }, 'See all tools')
+        ),
+        el(
+          'div',
+          { class: 'tour-home-drop' },
+          el(
+            'div',
+            { class: 'tour-home-drop-in' },
+            el('b', {}, 'Open a PDF to get started'),
+            el('span', {}, 'Drag and drop a file here, or'),
+            el('span', { class: 'tour-accent' }, 'Select a file')
+          )
+        ),
+        el(
+          'div',
+          { class: 'tour-home-cards' },
+          ...recommendedTools().map((t, k) =>
+            el(
+              'div',
+              { class: 'tour-home-card', style: `--k:${k}` },
+              el(
+                'span',
+                { class: 'tour-home-ic', style: `--c:${t.color}` },
+                toolIcon(t.icon, t.color, 22)
+              ),
+              el('b', {}, t.name),
+              el('span', {}, t.desc)
+            )
+          )
+        )
+      )
+    )
+  );
+}
+
+function signArt(): HTMLElement {
+  // A form filled in on the page (pdf.js's fields, as Paperwing shows
+  // them): the name and date type, the box ticks, and a signature is drawn
+  const typed = (text: string, from: number) =>
+    el(
+      'span',
+      { class: 'tour-typed' },
+      ...[...text].map((c, k) =>
+        el('span', { style: `--c:${k};--from:${from}s` }, c)
+      )
+    );
+  return wide(
+    'tour-sign',
+    part(
+      'tour-paper tour-sign-page',
+      0,
+      el('div', { class: 'tour-paper-title' }, 'Rental application'),
+      el(
+        'div',
+        { class: 'tour-sign-row' },
+        el(
+          'label',
+          {},
+          'Full name',
+          el('span', { class: 'tour-field' }, typed('Maya Patel', 0.8))
+        ),
+        el(
+          'label',
+          {},
+          'Move-in date',
+          el('span', { class: 'tour-field' }, typed('January 15, 2027', 1.5))
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-sign-agree' },
+        el(
+          'span',
+          { class: 'tour-field tour-field-box' },
+          svg(
+            '0 0 24 24',
+            'tour-tick',
+            `<path d="m5 12.5 4.5 4.5L19 7.5" pathLength="1"/>`
+          )
+        ),
+        'I agree to the terms of the lease'
+      ),
+      el(
+        'div',
+        { class: 'tour-sign-line' },
+        svg(
+          '0 0 220 60',
+          'tour-signature',
+          `<path pathLength="1" d="M10 46C14 30 18 14 22 10c2 12 4 24 6 34 4-14 8-28 12-34 2 14 4 26 6 36 6-10 14-16 20-12 4 4-2 10 4 8 8-4 14-12 20-8 6 4 2 12 10 8 10-6 16-14 24-10 6 4 4 12 12 8 10-6 24-10 40-6 14 4 24 2 34-4"/><path class="tour-flourish" pathLength="1" d="M30 53c50 4 120 2 176-7"/>`
+        ),
+        el('span', {}, 'Signature')
+      )
+    )
+  );
+}
+
+function toolsArt(): HTMLElement {
+  // All tools: the panel's search, its Popular tools (the app's own list,
+  // icons and colours) and the other sections with their counts
+  const popular = quickTools().slice(0, 3);
+  return wide(
+    'tour-tools',
     part(
       'tour-win',
       0,
@@ -444,48 +548,63 @@ function smoothArt(): HTMLElement {
         { class: 'tour-body' },
         el(
           'div',
-          { class: 'tour-canvas' },
+          { class: 'tour-lp' },
           el(
             'div',
-            { class: 'tour-paper tour-zoom-page' },
-            el('div', { class: 'tour-paper-title' }, 'Annual report'),
+            { class: 'tour-lp-search' },
+            ic('search'),
+            el('span', {}, 'Find a tool')
+          ),
+          el(
+            'div',
+            { class: 'tour-lp-section' },
+            ic('chevronDown', 14),
+            el('span', {}, 'Popular'),
+            el('span', { class: 'tour-lp-count' }, String(quickTools().length))
+          ),
+          ...popular.map((t, k) =>
             el(
-              'p',
-              {},
-              'Sales grew in every region this year, led by the new stores in the north. The full figures follow on page 4.'
+              'div',
+              { class: 'tour-lp-tool', style: `--m:${k}` },
+              toolIcon(t.icon, t.color, 20),
+              el('span', {}, t.name)
             )
           ),
-          el('span', { class: 'tour-scroll' })
+          ...groups.map((g) =>
+            el(
+              'div',
+              { class: 'tour-lp-section' },
+              ic('chevronRight', 14),
+              el('span', {}, g.name),
+              el('span', { class: 'tour-lp-count' }, String(g.tools.length))
+            )
+          )
         ),
         el(
           'div',
-          { class: 'tour-rail' },
-          el('span', { class: 'tour-rr-page' }, '1'),
-          el('span', { class: 'tour-rr-total' }, '4'),
-          el('span', { class: 'tour-rr-btn' }, ic('chevronUp')),
-          el('span', { class: 'tour-rr-btn' }, ic('chevronDown')),
-          el('span', { class: 'tour-rr-div' }),
-          el('span', { class: 'tour-rr-btn' }, ic('rotate')),
-          el('span', { class: 'tour-rr-btn tour-rr-in' }, ic('zoomIn')),
+          { class: 'tour-canvas' },
           el(
-            'span',
-            { class: 'tour-rr-zoom' },
-            el('span', {}, '100%'),
-            el('span', {}, '150%'),
-            el('span', {}, '200%')
-          ),
-          el('span', { class: 'tour-rr-btn' }, ic('zoomOut'))
+            'div',
+            { class: 'tour-paper tour-tools-page' },
+            el('div', { class: 'tour-paper-title' }, 'Quarterly report'),
+            el(
+              'p',
+              {},
+              'Sales grew in every region this quarter, led by the new stores in the north.'
+            )
+          )
         )
       )
     )
   );
 }
 
-function moreArt(): HTMLElement {
-  // The scan's Reorder menu, a link showing where it goes, and a setting
-  // an organization manages
+function scanArt(): HTMLElement {
+  // Scanned fronts (1, 3, 5) then backs (2, 4, 6): the Reorder menu's
+  // Interleave is chosen and the pages fall into order
+  const scanned = [1, 3, 5, 2, 4, 6];
   return wide(
-    'tour-more',
+    'tour-scan',
     part(
       'tour-reorder',
       0,
@@ -515,40 +634,20 @@ function moreArt(): HTMLElement {
       )
     ),
     part(
-      'tour-paper tour-link-page',
+      'tour-scan-pages',
       1,
-      el(
-        'p',
-        {},
-        'Get the latest version at ',
-        el('span', { class: 'tour-a' }, 'paperwingapp.com'),
-        '.'
-      ),
-      el(
-        'div',
-        { class: 'tour-lk' },
-        el('span', { class: 'tour-lk-icon' }, ic('link')),
+      ...scanned.map((p, a) =>
         el(
           'span',
-          { class: 'tour-lk-address' },
-          el('span', { class: 'tour-lk-site' }, 'paperwingapp.com'),
-          '/download'
-        ),
-        el('span', { class: 'tour-lk-sep' }),
-        el('span', { class: 'tour-lk-btn' }, ic('externalLink')),
-        el('span', { class: 'tour-lk-btn' }, ic('copy'))
+          {
+            class: 'tour-scan-page',
+            // (where it was scanned, where it goes, and a hop if it moves)
+            style: `--a:${a};--b:${p - 1};--h:${a === p - 1 ? 0 : 1}`,
+          },
+          el('span', { class: 'tour-scan-lines' }),
+          el('b', {}, String(p))
+        )
       )
-    ),
-    part(
-      'tour-pref',
-      2,
-      el(
-        'span',
-        { class: 'tour-pref-text' },
-        el('b', {}, 'Check for updates'),
-        el('small', {}, 'Managed by your organization.')
-      ),
-      el('span', { class: 'tour-check' })
     )
   );
 }
@@ -586,24 +685,60 @@ function linuxArt(): HTMLElement {
 
 interface Card {
   id: string;
+  /** What changed in 2.0 ("New in 2.0"): shown after an update only */
   kicker: string;
   title: string;
   text: string | ((a: TourActions) => string);
   art: () => HTMLElement;
-  action?: { label: string; run: (a: TourActions, close: () => void) => void };
+  action?: {
+    label: string;
+    run: (a: TourActions, close: () => void) => void;
+    /** (only after an update: the release notes, say) */
+    updateOnly?: boolean;
+  };
 }
 
+/** Paperwing's main features, one card each; those new or better in 2.0
+ *  say so after an update */
 const CARDS: Card[] = [
   {
     id: 'hello',
     kicker: 'Paperwing 2.0',
     title: 'A new look, and a lot more',
-    text: 'A new icon, brighter colours on Home and a new About. Paperwing now reads aloud, shares in a click, runs on Linux and edits in your language. Here’s a quick look.',
-    art: helloArt,
+    text: 'A new icon, brighter colours on Home and a new About, and Paperwing now reads aloud, shares in a click and runs on Linux. Here’s a quick look at what it does.',
+    art: homeArt,
+  },
+  {
+    id: 'edit',
+    kicker: 'Better in 2.0',
+    title: 'Edit text and images',
+    text: 'Change any line, swap an image or fix a number, right on the page. Arabic, Hebrew, Hindi, Thai, Chinese, Japanese, Korean and more now edit correctly, with letters joined and spaces in place.',
+    art: langArt,
+  },
+  {
+    id: 'sign',
+    kicker: '',
+    title: 'Fill in and sign',
+    text: 'Fill in forms right on the page and add your signature. Or sign digitally, with a smart card or a certificate on your computer.',
+    art: signArt,
+  },
+  {
+    id: 'tools',
+    kicker: '',
+    title: 'Every tool, all free',
+    text: 'Combine, split, compress, convert to and from Word and Excel, redact, protect and compare: more than 100 tools in All tools, none of them behind a paywall.',
+    art: toolsArt,
+  },
+  {
+    id: 'scan',
+    kicker: 'Better in 2.0',
+    title: 'Scan to PDF',
+    text: 'Scan from any scanner straight into a PDF, cleaned up and searchable. Two-sided documents scanned one side at a time come out in order.',
+    art: scanArt,
   },
   {
     id: 'read',
-    kicker: 'New',
+    kicker: 'New in 2.0',
     title: 'Read aloud',
     text: (a) =>
       `Paperwing reads your PDF with your computer’s voices and highlights each word as it goes. Choose the voice, speed and highlight colour. Menu ▸ Read this page aloud, or ${a.shortcut('readPage')}.`,
@@ -619,7 +754,7 @@ const CARDS: Card[] = [
   },
   {
     id: 'share',
-    kicker: 'New',
+    kicker: 'New in 2.0',
     title: 'Share in a click',
     text: 'The Share button above your PDF emails it, sends it to WhatsApp or another app, copies it to paste anywhere, or shows it in its folder.',
     art: shareArt,
@@ -635,7 +770,7 @@ const CARDS: Card[] = [
   },
   {
     id: 'report',
-    kicker: 'New',
+    kicker: 'New in 2.0',
     title: 'Tell us what’s wrong',
     text: 'Help ▸ Report a problem sends a description straight from the app, with a screenshot or a screen recording if you like. No account needed, and My reports keeps what you’ve sent.',
     art: reportArt,
@@ -648,47 +783,27 @@ const CARDS: Card[] = [
     },
   },
   {
-    id: 'languages',
-    kicker: 'Better',
-    title: 'Edit a PDF in your language',
-    text: 'Arabic, Hebrew, Persian, Hindi and the other Indian scripts, Thai, Vietnamese, Chinese, Japanese, Korean and more now edit correctly: letters stay joined, spaces stay put, and right-to-left text keeps its edge.',
-    art: langArt,
-  },
-  {
     id: 'linux',
-    kicker: 'New',
-    title: 'Paperwing for Linux',
-    text: 'An AppImage that runs on any distribution and updates itself, and a .deb and .rpm that install like any other app. Scanning, read aloud, printing and every tool work as on Windows and the Mac.',
+    kicker: 'New in 2.0',
+    title: 'On Windows, the Mac and Linux',
+    text: 'On Linux, an AppImage runs on any distribution and updates itself, and a .deb and .rpm install like any other app. Scanning, read aloud, printing and every tool work everywhere.',
     art: linuxArt,
-  },
-  {
-    id: 'smooth',
-    kicker: 'Better',
-    title: 'Smoother everywhere',
-    text: 'Pages stay sharp and centred while you zoom with the wheel, a pinch or the keyboard. Paperwing fits windows down to a quarter of the screen, and scrollbars show only while you scroll.',
-    art: smoothArt,
-  },
-  {
-    id: 'more',
-    kicker: 'And more',
-    title: 'Scanning, links and organizations',
-    text: 'Two-sided documents scanned one side at a time come out in order, and the document feeder reads every page whole. Links show where they go before you open them. Organizations can install Paperwing for everyone and manage its settings.',
-    art: moreArt,
     action: {
       label: 'All the changes',
       run: (a, close) => {
         close();
         a.notes();
       },
+      updateOnly: true,
     },
   },
 ];
 
 /** The first card, for someone who's just installed Paperwing */
 const WELCOME = {
-  kicker: 'Paperwing 2.0',
+  kicker: 'Welcome',
   title: 'Welcome to Paperwing',
-  text: 'A quick look at a few things Paperwing does: it reads aloud, shares in a click, takes problem reports and edits in your language, on Windows, the Mac and Linux.',
+  text: 'A free PDF editor for your desktop. It works offline, and nothing you open is uploaded. Here’s a quick look at what it does.',
 };
 
 /** A soft ring that pulses around a button for a moment, to point at it */
@@ -724,7 +839,11 @@ export function showTour(actions: TourActions): void {
       ? card
       : card.id === 'hello'
         ? { ...card, ...WELCOME }
-        : { ...card, kicker: '' };
+        : {
+            ...card,
+            kicker: '',
+            action: card.action?.updateOnly ? undefined : card.action,
+          };
     const text = typeof c.text === 'function' ? c.text(actions) : c.text;
     const slide = el(
       'section',
@@ -778,7 +897,9 @@ export function showTour(actions: TourActions): void {
     {
       class: 'tour',
       role: 'dialog',
-      'aria-label': "What's new in Paperwing 2.0",
+      'aria-label': actions.welcome
+        ? 'Welcome to Paperwing'
+        : "What's new in Paperwing 2.0",
     },
     // soft colour that drifts behind everything, and moves on with each card
     el(
