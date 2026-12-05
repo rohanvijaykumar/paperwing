@@ -39,6 +39,13 @@
 .ly-row:hover {
   background: var(--hover-soft);
 }
+/* (the layer picked: a click on it) */
+.ly-row:has(> .ly-name:focus) {
+  background: var(--accent-tint);
+}
+.ly-name:focus {
+  outline: none;
+}
 .ly-row.is-off .ly-name {
   color: var(--text-3);
 }

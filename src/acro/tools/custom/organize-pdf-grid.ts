@@ -395,11 +395,25 @@ export class PageGrid {
           if (!blob || gen !== this.generation || this.disposed) return;
           const url = URL.createObjectURL(blob);
           this.urls.set(i, url);
-          const paper = this.cells[i]?.querySelector('.og-paper');
-          if (paper)
-            paper.replaceChildren(
-              el('img', { src: url, alt: '', draggable: 'false' })
+          const cell = this.cells[i];
+          const paper = cell?.querySelector('.og-paper');
+          if (!paper) return;
+          const img = el('img', { src: url, alt: '', draggable: 'false' });
+          // The box takes the page's shape as drawn: just after a rotation
+          // the viewer's page state can still have the old turn, and a
+          // turned page's image in its old box looked squashed
+          img.addEventListener('load', () => {
+            const s = this.shownSizes()[i];
+            if (!s || this.disposed || this.cells[i] !== cell) return;
+            const wide = img.naturalWidth > img.naturalHeight;
+            const turned = wide !== s.width > s.height;
+            this.shape(
+              cell,
+              i,
+              turned ? { width: s.height, height: s.width } : s
             );
+          });
+          paper.replaceChildren(img);
         })
         .finally(() => {
           this.drawing--;
@@ -877,6 +891,7 @@ export class PageGrid {
     items.push(
       {
         label: 'Cut',
+        icon: 'cut',
         key: 'Ctrl+X',
         disabled: all,
         onClick: () => void this.copy(pages, true),
@@ -891,12 +906,14 @@ export class PageGrid {
         label: clipboard
           ? `Paste ${plural(clipboard.count, 'page')} after`
           : 'Paste after',
+        icon: 'paste',
         key: 'Ctrl+V',
         disabled: !clipboard,
         onClick: () => void this.paste(pages[pages.length - 1]),
       },
       {
         label: 'Duplicate',
+        icon: 'duplicate',
         key: 'Ctrl+D',
         onClick: () => this.duplicate(pages),
       },

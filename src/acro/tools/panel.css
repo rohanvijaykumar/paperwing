@@ -97,8 +97,10 @@ select.pref-select.tp-control {
   font-size: 13px;
 }
 
-/* A checkbox: the box on the right, as in Preferences */
+/* A checkbox: the box on the right, as in Preferences (a row of its own,
+   with or without .tp-field) */
 .tp-check {
+  display: flex;
   flex-direction: row;
   align-items: flex-start;
   justify-content: space-between;

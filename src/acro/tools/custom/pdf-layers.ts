@@ -416,6 +416,11 @@ class LayersSession {
     });
     li.dataset.key = layer.key;
     li.style.setProperty('--depth', String(layer.depth));
+    // A click on a layer picks it, so Delete deletes it (as in Bookmarks)
+    li.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('button')) return;
+      li.querySelector<HTMLElement>('.ly-name')?.focus();
+    });
     if (layer.label) {
       li.append(el('span', { class: 'ly-name', tabindex: '-1' }, name));
       return li;
@@ -432,7 +437,7 @@ class LayersSession {
     li.append(
       ...[
         eye,
-        el('span', { class: 'ly-name', title: name }, name),
+        el('span', { class: 'ly-name', title: name, tabindex: '-1' }, name),
         layer.locked &&
           el(
             'span',

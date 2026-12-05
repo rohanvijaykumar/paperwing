@@ -989,7 +989,12 @@ class BookmarkSession {
       this.drawTree();
     });
     titleInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') titleInput.blur();
+      if (e.key !== 'Enter') return;
+      // Done renaming (F2): back to the bookmark, so the keys that move,
+      // nest and delete it work again (focus was left on the page)
+      e.preventDefault();
+      titleInput.blur();
+      this.rowOf(b.id)?.focus();
     });
 
     // Colour

@@ -180,7 +180,7 @@ describe('Sign with a Digital ID', () => {
     expect(all.find((r) => r.name === 'No Key')!.meta).toMatch(
       /private key isn’t on this computer/
     );
-    $<HTMLButtonElement>('#cid-dialog .quiet-btn')!.click();
+    [...document.querySelectorAll<HTMLButtonElement>('#cid-dialog button')].find((b) => b.textContent === 'Cancel')!.click();
     expect(await done).toBe('cancelled');
   });
 

@@ -47,6 +47,10 @@ import {
 } from './edit-pdf-text-panels';
 import './edit-pdf-text.css';
 
+/** After an edit goes in, the viewer's own page moves (reopening the
+ *  document) are ignored this long */
+const SETTLE_MS = 1500;
+
 const FORMAT = 'edit-pdf-text-format';
 const FIND = 'edit-pdf-text-find';
 const ORIGIN = toolsOrigin();
@@ -157,6 +161,8 @@ class TextEditor {
   private offs: (() => void)[] = [];
   /** Our own change is going into the document (not one to reopen for) */
   private applying = false;
+  /** Until then, the viewer's page moves are its reopening (ignored) */
+  private settleUntil = 0;
   private flushTimer = 0;
   private flushing: Promise<boolean> | null = null;
   private flushSeq = 0;
@@ -267,7 +273,13 @@ class TextEditor {
       v.onZoom((tabId) => {
         if (tabId === host.tabId) this.syncZoom();
       }),
-      host.onPage((page) => this.syncPage(page)),
+      // (not while our own edit goes in, nor just after: the viewer passes
+      // page 1 as it opens the new bytes, and the editor jumped there from
+      // the page being edited)
+      host.onPage((page) => {
+        if (this.applying || performance.now() < this.settleUntil) return;
+        this.syncPage(page);
+      }),
       host.onDocChanged(() => {
         if (!this.applying) void this.reload();
       })
@@ -349,6 +361,7 @@ class TextEditor {
         );
       } finally {
         this.applying = false;
+        this.settleUntil = performance.now() + SETTLE_MS;
       }
       if (!ok) {
         this.post({ type: 'pw-edit:dirty' });

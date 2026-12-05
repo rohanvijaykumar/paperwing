@@ -2042,6 +2042,12 @@ function renderSidePanel(): void {
     return;
   }
   stage.style.setProperty('--side-panel-w', `${def.width ?? 300}px`);
+  // Drawn again (after each change to the document): what had the focus
+  // keeps it, so the keys go on working (moving a bookmark with Alt+↑ twice)
+  const focused =
+    old && old.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement)
+      : null;
   const body = h('div', { class: 'fp-body sp-body' });
   body.append(def.render(tab.id));
   // Drawn again: keep where it was scrolled to
@@ -2068,6 +2074,8 @@ function renderSidePanel(): void {
   if (old) old.replaceWith(next);
   else stage.append(next);
   body.scrollTop = scroll;
+  if (focused?.isConnected && document.activeElement !== focused)
+    focused.focus({ preventScroll: true });
 }
 
 onSidePanelsChange((tabId) => {
