@@ -2537,7 +2537,54 @@ function disposeFrameTool(ft?: FrameTool | NativeTool | CustomPanelTool) {
   ft.el.remove();
 }
 
+/**
+ * What a tool page asks the shell for because it can't reach the desktop
+ * bridge itself (see origins.ts): answered for every tool page of ours, the
+ * hidden pages native tools drive (tools/engine.ts) as well as frame tools.
+ * Returns whether the message was one of these.
+ */
+async function answerToolService(e: MessageEvent): Promise<boolean> {
+  const type: unknown = e.data?.type;
+  if (type !== 'acro:html-to-pdf' && type !== 'acro:system-roots')
+    return false;
+  if (e.origin !== TOOLS_ORIGIN || !e.source) return true;
+  const frame = [...document.querySelectorAll('iframe')].find(
+    (f) => f.contentWindow === e.source
+  );
+  if (!frame) return true;
+  const reply = (message: unknown) =>
+    frame.contentWindow?.postMessage(message, TOOLS_ORIGIN);
+  if (type === 'acro:html-to-pdf') {
+    if (typeof e.data.html !== 'string') return true;
+    // Markdown/HTML export: laid out by the desktop app's print engine
+    const result = desktop?.htmlToPdf
+      ? await desktop.htmlToPdf(e.data.html).catch((): null => null)
+      : null;
+    reply({
+      type: 'acro:html-to-pdf',
+      id: e.data.id,
+      data: result?.ok ? result.data : null,
+    });
+  } else {
+    // Validate signatures ▸ trust the system's root certificates
+    const res = desktop?.certs
+      ? await desktop.certs
+          .roots()
+          .catch(() => ({ ok: false, certs: [] as string[] }))
+      : { ok: false, certs: [] as string[] };
+    reply({
+      type: 'acro:system-roots',
+      id: e.data.id,
+      certs: res.certs.map((c) =>
+        Uint8Array.from(atob(c), (ch) => ch.charCodeAt(0))
+      ),
+    });
+  }
+  return true;
+}
+
 window.addEventListener('message', async (e: MessageEvent) => {
+  if (await answerToolService(e)) return;
   const ft = frameToolFor(e);
   if (!ft) return;
   if (e.data?.type === 'acro:ready') {
@@ -2582,34 +2629,6 @@ window.addEventListener('message', async (e: MessageEvent) => {
           : (owner?.name ?? 'Document.pdf');
       openPrintDialog(name, 1, data);
     } else void printActiveDoc();
-  } else if (
-    e.data?.type === 'acro:html-to-pdf' &&
-    typeof e.data.html === 'string'
-  ) {
-    // The tool can't reach the desktop bridge itself (see origins.ts)
-    const result = desktop?.htmlToPdf
-      ? await desktop.htmlToPdf(e.data.html).catch((): null => null)
-      : null;
-    postToFrame(ft, {
-      type: 'acro:html-to-pdf',
-      id: e.data.id,
-      data: result?.ok ? result.data : null,
-    });
-  } else if (e.data?.type === 'acro:system-roots') {
-    // Validate signatures ▸ trust the system's root certificates (the tool
-    // can't reach the desktop bridge itself)
-    const res = desktop?.certs
-      ? await desktop.certs
-          .roots()
-          .catch(() => ({ ok: false, certs: [] as string[] }))
-      : { ok: false, certs: [] as string[] };
-    postToFrame(ft, {
-      type: 'acro:system-roots',
-      id: e.data.id,
-      certs: res.certs.map((c) =>
-        Uint8Array.from(atob(c), (ch) => ch.charCodeAt(0))
-      ),
-    });
   } else if (e.data?.type === 'acro:download' && e.data.blob instanceof Blob) {
     const blob = e.data.blob;
     const name = uniqueTabName(String(e.data.name || 'download'));
