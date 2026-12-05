@@ -1176,6 +1176,9 @@ export function infoContent(
     /** Tables as one card per row, each cell under its heading: a wide
      *  table doesn't fit the panel */
     tableCards?: boolean;
+    /** A label and its value side by side ("Total pages  3"): a block
+     *  holding just two parts, the first a short label */
+    rows?: boolean;
   } = {}
 ): HTMLElement | null {
   if (!html) return null;
@@ -1224,12 +1227,30 @@ export function infoContent(
       return document.createTextNode(say(from.textContent ?? ''));
     if (!(from instanceof Element)) return null;
     if (opts.tableCards && from.tagName === 'TABLE') return cards(from);
-    // (hidden parts of the page stay hidden; buttons aren't the panel's)
+    // (hidden parts of the page stay hidden; its controls aren't the
+    // panel's: the panel has its own)
     if (
       from.classList.contains('hidden') ||
-      from.matches('button, svg, i[data-lucide]')
+      from.matches('button, select, label[for], svg, i[data-lucide]')
     )
       return null;
+    if (opts.rows && /^(DIV|LI)$/.test(from.tagName)) {
+      const parts = [...from.children];
+      const [label, value] = parts;
+      const text = (e: Element) => e.textContent?.trim() ?? '';
+      if (
+        parts.length === 2 &&
+        !label.children.length &&
+        text(label).length <= 40 &&
+        text(value)
+      )
+        return el(
+          'div',
+          { class: 'tp-info-row' },
+          el('span', {}, say(text(label))),
+          el('span', {}, say(text(value)))
+        );
+    }
     const kids = [...from.childNodes].map(copy).filter((n): n is Node => !!n);
     if (!INFO_TAGS.has(from.tagName)) {
       const frag = document.createDocumentFragment();
@@ -1238,6 +1259,13 @@ export function infoContent(
     }
     const out = document.createElement(from.tagName.toLowerCase());
     out.append(...kids);
+    // BentoPDF's headings are in Title Case: Paperwing's, sentence case
+    // ("No Signatures Found" -> "No signatures found"; PDF, XMP stay)
+    if (/^H[2-5]$/.test(from.tagName))
+      out.textContent = (out.textContent ?? '').replace(
+        /(?<=\s)([A-Z])([a-z]+)/g,
+        (_, a: string, b: string) => a.toLowerCase() + b
+      );
     return out;
   };
   const root = el('div', { class: 'tp-info-body' });

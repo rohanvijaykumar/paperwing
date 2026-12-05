@@ -2033,6 +2033,11 @@ app.whenReady().then(async () => {
 
   // Exports that aren't PDFs (images, Word, ZIP...) ask where to save
   session.defaultSession.on('will-download', (_e, item) => {
+    // (tests and benches: straight into their folder, no dialog)
+    if (testSaveDir) {
+      item.setSavePath(path.join(testSaveDir, item.getFilename()));
+      return;
+    }
     item.setSaveDialogOptions({
       defaultPath: path.join(app.getPath('downloads'), item.getFilename()),
     });

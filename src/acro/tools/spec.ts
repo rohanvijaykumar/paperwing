@@ -255,6 +255,8 @@ export interface ToolSpec {
   infoWords?: (text: string) => string;
   /** What the tool shows has a wide table: one card per row */
   infoTableCards?: boolean;
+  /** What the tool shows pairs labels with values: shown side by side */
+  infoRows?: boolean;
   /**
    * Fields that follow each other, as BentoPDF's do: called when a value
    * changes (with its key), and once as the panel opens (null). Gives the

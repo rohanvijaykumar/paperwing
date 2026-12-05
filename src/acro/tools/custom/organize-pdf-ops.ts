@@ -268,6 +268,11 @@ export function sizeLabel(w: number, h: number): string {
   return p ? `${p.label} (${dims})` : dims;
 }
 
+/** Under a thumbnail, where it's narrow: "A4", or "200 × 300 mm" */
+export function shortSizeLabel(w: number, h: number): string {
+  return paperOf(w, h)?.label ?? `${mm(w)} × ${mm(h)} mm`;
+}
+
 /** Numbers in a PDF array, or null */
 function nums(o: PDFObject | undefined): number[] | null {
   if (!(o instanceof PDFArray)) return null;

@@ -54,6 +54,7 @@ export default defineTool({
   ],
   result: 'info',
   info: '#metadata-display',
+  infoRows: true,
   infoWords: (t) => METADATA_WORDS[t] ?? t.replace(/^- (.*) -$/, '$1'),
   done: 'Read the metadata',
   ignore: {

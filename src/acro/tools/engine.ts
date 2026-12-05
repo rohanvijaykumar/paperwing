@@ -96,6 +96,61 @@ const copies = new WeakMap<File, Promise<File>>();
  * finishes. So every file goes to the page as a copy in memory (made once
  * per file).
  */
+const USED_KEY = 'paperwing:tool-engines';
+
+/** Tools that always start PyMuPDF (so even their first run has it
+ *  ready); others are learned as they use it (noteEngineUsed) */
+const ALWAYS_PYMUPDF = [
+  'deskew-pdf',
+  'extract-images',
+  'extract-tables',
+  'pdf-to-csv',
+  'pdf-to-excel',
+  'pdf-to-markdown',
+  'pdf-to-svg',
+  'pdf-to-text',
+  'pdf-to-word',
+  'prepare-pdf-for-ai',
+  'rasterize-pdf',
+];
+
+/** The engines (PyMuPDF) each tool page has loaded, by page */
+function usedEngines(href: string): string[] {
+  const path = new URL(href, location.href).pathname;
+  const seeded = ALWAYS_PYMUPDF.some((id) => path.endsWith(`/${id}.html`))
+    ? ['pymupdf']
+    : [];
+  try {
+    const all = JSON.parse(localStorage.getItem(USED_KEY) || '{}');
+    const list = all[path];
+    const learned: string[] = Array.isArray(list)
+      ? list.filter((x) => typeof x === 'string')
+      : [];
+    return [...new Set([...seeded, ...learned])];
+  } catch {
+    return seeded;
+  }
+}
+
+function noteEngineUsed(href: string, name: string): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(USED_KEY) || '{}');
+    const key = new URL(href, location.href).pathname;
+    const list: string[] = Array.isArray(all[key]) ? all[key] : [];
+    if (list.includes(name)) return;
+    all[key] = [...list, name];
+    localStorage.setItem(USED_KEY, JSON.stringify(all));
+  } catch {
+    /* not kept: it's only a head start */
+  }
+}
+
+/** What the tool page itself said went wrong ("No tables were detected
+ *  in this PDF."): its verdict on this document, not a fault in the app */
+export class ToolSaid extends Error {
+  override name = 'ToolSaid';
+}
+
 export function inMemory(file: File): Promise<File> {
   let copy = copies.get(file);
   if (!copy) {
@@ -185,6 +240,8 @@ export class ToolEngine {
     if (e.origin !== ORIGIN || e.source !== this.frame.contentWindow) return;
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'acro:password') this.answerPasswords(e.data);
+    if (e.data.type === 'acro:engine-used' && typeof e.data.name === 'string')
+      noteEngineUsed(this.href, e.data.name);
     for (const fn of [...this.listeners]) fn(e.data);
   };
 
@@ -257,6 +314,9 @@ export class ToolEngine {
   private async ready() {
     await this.waitFor((d) => d.type === 'acro:ready', LOAD_TIMEOUT_MS);
     this.post({ type: 'acro:theme', pref: getThemePref() });
+    // The engines this tool used before start loading now
+    const used = usedEngines(this.href);
+    if (used.length) this.post({ type: 'acro:warm', names: used });
   }
 
   /** The page again, as it first was */
@@ -588,7 +648,7 @@ export class ToolEngine {
         const failed = result.messages.find((m) => m.kind === 'error');
         if (failed && !result.files.length) {
           settle = window.setTimeout(
-            () => finish(new Error(failed.text || failed.title)),
+            () => finish(new ToolSaid(failed.text || failed.title)),
             SETTLE_MS
           );
           return;

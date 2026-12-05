@@ -38,6 +38,7 @@ import {
   load,
   readPageLabels,
   replacePage,
+  shortSizeLabel,
   sizeLabel,
 } from './organize-pdf-ops';
 
@@ -348,11 +349,7 @@ export class PageGrid {
         'div',
         { class: 'og-cap' },
         el('span', { class: 'og-label' }, String(i + 1)),
-        el(
-          'span',
-          { class: 'og-size' },
-          size ? sizeLabel(size.width, size.height) : ''
-        )
+        el('span', { class: 'og-size' })
       )
     );
     c.dataset.index = String(i);
@@ -373,8 +370,11 @@ export class PageGrid {
     const h = p ? p.h : size.height;
     thumb.style.aspectRatio = `${w} / ${h}`;
     c.classList.toggle('is-preview', !!p);
-    const sz = c.querySelector('.og-size');
-    if (sz) sz.textContent = sizeLabel(w, h);
+    const sz = c.querySelector<HTMLElement>('.og-size');
+    if (sz) {
+      sz.textContent = shortSizeLabel(w, h);
+      sz.title = sizeLabel(w, h);
+    }
   }
 
   /** Draws the waiting pages, two at a time */

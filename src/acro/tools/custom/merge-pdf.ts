@@ -515,8 +515,8 @@ class MergeSession {
       el(
         'label',
         { class: 'mgf-pages-label', for: id },
-        'Pages',
-        el('span', { class: 'mgf-of' }, ` of ${row.pages ?? 0}`)
+        'Pages to use',
+        el('span', { class: 'mgf-of' }, ` (${row.pages ?? 0} in the file)`)
       ),
       input,
       error

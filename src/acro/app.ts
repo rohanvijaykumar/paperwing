@@ -102,6 +102,7 @@ import { DOC, infoContent, toolPanel, type ToolPanel } from './tools/panel';
 import {
   inMemory,
   ToolEngine,
+  ToolSaid,
   type EngineFile,
   type EngineResult,
 } from './tools/engine';
@@ -3368,6 +3369,32 @@ async function toolOutputs(
   return { pdfs, others };
 }
 
+/** A ZIP with just one file in it (Linearize on the open document alone)
+ *  is that file: no archive to unpack for one PDF */
+async function unwrapLone(files: EngineFile[]): Promise<EngineFile[]> {
+  if (files.length !== 1) return files;
+  const [f] = files;
+  if (!/\.zip$/i.test(f.name) && f.blob.type !== 'application/zip')
+    return files;
+  try {
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(await f.blob.arrayBuffer());
+    const inside = Object.values(zip.files).filter((x) => !x.dir);
+    if (inside.length !== 1) return files;
+    const name = inside[0].name.split('/').pop() || inside[0].name;
+    const type = /\.pdf$/i.test(name) ? 'application/pdf' : '';
+    return [
+      {
+        name,
+        blob: new Blob([await inside[0].async('arraybuffer')], { type }),
+      },
+    ];
+  } catch (err) {
+    console.error(err);
+    return files;
+  }
+}
+
 /** A document's top-level bookmarks, as shown now (unsaved edits count) */
 async function countBookmarks(tab: Tab): Promise<number> {
   const bytes = await viewer.exportBytes(tab.id);
@@ -3478,6 +3505,7 @@ async function runNativeTool(
         infoContent(made.info ?? null, {
           words: spec.infoWords,
           tableCards: spec.infoTableCards,
+          rows: spec.infoRows,
         })
       );
     return made;
@@ -3611,6 +3639,7 @@ async function runNativeTool(
         const shown = infoContent(made.info ?? null, {
           words: spec.infoWords,
           tableCards: spec.infoTableCards,
+          rows: spec.infoRows,
         });
         nt.panel.info(shown);
         if (!shown) toast(made.messages.find((m) => m.text)?.text || done);
@@ -3624,12 +3653,25 @@ async function runNativeTool(
       const { pdfs, others } =
         result === 'tab'
           ? await toolOutputs(made.files)
-          : { pdfs: [], others: made.files };
+          : {
+              pdfs: [],
+              // (a ZIP is what PDFs to ZIP is for, even of one file)
+              others:
+                spec.id === 'pdf-to-zip'
+                  ? made.files
+                  : await unwrapLone(made.files),
+            };
       await deliver(pdfs, others);
     }
   } catch (err) {
     // (answered Cancel to the tool's question: nothing to report)
-    if ((err as Error).message !== 'Cancelled') {
+    if (
+      err instanceof ToolSaid &&
+      !/error occurred|failed|unexpected|went wrong/i.test(err.message)
+    ) {
+      // Its own verdict on this document: said as it is, no report
+      toast(err.message || `${failed}.`);
+    } else if ((err as Error).message !== 'Cancelled') {
       console.error(err);
       errorToast(
         `${failed}: ${(err as Error).message ?? err}`,
