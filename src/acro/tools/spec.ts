@@ -26,6 +26,15 @@ interface Base {
   bento?: BentoMap;
   /** Shown (and sent) only when this says so */
   when?: (v: Values) => boolean;
+  /** Not kept for next time (something private, or about one document) */
+  remember?: false;
+  /** Its first value is what the page shows once it has the document (the
+   *  document's title, its current permissions…): read from the page when
+   *  the tool opens, and never remembered */
+  fromPage?: boolean;
+  /** The button waits until this is filled in (a blank range would mean
+   *  something else to the page) */
+  required?: boolean;
 }
 
 export type Field =
@@ -74,7 +83,10 @@ export type Field =
       order?: boolean;
     })
   /** Read-only text in the panel (a note BentoPDF shows) */
-  | (Base & { kind: 'note'; default: '' });
+  | (Base & { kind: 'note'; default: '' })
+  /** Several choices at once, as a list of checkboxes (searchable when
+   *  long): OCR's languages. Its value is the chosen values. */
+  | (Base & { kind: 'multi'; options: Choice[]; default: string[] });
 
 export interface Group {
   title?: string;
@@ -102,12 +114,34 @@ export interface ToolSpec {
   input?: 'doc' | 'none';
   groups: Group[];
   action: {
-    label: string;
+    /** The button's words (or words that follow the options: "Apply
+     *  underlay") */
+    label: string | ((v: Values) => string);
     /** Said in the button while it works ("Adding page numbers…") */
     busy: string;
     /** The page's button that does it */
     bento: string;
+    /** The page's buttons pressed first, each once the page is quiet
+     *  again (Generate preview, then Create) */
+    before?: string[];
+    /** A second button the page shows once the work is done, pressed to
+     *  get the result (OCR's "Download searchable PDF") */
+    then?: string;
   };
+  /** Other things the tool does with the same options (Save as CSV,
+   *  Copy as JSON): quieter buttons above the main one */
+  extra?: {
+    label: string;
+    busy: string;
+    bento: string;
+    result: 'files' | 'info';
+    /** For 'info': the page's element holding it */
+    info?: string;
+  }[];
+  /** A status line the page writes instead of alerting (its errors) */
+  status?: string;
+  /** Runs as soon as it opens (a tool that only shows something) */
+  runOnOpen?: boolean;
   result: ResultKind;
   /** The toast once it's done (apply: with Undo) */
   done: string;
@@ -124,6 +158,12 @@ export interface ToolSpec {
 
 export function defineTool(spec: ToolSpec): ToolSpec {
   return spec;
+}
+
+/** The button's words for these values */
+export function actionLabel(spec: ToolSpec, v: Values): string {
+  const l = spec.action.label;
+  return typeof l === 'function' ? l(v) : l;
 }
 
 /** Every field of a spec */
@@ -193,6 +233,9 @@ export function loadsDoc(spec: ToolSpec): boolean {
 export function coveredKeys(spec: ToolSpec): Set<string> {
   const keys = new Set<string>(Object.keys(spec.ignore));
   keys.add(spec.action.bento);
+  for (const b of spec.action.before ?? []) keys.add(b);
+  if (spec.action.then) keys.add(spec.action.then);
+  for (const x of spec.extra ?? []) keys.add(x.bento);
   const all = defaults(spec);
   for (const f of fieldsOf(spec)) {
     if (!f.bento) continue;
@@ -200,8 +243,12 @@ export function coveredKeys(spec: ToolSpec): Set<string> {
       keys.add(f.bento);
       continue;
     }
-    const tries =
-      'options' in f ? f.options.map((o) => o.value) : [f.default, !f.default];
+    const tries: unknown[] =
+      f.kind === 'multi'
+        ? [f.options.map((o) => o.value)]
+        : 'options' in f
+          ? f.options.map((o) => o.value)
+          : [f.default, !f.default];
     for (const t of tries)
       for (const k of Object.keys(f.bento(t, all))) keys.add(k);
   }

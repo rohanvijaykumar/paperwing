@@ -33,6 +33,16 @@ export interface RunOptions {
   onProgress?: (p: Progress) => void;
   /** The page's element holding what the tool shows, read once it's done */
   info?: string;
+  /** Buttons pressed first, each once the page is quiet again (Generate
+   *  preview before Create, Detect before Remove) */
+  before?: string[];
+  /** A second button the tool shows when its work is done, pressed to get
+   *  the result (OCR's "Download searchable PDF") */
+  then?: string;
+  /** A status line whose text is a message (tools that don't alert) */
+  status?: string;
+  /** The page asks something (its own confirm dialog): the answer */
+  onConfirm?: (title: string, text: string) => Promise<boolean>;
 }
 
 export interface Progress {
@@ -168,6 +178,8 @@ export class ToolEngine {
   ): Promise<EngineResult> {
     if (this.used) await this.reload();
     this.used = true;
+    if (options.status)
+      this.post({ type: 'acro:watch', selector: options.status });
     await this.load(files);
     // (the page reads its file asynchronously: let it draw its options)
     await sleep(300);
@@ -177,9 +189,35 @@ export class ToolEngine {
         throw new Error(`The tool has no ${missing.join(', ')} any more`);
       if (steps.length > 1) await sleep(STEP_MS);
     }
-    const result = await this.run(button, options);
+    const earlier: EngineMessage[] = [];
+    for (const b of options.before ?? []) {
+      const r = await this.run(b, { ...options, info: undefined, quiet: true });
+      earlier.push(...r.messages);
+    }
+    let result: EngineResult;
+    if (options.then) {
+      // The work, until its second button shows; then that button
+      const first = await this.run(button, { ...options, until: options.then });
+      result = await this.run(options.then, options);
+      result.messages.unshift(...first.messages);
+      result.files.unshift(...first.files);
+    } else result = await this.run(button, options);
+    result.messages.unshift(...earlier);
     if (options.info) result.info = await this.read(options.info);
     return result;
+  }
+
+  /**
+   * The page's controls once it has these files (a tool that shows what the
+   * document says: its title, its permissions), for the panel to start
+   * from. The next run starts from a fresh page.
+   */
+  async valuesWith(files: File[]): Promise<EngineControl[]> {
+    if (this.used) await this.reload();
+    this.used = true;
+    await this.load(files);
+    await sleep(600);
+    return this.controls();
   }
 
   /** The HTML of an element on the page (null if it's missing or hidden) */
@@ -210,11 +248,15 @@ export class ToolEngine {
     });
   }
 
-  private async ask<T>(message: Record<string, unknown>, field: string) {
+  private async ask<T>(
+    message: Record<string, unknown>,
+    field: string,
+    timeout = LOAD_TIMEOUT_MS
+  ) {
     const id = nextId++;
     const reply = this.waitFor(
       (d) => d.type === message.type && d.id === id,
-      LOAD_TIMEOUT_MS
+      timeout
     );
     this.post({ ...message, id });
     return (await reply)[field] as T;
@@ -235,7 +277,15 @@ export class ToolEngine {
    * downloaded and what it said. An error it reports (with nothing made)
    * rejects with its message.
    */
-  async run(button: string, options: RunOptions = {}): Promise<EngineResult> {
+  async run(
+    button: string,
+    options: RunOptions & {
+      /** Done once this control shows (and nothing failed) */
+      until?: string;
+      /** Done once the page is quiet (a step before the real one) */
+      quiet?: boolean;
+    } = {}
+  ): Promise<EngineResult> {
     const { onProgress } = options;
     const result: EngineResult = { files: [], messages: [] };
     let busy = false;
@@ -261,9 +311,10 @@ export class ToolEngine {
           );
           return;
         }
+        if (options.until) return;
         if (result.files.length || result.messages.length || worked)
           settle = window.setTimeout(() => finish(), SETTLE_MS);
-        else if (options.info)
+        else if (options.info || options.quiet)
           settle = window.setTimeout(() => finish(), QUIET_MS);
       };
       const fn = (d: Record<string, unknown>) => {
@@ -291,6 +342,16 @@ export class ToolEngine {
             kind,
           });
           maybeDone();
+        } else if (d.type === 'acro:confirm') {
+          // (waiting for the answer isn't the tool being slow)
+          clearTimeout(settle);
+          const ask =
+            options.onConfirm?.(String(d.title ?? ''), String(d.text ?? '')) ??
+            Promise.resolve(true);
+          void ask.then((yes) => {
+            this.post({ type: 'acro:confirm-answer', yes });
+            if (!yes) finish(new Error('Cancelled'));
+          });
         } else if (d.type === 'acro:run' && d.ok === false) {
           finish(new Error(`The tool's ${button} button isn't there`));
         } else if (d.type === 'acro:run' && d.ok) {
@@ -304,6 +365,14 @@ export class ToolEngine {
       );
       this.listeners.add(fn);
       this.post({ type: 'acro:run', id: nextId++, button });
+      if (options.until)
+        void this.ask(
+          { type: 'acro:await', key: options.until },
+          'id',
+          RUN_TIMEOUT_MS
+        )
+          .then(() => finish())
+          .catch((err) => finish(err as Error));
     });
   }
 

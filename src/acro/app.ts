@@ -81,9 +81,17 @@ import {
 } from '../reskin/theme';
 import { toolsOrigin } from '../reskin/origins';
 import { nativeSpec } from './tools/registry';
-import { bentoSteps, loadsDoc, type ToolSpec, type Values } from './tools/spec';
+import {
+  actionLabel,
+  bentoSteps,
+  fieldsOf,
+  loadsDoc,
+  type ResultKind,
+  type ToolSpec,
+  type Values,
+} from './tools/spec';
 import { DOC, infoContent, toolPanel, type ToolPanel } from './tools/panel';
-import { ToolEngine } from './tools/engine';
+import { ToolEngine, type EngineFile } from './tools/engine';
 import {
   customTool,
   type CustomTool,
@@ -2744,44 +2752,6 @@ function mountTool(tab: Tab, tool: AppTool, files: File[]) {
 }
 
 /** Opens a native tool in the left panel (see NativeTool) */
-function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
-  disposeFrameTool(tab.panelTool);
-  let engine: Promise<ToolEngine> | null = null;
-  const getEngine = (): Promise<ToolEngine> => {
-    engine ??= ToolEngine.open(tool.href!, []);
-    // (a page that failed to load is tried again next time)
-    engine.catch(() => {
-      engine = null;
-    });
-    return engine;
-  };
-  const nt: NativeTool = {
-    native: true,
-    tool,
-    spec,
-    owner: tab.id,
-    el: h('div', { class: 'native-tool' }),
-    panel: toolPanel(
-      spec,
-      {
-        popover: (anchor, content) => void showPopover(anchor, content),
-        docName: () => tab.name,
-      },
-      (values) => void runNativeTool(tab, nt, values)
-    ),
-    engine: getEngine,
-    dispose: () => void engine?.then((e) => e.dispose()).catch(() => {}),
-  };
-  nt.el.append(nt.panel.el);
-  // Loaded now, so the first run doesn't wait for it
-  void getEngine().catch(() => {});
-  tab.panelTool = nt;
-  tab.panelOpen = true;
-  if (tab.blank) tab.name = tool.name;
-  renderTabs();
-  renderDocChrome(tab);
-}
-
 /** Listeners of custom tools: the document was replaced, the page changed */
 const docChangedFns = new Map<string, Set<() => void>>();
 const pageFns = new Map<string, Set<(page: number) => void>>();
@@ -2896,15 +2866,140 @@ function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
   renderDocChrome(tab);
 }
 
-/** Pressing a native tool's button: the hidden page does the work on the
- *  document as it is now, and the result goes where the tool says */
-async function runNativeTool(tab: Tab, nt: NativeTool, values: Values) {
+function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
+  disposeFrameTool(tab.panelTool);
+  let engine: Promise<ToolEngine> | null = null;
+  const getEngine = (): Promise<ToolEngine> => {
+    engine ??= ToolEngine.open(tool.href!, []);
+    // (a page that failed to load is tried again next time)
+    engine.catch(() => {
+      engine = null;
+    });
+    return engine;
+  };
+  const nt: NativeTool = {
+    native: true,
+    tool,
+    spec,
+    owner: tab.id,
+    el: h('div', { class: 'native-tool' }),
+    panel: toolPanel(
+      spec,
+      {
+        popover: (anchor, content) => void showPopover(anchor, content),
+        docName: () => tab.name,
+      },
+      (values) => void runNativeTool(tab, nt, values),
+      (index, values) => void runNativeTool(tab, nt, values, index)
+    ),
+    engine: getEngine,
+    dispose: () => void engine?.then((e) => e.dispose()).catch(() => {}),
+  };
+  nt.el.append(nt.panel.el);
+  tab.panelTool = nt;
+  tab.panelOpen = true;
+  if (tab.blank) tab.name = tool.name;
+  renderTabs();
+  renderDocChrome(tab);
+  void startNativeTool(tab, nt);
+}
+
+/** What a native tool does as it opens: its page loads (so the first run
+ *  doesn't wait), the options the document decides are read from it, and
+ *  a tool that only shows something shows it */
+async function startNativeTool(tab: Tab, nt: NativeTool) {
+  const { spec } = nt;
+  const fromPage = fieldsOf(spec).filter(
+    (f) => f.fromPage && typeof f.bento === 'string'
+  );
+  try {
+    const engine = await nt.engine();
+    if (fromPage.length && !tab.blank && spec.input !== 'none') {
+      const bytes = await viewer.exportBytes(tab.id);
+      if (!bytes || tab.panelTool !== nt) return;
+      const file = new File([bytes], tab.name, { type: 'application/pdf' });
+      const controls = await engine.valuesWith([file]);
+      if (tab.panelTool !== nt) return;
+      const found: Values = {};
+      for (const f of fromPage) {
+        const c = controls.find((x) => x.key === f.bento);
+        if (!c) continue;
+        found[f.key] =
+          f.kind === 'checkbox'
+            ? !!c.checked
+            : f.kind === 'number' || f.kind === 'range'
+              ? Number(c.value) || f.default
+              : c.value;
+      }
+      nt.panel.setValues(found);
+    }
+  } catch (err) {
+    console.error(err);
+  }
+  if (spec.runOnOpen && tab.panelTool === nt && !tab.blank)
+    void runNativeTool(tab, nt, nt.panel.values());
+}
+
+/** A file a tool made, by what it is: PDFs and the files inside a ZIP of
+ *  them (BentoPDF zips several results) */
+async function toolOutputs(
+  files: EngineFile[]
+): Promise<{ pdfs: EngineFile[]; others: EngineFile[] }> {
+  const pdfs: EngineFile[] = [];
+  const others: EngineFile[] = [];
+  for (const f of files) {
+    if (isPdf({ name: f.name, type: f.blob.type })) {
+      pdfs.push(f);
+      continue;
+    }
+    if (/\.zip$/i.test(f.name) || f.blob.type === 'application/zip') {
+      try {
+        const { default: JSZip } = await import('jszip');
+        const zip = await JSZip.loadAsync(await f.blob.arrayBuffer());
+        const inside = Object.values(zip.files).filter((x) => !x.dir);
+        // Only a ZIP of PDFs is unpacked (anything else stays a ZIP, as
+        // BentoPDF gives it)
+        if (inside.length && inside.every((x) => /\.pdf$/i.test(x.name))) {
+          for (const x of inside)
+            pdfs.push({
+              name: x.name.split('/').pop() || x.name,
+              blob: new Blob([await x.async('arraybuffer')], {
+                type: 'application/pdf',
+              }),
+            });
+          continue;
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    others.push(f);
+  }
+  return { pdfs, others };
+}
+
+/** Most PDFs a run opens as tabs: more go to the folder as a ZIP would */
+const MAX_TOOL_TABS = 12;
+
+/** Pressing a native tool's button (or one of its extra buttons): the
+ *  hidden page does the work on the document as it is now, and the result
+ *  goes where the tool says */
+async function runNativeTool(
+  tab: Tab,
+  nt: NativeTool,
+  values: Values,
+  extraIndex?: number
+) {
   if (nt.running) return;
   if (tab.loading) return toast('The document is still loading…');
   const { spec, tool } = nt;
-  const failed = `Couldn't ${spec.action.label.charAt(0).toLowerCase()}${spec.action.label.slice(1)}`;
+  const extra = extraIndex === undefined ? undefined : spec.extra?.[extraIndex];
+  const label = extra?.label ?? actionLabel(spec, values);
+  const busy = extra?.busy ?? spec.action.busy;
+  const result: ResultKind = extra?.result ?? spec.result;
+  const failed = `Couldn't ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
   nt.running = true;
-  nt.panel.busy(spec.action.busy);
+  nt.panel.busy(busy);
   const work = async (bytes: ArrayBuffer | null) => {
     const engine = await nt.engine();
     const file = bytes
@@ -2919,88 +3014,135 @@ async function runNativeTool(tab: Tab, nt: NativeTool, values: Values) {
           : v,
       ])
     );
-    const result = await engine.perform(
+    return engine.perform(
       file && loadsDoc(spec) ? [file] : [],
       bentoSteps(spec, withDoc),
-      spec.action.bento,
+      extra?.bento ?? spec.action.bento,
       {
-        info: spec.info,
+        info: extra ? extra.info : spec.info,
+        before: extra ? undefined : spec.action.before,
+        then: extra ? undefined : spec.action.then,
+        status: spec.status,
+        onConfirm: (title, text) =>
+          askDialog(
+            title || tool.name,
+            text,
+            [
+              { label: 'Cancel', value: false, kind: 'secondary' },
+              { label: 'Continue', value: true, kind: 'primary' },
+            ],
+            false
+          ),
         onProgress: (p) => {
-          if (tab.panelTool === nt)
-            nt.panel.busy(p.text || spec.action.busy, p.percent);
+          if (tab.panelTool === nt) nt.panel.busy(p.text || busy, p.percent);
         },
       }
     );
-    return result;
+  };
+  /** New PDFs open as tabs, other files are saved */
+  const deliver = async (pdfs: EngineFile[], others: EngineFile[]) => {
+    const asTabs = result === 'tab' ? pdfs.slice(0, MAX_TOOL_TABS) : [];
+    const rest = [...pdfs.filter((p) => !asTabs.includes(p)), ...others];
+    for (const f of asTabs) {
+      const name = uniqueTabName(f.name);
+      const opened = await openDocument(
+        new File([f.blob], name, { type: 'application/pdf' }),
+        {},
+        undefined,
+        undefined,
+        {}
+      );
+      if (opened)
+        savePrompt(
+          opened,
+          asTabs.length > 1
+            ? `${spec.done}: ${asTabs.length} files opened in new tabs. They aren't saved yet`
+            : `${spec.done}: ${name} opened in a new tab. It isn't saved yet`
+        );
+      else saveBlob(f.blob, name);
+    }
+    for (const f of rest) {
+      saveBlob(f.blob, f.name);
+      toast(`Saved ${f.name}`);
+    }
   };
   try {
-    if (spec.result === 'apply') {
+    if (result === 'apply') {
+      let more: EngineFile[] = [];
       await changePages(
         tab,
         async (bytes) => {
-          const result = await work(bytes);
-          const out = result.files.find((f) =>
-            isPdf({ name: f.name, type: f.blob.type })
-          );
-          if (!out)
+          const made = await work(bytes);
+          const { pdfs, others } = await toolOutputs(made.files);
+          // The document's own result (by its name, else the first); any
+          // others (extra files the tool also did) open beside it
+          const own =
+            pdfs.find((p) => p.name === tab.name) ??
+            pdfs.find((p) =>
+              p.name.startsWith(tab.name.replace(/\.pdf$/i, ''))
+            ) ??
+            pdfs[0];
+          if (!own)
             throw new Error(
-              result.messages.find((m) => m.kind === 'error')?.text ||
+              made.messages.find((m) => m.kind === 'error')?.text ||
                 'the tool made nothing'
             );
-          return out.blob.arrayBuffer();
+          more = [...pdfs.filter((p) => p !== own), ...others];
+          return own.blob.arrayBuffer();
         },
         tab.page.current || 1,
         spec.done,
         true,
         failed
       );
-    } else {
-      const bytes =
-        spec.input === 'none' || tab.blank
-          ? null
-          : await exportDoc(tab, `use ${tool.name} on`);
-      if (!bytes && spec.input !== 'none' && !tab.blank) return;
-      const result = await work(bytes);
-      if (spec.result === 'info') {
-        const shown = infoContent(result.info ?? null);
-        nt.panel.info(shown);
-        if (!shown)
-          toast(result.messages.find((m) => m.text)?.text || spec.done);
-        return;
-      }
-      if (!result.files.length) {
-        const said = result.messages.find((m) => m.text)?.text;
-        toast(said || spec.done);
-        return;
-      }
-      for (const f of result.files) {
-        const name = uniqueTabName(f.name);
-        if (spec.result === 'tab' && isPdf({ name, type: f.blob.type })) {
-          const opened = await openDocument(
+      if (more.length) {
+        const { pdfs, others } = await toolOutputs(more);
+        for (const f of pdfs.slice(0, MAX_TOOL_TABS)) {
+          const name = uniqueTabName(f.name);
+          await openDocument(
             new File([f.blob], name, { type: 'application/pdf' }),
             {},
             undefined,
             undefined,
             {}
           );
-          if (opened)
-            savePrompt(
-              opened,
-              `${spec.done}: ${name} opened in a new tab. It isn't saved yet`
-            );
-          else saveBlob(f.blob, name);
-        } else {
-          saveBlob(f.blob, name);
-          toast(`Saved ${name}`);
         }
+        for (const f of [...pdfs.slice(MAX_TOOL_TABS), ...others])
+          saveBlob(f.blob, f.name);
       }
+    } else {
+      const bytes =
+        spec.input === 'none' || tab.blank
+          ? null
+          : await exportDoc(tab, `use ${tool.name} on`);
+      if (!bytes && spec.input !== 'none' && !tab.blank) return;
+      const made = await work(bytes);
+      if (result === 'info') {
+        const shown = infoContent(made.info ?? null);
+        nt.panel.info(shown);
+        if (!shown) toast(made.messages.find((m) => m.text)?.text || spec.done);
+        return;
+      }
+      if (!made.files.length) {
+        const said = made.messages.find((m) => m.text)?.text;
+        toast(said || spec.done);
+        return;
+      }
+      const { pdfs, others } =
+        result === 'tab'
+          ? await toolOutputs(made.files)
+          : { pdfs: [], others: made.files };
+      await deliver(pdfs, others);
     }
   } catch (err) {
-    console.error(err);
-    errorToast(
-      `${failed}: ${(err as Error).message ?? err}`,
-      `${failed} (${tool.id}): ${(err as Error).message ?? err}`
-    );
+    // (answered Cancel to the tool's question: nothing to report)
+    if ((err as Error).message !== 'Cancelled') {
+      console.error(err);
+      errorToast(
+        `${failed}: ${(err as Error).message ?? err}`,
+        `${failed} (${tool.id}): ${(err as Error).message ?? err}`
+      );
+    }
   } finally {
     nt.running = false;
     nt.panel.idle();

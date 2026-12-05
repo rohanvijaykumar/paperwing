@@ -9,6 +9,7 @@ import './panel.css';
 import { colorPicker, normalizeHex } from '../color-picker';
 import { icon } from '../icons';
 import {
+  actionLabel,
   defaults,
   fieldsOf,
   type Field,
@@ -35,6 +36,8 @@ export interface ToolPanel {
   idle(): void;
   /** Shows what the tool gave back (result 'info'), or clears it */
   info(content: HTMLElement | null): void;
+  /** Sets values from outside (what the document says: fromPage) */
+  setValues(v: Values): void;
 }
 
 type Attrs = Record<string, string | boolean | undefined>;
@@ -64,8 +67,13 @@ function remembered(spec: ToolSpec): Values {
       const v = saved[f.key];
       if (v === undefined) continue;
       // (a choice that's no longer offered goes back to the default)
+      if (f.kind === 'multi') {
+        if (Array.isArray(v))
+          base[f.key] = v.filter((x) => f.options.some((o) => o.value === x));
+        continue;
+      }
       if ('options' in f && !f.options.some((o) => o.value === v)) continue;
-      if (f.kind === 'files' || f.kind === 'note') continue;
+      if (!remembers(f)) continue;
       if (typeof v === typeof f.default) base[f.key] = v;
     }
   } catch {
@@ -74,17 +82,33 @@ function remembered(spec: ToolSpec): Values {
   return base;
 }
 
+/** Kept for next time: not files (picked each time), notes, passwords,
+ *  or what the document itself says (its title, its labels…) */
+function remembers(f: Field): boolean {
+  return (
+    f.kind !== 'files' &&
+    f.kind !== 'note' &&
+    f.kind !== 'password' &&
+    !f.fromPage &&
+    f.remember !== false
+  );
+}
+
 let uid = 0;
 
 export function toolPanel(
   spec: ToolSpec,
   host: PanelHost,
-  onRun: (values: Values) => void
+  onRun: (values: Values) => void,
+  /** The extra buttons (spec.extra), by index */
+  onExtra?: (index: number, values: Values) => void,
+  /** Values to start from instead of the remembered ones */
+  initial?: Values
 ): ToolPanel {
-  const values = remembered(spec);
+  const values = initial ? { ...initial } : remembered(spec);
   const rows = new Map<string, { field: Field; row: HTMLElement }>();
   for (const f of fieldsOf(spec))
-    if (f.kind === 'files' && f.includeDoc) values[f.key] = [DOC];
+    if (f.kind === 'files' && f.includeDoc && !initial) values[f.key] = [DOC];
   // (files aren't remembered: they're picked each time)
   const save = () =>
     localStorage.setItem(
@@ -93,7 +117,7 @@ export function toolPanel(
         Object.fromEntries(
           Object.entries(values).filter(([k]) => {
             const f = fieldsOf(spec).find((x) => x.key === k);
-            return f && f.kind !== 'files' && f.kind !== 'note';
+            return f && remembers(f);
           })
         )
       )
@@ -115,10 +139,23 @@ export function toolPanel(
           (!f.when || f.when(values)) &&
           ((values[f.key] as unknown[]) ?? []).length < (f.min ?? 1)
       );
-      run.disabled = !!short;
+      const empty = fieldsOf(spec).find(
+        (f) =>
+          f.required &&
+          (!f.when || f.when(values)) &&
+          (Array.isArray(values[f.key])
+            ? !(values[f.key] as unknown[]).length
+            : !String(values[f.key] ?? '').trim())
+      );
+      run.disabled = !!short || !!empty;
       run.title = short
         ? `Add ${short.kind === 'files' && (short.min ?? 1) > 1 ? `at least ${short.min} files` : 'a file'} first`
-        : '';
+        : empty
+          ? `Fill in ${empty.label} first`
+          : '';
+      for (const b of extraBtns) b.disabled = run.disabled;
+      if (!run.classList.contains('is-busy'))
+        label.textContent = actionLabel(spec, values);
     }
     for (const g of groupEls)
       g.hidden = ![...g.querySelectorAll<HTMLElement>('.tp-field')].some(
@@ -288,6 +325,8 @@ export function toolPanel(
         area.addEventListener('input', () => set(f.key, area.value));
         return area;
       }
+      case 'multi':
+        return checklist(f, id);
       case 'files':
         return fileList(f, id);
       case 'note':
@@ -458,6 +497,59 @@ export function toolPanel(
     return box;
   };
 
+  /** A list of checkboxes, with a search box when it's long */
+  const checklist = (
+    f: Extract<Field, { kind: 'multi' }>,
+    id: string
+  ): HTMLElement => {
+    const chosen = () => new Set((values[f.key] as string[]) ?? []);
+    const summary = () => {
+      const n = chosen().size;
+      return n === 0 ? 'None chosen' : n === 1 ? '1 chosen' : `${n} chosen`;
+    };
+    const count = el('small', { class: 'tp-hint' }, summary());
+    const list = el('div', { class: 'tp-multi-list', role: 'group' });
+    const items = f.options.map((o) => {
+      const box = el('input', { type: 'checkbox' });
+      box.checked = chosen().has(o.value);
+      box.addEventListener('change', () => {
+        const next = chosen();
+        if (box.checked) next.add(o.value);
+        else next.delete(o.value);
+        set(
+          f.key,
+          f.options.map((x) => x.value).filter((v) => next.has(v))
+        );
+        count.textContent = summary();
+      });
+      const row = el(
+        'label',
+        { class: 'tp-multi-item' },
+        box,
+        el('span', {}, o.label)
+      );
+      list.append(row);
+      return { o, row };
+    });
+    const wrap = el('div', { class: 'tp-multi', id });
+    if (f.options.length > 8) {
+      const search = el('input', {
+        type: 'search',
+        class: 'dlg-input tp-text tp-control',
+        placeholder: 'Search',
+        'aria-label': `Search ${f.label}`,
+      });
+      search.addEventListener('input', () => {
+        const q = search.value.trim().toLowerCase();
+        for (const { o, row } of items)
+          row.hidden = !!q && !o.label.toLowerCase().includes(q);
+      });
+      wrap.append(search);
+    }
+    wrap.append(list, count);
+    return wrap;
+  };
+
   const body = el('div', { class: 'tp-body' });
   for (const g of spec.groups.filter((x) => !x.more)) body.append(drawGroup(g));
   const more = spec.groups.filter((x) => x.more);
@@ -484,7 +576,7 @@ export function toolPanel(
   );
   reset.addEventListener('click', () => {
     localStorage.removeItem(storeKey(spec.id));
-    const fresh = toolPanel(spec, host, onRun);
+    const fresh = toolPanel(spec, host, onRun, onExtra);
     panel.el.replaceWith(fresh.el);
     Object.assign(panel, fresh);
   });
@@ -493,7 +585,20 @@ export function toolPanel(
   infoBox.hidden = true;
   body.append(infoBox, reset);
 
-  const label = el('span', { class: 'tp-run-label' }, spec.action.label);
+  const label = el(
+    'span',
+    { class: 'tp-run-label' },
+    actionLabel(spec, values)
+  );
+  const extraBtns = (spec.extra ?? []).map((x, i) => {
+    const b = el(
+      'button',
+      { type: 'button', class: 'pill-btn tp-extra' },
+      x.label
+    );
+    b.addEventListener('click', () => onExtra?.(i, { ...values }));
+    return b;
+  });
   const bar = el('span', { class: 'tp-run-bar' });
   const run = el(
     'button',
@@ -508,7 +613,12 @@ export function toolPanel(
     'div',
     { class: 'tp' },
     body,
-    el('div', { class: 'tp-foot' }, run)
+    el(
+      'div',
+      { class: 'tp-foot' },
+      extraBtns.length ? el('div', { class: 'tp-extras' }, ...extraBtns) : null,
+      run
+    )
   );
   refresh();
 
@@ -533,9 +643,16 @@ export function toolPanel(
     idle() {
       run.classList.remove('is-busy');
       run.removeAttribute('aria-busy');
-      label.textContent = spec.action.label;
+      label.textContent = actionLabel(spec, values);
       bar.style.width = '';
       bar.classList.remove('is-indeterminate');
+      for (const b of extraBtns) b.disabled = run.disabled;
+    },
+    setValues(v) {
+      // Drawn again from these values, in place
+      const fresh = toolPanel(spec, host, onRun, onExtra, { ...values, ...v });
+      panel.el.replaceWith(fresh.el);
+      Object.assign(panel, fresh);
     },
   };
   return panel;

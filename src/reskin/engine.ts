@@ -17,6 +17,16 @@
  *                    kind: string }
  *   shell -> page  { type: 'acro:read', id, selector: string }
  *   page  -> shell { type: 'acro:read', id, html: string | null }
+ *   shell -> page  { type: 'acro:await', id, key: string }
+ *   page  -> shell { type: 'acro:await', id }     (it's shown and enabled)
+ *   page  -> shell { type: 'acro:confirm', title: string, text: string }
+ *   shell -> page  { type: 'acro:confirm-answer', yes: boolean }
+ *       (a page's own confirm dialog, #confirm-modal: the shell asks)
+ *   shell -> page  { type: 'acro:watch', selector: string }
+ *       (that element's text is a message too: a status line)
+ *
+ * Keys are '#id', 'name=value' (a radio or box without an id), or '@' and
+ * a CSS selector (controls with neither, such as a list of checkboxes).
  *
  * Messages are read from the page's own loader and alert (BentoPDF's
  * showLoader/showAlert) and from alert()/confirm(), so no tool page changes.
@@ -98,6 +108,13 @@ export function describeControls(): EngineControl[] {
 
 function find(key: string): HTMLElement | null {
   if (key.startsWith('#')) return document.getElementById(key.slice(1));
+  if (key.startsWith('@')) {
+    try {
+      return document.querySelector<HTMLElement>(key.slice(1));
+    } catch {
+      return null;
+    }
+  }
   const at = key.indexOf('=');
   if (at < 0) return null;
   const name = key.slice(0, at);
@@ -120,6 +137,11 @@ export function setControls(values: Record<string, unknown>): string[] {
       continue;
     }
     const input = el as HTMLInputElement;
+    // A button that acts as a choice (Left / Right): pressed for true
+    if (el.tagName === 'BUTTON' || input.type === 'button') {
+      if (value) el.click();
+      continue;
+    }
     if (input.type === 'file') {
       const dt = new DataTransfer();
       for (const f of (value as File[]) ?? []) dt.items.add(f);
@@ -155,6 +177,62 @@ export function messageKind(
   return 'info';
 }
 
+/** Shown and usable: in the layout, not disabled, not inside .hidden */
+function usable(el: HTMLElement | null): boolean {
+  return (
+    !!el &&
+    el.getClientRects().length > 0 &&
+    !(el as HTMLButtonElement).disabled &&
+    !el.closest('.hidden')
+  );
+}
+
+/** Replies once the control is shown and usable (a second step's button,
+ *  such as OCR's "Download searchable PDF") */
+function awaitControl(key: string, reply: () => void) {
+  if (usable(find(key))) return reply();
+  const obs = new MutationObserver(() => {
+    if (!usable(find(key))) return;
+    obs.disconnect();
+    reply();
+  });
+  obs.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'disabled', 'hidden'],
+  });
+}
+
+/** A status line the tool writes to instead of alerting (its errors):
+ *  each new text is a message */
+function watchStatus(selector: string, toShell: (m: unknown) => void) {
+  let last = '';
+  const check = () => {
+    const el = document.querySelector<HTMLElement>(selector);
+    const t =
+      el && usable(el)
+        ? (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+        : '';
+    if (t === last) return;
+    last = t;
+    if (t)
+      toShell({
+        type: 'acro:message',
+        title: '',
+        text: t,
+        kind: messageKind('', t),
+      });
+  };
+  new MutationObserver(check).observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'hidden'],
+  });
+}
+
 /** Watches the page's loader and alert, and alert()/confirm() */
 function watchMessages(toShell: (m: unknown) => void) {
   const text = (id: string) =>
@@ -167,6 +245,7 @@ function watchMessages(toShell: (m: unknown) => void) {
   };
   let lastProgress = '';
   let alertShown = false;
+  let confirmShown = false;
   const check = () => {
     if (shown('loader-modal')) {
       const t = text('loader-text');
@@ -199,6 +278,15 @@ function watchMessages(toShell: (m: unknown) => void) {
       document.getElementById('alert-ok')?.click();
     }
     alertShown = alertOn;
+    // A page's own question (duplex's "proceed anyway?"): the shell asks it
+    const confirmOn = shown('confirm-modal');
+    if (confirmOn && !confirmShown)
+      toShell({
+        type: 'acro:confirm',
+        title: text('confirm-title'),
+        text: text('confirm-message'),
+      });
+    confirmShown = confirmOn;
   };
   new MutationObserver(check).observe(document.documentElement, {
     subtree: true,
@@ -238,6 +326,14 @@ export function initEngine(shell: string): void {
       const b = find(d.button);
       b?.click();
       toShell({ type: 'acro:run', id: d.id, ok: !!b });
+    } else if (d?.type === 'acro:confirm-answer') {
+      document
+        .getElementById(d.yes ? 'confirm-proceed' : 'confirm-cancel')
+        ?.click();
+    } else if (d?.type === 'acro:await' && typeof d.key === 'string') {
+      awaitControl(d.key, () => toShell({ type: 'acro:await', id: d.id }));
+    } else if (d?.type === 'acro:watch' && typeof d.selector === 'string') {
+      watchStatus(d.selector, toShell);
     } else if (d?.type === 'acro:read' && typeof d.selector === 'string') {
       // Information the tool shows (page sizes, metadata): the shell keeps
       // only the structure (sanitized there)
