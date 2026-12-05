@@ -1,0 +1,51 @@
+# Pictures of every tool, light and dark, scrolled through: for reviewing
+# how each one looks inside Paperwing (an audit branch only, not main)
+name: Tool capture
+
+on:
+  push:
+    branches: ['audit/**']
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      HUSKY: 0
+      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          npm ci
+          npm ci --prefix desktop
+          mkdir -p "$BENCH_TMP"
+
+      - name: Build the web app
+        working-directory: desktop
+        run: npm run build:web
+
+      - name: Capture every tool
+        working-directory: desktop
+        shell: bash
+        run: node bench/capture-tools.mjs "$RUNNER_TEMP/tools"
+
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tool-capture
+          path: ${{ runner.temp }}/tools
+          retention-days: 14
