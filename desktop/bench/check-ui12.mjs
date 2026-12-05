@@ -511,7 +511,9 @@ check(
   `the recovered copy has the edits (5 pages): ${await pages(page)}`
 );
 
-/* A full-page tool with unsaved work asks before closing --------------- */
+/* A tool with unsaved work asks before closing ------------------------- */
+// (2.0: Prepare a form is Paperwing's own: field types on the floating
+// toolbar, fields placed by clicking the page, its panel on the left)
 await drop(page, CONTRACT);
 await page.evaluate(() =>
   [...document.querySelectorAll('#left-panel .lp-tool')]
@@ -523,53 +525,36 @@ await page.evaluate(() =>
     )
     .click()
 );
-await until(
-  page,
-  () =>
-    document.querySelector('.frame-body') &&
-    !document.querySelector('.frame-body.is-loading')
-);
-await sleep(2500);
-const frame = page.frames().find((f) => f.url().includes('form-creator'));
-// (the tool's buttons and its page, which a slow machine takes a while over)
-await until(
-  frame,
-  () =>
-    !!document.querySelector('.tool-item[data-type="text"]') &&
-    (document.querySelector('canvas')?.getBoundingClientRect().width ?? 0) > 0
-);
-// A change in the tool: place a text field (the Text tool, then the page)
-const frameEl = await frame.frameElement();
-const fb = await frameEl.boundingBox();
-const at = (r) => ({
-  x: fb.x + r.x + r.width / 2,
-  y: fb.y + r.y + r.height / 2,
-});
-const toolRect = await frame.evaluate(() => {
-  const t = document.querySelector('.tool-item[data-type="text"]');
-  const r = t?.getBoundingClientRect();
-  return r && r.width
-    ? { x: r.x, y: r.y, width: r.width, height: r.height }
-    : null;
-});
-const canvasRect = await frame.evaluate(() => {
-  const c = document.querySelector('canvas');
-  const r = c?.getBoundingClientRect();
-  return r && r.width
-    ? { x: r.x, y: r.y, width: r.width, height: r.height }
-    : null;
-});
-const changed = !!toolRect && !!canvasRect;
-if (changed) {
-  const t = at(toolRect);
-  await page.mouse.click(t.x, t.y);
-  await sleep(300);
-  const c = at({ ...canvasRect, height: canvasRect.height / 2 });
-  await page.mouse.click(c.x, c.y);
-}
+const textField = await page
+  .waitForSelector('#quickbar [aria-label="Text field"]', { timeout: 20000 })
+  .catch(() => null);
 await sleep(1500);
+let changed = false;
+if (textField) {
+  await textField.click();
+  await sleep(300);
+  // (on the first page, in the viewer's shadow DOM)
+  const pg = await page.evaluate(() => {
+    const host = [...document.querySelectorAll('#viewer-host *')].find(
+      (e) => e.shadowRoot
+    );
+    const el = [...(host?.shadowRoot?.querySelectorAll('div') ?? [])].find(
+      (x) =>
+        x.style.position === 'relative' &&
+        /px$/.test(x.style.width) &&
+        x.firstElementChild instanceof HTMLImageElement
+    );
+    const r = el?.getBoundingClientRect();
+    return r && { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  if (pg) await page.mouse.click(pg.x + pg.w / 2, pg.y + pg.h / 3);
+  await sleep(800);
+  changed = !!pg;
+}
 await page.evaluate(() =>
-  document.querySelector('.full-head .pill-btn').click()
+  document
+    .querySelector('#left-panel .lp-head-tool [aria-label="Back to tools"]')
+    ?.click()
 );
 await until(
   page,
@@ -581,18 +566,22 @@ const asked = await page.evaluate(
   () => document.querySelector('.dlg-backdrop')?.textContent ?? ''
 );
 check(
-  changed && /Discard changes in Prepare a form/.test(asked),
+  changed && /Discard the fields you.ve added/.test(asked),
   `closing asks: "${asked.slice(0, 70)}"`
 );
 await page.evaluate(() =>
   [...document.querySelectorAll('.dlg-backdrop button')]
-    .find((b) => /Keep working/.test(b.textContent))
+    .find((b) => /Keep editing/.test(b.textContent))
     ?.click()
 );
 await sleep(400);
 check(
-  await page.evaluate(() => !!document.querySelector('#tool-full .frame-wrap')),
-  '"Keep working" keeps the tool open'
+  await page.evaluate(() =>
+    [...document.querySelectorAll('#left-panel .lp-head-tool .lp-title')].some(
+      (t) => t.offsetParent && t.textContent.trim() === 'Prepare a form'
+    )
+  ),
+  '"Keep editing" keeps the tool open'
 );
 
 /* A newer version (builds that don't update themselves) ---------------- */

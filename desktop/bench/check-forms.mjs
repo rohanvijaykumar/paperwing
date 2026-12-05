@@ -813,9 +813,16 @@ check(
   let opened = false;
   for (let i = 0; i < 30 && !opened; i++) {
     await sleep(300);
-    // (Fill a form draws an XFA form with PDF.js in the document area:
-    // tools/custom/form-filler.ts)
-    opened = await page.evaluate(() => !!document.querySelector('.xf-frame'));
+    // (2.0: Fill a form is Paperwing's own, tools/custom/form-filler.ts: a
+    // real XFA form is drawn in the document area; this one's XFA is only a
+    // stand-in, which PDF.js doesn't take for a form, so its panel opens)
+    opened = await page.evaluate(
+      () =>
+        !!document.querySelector('.xf-frame') ||
+        [
+          ...document.querySelectorAll('#left-panel .lp-head-tool .lp-title'),
+        ].some((t) => t.offsetParent && t.textContent.trim() === 'Fill a form')
+    );
   }
   check(opened, 'and its button opens Fill a form');
 }

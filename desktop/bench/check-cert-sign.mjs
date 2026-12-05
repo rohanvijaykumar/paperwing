@@ -355,6 +355,11 @@ try {
   await until(() => visible('#cid-dialog'));
   await page.click('#cid-configure');
   await until(() => visible('#cfg-dialog'));
+  // (the Mac runner can take a moment to draw the dialog's buttons)
+  await page.waitForSelector('#cfg-continue', {
+    visible: true,
+    timeout: 15000,
+  });
   const choosing2 = page.waitForFileChooser({ timeout: 10000 });
   await page.click('#cfg-continue');
   await (await choosing2).accept([join(OUT, 'Bench Signer.pfx')]);
