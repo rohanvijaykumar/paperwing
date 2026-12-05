@@ -10,6 +10,7 @@
  * for their platform.
  */
 import { desktop } from './desktop';
+import { updatesManaged } from './policy';
 
 declare const __PAPERWING_VERSION__: string;
 declare const __PAPERWING_REPO__: string;
@@ -78,6 +79,8 @@ const listeners = new Set<UpdateListener>();
 
 /** The newer version found by an earlier check, if this one is still older */
 export function knownUpdate(): AvailableUpdate | null {
+  // (one found before an organization took updates over doesn't count)
+  if (updatesManaged) return null;
   try {
     const raw = localStorage.getItem(AVAILABLE_KEY);
     const update = raw ? (JSON.parse(raw) as AvailableUpdate) : null;
@@ -129,6 +132,11 @@ export async function checkForUpdates(
   toast: Toast,
   manual = false
 ): Promise<void> {
+  // An organization deploys the updates: nothing is checked
+  if (updatesManaged) {
+    if (manual) toast('Updates are managed by your organization.');
+    return;
+  }
   // Asking (Help ▸ Check for updates) shows a newer version even after Later
   if (manual) {
     try {
@@ -187,6 +195,7 @@ export async function checkForUpdates(
  * while the window stays open
  */
 export function scheduleUpdateCheck(toast: Toast) {
+  if (updatesManaged) return;
   setTimeout(() => void checkForUpdates(toast), 8000);
   setInterval(() => void checkForUpdates(toast), RECHECK_EVERY);
 }

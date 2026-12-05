@@ -326,6 +326,8 @@ export interface ReportBridge {
 
 export interface DesktopBridge {
   platform: string;
+  /** What an organization turned off (see policy.ts) */
+  policies?: import('./policy').Policies;
   ready(): Promise<void>;
   setTheme(pref: 'system' | 'light' | 'dark'): Promise<void>;
   openDialog(): Promise<DesktopFile[]>;
@@ -361,6 +363,8 @@ export interface DesktopBridge {
     platform?: string;
     arch?: string;
     portable?: boolean;
+    /** An organization manages updates (a policy): nothing was checked */
+    managed?: boolean;
   }>;
   /** The user chose Update: download it (self-updating builds) */
   downloadUpdate?(): Promise<{ ok: boolean; error?: string }>;

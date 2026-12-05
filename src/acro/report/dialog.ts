@@ -48,7 +48,13 @@ import {
   type Draft,
 } from './logic';
 import { editPicture } from './markup';
-import { startRecording, trimRecording, type Recording } from './recorder';
+import { reportsOff } from '../policy';
+import {
+  issuePoster,
+  startRecording,
+  trimRecording,
+  type Recording,
+} from './recorder';
 
 export interface ReportContext {
   toast(
@@ -240,7 +246,11 @@ async function collectFiles(): Promise<{ name: string; data: Uint8Array }[]> {
     });
     files.push({
       name: 'poster',
-      data: new Uint8Array(await state.recording.poster.arrayBuffer()),
+      data: new Uint8Array(
+        await (
+          await issuePoster(state.recording.poster, state.recording.seconds)
+        ).arrayBuffer()
+      ),
     });
   }
   return files;
@@ -375,6 +385,8 @@ function setStep(titleText: string, ...content: Node[]) {
 
 /** Opens the window (at step 1, or at a category's form) */
 export function openReport(options: OpenOptions = {}) {
+  // (an organization turned reports off: app.ts shows no way in either)
+  if (reportsOff) return;
   const f = frame();
   if (!f.backdrop.isConnected) f.show();
   const forced = options.category ? categoryById(options.category) : undefined;
@@ -1459,7 +1471,7 @@ const dateText = (ms: number) =>
   });
 
 export async function showMyReports() {
-  if (!bridge) return;
+  if (!bridge || reportsOff) return;
   const list = el('div', { class: 'rp-list' });
   const f = frame();
   if (!f.backdrop.isConnected) f.show();
@@ -1604,7 +1616,9 @@ export function initReports(context: ReportContext) {
     const r = e.reason as { message?: string } | undefined;
     errors.add(`Unhandled: ${r?.message ?? String(e.reason)}`);
   });
-  if (!bridge) return;
+  // (reports turned off: no crash prompt, nothing waiting is sent, no
+  // "it's fixed")
+  if (!bridge || reportsOff) return;
 
   bridge.onSent((r) =>
     ctx.toast(

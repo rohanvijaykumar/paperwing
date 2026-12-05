@@ -103,6 +103,7 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.zip
             desktop/release/*.dmg
+            desktop/release/Paperwing-*.pkg
             desktop/release/latest*.yml
             desktop/release/*.blockmap
 
