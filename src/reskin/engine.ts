@@ -168,7 +168,10 @@ export function messageKind(
 ): 'success' | 'error' | 'info' {
   const all = `${title} ${message}`;
   // ("No files", "No tables found", "Invalid pages"…)
-  if (/^(no|invalid)/i.test(title)) return 'error';
+  if (/^(no|invalid)\b/i.test(title)) return 'error';
+  // ("Please choose at least two PDF files": the run cannot go on)
+  if (/^please (select|choose|enter|upload|add|provide|pick)/i.test(message))
+    return 'error';
   if (/success|complete|done|finished|saved|created|added|ready/i.test(title))
     return 'success';
   if (

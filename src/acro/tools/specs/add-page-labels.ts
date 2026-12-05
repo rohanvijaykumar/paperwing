@@ -3,7 +3,7 @@ import { defineTool, type Field, type Group, type Values } from '../spec';
 /** The page's rule cards have no ids: each is reached by its place in
  *  `#label-rules` (header, pages, style + prefix, start + continue) */
 const card = (n: number, rest: string) =>
-  `@#label-rules > div:nth-child(${n}) > div:nth-child(${rest})`;
+  `@#label-rules > div:nth-child(${n}) > div:nth-child(${rest}`;
 
 /** How many rules are on: rule 1 always, then each "Add a rule" switch */
 const rulesOn = (v: Values) =>

@@ -71,6 +71,16 @@ export interface CustomToolHost {
   onPage(fn: (page: number) => void): () => void;
   /** A tool's BentoPDF page, hidden, to run its own code (see engine.ts) */
   engine(href: string): Promise<ToolEngine>;
+  /**
+   * An element covering the document area (where the pages are, beside
+   * any right panel), for a tool that shows its own view there: the
+   * Markdown editor and preview, the organize grid, an XFA form. Shown only
+   * while this tab is in front; removed when the tool closes. The same
+   * element each call.
+   */
+  documentArea(): HTMLElement;
+  /** Opens or closes the Form fields panel (a document with a form) */
+  formPanel(open: boolean): void;
 }
 
 export interface MountedTool {

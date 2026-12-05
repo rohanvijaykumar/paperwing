@@ -2774,6 +2774,7 @@ function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
   disposeFrameTool(tab.panelTool);
   const engines: Promise<ToolEngine>[] = [];
   const unsubs: (() => void)[] = [];
+  let area: HTMLElement | null = null;
   const host: CustomToolHost = {
     tabId: tab.id,
     viewer,
@@ -2840,6 +2841,18 @@ function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
       engines.push(e);
       return e;
     },
+    documentArea: () => {
+      if (area?.isConnected) return area;
+      area = h('div', {
+        class: 'tool-doc-area',
+        'data-owner': tab.id,
+        'data-tool': tool.id,
+      });
+      area.hidden = activeId !== tab.id;
+      $('#doc-stage').append(area);
+      return area;
+    },
+    formPanel: (open) => toggleFormPanel(tab, open),
   };
   const mounted = def.mount(host);
   const ct: CustomPanelTool = {
@@ -2857,6 +2870,7 @@ function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
         console.error(err);
       }
       for (const e of engines) void e.then((x) => x.dispose()).catch(() => {});
+      area?.remove();
     },
   };
   tab.panelTool = ct;
@@ -3532,6 +3546,10 @@ function renderDocChrome(tab: Tab) {
   renderCertBar();
   renderFormPanel();
   renderSidePanel();
+  // A tool's own view over the document area shows with its tab only
+  document
+    .querySelectorAll<HTMLElement>('.tool-doc-area')
+    .forEach((el) => (el.hidden = el.dataset.owner !== tab.id));
   syncFormLayer(tab);
   $('#doc-stage').classList.toggle('is-blank', tab.blank);
   $('#view-doc').classList.toggle('is-workspace', tab.blank);

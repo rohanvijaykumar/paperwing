@@ -91,6 +91,26 @@ import {
   Copy,
   Megaphone,
   EyeOff,
+  // Bookmarks, Layers and Attachments panels (tools/custom/bookmark.ts…)
+  Layers,
+  Lock,
+  Pencil,
+  Crosshair,
+  ChevronsUpDown,
+  ChevronsDownUp,
+  // Prepare a form's field types (tools/custom/form-creator.ts)
+  SquareCheck,
+  CircleDot,
+  SquareChevronDown,
+  RectangleHorizontal,
+  Calendar,
+  Image as ImageIcon,
+  QrCode,
+  // Compare files' panel (tools/custom/compare-pdfs.ts)
+  FileDiff,
+  // Fill & Sign's toolbar (tools/custom/sign-pdf.ts)
+  Dot,
+  CaseUpper,
   type IconNode,
 } from 'lucide';
 
@@ -190,6 +210,26 @@ const ICONS = {
   copy: Copy,
   report: Megaphone,
   hide: EyeOff,
+  // Bookmarks, Layers and Attachments panels (tools/custom/bookmark.ts…)
+  layers: Layers,
+  lock: Lock,
+  pencil: Pencil,
+  crosshair: Crosshair,
+  expandAll: ChevronsUpDown,
+  collapseAll: ChevronsDownUp,
+  // Prepare a form's field types (tools/custom/form-creator.ts)
+  squareCheck: SquareCheck,
+  circleDot: CircleDot,
+  squareChevronDown: SquareChevronDown,
+  buttonField: RectangleHorizontal,
+  calendar: Calendar,
+  image: ImageIcon,
+  qrCode: QrCode,
+  // Compare files' panel (tools/custom/compare-pdfs.ts)
+  compare: FileDiff,
+  // Fill & Sign's toolbar (tools/custom/sign-pdf.ts)
+  dot: Dot,
+  initials: CaseUpper,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;
