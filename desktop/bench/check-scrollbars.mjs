@@ -231,9 +231,11 @@ const tool = frame
       );
     })
   : null;
+// (2.0: a tool's page is hidden, driven by Paperwing's own panel, so it's
+// never seen scrolling: only its scrollbar's look is checked)
 check(
-  tool?.bar === 10 && tool.shown && tool.styled,
-  'a tool page: the same 10px scrollbar, shown as it scrolls',
+  tool?.bar === 10 && tool.styled,
+  'a tool page (hidden, driven by a native tool): the same 10px scrollbar',
   JSON.stringify(tool)
 );
 
