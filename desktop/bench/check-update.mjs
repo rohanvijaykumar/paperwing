@@ -153,7 +153,7 @@ await page.evaluate(() =>
     ?.click()
 );
 let manual = '';
-for (let i = 0; i < 40 && !manual; i++) {
+for (let i = 0; i < 40 && !/ready to install/.test(manual); i++) {
   await sleep(250);
   manual = await page.evaluate(() =>
     [...document.querySelectorAll('#toasts .toast')]
