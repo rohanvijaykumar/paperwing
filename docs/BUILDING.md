@@ -66,7 +66,12 @@ to `BENCH_TMP`):
 node bench/check-ui12.mjs              # toolbar menus, tooltips, page thumbnails, recovery, prompts
 node bench/check-tools.mjs <out-dir>   # every tool: opens, errors, offline, main action, screenshot
 node bench/check-results.mjs <a.pdf>   # tool results open unsaved, recovery after a crash
+node bench/check-report.mjs            # Report a problem, against a local stand-in for the relay
 ```
+
+Report a problem's relay (`relay/`, a Cloudflare Worker) has its own README with how to set it
+up; its tests run with the unit tests (`src/tests/paperwing-report-relay.test.ts`). Development
+builds can send reports to another relay with `PAPERWING_REPORT_URL` (packaged builds ignore it).
 
 `check-tools.mjs` takes optional name filters (`node bench/check-tools.mjs out Timestamp`) and
 writes `report.json` plus a screenshot of each tool, for reviewing toolbars and layout.
@@ -206,22 +211,27 @@ In GitHub Actions, add these as repository secrets and expose them as environmen
 ## Releasing
 
 1. Update `version` in `desktop/package.json` and add a section to `CHANGELOG.md`.
-2. Update `docs/RELEASE_NOTES.md` (it becomes the GitHub release description).
+2. Put the issues this release fixes into its milestone, so the app's **My reports** shows "Fixed in
+   1.3.2": `node desktop/scripts/set-milestones.mjs 1.3.2` lists them (from "Fixes #…" in commits
+   and the merged pull requests), and `--apply` sets them.
+3. Update `docs/RELEASE_NOTES.md` (it becomes the GitHub release description).
    Run `node desktop/scripts/contributors.mjs` and add anyone new to `CONTRIBUTORS.md` (code, and
-   bug reports that were fixed).
-3. Commit, then tag and push the branch and the tag (push only this one tag: GitHub doesn't start
+   bug reports that were fixed). `node desktop/scripts/credits.mjs 1.3.2` lists who reported this
+   release's fixes from the app (Help ▸ Report a problem), with the name each one asked to be
+   credited by.
+4. Commit, then tag and push the branch and the tag (push only this one tag: GitHub doesn't start
    workflows when more than three tags are pushed at once):
    ```bash
    git tag v1.0.0
    git push origin main
    git push origin v1.0.0
    ```
-4. The **Release desktop apps** workflow builds Windows and macOS on GitHub's runners (about
+5. The **Release desktop apps** workflow builds Windows and macOS on GitHub's runners (about
    15–25 minutes) and creates a **draft release** with all installers and a `SHA256SUMS.txt`.
    It also publishes the LibreOffice engine files to an `engine-libreoffice-<hash>` pre-release
    if that engine version hasn't been published yet. Leave that pre-release in place: installed
    apps download from it.
-5. Open the draft on GitHub, check the notes and assets, and click **Publish release**.
+6. Open the draft on GitHub, check the notes and assets, and click **Publish release**.
 
 The in-app update check compares against the latest _published_ release of the repository set in
 `desktop/package.json` → `paperwing.repository`.

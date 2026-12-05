@@ -94,6 +94,54 @@ contextBridge.exposeInMainWorld('paperwing', {
   chooseFolder: (title) => ipcRenderer.invoke('paperwing:choose-folder', title),
   saveFiles: (dir, files) =>
     ipcRenderer.invoke('paperwing:save-files', dir, files),
+  report: {
+    details: () => ipcRenderer.invoke('paperwing:report-details'),
+    capture: () => ipcRenderer.invoke('paperwing:report-capture'),
+    startRecording: () => ipcRenderer.invoke('paperwing:report-record-start'),
+    stopRecording: () => ipcRenderer.invoke('paperwing:report-record-stop'),
+    send: (input, files) =>
+      ipcRenderer.invoke('paperwing:report-send', input, files),
+    cancel: () => ipcRenderer.invoke('paperwing:report-cancel'),
+    outbox: () => ipcRenderer.invoke('paperwing:report-outbox'),
+    sendOutbox: () => ipcRenderer.invoke('paperwing:report-outbox-send'),
+    discardOutbox: (id) =>
+      ipcRenderer.invoke('paperwing:report-outbox-discard', id),
+    history: () => ipcRenderer.invoke('paperwing:report-history'),
+    forget: (reportId) =>
+      ipcRenderer.invoke('paperwing:report-forget', reportId),
+    status: (numbers) => ipcRenderer.invoke('paperwing:report-status', numbers),
+    search: (q) => ipcRenderer.invoke('paperwing:report-search', q),
+    saveFiles: (files) =>
+      ipcRenderer.invoke('paperwing:report-save-files', files),
+    lastCrash: () => ipcRenderer.invoke('paperwing:report-last-crash'),
+    onFrame: (callback) => {
+      const listener = (_e, frame) => callback(frame);
+      ipcRenderer.on('paperwing:report-frame', listener);
+      return () =>
+        ipcRenderer.removeListener('paperwing:report-frame', listener);
+    },
+    onRecordingStopped: (callback) => {
+      const listener = (_e, info) => callback(info);
+      ipcRenderer.on('paperwing:report-recording-stopped', listener);
+      return () =>
+        ipcRenderer.removeListener(
+          'paperwing:report-recording-stopped',
+          listener
+        );
+    },
+    onProgress: (callback) => {
+      const listener = (_e, fraction) => callback(fraction);
+      ipcRenderer.on('paperwing:report-progress', listener);
+      return () =>
+        ipcRenderer.removeListener('paperwing:report-progress', listener);
+    },
+    onSent: (callback) => {
+      const listener = (_e, result) => callback(result);
+      ipcRenderer.on('paperwing:report-sent', listener);
+      return () =>
+        ipcRenderer.removeListener('paperwing:report-sent', listener);
+    },
+  },
   confirmClose: () => ipcRenderer.invoke('paperwing:confirm-close'),
   requestClose: () => ipcRenderer.invoke('paperwing:request-close'),
   onCloseRequested: (callback) => {
