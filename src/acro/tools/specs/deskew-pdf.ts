@@ -11,7 +11,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More PDFs to straighten',
+          label: 'PDFs to straighten',
+          hint: 'Add more to straighten them all at once.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

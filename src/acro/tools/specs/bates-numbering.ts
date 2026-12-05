@@ -42,8 +42,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More PDFs to number',
-          hint: 'Numbered after this document, in this order.',
+          label: 'PDFs to number',
+          hint: 'Numbered in this order, from the first file.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

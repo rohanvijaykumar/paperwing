@@ -119,7 +119,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More PDFs to compress',
+          label: 'PDFs to compress',
+          hint: 'Add more to compress them all at once.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

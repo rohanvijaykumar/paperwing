@@ -19,8 +19,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More files',
-          hint: 'PDF files to reverse as well',
+          label: 'PDFs to reverse',
+          hint: 'Add more to reverse them all at once.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

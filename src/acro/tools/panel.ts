@@ -706,6 +706,32 @@ export function toolPanel(
       hidden: true,
     });
     const files = () => (bind.get() as (File | string)[]) ?? [];
+    /** The open document goes in with these files but isn't one of the
+     *  list's values (the shell gives it to the page first): shown as a
+     *  fixed first row, so every file the tool uses is listed */
+    const pinned =
+      spec.input !== 'none' && !f.includeDoc && /pdf/i.test(f.accept);
+    const role = (i: 0 | 1) => (f.roles ? `${f.roles[i]} \u00b7 ` : '');
+    const docMeta = () => {
+      const n = host.pageCount?.() ?? 0;
+      return (
+        role(0) +
+        (n
+          ? `Open document \u00b7 ${n} page${n === 1 ? '' : 's'}`
+          : 'Open document')
+      );
+    };
+    const docRow = () =>
+      el(
+        'li',
+        { class: 'tp-file is-doc is-pinned' },
+        el(
+          'span',
+          { class: 'tp-file-name', title: host.docName() },
+          host.docName()
+        ),
+        el('small', { class: 'tp-file-meta' }, docMeta())
+      );
     const update = (next: (File | string)[]) => {
       bind.put(next);
       draw();
@@ -742,9 +768,18 @@ export function toolPanel(
       b.addEventListener('click', fn);
       return b;
     };
+    /** The button's words follow the list (a second pick replaces a
+     *  single file) */
+    const pickText = document.createTextNode('');
     const draw = () => {
       const all = files();
+      pickText.data = f.multiple
+        ? 'Add files'
+        : all.some((x) => x !== DOC)
+          ? 'Choose another file'
+          : 'Choose a file';
       list.replaceChildren(
+        ...(pinned ? [docRow()] : []),
         ...all.map((file, i) => {
           const isDoc = file === DOC;
           const name = isDoc ? host.docName() : (file as File).name;
@@ -764,7 +799,7 @@ export function toolPanel(
             el(
               'small',
               { class: 'tp-file-meta' },
-              isDoc ? 'Open document' : size((file as File).size)
+              isDoc ? docMeta() : role(1) + size((file as File).size)
             ),
             f.order && btn('Move up', 'chevronUp', () => move(i - 1), i === 0),
             f.order &&
@@ -790,11 +825,7 @@ export function toolPanel(
       'button',
       { type: 'button', class: 'pill-btn tp-add' },
       icon('plus', 14),
-      f.multiple
-        ? 'Add files'
-        : files().some((x) => x !== DOC)
-          ? 'Choose another file'
-          : 'Choose a file'
+      pickText
     );
     pick.addEventListener('click', () => input.click());
     const box = el('div', { class: 'tp-files-box' }, list, pick, input);

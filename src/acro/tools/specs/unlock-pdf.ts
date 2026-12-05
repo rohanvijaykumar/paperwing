@@ -23,8 +23,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More files',
-          hint: 'PDF files to unlock as well, with the same password',
+          label: 'PDFs to unlock',
+          hint: 'Added files are unlocked with the same password.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

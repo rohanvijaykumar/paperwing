@@ -12,8 +12,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More PDFs',
-          hint: 'Images are taken from the open document and these files.',
+          label: 'PDFs',
+          hint: 'Images are taken from every file listed.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

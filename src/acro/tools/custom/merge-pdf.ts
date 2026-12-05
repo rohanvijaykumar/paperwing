@@ -419,7 +419,7 @@ class MergeSession {
     const meta: (string | Node)[] = [];
     const size = isDoc ? 'Open document' : sizeText(row.file!.size);
     let rangeBox: HTMLElement | null = null;
-    if (row.state === 'loading') meta.push(`${size} • Loading…`);
+    if (row.state === 'loading') meta.push(`${size} · Loading…`);
     else if (row.state === 'broken')
       meta.push(
         el('span', { class: 'mgf-bad' }, `Can't be read: ${row.reason ?? ''}`)
@@ -434,11 +434,11 @@ class MergeSession {
       unlock.setAttribute('aria-label', `Unlock ${name}`);
       unlock.addEventListener('click', () => void this.unlock(row, unlock));
       meta.push(
-        el('span', { class: 'mgf-bad' }, `${size} • Needs a password`),
+        el('span', { class: 'mgf-bad' }, `${size} · Needs a password`),
         unlock
       );
     } else {
-      meta.push(`${size} • ${pagesText(row.pages ?? 0)}`);
+      meta.push(`${size} · ${pagesText(row.pages ?? 0)}`);
       if (!page) rangeBox = this.rangeEl(row, name);
     }
     const handle = el(
