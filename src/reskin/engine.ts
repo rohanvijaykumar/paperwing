@@ -15,6 +15,8 @@
  *   page  -> shell { type: 'acro:progress', text: string, percent?: number }
  *   page  -> shell { type: 'acro:message', title: string, text: string,
  *                    kind: string }
+ *   shell -> page  { type: 'acro:read', id, selector: string }
+ *   page  -> shell { type: 'acro:read', id, html: string | null }
  *
  * Messages are read from the page's own loader and alert (BentoPDF's
  * showLoader/showAlert) and from alert()/confirm(), so no tool page changes.
@@ -156,7 +158,9 @@ export function messageKind(
 /** Watches the page's loader and alert, and alert()/confirm() */
 function watchMessages(toShell: (m: unknown) => void) {
   const text = (id: string) =>
-    (document.getElementById(id)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    (document.getElementById(id)?.textContent ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
   const shown = (id: string) => {
     const el = document.getElementById(id);
     return !!el && !el.classList.contains('hidden');
@@ -223,13 +227,26 @@ export function initEngine(shell: string): void {
     if (e.origin !== shell || e.source !== window.parent) return;
     const d = e.data;
     if (d?.type === 'acro:controls') {
-      toShell({ type: 'acro:controls', id: d.id, controls: describeControls() });
+      toShell({
+        type: 'acro:controls',
+        id: d.id,
+        controls: describeControls(),
+      });
     } else if (d?.type === 'acro:set' && d.values) {
       toShell({ type: 'acro:set', id: d.id, missing: setControls(d.values) });
     } else if (d?.type === 'acro:run' && typeof d.button === 'string') {
       const b = find(d.button);
       b?.click();
       toShell({ type: 'acro:run', id: d.id, ok: !!b });
+    } else if (d?.type === 'acro:read' && typeof d.selector === 'string') {
+      // Information the tool shows (page sizes, metadata): the shell keeps
+      // only the structure (sanitized there)
+      const el = document.querySelector(d.selector);
+      toShell({
+        type: 'acro:read',
+        id: d.id,
+        html: el && !el.closest('.hidden') ? el.innerHTML : null,
+      });
     }
   });
 }

@@ -24,6 +24,15 @@ export interface EngineMessage {
 export interface EngineResult {
   files: EngineFile[];
   messages: EngineMessage[];
+  /** What the tool showed (a spec's `info`), as the page's HTML: sanitize
+   *  before use */
+  info?: string | null;
+}
+
+export interface RunOptions {
+  onProgress?: (p: Progress) => void;
+  /** The page's element holding what the tool shows, read once it's done */
+  info?: string;
 }
 
 export interface Progress {
@@ -39,6 +48,13 @@ const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 /** Quiet time after the work seems done before the run counts as over
  *  (a tool may hide its loader, then download, then say so) */
 const SETTLE_MS = 700;
+/** A tool that only shows something may never say it's done: how long
+ *  without a sign of work before its run counts as over */
+const QUIET_MS = 1500;
+/** Pause after a value that makes the page draw more of its options */
+const STEP_MS = 250;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let host: HTMLElement | null = null;
 /** Where engines live: in the page but out of sight and out of reach */
@@ -66,6 +82,9 @@ let nextId = 1;
 
 export class ToolEngine {
   readonly frame: HTMLIFrameElement;
+  /** Run once already: the next run starts from a fresh page (tools keep
+   *  their last result on screen, or start over half way) */
+  private used = false;
   /** The files it works on (the document first), given again before each
    *  run: many tools start over once they've made their result */
   private files: File[] = [];
@@ -104,14 +123,27 @@ export class ToolEngine {
   static async open(href: string, files: File[]): Promise<ToolEngine> {
     const engine = new ToolEngine(href);
     try {
-      await engine.waitFor((d) => d.type === 'acro:ready', LOAD_TIMEOUT_MS);
-      engine.post({ type: 'acro:theme', pref: getThemePref() });
+      await engine.ready();
       await engine.load(files);
       return engine;
     } catch (err) {
       engine.dispose();
       throw err;
     }
+  }
+
+  private async ready() {
+    await this.waitFor((d) => d.type === 'acro:ready', LOAD_TIMEOUT_MS);
+    this.post({ type: 'acro:theme', pref: getThemePref() });
+  }
+
+  /** The page again, as it first was */
+  private async reload() {
+    const src = this.frame.src;
+    const loaded = this.ready();
+    this.frame.src = 'about:blank';
+    this.frame.src = src;
+    await loaded;
   }
 
   /** Gives the page its files, as the shell's tool frames do */
@@ -123,23 +155,36 @@ export class ToolEngine {
   }
 
   /**
-   * One run, from the start: the files again, the options, then the
-   * button. (Values are set after the files: some tools redraw their
-   * options for each document.)
+   * One run, from the start: a fresh page, the files, the options (in
+   * steps: a choice that makes more options appear comes first), then the
+   * button. Values are set after the files: some tools redraw their
+   * options for each document.
    */
   async perform(
     files: File[],
-    values: Record<string, unknown>,
+    steps: Record<string, unknown>[],
     button: string,
-    onProgress?: (p: Progress) => void
+    options: RunOptions = {}
   ): Promise<EngineResult> {
+    if (this.used) await this.reload();
+    this.used = true;
     await this.load(files);
     // (the page reads its file asynchronously: let it draw its options)
-    await new Promise((r) => setTimeout(r, 300));
-    const missing = await this.set(values);
-    if (missing.length)
-      throw new Error(`The tool has no ${missing.join(', ')} any more`);
-    return this.run(button, onProgress);
+    await sleep(300);
+    for (const values of steps) {
+      const missing = await this.set(values);
+      if (missing.length)
+        throw new Error(`The tool has no ${missing.join(', ')} any more`);
+      if (steps.length > 1) await sleep(STEP_MS);
+    }
+    const result = await this.run(button, options);
+    if (options.info) result.info = await this.read(options.info);
+    return result;
+  }
+
+  /** The HTML of an element on the page (null if it's missing or hidden) */
+  read(selector: string): Promise<string | null> {
+    return this.ask<string | null>({ type: 'acro:read', selector }, 'html');
   }
 
   private post(message: unknown) {
@@ -190,12 +235,12 @@ export class ToolEngine {
    * downloaded and what it said. An error it reports (with nothing made)
    * rejects with its message.
    */
-  async run(
-    button: string,
-    onProgress?: (p: Progress) => void
-  ): Promise<EngineResult> {
+  async run(button: string, options: RunOptions = {}): Promise<EngineResult> {
+    const { onProgress } = options;
     const result: EngineResult = { files: [], messages: [] };
     let busy = false;
+    /** It showed its loader, and it's gone again */
+    let worked = false;
     let settle = 0;
     return new Promise<EngineResult>((resolve, reject) => {
       const finish = (err?: Error) => {
@@ -216,11 +261,14 @@ export class ToolEngine {
           );
           return;
         }
-        if (result.files.length || result.messages.length)
+        if (result.files.length || result.messages.length || worked)
           settle = window.setTimeout(() => finish(), SETTLE_MS);
+        else if (options.info)
+          settle = window.setTimeout(() => finish(), QUIET_MS);
       };
       const fn = (d: Record<string, unknown>) => {
         if (d.type === 'acro:progress') {
+          if (busy && d.done) worked = true;
           busy = !d.done;
           if (busy)
             onProgress?.({
@@ -245,6 +293,9 @@ export class ToolEngine {
           maybeDone();
         } else if (d.type === 'acro:run' && d.ok === false) {
           finish(new Error(`The tool's ${button} button isn't there`));
+        } else if (d.type === 'acro:run' && d.ok) {
+          // (a tool that only shows something: nothing more may come)
+          maybeDone();
         }
       };
       const timer = setTimeout(

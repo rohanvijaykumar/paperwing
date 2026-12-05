@@ -540,3 +540,67 @@ export function toolPanel(
   };
   return panel;
 }
+
+/** Tags kept from what a tool shows: its structure, never its styles,
+ *  scripts or links (it's drawn again in Paperwing's look) */
+const INFO_TAGS = new Set([
+  'TABLE',
+  'THEAD',
+  'TBODY',
+  'TR',
+  'TH',
+  'TD',
+  'P',
+  'DIV',
+  'SPAN',
+  'UL',
+  'OL',
+  'LI',
+  'DL',
+  'DT',
+  'DD',
+  'STRONG',
+  'B',
+  'EM',
+  'I',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'BR',
+  'CODE',
+  'PRE',
+]);
+
+/** What a tool showed, rebuilt from its HTML with only plain structure
+ *  (null when it showed nothing) */
+export function infoContent(html: string | null): HTMLElement | null {
+  if (!html) return null;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const copy = (from: Node): Node | null => {
+    if (from.nodeType === Node.TEXT_NODE)
+      return document.createTextNode(from.textContent ?? '');
+    if (!(from instanceof Element)) return null;
+    // (hidden parts of the page stay hidden; buttons aren't the panel's)
+    if (
+      from.classList.contains('hidden') ||
+      from.matches('button, svg, i[data-lucide]')
+    )
+      return null;
+    const kids = [...from.childNodes].map(copy).filter((n): n is Node => !!n);
+    if (!INFO_TAGS.has(from.tagName)) {
+      const frag = document.createDocumentFragment();
+      frag.append(...kids);
+      return frag;
+    }
+    const out = document.createElement(from.tagName.toLowerCase());
+    out.append(...kids);
+    return out;
+  };
+  const root = el('div', { class: 'tp-info-body' });
+  for (const n of [...doc.body.childNodes]) {
+    const c = copy(n);
+    if (c) root.append(c);
+  }
+  return root.textContent?.trim() ? root : null;
+}

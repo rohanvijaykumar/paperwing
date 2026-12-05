@@ -81,9 +81,13 @@ import {
 } from '../reskin/theme';
 import { toolsOrigin } from '../reskin/origins';
 import { nativeSpec } from './tools/registry';
-import { bentoValues, type ToolSpec, type Values } from './tools/spec';
-import { DOC, toolPanel, type ToolPanel } from './tools/panel';
+import { bentoSteps, loadsDoc, type ToolSpec, type Values } from './tools/spec';
+import { DOC, infoContent, toolPanel, type ToolPanel } from './tools/panel';
 import { ToolEngine } from './tools/engine';
+
+// The native tools' checks (tools/qa.ts), for the benches: only on request
+if (new URLSearchParams(location.search).get('qa') === 'native')
+  void import('./tools/qa');
 import { initTooltips } from '../reskin/tooltip';
 import {
   initReports,
@@ -2708,12 +2712,15 @@ async function runNativeTool(tab: Tab, nt: NativeTool, values: Values) {
       ])
     );
     const result = await engine.perform(
-      file ? [file] : [],
-      bentoValues(spec, withDoc),
+      file && loadsDoc(spec) ? [file] : [],
+      bentoSteps(spec, withDoc),
       spec.action.bento,
-      (p) => {
-        if (tab.panelTool === nt)
-          nt.panel.busy(p.text || spec.action.busy, p.percent);
+      {
+        info: spec.info,
+        onProgress: (p) => {
+          if (tab.panelTool === nt)
+            nt.panel.busy(p.text || spec.action.busy, p.percent);
+        },
       }
     );
     return result;
@@ -2746,6 +2753,13 @@ async function runNativeTool(tab: Tab, nt: NativeTool, values: Values) {
           : await exportDoc(tab, `use ${tool.name} on`);
       if (!bytes && spec.input !== 'none' && !tab.blank) return;
       const result = await work(bytes);
+      if (spec.result === 'info') {
+        const shown = infoContent(result.info ?? null);
+        nt.panel.info(shown);
+        if (!shown)
+          toast(result.messages.find((m) => m.text)?.text || spec.done);
+        return;
+      }
       if (!result.files.length) {
         const said = result.messages.find((m) => m.text)?.text;
         toast(said || spec.done);

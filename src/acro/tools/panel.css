@@ -402,3 +402,46 @@ select.pref-select.tp-control {
   opacity: 0.5;
   cursor: default;
 }
+.tp-info-body {
+  overflow-x: auto;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.tp-info-body :is(h2, h3, h4, h5) {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tp-info-body :is(h2, h3, h4, h5):first-child {
+  margin-top: 0;
+}
+.tp-info-body p {
+  margin: 4px 0;
+}
+.tp-info-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.tp-info-body :is(th, td) {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.tp-info-body th {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.tp-info-body :is(ul, ol) {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.tp-info-body dt {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.tp-info-body dd {
+  margin: 0;
+}

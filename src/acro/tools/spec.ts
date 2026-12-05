@@ -154,6 +154,40 @@ export function bentoValues(spec: ToolSpec, values: Values): Values {
   return out;
 }
 
+/** The values in the order they're set: each of the spec's `sequence`
+ *  fields alone first (the page draws more options for it), then the rest */
+export function bentoSteps(spec: ToolSpec, values: Values): Values[] {
+  const first = spec.sequence ?? [];
+  const steps = first.map((key) =>
+    bentoValues(
+      {
+        ...spec,
+        groups: [{ fields: fieldsOf(spec).filter((f) => f.key === key) }],
+      },
+      values
+    )
+  );
+  const rest = bentoValues(
+    {
+      ...spec,
+      groups: [
+        { fields: fieldsOf(spec).filter((f) => !first.includes(f.key)) },
+      ],
+    },
+    values
+  );
+  return [...steps.filter((v) => Object.keys(v).length), rest];
+}
+
+/** The open document isn't loaded on its own when it's a row of a file
+ *  list, or when the tool starts empty */
+export function loadsDoc(spec: ToolSpec): boolean {
+  return (
+    spec.input !== 'none' &&
+    !fieldsOf(spec).some((f) => f.kind === 'files' && f.includeDoc)
+  );
+}
+
 /** Every page control a spec accounts for (mapped or ignored), for the
  *  coverage test. Functions are asked with each choice to see what they set. */
 export function coveredKeys(spec: ToolSpec): Set<string> {
