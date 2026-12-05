@@ -1284,6 +1284,15 @@ async function openDocument(
   if (!unsaved && (source.path || source.handle)) {
     tab.diskHash = fingerprint(file);
     syncWatchedFiles();
+  } else if (!unsaved) {
+    // No file on disk to read back (dropped in the web edition, a tool's
+    // result in a new tab): a signed document keeps the bytes it came as,
+    // for saving and the signature tools (docBytesAsIs)
+    const version = tab.version;
+    void file.arrayBuffer().then((data) => {
+      if (tabs.includes(tab) && hasSignatures(new Uint8Array(data)))
+        tab.asOpened ??= { version, file };
+    });
   }
   tab.loading = false;
   tab.page = viewer.pageInfo(id) ?? tab.page;
@@ -2575,8 +2584,7 @@ function disposeFrameTool(ft?: FrameTool | NativeTool | CustomPanelTool) {
  */
 async function answerToolService(e: MessageEvent): Promise<boolean> {
   const type: unknown = e.data?.type;
-  if (type !== 'acro:html-to-pdf' && type !== 'acro:system-roots')
-    return false;
+  if (type !== 'acro:html-to-pdf' && type !== 'acro:system-roots') return false;
   if (e.origin !== TOOLS_ORIGIN || !e.source) return true;
   const frame = [...document.querySelectorAll('iframe')].find(
     (f) => f.contentWindow === e.source
@@ -3486,7 +3494,10 @@ async function runNativeTool(
         tab.page.current || 1,
         undefined,
         true,
-        failed
+        failed,
+        // (signing or timestamping a signed document again needs its
+        // signed bytes: an export would break the signatures in it)
+        SIGNATURE_TOOLS.has(tool.id)
       );
       // (the document shows it now, not the preview)
       if (applied) {
@@ -3529,10 +3540,13 @@ async function runNativeTool(
           saveBlob(f.blob, f.name);
       }
     } else {
+      // (Validate signatures checks the signed bytes, not an export)
       const bytes =
         spec.input === 'none' || tab.blank
           ? null
-          : await exportDoc(tab, `use ${tool.name} on`);
+          : SIGNATURE_TOOLS.has(tool.id)
+            ? await docBytesAsIs(tab, `use ${tool.name} on`)
+            : await exportDoc(tab, `use ${tool.name} on`);
       if (!bytes && spec.input !== 'none' && !tab.blank) return;
       const made = await work(bytes);
       if (result === 'copy') {
@@ -4540,12 +4554,17 @@ async function changePages(
   done?: string,
   keepSelection = false,
   /** What a failure says ("Couldn't add page numbers") */
-  failed = "Couldn't change the pages"
+  failed = "Couldn't change the pages",
+  /** Start from the document exactly as opened or saved when it's
+   *  unchanged (docBytesAsIs: signature tools) */
+  asIs = false
 ): Promise<boolean> {
   if (tab.loading || tab.blank || tab.fullTool || tab.pageBusy) return false;
   tab.pageBusy = true;
   try {
-    const before = await viewer.exportBytes(tab.id);
+    const before = asIs
+      ? await docBytesAsIs(tab, 'change')
+      : await viewer.exportBytes(tab.id);
     if (!before) throw new Error('the document is still loading');
     const after = await change(before);
     // Pages that moved or went away: the selection no longer fits them
