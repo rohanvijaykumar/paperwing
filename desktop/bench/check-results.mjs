@@ -42,6 +42,17 @@ check(
   'pathForFile works (no path for a file that is not on disk)'
 );
 
+/** Runs the open tool (2.0: Compress is Paperwing's panel, BentoPDF's page
+ *  hidden behind it): its button once it can be pressed */
+async function runTool() {
+  const run = await page.waitForSelector(
+    '#left-panel .lp:not([hidden]) .tp-run:not([disabled]), #left-panel .tp-run:not([disabled])',
+    { timeout: 30000 }
+  );
+  await sleep(1500);
+  await run.click();
+}
+
 await app.openFile(file);
 await until(
   page,
@@ -57,11 +68,7 @@ await page.evaluate(() =>
     .find((b) => b.textContent.includes('Compress'))
     .click()
 );
-const frameEl = await page.waitForSelector('#left-panel iframe');
-const frame = await frameEl.contentFrame();
-await frame.waitForSelector('#process-btn', { timeout: 30000 });
-await sleep(1500);
-await frame.click('#process-btn');
+await runTool();
 check(
   await until(
     page,
@@ -189,14 +196,7 @@ await page.evaluate(() =>
     .find((b) => b.textContent.includes('Compress'))
     .click()
 );
-const frame2 = await (
-  await page.waitForSelector(
-    '#left-panel .lp:not([hidden]) iframe, #left-panel iframe'
-  )
-).contentFrame();
-await frame2.waitForSelector('#process-btn', { timeout: 30000 });
-await sleep(1500);
-await frame2.click('#process-btn');
+await runTool();
 await until(
   page,
   () =>
