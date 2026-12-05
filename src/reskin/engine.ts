@@ -266,7 +266,7 @@ export function dragTo(box: HTMLElement, to: DragTarget): void {
  *  kept (a preview of several lines). */
 export function readTexts(selectors: string[]): (string | null)[] {
   return selectors.map((sel) => {
-    let el: HTMLElement | null = null;
+    let el: HTMLElement | null;
     try {
       el = document.querySelector<HTMLElement>(sel);
     } catch {
@@ -288,7 +288,7 @@ export function readRows(
   each: string,
   fields: Record<string, string>
 ): Record<string, unknown>[] {
-  let rows: HTMLElement[] = [];
+  let rows: HTMLElement[];
   try {
     rows = [...document.querySelectorAll<HTMLElement>(each)];
   } catch {
@@ -385,7 +385,7 @@ export function revealControls(
   timeout = Math.min(60000, 3000 + 400 * selectors.length)
 ): Promise<string[]> {
   for (const sel of selectors) {
-    let els: Element[] = [];
+    let els: Element[];
     try {
       els = [...document.querySelectorAll(sel)];
     } catch {
