@@ -279,9 +279,10 @@ function shareArt(): HTMLElement {
         'Email as attachment',
         'A new email with the PDF attached'
       ),
-      menuItem(1, shareIc(), app.name, app.hint),
+      // (Linux has no system share sheet: the app leaves this out there)
+      !isLinux && menuItem(1, shareIc(), app.name, app.hint),
       menuItem(
-        2,
+        isLinux ? 1 : 2,
         ic('copy'),
         'Copy the file',
         `Paste it (${isMac ? '⌘V' : 'Ctrl+V'}) into an email, a chat or a folder`
