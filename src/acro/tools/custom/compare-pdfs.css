@@ -1,0 +1,444 @@
+/* Compare files (compare-pdfs.ts): its left panel's file slots and the
+   Compare panel beside the document. Tokens only, so both themes come from
+   the app; the change colours are BentoPDF's (js/compare/config.ts), set
+   inline. */
+
+/* Left panel ------------------------------------------------------------ */
+
+.cmp-left {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cmp-files.is-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.cmp-files .tp-file {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.cmp-locked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.cmp-locked .tp-label {
+  overflow-wrap: anywhere;
+}
+.cmp-locked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.cmp-error {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cmp-link-btn {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cmp-link-btn:hover {
+  color: var(--text);
+}
+.cmp-link-btn:focus-visible,
+.cmp-locked .pill-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The Compare panel ----------------------------------------------------- */
+
+/* (its own scrolling: the changed file's pages and the controls scroll
+   apart) */
+#side-panel[data-panel='compare'] .sp-body {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+.cmp {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.cmp-pane {
+  display: none;
+}
+/* Side by side, room enough: the changed file left of the controls */
+.cmp.is-wide[data-view='side-by-side'] {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+.cmp.is-wide[data-view='side-by-side'] .cmp-pane {
+  display: flex;
+  border-right: 1px solid var(--border);
+}
+/* Side by side in a narrow window: the changed file above the controls */
+.cmp.is-stacked[data-view='side-by-side'] {
+  grid-template-rows: minmax(0, 55%) minmax(0, 1fr);
+}
+.cmp.is-stacked[data-view='side-by-side'] .cmp-pane {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.cmp-pane {
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--canvas);
+}
+.cmp-pane-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+.cmp-pane-label {
+  flex: none;
+  color: var(--text-3);
+  font-weight: 600;
+}
+.cmp-pane-name {
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cmp-pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cmp-pane-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cmp-pane-pages {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: safe center;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+.cmp-slot {
+  position: relative;
+  flex: none;
+  background: #fff;
+  box-shadow: var(--card-shadow);
+}
+.cmp-slot.is-empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  box-shadow: none;
+}
+.cmp-slot-note {
+  margin: 0;
+  padding: 16px;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: center;
+}
+.cmp-slot-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.cmp-marks {
+  position: absolute;
+  inset: 0;
+}
+.cmp-marks .cmp-hl {
+  position: absolute;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.cmp-marks .cmp-hl.is-active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The controls column */
+.cmp-col {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+}
+.cmp-col [hidden] {
+  display: none !important;
+}
+
+.cmp-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--hover-soft);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.cmp-status-track {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+.cmp-status-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.25s;
+}
+.cmp-status-bar.is-indeterminate {
+  width: 40%;
+  animation: cmp-busy 1.2s ease-in-out infinite;
+}
+@keyframes cmp-busy {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 250% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmp-status-bar.is-indeterminate {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+.cmp-pairs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.cmp-pair-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.cmp-pair-title {
+  font-size: 13px;
+}
+.cmp-pair-sub {
+  color: var(--text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.cmp-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cmp-icon-btn:hover:not(:disabled) {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.cmp-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.cmp-icon-btn:focus-visible,
+.cmp-pill:focus-visible,
+.cmp-item:focus-visible,
+.cmp-flicker:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cmp-flicker {
+  align-self: flex-start;
+}
+.cmp-flicker[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.cmp-flicker:disabled,
+.cmp-col .tp-range:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cmp-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cmp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cmp-pill:hover:not(:disabled) {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.cmp-pill[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--text);
+}
+.cmp-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cmp-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.cmp-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.cmp-change-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.cmp-change-nav .tp-label {
+  margin-right: auto;
+}
+.cmp-change-pos {
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.cmp-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.cmp-group::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.cmp-group-count {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.cmp-item {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cmp-item:hover {
+  background: var(--hover-soft);
+}
+.cmp-item.is-active {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.cmp-arrow {
+  margin: 0 3px;
+  color: var(--text-3);
+}
+.cmp-empty {
+  margin: 14px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Overlay, a page only the changed file has */
+.cmp-preview {
+  margin: 10px 0 0;
+}
+.cmp-preview figcaption {
+  margin-bottom: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.cmp-preview-page {
+  position: relative;
+  background: #fff;
+  box-shadow: var(--card-shadow);
+}
+.cmp-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

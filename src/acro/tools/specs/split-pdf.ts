@@ -88,6 +88,8 @@ export default defineTool({
                 ? singles(String(v ?? ''))
                 : String(v ?? ''),
           }),
+          // (BentoPDF stops with "Please enter a page range" otherwise)
+          required: true,
           when: (v) => v.mode === 'range',
         },
         {

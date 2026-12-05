@@ -142,6 +142,9 @@ export interface ToolSpec {
   status?: string;
   /** Runs as soon as it opens (a tool that only shows something) */
   runOnOpen?: boolean;
+  /** What it shows on the open document's pages while it's open, before
+   *  it's applied (PLACEMENT "On page: live preview"); see preview.ts */
+  preview?: ToolPreview;
   result: ResultKind;
   /** The toast once it's done (apply: with Undo) */
   done: string;
@@ -253,4 +256,42 @@ export function coveredKeys(spec: ToolSpec): Set<string> {
       for (const k of Object.keys(f.bento(t, all))) keys.add(k);
   }
   return keys;
+}
+
+/** The document a preview is drawn on */
+export interface PreviewContext {
+  pageCount: number;
+  /** 1-based */
+  currentPage: number;
+  /** Each page's size in PDF points, unrotated */
+  pageSizes: { width: number; height: number }[];
+  /** Changes options from the page (dragging a watermark writes its
+   *  position; resizing it, its size): the panel shows them and the
+   *  preview is drawn again */
+  setValues(v: Values): void;
+}
+
+/**
+ * A tool's live preview. Each page shown gets a layer the size of the page
+ * (unrotated), where 1 PDF point is `page.scale` px, measured from the
+ * page's top left. It's drawn again as the options change, the page shown
+ * changes, and the pages scroll or zoom.
+ */
+export interface ToolPreview {
+  /** Whether this page (0-based) shows it; default: every page */
+  pages?: (v: Values, index: number, ctx: PreviewContext) => boolean;
+  /** A CSS backdrop-filter over the page (greyscale, invert, colours) */
+  filter?: (v: Values, ctx: PreviewContext) => string | null;
+  /** A colour multiplied over the page: white becomes it, black stays
+   *  (a background colour) */
+  tint?: (v: Values, ctx: PreviewContext) => string | null;
+  /** Draws on the page's layer (absolutely placed elements, SVG…) */
+  draw?: (
+    page: import('./page-overlay').OverlayPage,
+    v: Values,
+    ctx: PreviewContext
+  ) => void;
+  /** Styles for what draw() makes (the pages are in the viewer's shadow
+   *  root: the app's styles don't reach, its tokens do) */
+  css?: string;
 }

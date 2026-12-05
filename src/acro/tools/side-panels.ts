@@ -26,6 +26,10 @@ export interface SidePanelDef {
   onClose?(tabId: string): void;
   /** Panel width in px (default 300, as Form fields) */
   width?: number;
+  /** While it's available, its button takes the place of this rail
+   *  button (one "Bookmarks", one "Annotation style", one "Form fields"):
+   *  'sidebar-panel:outline', 'annotation-panel' or 'form' */
+  replaces?: 'sidebar-panel:outline' | 'annotation-panel' | 'form';
 }
 
 const defs = new Map<string, SidePanelDef>();

@@ -49,6 +49,20 @@ export interface CustomToolHost {
   ): Promise<boolean>;
   /** Opens a new tab with this PDF (not saved yet) */
   openNew(file: File, message?: string): Promise<void>;
+  /** Opens this PDF in the tool's own tab (an empty workspace), keeping
+   *  the tool open; false if it couldn't be opened */
+  openHere(file: File): Promise<boolean>;
+  /** Opens this PDF in a new tab (not saved yet) with the same tool open
+   *  on it, then closes this tool (and this tab, if it's an empty
+   *  workspace): a blank form, made here, prepared there */
+  openNewWithTool(file: File, message?: string): Promise<void>;
+  /** The files the tool was opened with (dropped on the window, picked
+   *  from Create): may be empty */
+  initialFiles(): File[];
+  /** Called before the document is saved, printed or exported (Save,
+   *  Download, closing with unsaved changes), to put work in progress into
+   *  it first */
+  onBeforeExport(fn: () => Promise<void> | void): () => void;
   /** Save as… for a file the tool made */
   saveFile(blob: Blob, name: string): void;
   toast(message: string, action?: { label: string; onClick: () => void }): void;
@@ -61,8 +75,11 @@ export interface CustomToolHost {
     choices: DialogChoice<T>[],
     cancel: T
   ): Promise<T>;
-  /** Content in a popover by the anchor (the colour picker…) */
-  popover(anchor: HTMLElement, content: HTMLElement): void;
+  /** Content in a popover by the anchor (the colour picker…); gives a
+   *  function that closes it */
+  popover(anchor: HTMLElement, content: HTMLElement): () => void;
+  /** Closes any open popover */
+  closePopover(): void;
   /** Closes the tool (as its Back button) */
   close(): void;
   /** The document was replaced (apply, Undo, Redo, reopened) */

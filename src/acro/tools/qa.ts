@@ -102,7 +102,13 @@ async function run(id: string, values: Values = {}, doc?: File) {
       file && loadsDoc(spec) ? [file] : [],
       bentoSteps(spec, all),
       spec.action.bento,
-      { info: spec.info }
+      // (as the app runs it)
+      {
+        info: spec.info,
+        before: spec.action.before,
+        then: spec.action.then,
+        status: spec.status,
+      }
     );
     return {
       id,

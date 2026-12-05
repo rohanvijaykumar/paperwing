@@ -23,6 +23,9 @@ export interface PanelHost {
   popover(anchor: HTMLElement, content: HTMLElement): void;
   /** The open document's name (its row in a file list) */
   docName(): string;
+  /** The options changed (and once as the panel is drawn): a live
+   *  preview follows them */
+  onChange?(values: Values): void;
 }
 
 /** The open document's place in a file list (see 'files', includeDoc) */
@@ -126,6 +129,7 @@ export function toolPanel(
     values[key] = value;
     save();
     refresh();
+    host.onChange?.({ ...values });
   };
   // Fields that depend on others show and hide as those change
   const refresh = () => {
@@ -655,6 +659,8 @@ export function toolPanel(
       Object.assign(panel, fresh);
     },
   };
+  // (a live preview starts from these)
+  host.onChange?.({ ...values });
   return panel;
 }
 

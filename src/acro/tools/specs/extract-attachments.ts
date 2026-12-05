@@ -29,6 +29,8 @@ export default defineTool({
     busy: 'Extracting attachments…',
     bento: '#process-btn',
   },
+  // (its worker's errors are written there, not alerted)
+  status: '#status-message',
   result: 'files',
   done: 'Extracted attachments',
   ignore: {

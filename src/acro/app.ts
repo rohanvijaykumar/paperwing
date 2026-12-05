@@ -111,7 +111,10 @@ import {
   sidePanel,
   sidePanels,
   toggleSidePanel,
+  type SidePanelDef,
 } from './tools/side-panels';
+import { ToolPreviewer } from './tools/preview';
+import { engineSettingsSection } from './tools/engine-settings';
 
 // The native tools' checks (tools/qa.ts), for the benches: only on request
 if (new URLSearchParams(location.search).get('qa') === 'native')
@@ -636,6 +639,8 @@ interface NativeTool {
   panel: ToolPanel;
   /** The hidden page, loaded when the tool opens */
   engine: () => Promise<ToolEngine>;
+  /** Its live preview on the pages, if it has one */
+  preview: ToolPreviewer | null;
   /** A run going on */
   running?: boolean;
   dispose: () => void;
@@ -2243,6 +2248,15 @@ async function settleForms(list: Tab[]): Promise<void> {
     field.blur();
   formLayer.commit();
   await Promise.all(list.map((t) => t.formSession?.settled()));
+  // Custom tools put their work in progress into the document first
+  for (const t of list)
+    for (const fn of [...(beforeExportFns.get(t.id) ?? [])]) {
+      try {
+        await fn();
+      } catch (err) {
+        console.error(err);
+      }
+    }
 }
 
 /** Show the version of a tab's file that's on disk now (asks first if there
@@ -2755,6 +2769,7 @@ function mountTool(tab: Tab, tool: AppTool, files: File[]) {
 /** Listeners of custom tools: the document was replaced, the page changed */
 const docChangedFns = new Map<string, Set<() => void>>();
 const pageFns = new Map<string, Set<(page: number) => void>>();
+const beforeExportFns = new Map<string, Set<() => Promise<void> | void>>();
 function listen<T>(map: Map<string, Set<T>>, tabId: string, fn: T) {
   let set = map.get(tabId);
   if (!set) map.set(tabId, (set = new Set()));
@@ -2770,7 +2785,12 @@ async function mayCloseCustomTool(tab: Tab): Promise<boolean> {
 }
 
 /** Opens a tool Paperwing builds itself (tools/custom.ts) */
-function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
+function mountCustomTool(
+  tab: Tab,
+  tool: AppTool,
+  def: CustomTool,
+  files: File[] = []
+) {
   disposeFrameTool(tab.panelTool);
   const engines: Promise<ToolEngine>[] = [];
   const unsubs: (() => void)[] = [];
@@ -2819,7 +2839,48 @@ function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
         choices.map((c) => ({ ...c, kind: c.kind ?? 'primary' })),
         cancel
       ),
-    popover: (anchor, content) => void showPopover(anchor, content),
+    popover: (anchor, content) => {
+      showPopover(anchor, content);
+      const mine = closePopover;
+      return () => {
+        if (closePopover === mine) closePopover?.();
+      };
+    },
+    closePopover: () => closePopover?.(),
+    openHere: async (file) => {
+      if (!tab.blank || !tabs.includes(tab)) return false;
+      const opened = await openDocument(file, {}, undefined, tab);
+      return !!opened && opened === tab && tab.panelTool === ct;
+    },
+    openNewWithTool: async (file, message) => {
+      const name = uniqueTabName(file.name);
+      const opened = await openDocument(
+        new File([file], name, { type: 'application/pdf' }),
+        {},
+        undefined,
+        undefined,
+        {}
+      );
+      if (!opened) return;
+      savePrompt(
+        opened,
+        message ?? `${name} opened in a new tab. It isn't saved yet`
+      );
+      // This tool goes (and its empty workspace with it)
+      if (tab.panelTool === ct) {
+        disposeFrameTool(tab.panelTool);
+        tab.panelTool = undefined;
+      }
+      if (tab.blank && tabs.includes(tab)) closeTab(tab.id);
+      activate(opened.id);
+      await openToolOnDoc(opened, tool);
+    },
+    initialFiles: () => [...files],
+    onBeforeExport: (fn) => {
+      const off = listen(beforeExportFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
     close: () => {
       if (tab.panelTool !== ct) return;
       disposeFrameTool(tab.panelTool);
@@ -2882,6 +2943,19 @@ function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
 
 function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
   disposeFrameTool(tab.panelTool);
+  // Its live preview on the pages (watermark, page numbers, greyscale…)
+  const preview =
+    spec.preview && !tab.blank
+      ? new ToolPreviewer(viewer, tab.id, spec, () => ({
+          pageCount: tab.page.total,
+          currentPage: tab.page.current || 1,
+          pageSizes: viewer.pageSizes(tab.id),
+          setValues: (v) => nt.panel.setValues(v),
+        }))
+      : null;
+  const offPage = preview
+    ? listen(pageFns, tab.id, () => preview.refresh())
+    : null;
   let engine: Promise<ToolEngine> | null = null;
   const getEngine = (): Promise<ToolEngine> => {
     engine ??= ToolEngine.open(tool.href!, []);
@@ -2902,12 +2976,18 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
       {
         popover: (anchor, content) => void showPopover(anchor, content),
         docName: () => tab.name,
+        onChange: (v) => preview?.update(v),
       },
       (values) => void runNativeTool(tab, nt, values),
       (index, values) => void runNativeTool(tab, nt, values, index)
     ),
     engine: getEngine,
-    dispose: () => void engine?.then((e) => e.dispose()).catch(() => {}),
+    preview,
+    dispose: () => {
+      offPage?.();
+      preview?.destroy();
+      void engine?.then((e) => e.dispose()).catch(() => {});
+    },
   };
   nt.el.append(nt.panel.el);
   tab.panelTool = nt;
@@ -3083,7 +3163,7 @@ async function runNativeTool(
   try {
     if (result === 'apply') {
       let more: EngineFile[] = [];
-      await changePages(
+      const applied = await changePages(
         tab,
         async (bytes) => {
           const made = await work(bytes);
@@ -3109,6 +3189,8 @@ async function runNativeTool(
         true,
         failed
       );
+      // (the document shows it now, not the preview)
+      if (applied) nt.preview?.hide();
       if (more.length) {
         const { pdfs, others } = await toolOutputs(more);
         for (const f of pdfs.slice(0, MAX_TOOL_TABS)) {
@@ -3178,7 +3260,7 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
 
   if (tab.blank) {
     const custom = customTool(tool.id);
-    if (custom?.startsEmpty) return mountCustomTool(tab, tool, custom);
+    if (custom?.startsEmpty) return mountCustomTool(tab, tool, custom, files);
     if (tool.href && startsEmpty(tool)) {
       const spec = nativeSpec(tool.id);
       return spec
@@ -3200,7 +3282,7 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   if (custom) {
     if (tab.fullTool && !(await closeFullTool(tab))) return;
     if (!(await mayCloseCustomTool(tab))) return;
-    return mountCustomTool(tab, tool, custom);
+    return mountCustomTool(tab, tool, custom, files);
   }
 
   // Paperwing's own panel, the tool's page hidden behind it
@@ -3258,6 +3340,7 @@ function showToolsSidebar(query = '') {
 
 /** A full-page tool with unsaved work: may it go? */
 async function mayDiscardTool(tab: Tab): Promise<boolean> {
+  if (!(await mayCloseCustomTool(tab))) return false;
   const ft = tab.fullTool;
   if (!ft?.dirty) return true;
   if (activeId !== tab.id) activate(tab.id);
@@ -3332,7 +3415,8 @@ function renderLeftPanel(tab: Tab) {
     const head = h(
       'div',
       { class: 'lp-head lp-head-tool' },
-      iconBtn('arrowLeft', 'Back to tools', () => {
+      iconBtn('arrowLeft', 'Back to tools', async () => {
+        if (!(await mayCloseCustomTool(tab))) return;
         disposeFrameTool(tab.panelTool);
         tab.panelTool = undefined;
         renderLeftPanel(tab);
@@ -3560,13 +3644,19 @@ function renderDocChrome(tab: Tab) {
   renderRightRail(tab);
 }
 
-$('#gb-tabs').addEventListener('click', (e) => {
+$('#gb-tabs').addEventListener('click', async (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(
     'button[data-panel]'
   );
   const tab = activeTab();
   if (!btn || !tab) return;
   const kind = btn.dataset.panel as PanelKind;
+  // (a tool with work not applied asks before another panel replaces it)
+  const replacing = !(
+    (tab.panelOpen && tab.panel === kind && !tab.panelTool) ||
+    (!tab.panelOpen && tab.panel === kind && tab.panelTool)
+  );
+  if (replacing && !(await mayCloseCustomTool(tab))) return;
   if (tab.panelOpen && tab.panel === kind && !tab.panelTool) {
     tab.panelOpen = false;
   } else if (!tab.panelOpen && tab.panel === kind && tab.panelTool) {
@@ -4778,6 +4868,32 @@ function renderRightRail(tab: Tab) {
     btn.dataset.panel = panel;
     return btn;
   };
+  /** A tool's panel's rail button */
+  const sideBtn = (p: SidePanelDef) => {
+    const on = openSidePanelId(tab.id) === p.id;
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: `rr-btn${on ? ' is-on' : ''}`,
+        title: p.label,
+        'aria-label': p.label,
+        'aria-pressed': String(on),
+        onClick: () => toggleSidePanel(tab.id, p.id),
+      },
+      icon(p.icon)
+    );
+  };
+  const available = sidePanels().filter((p) => p.available(tab.id));
+  /** A rail button, or the tool panel's that takes its place (Edit
+   *  bookmarks' own Bookmarks, Fill & Sign's Annotation style) */
+  const slot = (
+    key: NonNullable<SidePanelDef['replaces']>,
+    builtIn: HTMLElement | false | undefined
+  ) => {
+    const p = available.find((x) => x.replaces === key);
+    return p ? sideBtn(p) : builtIn;
+  };
   const top = h(
     'div',
     { class: 'rr-top' },
@@ -4790,48 +4906,41 @@ function renderRightRail(tab: Tab) {
     panelBtn('comments', 'Comments', 'comment-panel', () =>
       viewer.toggleSidebar(tab.id, 'comment-panel')
     ),
-    panelBtn('bookmark', 'Bookmarks', 'sidebar-panel:outline', () =>
-      viewer.toggleSidebar(tab.id, 'sidebar-panel', 'outline')
+    slot(
+      'sidebar-panel:outline',
+      panelBtn('bookmark', 'Bookmarks', 'sidebar-panel:outline', () =>
+        viewer.toggleSidebar(tab.id, 'sidebar-panel', 'outline')
+      )
     ),
     panelBtn('thumbnails', 'Page thumbnails', 'sidebar-panel:thumbnails', () =>
       viewer.toggleSidebar(tab.id, 'sidebar-panel', 'thumbnails')
     ),
-    panelBtn('style', 'Annotation style', 'annotation-panel', () =>
-      viewer.toggleStyles(tab.id)
+    slot(
+      'annotation-panel',
+      panelBtn('style', 'Annotation style', 'annotation-panel', () =>
+        viewer.toggleStyles(tab.id)
+      )
     ),
     panelBtn('search', 'Find text', 'search-panel', () =>
       viewer.command(tab.id, 'panel:toggle-search')
     ),
-    tab.form &&
-      h(
-        'button',
-        {
-          type: 'button',
-          class: `rr-btn${tab.formOpen ? ' is-on' : ''}`,
-          title: 'Form fields',
-          'aria-label': 'Form fields',
-          'aria-pressed': String(!!tab.formOpen),
-          onClick: () => toggleFormPanel(tab),
-        },
-        icon('form')
-      ),
-    ...sidePanels()
-      .filter((p) => p.available(tab.id))
-      .map((p) => {
-        const on = openSidePanelId(tab.id) === p.id;
-        return h(
+    slot(
+      'form',
+      tab.form &&
+        h(
           'button',
           {
             type: 'button',
-            class: `rr-btn${on ? ' is-on' : ''}`,
-            title: p.label,
-            'aria-label': p.label,
-            'aria-pressed': String(on),
-            onClick: () => toggleSidePanel(tab.id, p.id),
+            class: `rr-btn${tab.formOpen ? ' is-on' : ''}`,
+            title: 'Form fields',
+            'aria-label': 'Form fields',
+            'aria-pressed': String(!!tab.formOpen),
+            onClick: () => toggleFormPanel(tab),
           },
-          icon(p.icon)
-        );
-      })
+          icon('form')
+        )
+    ),
+    ...available.filter((p) => !p.replaces).map(sideBtn)
   );
   const pageInput = h('input', {
     class: 'rr-page',
@@ -6591,6 +6700,11 @@ function confirmUnsaved(docs: Tab[]): Promise<UnsavedChoice> {
 /** Ask about unsaved documents (saving them if wanted); false = cancelled */
 /** Unsaved work in `list` (all tabs by default): ask once, and save if asked */
 async function settleUnsaved(list: Tab[] = tabs): Promise<boolean> {
+  for (const t of list) {
+    if (!t.panelTool || !('custom' in t.panelTool)) continue;
+    activate(t.id);
+    if (!(await mayCloseCustomTool(t))) return false;
+  }
   await settleForms(list);
   for (const t of list.filter((t) => t.fullTool?.dirty))
     if (!(await mayDiscardTool(t))) return false;
@@ -7000,39 +7114,13 @@ function showPreferences() {
         }
       ),
       h('div', { class: 'pref-group' }, 'Advanced'),
-      h(
-        'div',
-        { class: 'pref-row' },
-        h(
-          'span',
-          {},
-          h('b', {}, 'Engine settings'),
-          h(
-            'small',
-            {},
-            'Where PyMuPDF, Ghostscript and CoherentPDF are loaded from (for offline or custom setups).'
-          )
-        ),
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'pill-btn',
-            onClick: () => {
-              close();
-              void runTool({
-                id: 'wasm-settings',
-                name: 'Engine settings',
-                icon: 'gear-six',
-                color: '#6e6e6e',
-                desc: '',
-                href: `${import.meta.env.BASE_URL}wasm-settings.html`,
-              });
-            },
-          },
-          'Open'
-        )
-      )
+      // Where PyMuPDF, Ghostscript and CoherentPDF load from (BentoPDF's
+      // settings page, drawn by Paperwing)
+      engineSettingsSection({
+        toast: (m, a) => toast(m, a),
+        ask: (title, message, choices, cancel) =>
+          askDialog(title, message, choices, cancel),
+      })
     )
   );
 }

@@ -26,6 +26,8 @@ export default defineTool({
     busy: 'Converting to greyscale…',
     bento: '#process-btn',
   },
+  // The pages shown so while it's open (BentoPDF weighs the channels 0.299/0.587/0.114; the browser's filter is a near match)
+  preview: { filter: () => 'grayscale(1)' },
   result: 'apply',
   done: 'Converted to greyscale',
   ignore: {

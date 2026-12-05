@@ -1,0 +1,145 @@
+/* Preferences ▸ Advanced ▸ Engine settings (engine-settings.ts): in the
+   Preferences dialog's own rows (.pref-row). Tokens only. */
+
+.es {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.es .pref-row {
+  cursor: default;
+}
+.es-intro {
+  padding-bottom: 2px;
+}
+.es-engine {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 0 10px;
+  border-top: 1px solid var(--border);
+}
+.es-head {
+  padding-bottom: 2px;
+}
+.es-status {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.es-status:empty {
+  display: none;
+}
+.es-status[data-state='custom'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.es-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.es-input {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.es-test {
+  flex: none;
+}
+.es-test:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.es-test:focus-visible,
+.es-copy:focus-visible,
+.es-reset:focus-visible,
+.es-save:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.es-result {
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.es-result[hidden] {
+  display: none;
+}
+.es-result.is-bad {
+  color: var(--text);
+}
+.es-rec {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.es-rec small {
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.es-url {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+.es-copy {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.es-copy:hover {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.es-licence {
+  padding: 8px 0 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.es-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+}
+.es-reset {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.es-reset:hover:not(:disabled) {
+  color: var(--text);
+}
+.es-reset:disabled,
+.es-save:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -1,0 +1,153 @@
+/* Markdown to PDF (markdown-to-pdf.ts): the editor and its preview in the
+   document area, Paperwing's tokens only. The paper itself is white in both
+   themes, as the exported PDF is (its styles are in the shadow root). */
+
+/* Left panel: fills the shell's holder, so Export PDF stays at the bottom */
+.mdt-left {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Document area */
+.mdt {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--canvas);
+}
+.mdt-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+.mdt-pane + .mdt-pane {
+  border-left: 1px solid var(--border);
+}
+.mdt-pane-preview {
+  background: var(--canvas);
+}
+.mdt-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.mdt-head h2 {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Sync scroll: a toggle in the editor's header */
+.mdt-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mdt-toggle:hover {
+  background: var(--hover-soft);
+  border-color: var(--border-hover);
+}
+.mdt-toggle.is-on {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.mdt-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The editor (BentoPDF's monospaced textarea) */
+.mdt-textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--text);
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 2;
+}
+.mdt-textarea::placeholder {
+  color: var(--text-3);
+}
+.mdt-textarea:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* The preview: the exported page on the canvas, fitted to the width */
+.mdt-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--canvas);
+}
+.mdt-preview:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.mdt-sheet {
+  width: 210mm;
+  margin: 24px auto;
+}
+
+/* Read by screen readers only */
+.mdt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A narrow document area: the preview under the editor */
+.tool-doc-area[data-tool='markdown-to-pdf'] {
+  container-type: inline-size;
+}
+@container (max-width: 640px) {
+  .mdt {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .mdt-pane + .mdt-pane {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}

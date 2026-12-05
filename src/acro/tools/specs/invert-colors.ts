@@ -23,6 +23,8 @@ export default defineTool({
     busy: 'Inverting colours…',
     bento: '#process-btn',
   },
+  // The pages shown so while it's open (as BentoPDF's 255 - value per channel)
+  preview: { filter: () => 'invert(1)' },
   result: 'apply',
   done: 'Inverted colours',
   ignore: {

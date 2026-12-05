@@ -365,6 +365,12 @@ export class ToolEngine {
             text: String(d.text ?? ''),
             kind,
           });
+          // Its verdict ends the work, even where the page leaves its loader
+          // up behind the alert (Extract attachments never hides it)
+          if (kind !== 'info' && busy) {
+            busy = false;
+            worked = true;
+          }
           maybeDone();
         } else if (d.type === 'acro:confirm') {
           // (waiting for the answer isn't the tool being slow)

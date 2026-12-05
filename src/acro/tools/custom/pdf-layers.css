@@ -1,0 +1,135 @@
+/* Layers: the right Layers panel (pdf-layers.ts). Tokens only. */
+
+.ly {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+.ly.is-busy {
+  cursor: progress;
+}
+.ly .dlg-input {
+  margin: 0;
+}
+.ly-status {
+  margin: 4px 0;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.ly-status[hidden] {
+  display: none;
+}
+.ly-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ly-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 2px 0 calc(var(--depth, 0) * 18px + 2px);
+  border-radius: 4px;
+}
+.ly-row:hover {
+  background: var(--hover-soft);
+}
+.ly-row.is-off .ly-name {
+  color: var(--text-3);
+}
+.ly-row.is-label .ly-name {
+  padding-left: 6px;
+  color: var(--text-2);
+  font-weight: 700;
+}
+.ly-row.is-new {
+  padding-left: calc(var(--depth, 0) * 18px + 30px);
+}
+.ly-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ly-eye,
+.ly-act {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-2);
+}
+.ly-eye:hover:not(:disabled),
+.ly-act:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.ly-eye:disabled,
+.ly-act:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ly-row.is-off .ly-eye {
+  color: var(--text-3);
+}
+.ly-lock {
+  flex: none;
+  display: inline-flex;
+  padding: 0 4px;
+  color: var(--text-3);
+}
+.ly-acts {
+  flex: none;
+  display: inline-flex;
+  gap: 1px;
+  opacity: 0;
+}
+.ly-row:hover .ly-acts,
+.ly-row:focus-within .ly-acts {
+  opacity: 1;
+}
+.ly-eye:focus-visible,
+.ly-act:focus-visible,
+.ly-add-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ly-inline {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+}
+.ly-new {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.ly-new .dlg-input {
+  flex: 1;
+  min-width: 0;
+}
+.ly-add-btn {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+}
+.ly-add-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (hover: none) {
+  .ly-acts {
+    opacity: 1;
+  }
+}

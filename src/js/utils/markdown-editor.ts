@@ -109,7 +109,7 @@ function escapedMath(state: StateInline, silent: boolean): boolean {
   return false;
 }
 
-const DEFAULT_MARKDOWN = `# Welcome to BentoPDF Markdown Editor
+export const DEFAULT_MARKDOWN = `# Welcome to BentoPDF Markdown Editor
 
 This is a **live preview** markdown editor with full plugin support.
 
