@@ -9,6 +9,8 @@
  * saved by earlier builds (PDF.js's localStorage `pdfjs.signature`) are
  * brought over once.
  */
+import { toolsOrigin } from '../../../reskin/origins';
+import { ToolEngine } from '../engine';
 
 /** A signature's strokes or outlines, in the units it was made in (the
  *  drawing area's pixels, or the image's or typed text's) */
@@ -233,29 +235,52 @@ export function savedInk(s: SavedSig): Promise<Ink | null> {
   return p;
 }
 
+/** PDF.js's saved signatures as 1.x kept them: in the tool pages' storage,
+ *  which in the desktop app is another origin than this one (read there
+ *  by a hidden tool page) */
+async function oldSignatureStore(): Promise<string | null> {
+  const here = localStorage.getItem('pdfjs.signature');
+  if (here || toolsOrigin() === location.origin) return here;
+  const engine = await ToolEngine.open('remove-metadata.html', []);
+  try {
+    return await engine.oldSignatures();
+  } finally {
+    engine.dispose();
+  }
+}
+
+let importing: Promise<void> | null = null;
+
 /** Signatures saved by earlier builds (in BentoPDF's PDF.js viewer) come
  *  over once, so nobody loses theirs */
-export function importOldSignatures(): void {
-  try {
-    if (localStorage.getItem(IMPORTED)) return;
-    localStorage.setItem(IMPORTED, '1');
-    const old = JSON.parse(localStorage.getItem('pdfjs.signature') ?? 'null');
-    if (!old || typeof old !== 'object') return;
-    const list = savedSigs('signature');
-    for (const [id, v] of Object.entries(old) as [string, any][]) {
-      if (list.length >= MAX_SAVED) break;
-      if (typeof v?.signatureData !== 'string') continue;
-      if (list.some((s) => s.data === v.signatureData)) continue;
-      list.push({
-        id,
-        description: typeof v.description === 'string' ? v.description : '',
-        data: v.signatureData,
-      });
+export function importOldSignatures(): Promise<void> {
+  importing ??= (async () => {
+    try {
+      if (localStorage.getItem(IMPORTED)) return;
+      const raw = await oldSignatureStore();
+      localStorage.setItem(IMPORTED, '1');
+      const old = JSON.parse(raw ?? 'null');
+      if (!old || typeof old !== 'object') return;
+      const list = savedSigs('signature');
+      for (const [id, v] of Object.entries(old) as [string, any][]) {
+        if (list.length >= MAX_SAVED) break;
+        if (typeof v?.signatureData !== 'string') continue;
+        if (list.some((s) => s.data === v.signatureData)) continue;
+        list.push({
+          id,
+          description: typeof v.description === 'string' ? v.description : '',
+          data: v.signatureData,
+        });
+      }
+      store('signature', list);
+    } catch (err) {
+      // (tried again next time: the tool page didn't answer)
+      console.warn('Fill & Sign: bringing over saved signatures', err);
+    } finally {
+      importing = null;
     }
-    store('signature', list);
-  } catch {
-    /* nothing to bring over */
-  }
+  })();
+  return importing;
 }
 
 /* Marks (Paperwing's Check, Cross and Dot) ---------------------------- */

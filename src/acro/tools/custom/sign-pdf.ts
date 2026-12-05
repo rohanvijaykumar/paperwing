@@ -1769,7 +1769,7 @@ window.addEventListener(
 const tool: CustomTool = {
   id: 'sign-pdf',
   mount(host: CustomToolHost): MountedTool {
-    importOldSignatures();
+    void importOldSignatures();
     instances.get(host.tabId)?.dispose();
     const inst = new FillSign(host);
     instances.set(host.tabId, inst);

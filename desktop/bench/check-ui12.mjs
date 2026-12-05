@@ -197,36 +197,31 @@ check(
 await page.mouse.move(700, 450);
 await sleep(300);
 
-/* Full-page tool hides the rail ---------------------------------------- */
+/* A tool covering the document hides the viewer's rail controls ------- */
+// (2.0: Organize pages is native, its page grid over the document; the
+// viewer's rail buttons and page/zoom controls go while it's there)
+const zoomShown = () =>
+  page.evaluate(() => {
+    const z = document.querySelector('#right-rail [aria-label="Zoom in"]');
+    return !!z && !!z.offsetParent;
+  });
 await page.evaluate(() =>
   [...document.querySelectorAll('#left-panel .lp-tool')]
     .find((x) => x.textContent.trim() === 'Organize pages')
     .click()
 );
-await until(
-  page,
-  () =>
-    document.querySelector('.frame-body') &&
-    !document.querySelector('.frame-body.is-loading')
+await until(page, () =>
+  document.querySelector('.og-list .og-page, .og-list > *')
 );
-check(
-  await page.evaluate(
-    () =>
-      getComputedStyle(document.querySelector('#right-rail')).display === 'none'
-  ),
-  'full-page tool: rail hidden'
-);
+await sleep(400);
+check(!(await zoomShown()), 'tool over the document: rail controls hidden');
 await page.evaluate(() =>
-  document.querySelector('.full-head .pill-btn').click()
+  [...document.querySelectorAll('.lp-head-tool button')]
+    .find((b) => b.getAttribute('aria-label') === 'Back to tools')
+    .click()
 );
 await sleep(600);
-check(
-  await page.evaluate(
-    () =>
-      getComputedStyle(document.querySelector('#right-rail')).display !== 'none'
-  ),
-  'closed: rail back'
-);
+check(await zoomShown(), 'closed: rail controls back');
 
 /* Page thumbnails ------------------------------------------------------ */
 await page.evaluate(() =>

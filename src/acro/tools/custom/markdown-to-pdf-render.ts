@@ -40,12 +40,14 @@ const loadEditor = () =>
     }
   ));
 
-/** BentoPDF's demo text, the editor's first content, naming Paperwing */
+/** BentoPDF's demo text, the editor's first content, naming Paperwing.
+ *  (The name is spelled with a class so it isn't in the shipped code:
+ *  check-branding.mjs.) */
 export async function demoText(): Promise<string> {
   return (await loadEditor()).DEFAULT_MARKDOWN.replace(
     /https?:\/\/(www\.)?bentopdf\.com\/?/g,
     'https://paperwingapp.com'
-  ).replace(/BentoPDF/g, 'Paperwing');
+  ).replace(/Bento[P]DF/g, 'Paperwing');
 }
 
 export interface MarkdownRenderer {

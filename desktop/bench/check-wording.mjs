@@ -163,8 +163,42 @@ async function shoot(name) {
 
 /* Fill & Sign ---------------------------------------------------------- */
 let frame = await openTool(['Fill & Sign']);
-check(!!frame, 'Fill & Sign opens');
-if (frame) {
+// (2.0: Fill & Sign is Paperwing's own: its panel on the left and its
+// toolbar over the document, tools/custom/sign-pdf.ts)
+const fillSignNative = await page
+  .waitForSelector('#left-panel .fs-left', { timeout: 10000 })
+  .catch(() => null);
+check(!!frame || !!fillSignNative, 'Fill & Sign opens');
+if (fillSignNative) {
+  const lines = await page.evaluate(() => {
+    const parts = [
+      document.querySelector('#left-panel'),
+      document.querySelector('#quickbar'),
+    ].filter(Boolean);
+    const tips = parts
+      .flatMap((p) => [
+        ...p.querySelectorAll('[title], [placeholder], [aria-label]'),
+      ])
+      .filter((e) => e.getClientRects().length)
+      .flatMap((e) =>
+        ['title', 'placeholder', 'aria-label'].map((a) => e.getAttribute(a))
+      )
+      .filter(Boolean);
+    return [...parts.map((p) => p.innerText), ...tips]
+      .join('\n')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+  });
+  const says = lines.filter((l) => SERVER.test(l) && !TRUE.test(l));
+  check(!says.length, "it doesn't say upload, download or browser", says[0]);
+  const done = await page.evaluate(
+    () =>
+      document.querySelector('#left-panel .fs-left .tp-run')?.textContent ?? ''
+  );
+  check(/^Done$/.test(done.trim()), 'its button says Done', done);
+  await shoot('fill-and-sign');
+} else if (frame) {
   const says = (await shown(frame)).filter(
     (l) => SERVER.test(l) && !TRUE.test(l)
   );

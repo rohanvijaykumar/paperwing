@@ -854,6 +854,16 @@ export function initEngine(shell: string): void {
       awaitControl(d.key, () => toShell({ type: 'acro:await', id: d.id }));
     } else if (d?.type === 'acro:watch' && typeof d.selector === 'string') {
       watchStatus(d.selector, toShell);
+    } else if (d?.type === 'acro:old-signatures') {
+      // Fill & Sign's signatures saved by 1.x (BentoPDF's PDF.js viewer
+      // kept them in this origin's storage), for the shell to bring over
+      let data: string | null = null;
+      try {
+        data = localStorage.getItem('pdfjs.signature');
+      } catch {
+        /* none */
+      }
+      toShell({ type: 'acro:old-signatures', id: d.id, data });
     } else if (d?.type === 'acro:read' && typeof d.selector === 'string') {
       // Information the tool shows (page sizes, metadata): the shell keeps
       // only the structure (sanitized there)
