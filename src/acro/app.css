@@ -464,11 +464,13 @@ button:disabled {
 /* Home                                                                */
 /* ------------------------------------------------------------------ */
 
+/* The red tile is 900 of the icon's 1024 units: enlarged by 1024/900 it
+   fills the box edge to edge with its rounded corners whole */
 .app-logo {
   width: 26px;
   height: 26px;
   flex: none;
-  background: url('/paperwing.svg') center / 118% no-repeat;
+  background: url('/paperwing.svg') center / 113.78% no-repeat;
 }
 
 /* The edition's page colour, with its sheen softly behind the top */
@@ -482,7 +484,7 @@ button:disabled {
   position: absolute;
   inset: 0 -80px auto -80px;
   z-index: 0;
-  height: 520px;
+  height: var(--home-sheen-height, 520px);
   background: var(--home-sheen);
   filter: blur(46px) saturate(1.15);
   mask-image: linear-gradient(to bottom, #000 30%, transparent 92%);
@@ -514,7 +516,7 @@ button:disabled {
   position: relative;
   display: flex;
   align-items: center;
-  color: var(--text-3);
+  color: var(--home-search-hint, var(--text-3));
 }
 .home-search .ic {
   position: absolute;
@@ -530,6 +532,12 @@ button:disabled {
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
+  color: var(--home-search-text, var(--text));
+  font-weight: 500;
+}
+.home-search input::placeholder {
+  color: var(--home-search-hint, var(--text-3));
+  opacity: 1;
 }
 .home-search input:hover,
 .home-search input:focus {
@@ -1756,7 +1764,7 @@ body.is-reading-aloud #toasts {
   filter: brightness(1.1);
 }
 .ra-status {
-  min-width: 0;
+  flex: none;
   padding: 0 8px;
   overflow: hidden;
   color: var(--text-2);
@@ -1952,41 +1960,67 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   display: none;
 }
 
-/* About dialog: the edition's picture across the top (edition/), with the
-   details on a frosted-glass panel over its lower part. No outline: a soft
-   shadow and glow set the panel apart from the picture */
+/* About dialog: the edition's picture on the left (edition/), the details on
+   the right, over a faint wash of the theme's red and blue */
 .dlg.dlg-about {
+  --about-pic-w: 300px;
   position: relative;
+  isolation: isolate;
   overflow: hidden;
-  width: min(620px, calc(100vw - 32px));
-  border-radius: 14px;
-  color: var(--text);
+  width: min(780px, calc(100vw - 32px));
+  min-height: min(400px, calc(100vh - 48px));
+  border-radius: 20px;
+  color: var(--about-title);
   background: var(--about-bg);
   box-shadow: var(--about-shadow);
 }
 .about-art {
   position: absolute;
-  inset: 0 0 auto 0;
+  inset: 0;
+  z-index: -1;
   pointer-events: none;
 }
-.about-art img {
+/* The picture is raised off the box: layered shadows below it and a soft
+   glassy sheen across its top */
+.about-frame {
+  position: absolute;
+  z-index: 1;
+  top: 16px;
+  left: 16px;
+  width: var(--about-pic-w);
+  height: calc(100% - 32px);
+  border-radius: 14px;
+  box-shadow: var(--about-pic-shadow);
+}
+.about-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    160deg,
+    rgb(255 255 255 / 0.2),
+    rgb(255 255 255 / 0.04) 30%,
+    transparent 45%
+  );
+}
+.about-pic {
+  display: block;
   width: 100%;
-  height: auto;
-}
-.about-art-light {
-  display: var(--about-art-light);
-}
-.about-art-dark {
-  display: var(--about-art-dark);
+  height: 100%;
+  /* (a little off the top: the sky above the spire) */
+  object-fit: cover;
+  object-view-box: inset(12% 0 0 0);
+  border-radius: inherit;
 }
 .dlg-about .dlg-head {
   position: absolute;
   top: 0;
   right: 0;
   z-index: 3;
-  padding: 10px;
+  padding: 12px;
 }
-/* The brand lockup is the title; keep it for screen readers */
+/* The big name is the title; keep this one for screen readers */
 .dlg-about .dlg-head h2 {
   position: absolute;
   width: 1px;
@@ -2004,68 +2038,119 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   background: var(--about-close-bg-hover);
 }
 .dlg-about > .dlg-body.about {
-  position: relative;
-  z-index: 2;
-  margin: 168px 16px 16px;
-  padding: 22px 26px 18px;
-  border-radius: 14px;
-  background: var(--about-glass);
-  backdrop-filter: blur(22px) saturate(1.5);
-  box-shadow: var(--about-glass-shadow);
-  font-size: 13.5px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-left: calc(var(--about-pic-w) + 16px);
+  padding: 26px 32px 22px 34px;
+  font-size: 13px;
   line-height: 1.5;
 }
-/* Without see-through effects the panel is (nearly) solid */
-@supports not (backdrop-filter: blur(1px)) {
-  .dlg-about > .dlg-body.about {
-    background: var(--about-glass-solid);
-  }
+/* (centred when there's room; scrolls from the top when there isn't) */
+.about > :first-child {
+  margin-top: auto;
 }
-@media (prefers-reduced-transparency: reduce) {
-  .dlg-about > .dlg-body.about {
-    background: var(--about-glass-solid);
-    backdrop-filter: none;
-  }
-}
-.about-brand {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 0 0 14px;
+.about > :last-child {
+  margin-bottom: auto !important;
 }
 .about-logo {
-  width: 52px;
-  height: 52px;
-  filter: drop-shadow(0 6px 14px rgb(160 10 40 / 0.35));
-}
-.about-name {
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.01em;
+  width: 40px;
+  height: 40px;
+  filter: drop-shadow(0 6px 16px rgb(215 25 58 / 0.35));
 }
 .about-version {
-  color: var(--about-text-2);
+  margin-top: 14px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: var(--about-pill-text);
+  background: var(--about-pill-bg);
+  font-size: 12px;
   font-weight: 600;
+}
+/* (bold, like the app's other headings) */
+.about-name {
+  margin: 8px 0 12px;
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
 }
 .about p {
   color: var(--about-text);
-}
-.about-legal {
-  margin-top: 16px !important;
-  font-size: 12px;
-}
-.about p.about-legal {
-  color: var(--about-text-2);
-}
-.about p.about-managed {
-  margin-top: 6px !important;
 }
 .about a {
   color: var(--about-link);
   text-decoration: underline;
   text-decoration-color: var(--about-link-line);
   text-underline-offset: 2px;
+}
+.about-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 14px;
+}
+.about a.about-chip {
+  padding: 6px 13px;
+  border-radius: 10px;
+  color: var(--about-chip-text);
+  background: var(--about-chip-bg);
+  box-shadow: 0 0 0 1px var(--about-chip-ring);
+  font-weight: 600;
+  text-decoration: none;
+}
+.about a.about-chip:hover {
+  background: var(--about-chip-bg-hover);
+}
+.about p.about-legal {
+  margin: 0;
+  color: var(--about-text-2);
+  font-size: 12px;
+}
+/* Short windows: a smaller name and less space */
+@media (max-height: 560px) {
+  .dlg-about > .dlg-body.about {
+    padding-top: 24px;
+    padding-bottom: 20px;
+  }
+  .about-version {
+    margin-top: 14px;
+  }
+  .about-name {
+    margin: 8px 0 12px;
+    font-size: 36px;
+  }
+}
+/* Narrow windows: a slimmer picture and less space; in the narrowest only
+   the glass stays (a slice of a tall picture says little) */
+@media (max-width: 720px) {
+  .dlg.dlg-about {
+    --about-pic-w: 34vw;
+    min-height: 0;
+  }
+  .dlg-about > .dlg-body.about {
+    padding: 22px 24px 20px;
+  }
+  .about-logo {
+    width: 46px;
+    height: 46px;
+  }
+  .about-version {
+    margin-top: 14px;
+  }
+  .about-name {
+    margin: 8px 0 12px;
+    font-size: 34px;
+  }
+}
+@media (max-width: 520px) {
+  .about-frame {
+    display: none;
+  }
+  .dlg-about > .dlg-body.about {
+    margin-left: 0;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -3574,13 +3659,15 @@ body.is-dragging-page * {
   max-width: calc(100vw - 16px);
 }
 
-/* Read aloud's bar: the voice list gives way first */
+/* Read aloud's bar: the voice list gives way first. (Its width, not a flex
+   basis, so the bar measures it at 200px: with a short voice name it
+   measured the name, and the status was cut to "Paused · p…") */
 .ra-bar {
   width: max-content;
 }
 .ra-bar .ra-voice {
-  flex: 0 1 200px;
-  width: auto;
+  flex: 0 1 auto;
+  width: 200px;
   min-width: 96px;
 }
 

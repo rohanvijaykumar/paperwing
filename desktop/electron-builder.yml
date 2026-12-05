@@ -93,6 +93,12 @@ nsis:
   license: ../LICENSE
   # Registers the File Explorer PDF thumbnail provider (see build/installer.nsh)
   include: build/installer.nsh
+  # The edition's artwork (src/acro/edition/): the side panel of the first and
+  # last pages (164 x 314), and the header of the pages in between (150 x 57).
+  # 24-bit BMPs, cut from the About picture
+  installerSidebar: build/installerSidebar.bmp
+  uninstallerSidebar: build/uninstallerSidebar.bmp
+  installerHeader: build/installerHeader.bmp
 
 mac:
   icon: build/icon-mac.png
@@ -136,16 +142,25 @@ pkg:
 dmg:
   title: ${productName} ${version}
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  # The edition's artwork on the left, the icons on the right with an arrow
+  # between them (build/background.png and @2x, from the About picture).
+  # The icon positions match the picture's arrow
+  background: build/background.png
+  window:
+    width: 540
+    height: 380
+  iconSize: 80
   contents:
-    - x: 140
-      y: 190
-    - x: 400
-      y: 190
+    - x: 300
+      y: 170
+    - x: 450
+      y: 170
       type: link
       path: /Applications
 
 linux:
-  icon: build/icon-linux.png
+  # One icon per size (build/icons-linux/16x16.png …), for menus and panels
+  icon: build/icons-linux
   category: Office
   target:
     - AppImage
