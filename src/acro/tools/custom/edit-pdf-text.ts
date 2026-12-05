@@ -333,7 +333,7 @@ class TextEditor {
       const bytes = await blob.arrayBuffer();
       if (this.disposed) return false;
       this.applying = true;
-      let ok = false;
+      let ok: boolean;
       try {
         ok = await this.host.apply(
           async () => bytes,

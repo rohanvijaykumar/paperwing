@@ -665,7 +665,7 @@ class FormPrep {
     this.applying = true;
     this.syncButtons();
     this.panel?.busy('Adding fields…');
-    let ok = false;
+    let ok: boolean;
     try {
       ok = await this.host.apply(
         (bytes) => buildForm(bytes, fields, replace),
