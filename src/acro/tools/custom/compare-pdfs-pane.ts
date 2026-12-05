@@ -26,6 +26,8 @@ export interface PaneMark {
   width: number;
   height: number;
   type: string;
+  /** Its fill (the change type's colour, as on the original's pages) */
+  background: string;
   active: boolean;
   title: string;
   onClick(): void;
@@ -42,6 +44,7 @@ export interface PaneOptions {
   onUserScroll(): void;
 }
 
+/** Until the viewer's own spacing is known (setSpacing) */
 const GAP = 12;
 const PAD = 16;
 
@@ -61,6 +64,10 @@ export class ChangedPane {
   private views: SlotView[] = [];
   private byPair = new Map<number, SlotView>();
   private scale = 1;
+  /** The viewer's spacing, copied so the two sides' pages line up */
+  private gap = GAP;
+  private padTop = PAD;
+  private padX = PAD;
   private near = new Set<SlotView>();
   private io: IntersectionObserver;
   private quietUntil = 0;
@@ -148,21 +155,47 @@ export class ChangedPane {
   }
 
   /** px per PDF point (the viewer's zoom) */
-  setScale(scale: number) {
-    if (!(scale > 0) || Math.abs(scale - this.scale) < 0.001) return;
+  /** True if it changed (the caller lines the pane up with the viewer
+   *  again) */
+  setScale(scale: number): boolean {
+    if (!(scale > 0) || Math.abs(scale - this.scale) < 0.001) return false;
     const anchor = this.anchor(0);
     this.scale = scale;
     this.layout();
     for (const v of this.near) this.drawSlot(v);
     if (anchor) this.alignTo(anchor.pair, anchor.fraction, 0);
+    return true;
+  }
+
+  /** A pair's page height here (px; 0 if it has none) */
+  slotHeight(pair: number): number {
+    const v = this.byPair.get(pair);
+    return v ? Math.round(v.slot.height * this.scale) : 0;
+  }
+
+  /** The viewer's gap between pages and its margins (px), so a page here
+   *  sits level with its partner there */
+  setSpacing(gap: number, padTop: number, padX: number) {
+    const r = (n: number) => Math.max(0, Math.round(n * 100) / 100);
+    if (
+      Math.abs(r(gap) - this.gap) < 0.05 &&
+      Math.abs(r(padTop) - this.padTop) < 0.5 &&
+      Math.abs(r(padX) - this.padX) < 0.5
+    )
+      return;
+    this.gap = r(gap);
+    this.padTop = r(padTop);
+    this.padX = r(padX);
+    this.layout();
   }
 
   private layout() {
-    this.inner.style.padding = `${PAD}px`;
-    this.inner.style.gap = `${GAP}px`;
+    this.inner.style.padding = `${this.padTop}px ${this.padX}px`;
+    this.inner.style.gap = `${this.gap}px`;
     for (const v of this.views) {
-      v.box.style.width = `${v.slot.width * this.scale}px`;
-      v.box.style.height = `${v.slot.height * this.scale}px`;
+      // (whole pixels, as the viewer sizes its pages)
+      v.box.style.width = `${Math.round(v.slot.width * this.scale)}px`;
+      v.box.style.height = `${Math.round(v.slot.height * this.scale)}px`;
       this.drawMarks(v);
     }
   }
@@ -205,6 +238,7 @@ export class ChangedPane {
         d.style.top = `${m.y * s}px`;
         d.style.width = `${m.width * s}px`;
         d.style.height = `${m.height * s}px`;
+        d.style.background = m.background;
         d.title = m.title;
         d.addEventListener('click', m.onClick);
         return d;
