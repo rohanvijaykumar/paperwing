@@ -86,6 +86,49 @@ const SLOW_QUIET_MS = 1200;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Copies in memory of files picked from disk, by the file */
+const copies = new WeakMap<File, Promise<File>>();
+
+/**
+ * A file picked from disk (an <input>, a drop) is read from its path when
+ * it's used. The tool pages run in their own process, which may not read
+ * that path: Chromium ends the page ("bad IPC message"), and the run never
+ * finishes. So every file goes to the page as a copy in memory (made once
+ * per file).
+ */
+export function inMemory(file: File): Promise<File> {
+  let copy = copies.get(file);
+  if (!copy) {
+    copy = file.arrayBuffer().then(
+      (data) =>
+        new File([data], file.name, {
+          type: file.type,
+          lastModified: file.lastModified,
+        })
+    );
+    copies.set(file, copy);
+    copy.catch(() => copies.delete(file));
+  }
+  return copy;
+}
+
+/** Values with every file in them (alone or in a list) in memory */
+async function valuesInMemory(
+  values: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(values))
+    out[k] =
+      v instanceof File
+        ? await inMemory(v)
+        : Array.isArray(v) && v.some((x) => x instanceof File)
+          ? await Promise.all(
+              v.map((x) => (x instanceof File ? inMemory(x) : x))
+            )
+          : v;
+  return out;
+}
+
 let host: HTMLElement | null = null;
 /** Where engines live: in the page but out of sight and out of reach */
 function engineHost(): HTMLElement {
@@ -248,7 +291,10 @@ export class ToolEngine {
   async load(files: File[]): Promise<void> {
     this.files = files;
     if (!files.length) return;
-    this.post({ type: 'acro:load-files', files });
+    this.post({
+      type: 'acro:load-files',
+      files: await Promise.all(files.map(inMemory)),
+    });
     await this.waitFor((d) => d.type === 'acro:files-loaded', LOAD_TIMEOUT_MS);
   }
 
@@ -499,8 +545,11 @@ export class ToolEngine {
   }
 
   /** Sets controls by key ('#id' or 'name=value'); returns those missing */
-  set(values: Record<string, unknown>): Promise<string[]> {
-    return this.ask<string[]>({ type: 'acro:set', values }, 'missing');
+  async set(values: Record<string, unknown>): Promise<string[]> {
+    return this.ask<string[]>(
+      { type: 'acro:set', values: await valuesInMemory(values) },
+      'missing'
+    );
   }
 
   /**

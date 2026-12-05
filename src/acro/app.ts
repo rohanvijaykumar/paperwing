@@ -99,7 +99,12 @@ import {
   type Values,
 } from './tools/spec';
 import { DOC, infoContent, toolPanel, type ToolPanel } from './tools/panel';
-import { ToolEngine, type EngineFile, type EngineResult } from './tools/engine';
+import {
+  inMemory,
+  ToolEngine,
+  type EngineFile,
+  type EngineResult,
+} from './tools/engine';
 import {
   customTool,
   type CustomTool,
@@ -2624,8 +2629,13 @@ window.addEventListener('message', async (e: MessageEvent) => {
   if (e.data?.type === 'acro:ready') {
     // The theme may have changed since the frame's URL was made
     postToFrame(ft, { type: 'acro:theme', pref: getThemePref() });
+    // (as copies in memory: the page's process may not read a picked
+    // file's path; see inMemory)
     if (ft.files.length)
-      postToFrame(ft, { type: 'acro:load-files', files: ft.files });
+      void Promise.all(ft.files.map(inMemory)).then(
+        (files) => postToFrame(ft, { type: 'acro:load-files', files }),
+        (err: unknown) => console.error('Tool files:', err)
+      );
     else ft.reveal();
   } else if (e.data?.type === 'acro:files-loaded') {
     ft.reveal();
