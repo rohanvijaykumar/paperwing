@@ -489,6 +489,9 @@ button:disabled {
   filter: blur(46px) saturate(1.15);
   mask-image: linear-gradient(to bottom, #000 30%, transparent 92%);
   opacity: var(--home-sheen-opacity);
+  /* (scrolls up with the page: set from .home-main's scroll) */
+  transform: translateY(calc(-1 * var(--home-scroll, 0px)));
+  will-change: transform;
   pointer-events: none;
 }
 #view-home > .home-welcome,
