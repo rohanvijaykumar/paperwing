@@ -3258,7 +3258,11 @@ async function startNativeTool(tab: Tab, nt: NativeTool) {
       !tab.blank &&
       spec.input !== 'none'
     ) {
-      const bytes = await viewer.exportBytes(tab.id);
+      // (Validate signatures checks the document as it loads: the signed
+      // bytes, not an export)
+      const bytes = SIGNATURE_TOOLS.has(spec.id)
+        ? await docBytesAsIs(tab, `open ${nt.tool.name} on`)
+        : await viewer.exportBytes(tab.id);
       if (!bytes || tab.panelTool !== nt) return;
       const file = new File([bytes], tab.name, { type: 'application/pdf' });
       const read = await engine.readWith([file], rowsFromPage);

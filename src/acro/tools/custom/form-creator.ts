@@ -797,8 +797,8 @@ if (typeof window !== 'undefined')
 export const BENTO_IDS: Record<string, string> = {
   dropZone: 'the open document',
   pdfFileInput: 'the open document',
-  pdfUploadInput: 'dead in BentoPDF: dropped',
-  fileList: 'dead in BentoPDF: dropped',
+  pdfUploadInput: 'dead on its page: dropped',
+  fileList: 'dead on its page: dropped',
   blankPdfBtn: 'Blank form shows by itself when nothing is open',
   pageSizeSelect: 'Blank form ▸ Page size',
   customWidth: 'Blank form ▸ Width (pt)',

@@ -813,11 +813,9 @@ check(
   let opened = false;
   for (let i = 0; i < 30 && !opened; i++) {
     await sleep(300);
-    opened = await page.evaluate(() =>
-      [...document.querySelectorAll('iframe')].some((f) =>
-        /form-filler/.test(f.src)
-      )
-    );
+    // (Fill a form draws an XFA form with PDF.js in the document area:
+    // tools/custom/form-filler.ts)
+    opened = await page.evaluate(() => !!document.querySelector('.xf-frame'));
   }
   check(opened, 'and its button opens Fill a form');
 }

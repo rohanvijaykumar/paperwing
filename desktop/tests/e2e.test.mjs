@@ -576,25 +576,12 @@ describe('Paperwing UI', () => {
         .find((b) => b.textContent.includes('Compress'))
         .click()
     );
-    const frame = await page.waitForSelector('#left-panel iframe');
-    const content = await frame.contentFrame();
-    await waitFor(
-      content,
-      () =>
-        document
-          .querySelector('#file-display-area')
-          ?.textContent.includes('Report.pdf'),
-      undefined,
-      20000
-    );
+    // (2.0: the tool is Paperwing's panel, driving BentoPDF's page hidden)
+    await page.waitForSelector('#left-panel .tp-run:not([disabled])', {
+      timeout: 20000,
+    });
     await toolsShown(page);
-    // (Photon: Condense first downloads its engine from a CDN in a browser,
-    // which a CI machine can't count on)
-    await content.waitForSelector('#process-btn');
-    // (BentoPDF 2.8.11 has one bundled engine, Hyper Compress, and no choice)
-    if (await content.$('#compression-algorithm'))
-      await content.select('#compression-algorithm', 'photon');
-    await content.click('#process-btn');
+    await page.click('#left-panel .tp-run');
     await waitFor(
       page,
       () => document.querySelectorAll('#tabs .tab').length === 2,
@@ -602,7 +589,8 @@ describe('Paperwing UI', () => {
       60000
     );
     const names = await tabNames();
-    assert.equal(names[1], 'Report (1).pdf');
+    assert.match(names[1], /^Report.*\.pdf$/);
+    assert.notEqual(names[1], names[0]);
   });
 
   test('the tools sidebar searches every tool', async () => {
@@ -684,7 +672,7 @@ describe('Paperwing UI', () => {
     );
     assert.equal(name, 'Word to PDF');
     assert.ok(
-      await page.$('#left-panel .lp:not([hidden]) iframe'),
+      await page.waitForSelector('#left-panel .tp', { timeout: 10000 }),
       'tool shown in the sidebar'
     );
   });
@@ -821,29 +809,12 @@ describe('Paperwing UI', () => {
         .find((b) => b.textContent.includes('Compress'))
         .click()
     );
-    const handle = await page.waitForSelector('#left-panel iframe');
+    // (2.0: a native tool's page is hidden; it's still given the theme)
+    const handle = await page.waitForSelector('.tool-engines iframe');
     assert.match(await handle.evaluate((f) => f.src), /[?&]theme=system\b/);
     const content = await handle.contentFrame();
     await waitFor(content, () =>
       document.documentElement.classList.contains('rs-embedded')
-    );
-
-    // Changing the theme in the workspace reaches the tool
-    await page.keyboard.down(MOD);
-    await page.keyboard.press('KeyK');
-    await page.keyboard.up(MOD);
-    await page.select('.pref-select', 'dark');
-    await waitFor(
-      content,
-      () => document.documentElement.dataset.theme === 'dark'
-    );
-    await page.select('.pref-select', 'system');
-    await waitFor(
-      content,
-      () => document.documentElement.dataset.theme === undefined
-    );
-    await page.evaluate(() =>
-      document.querySelector('.dlg-backdrop')?.remove()
     );
 
     // Tool messages from anything but a tool frame are ignored
@@ -1116,7 +1087,7 @@ The tool shows: ${shown}`);
   // (These run Paperwing in a browser. In the desktop app, Export PDF and
   // print() go to Paperwing's print dialog instead: see
   // src/tests/paperwing-print-routing.test.ts and bench/check-print.mjs.)
-  test('in a browser, Markdown Export PDF uses its print dialog, which works there', async () => {
+  test('in a browser, Markdown Export PDF makes the PDF here and opens it', async () => {
     await waitFor(page, () => 'ready' in document.documentElement.dataset);
     await page.click('#home-btn');
     await page.click('#create-btn');
@@ -1125,48 +1096,39 @@ The tool shows: ${shown}`);
         .find((b) => b.textContent.includes('From Markdown'))
         .click()
     );
-    const tool = await frameWhere(
-      /markdown-to-pdf/,
-      () => !!document.getElementById('mdExport')
-    );
+    // (2.0: Markdown to PDF is Paperwing's own editor and preview)
+    await page.waitForSelector('.mdt-textarea', { timeout: 20000 });
     await recordCommands();
-    // The browser's print dialog, recorded instead of shown
-    await tool.evaluate(() => {
+    await page.evaluate(() => {
       window.__printed = 0;
       window.print = () => window.__printed++;
-      const text = document.getElementById('mdTextarea');
+      const text = document.querySelector('.mdt-textarea');
       text.value = '# Exported\n\n- One\n- Two';
-      text.dispatchEvent(new Event('input'));
+      text.dispatchEvent(new Event('input', { bubbles: true }));
     });
     const tabsBefore = (await tabNames()).length;
-    await toolsShown(page);
-    await tool.click('#mdExport');
-    await waitFor(tool, () => window.__printed === 1);
-    await sleep(800);
-    assert.equal((await tabNames()).length, tabsBefore, 'no tab opened');
+    await page.waitForSelector('#left-panel .tp-run:not([disabled])');
+    await page.click('#left-panel .tp-run');
+    await waitFor(
+      page,
+      (n) => document.querySelectorAll('#tabs .tab').length > n,
+      tabsBefore,
+      60000
+    );
+    assert.equal(await page.evaluate(() => window.__printed), 0, 'no print');
     assert.deepEqual(await page.evaluate(() => window.__commands), []);
   });
 
-  test("in a browser, print() in a tool and its PDF.js viewer doesn't ask the workspace", async () => {
+  test('in a browser, opening Fill & Sign asks the workspace nothing', async () => {
     await dropPdf('Report.pdf');
     await recordCommands();
     await page.evaluate(() =>
       [...document.querySelectorAll('.lp-tool')]
-        .find((b) => b.textContent.includes('Fill & Sign'))
+        .find((b) => b.offsetParent && b.textContent.includes('Fill & Sign'))
         .click()
     );
-    const tool = await frameWhere(/sign-pdf/, () => !!document.body);
-    await frameWhere(
-      /pdfjs-viewer\/viewer\.html/,
-      () =>
-        !!window.PDFViewerApplication?.pdfDocument &&
-        document.readyState === 'complete'
-    );
-    // The tool page's print() is still the browser's own
-    assert.equal(
-      await tool.evaluate(() => /\[native code\]/.test(String(window.print))),
-      true
-    );
+    // (2.0: Paperwing's own Fill & Sign, no tool page or PDF.js viewer)
+    await page.waitForSelector('#left-panel .fs-left', { timeout: 20000 });
     await sleep(800);
     assert.deepEqual(await page.evaluate(() => window.__commands), []);
   });

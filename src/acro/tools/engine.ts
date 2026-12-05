@@ -424,6 +424,12 @@ export class ToolEngine {
     return this.ask<string[]>({ type: 'acro:find', keys }, 'missing');
   }
 
+  /** Fill & Sign's signatures saved by 1.x in the tool pages' storage
+   *  (PDF.js's `pdfjs.signature`, as JSON), or null */
+  oldSignatures(): Promise<string | null> {
+    return this.ask<string | null>({ type: 'acro:old-signatures' }, 'data');
+  }
+
   /** The HTML of an element on the page (null if it's missing or hidden) */
   read(selector: string): Promise<string | null> {
     return this.ask<string | null>({ type: 'acro:read', selector }, 'html');

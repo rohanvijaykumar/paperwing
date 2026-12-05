@@ -911,16 +911,26 @@ const tabsBefore = await page.evaluate(
 );
 await search('crop');
 await click(page, '.lp-tool', 'Crop PDF');
+// (2.0: Crop PDF is a native tool in the left panel; Back to tools
+// closes it and shows the list again)
 const cropOpen = await until(
   page,
   () =>
-    [...document.querySelectorAll('#tool-full .fh-title')].some(
+    [...document.querySelectorAll('.lp-head-tool .lp-title')].some(
       (t) => t.offsetParent && /Crop/.test(t.textContent)
     ),
   undefined,
   20000
 );
-check(!!cropOpen, 'Crop PDF open in full view on it');
+check(!!cropOpen, 'Crop PDF open on it');
+await page.evaluate(() =>
+  [...document.querySelectorAll('.lp-head-tool button')]
+    .find(
+      (b) => b.offsetParent && b.getAttribute('aria-label') === 'Back to tools'
+    )
+    ?.click()
+);
+await sleep(500);
 const enhanceFound = await search('enhance');
 await click(page, '.lp-tool', 'Enhance scanned pages');
 await until(
