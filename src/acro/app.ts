@@ -84,6 +84,26 @@ import { nativeSpec } from './tools/registry';
 import { bentoSteps, loadsDoc, type ToolSpec, type Values } from './tools/spec';
 import { DOC, infoContent, toolPanel, type ToolPanel } from './tools/panel';
 import { ToolEngine } from './tools/engine';
+import {
+  customTool,
+  type CustomTool,
+  type CustomToolHost,
+  type MountedTool,
+} from './tools/custom';
+import {
+  onQuickModeChange,
+  quickModeOf,
+  type QuickMode,
+} from './tools/quick-modes';
+import {
+  closeSidePanel,
+  forgetSidePanel,
+  onSidePanelsChange,
+  openSidePanelId,
+  sidePanel,
+  sidePanels,
+  toggleSidePanel,
+} from './tools/side-panels';
 
 // The native tools' checks (tools/qa.ts), for the benches: only on request
 if (new URLSearchParams(location.search).get('qa') === 'native')
@@ -613,6 +633,17 @@ interface NativeTool {
   dispose: () => void;
 }
 
+/** A tool Paperwing builds itself (tools/custom.ts) in the left panel */
+interface CustomPanelTool {
+  native: true;
+  custom: true;
+  tool: AppTool;
+  el: HTMLElement;
+  owner: string;
+  mounted: MountedTool;
+  dispose: () => void;
+}
+
 interface Tab {
   id: string;
   name: string;
@@ -630,7 +661,7 @@ interface Tab {
   panelOpen: boolean;
   /** container inside #left-panel */
   panelEl: HTMLElement;
-  panelTool?: FrameTool | NativeTool;
+  panelTool?: FrameTool | NativeTool | CustomPanelTool;
   fullTool?: FrameTool;
   page: PageInfo;
   activeAnnot: string | null;
@@ -962,6 +993,7 @@ function closeTab(id: string) {
   cancelRecoveryCopy(tab);
   if (formLayer.current?.tabId === tab.id) formLayer.show(null);
   closeForm(tab);
+  forgetSidePanel(tab.id);
   // (its tools' frames and their copies of the document go too)
   disposeFrameTool(tab.panelTool);
   disposeFrameTool(tab.fullTool);
@@ -1677,6 +1709,7 @@ async function inspectDoc(
     renderRightRail(tab);
     renderScriptBar();
     renderFormPanel();
+    renderSidePanel();
     syncFormLayer(tab, true);
   }
   // Once per file a session: not again each time it's opened or restored
@@ -1916,6 +1949,8 @@ function renderScriptBar(): void {
 
 function toggleFormPanel(tab: Tab, open = !tab.formOpen) {
   tab.formOpen = open && !!tab.form;
+  // (one panel beside the document at a time)
+  if (tab.formOpen) closeSidePanel(tab.id);
   if (activeId !== tab.id) return;
   renderFormPanel();
   renderRightRail(tab);
@@ -1926,6 +1961,65 @@ function toggleFormPanel(tab: Tab, open = !tab.formOpen) {
   if (tab.formOpen && zoom && pageWidth && room > 0 && pageWidth * zoom > room)
     viewer.setZoom(tab.id, room / pageWidth);
 }
+
+/** A tool's panel beside the document (tools/side-panels.ts): Layers,
+ *  Attachments, Compare, the form being prepared. Where Form fields is, and
+ *  instead of it or the viewer's own panels. */
+function renderSidePanel(): void {
+  const tab = activeTab();
+  const id =
+    tab && !tab.loading && !tab.blank ? openSidePanelId(tab.id) : undefined;
+  const def = id ? sidePanel(id) : undefined;
+  const stage = $('#doc-stage');
+  stage.classList.toggle('has-side-panel', !!def);
+  const old = document.getElementById('side-panel');
+  if (!tab || !def) {
+    old?.remove();
+    return;
+  }
+  stage.style.setProperty('--side-panel-w', `${def.width ?? 300}px`);
+  const body = h('div', { class: 'fp-body sp-body' });
+  body.append(def.render(tab.id));
+  // Drawn again: keep where it was scrolled to
+  const scroll =
+    old?.dataset.panel === def.id
+      ? (old.querySelector('.sp-body')?.scrollTop ?? 0)
+      : 0;
+  const next = h(
+    'aside',
+    { id: 'side-panel', 'aria-label': def.label, 'data-panel': def.id },
+    h(
+      'div',
+      { class: 'fp-head' },
+      h('h2', {}, def.label),
+      h(
+        'div',
+        { class: 'sp-actions' },
+        ...(def.actions?.(tab.id) ?? []),
+        iconBtn('close', 'Close', () => closeSidePanel(tab.id, def.id))
+      )
+    ),
+    body
+  );
+  if (old) old.replaceWith(next);
+  else stage.append(next);
+  body.scrollTop = scroll;
+}
+
+onSidePanelsChange((tabId) => {
+  const tab = activeTab();
+  if (!tab || tab.id !== tabId) return;
+  if (openSidePanelId(tab.id)) {
+    // One panel beside the document at a time
+    if (tab.formOpen) {
+      tab.formOpen = false;
+      renderFormPanel();
+    }
+    if (viewer.activePanel(tab.id)) viewer.closePanel(tab.id);
+  }
+  renderSidePanel();
+  renderRightRail(tab);
+});
 
 /** The form fields panel beside the document: the same fields as on the
  *  page, listed (filled in the same way: PDFium holds the values) */
@@ -2404,7 +2498,7 @@ function createFrameTool(
 /** Longest a tool stays hidden waiting to say it's ready */
 const REVEAL_TIMEOUT_MS = 8000;
 
-function disposeFrameTool(ft?: FrameTool | NativeTool) {
+function disposeFrameTool(ft?: FrameTool | NativeTool | CustomPanelTool) {
   if (!ft) return;
   if ('native' in ft) ft.dispose();
   else frameTools.delete(ft);
@@ -2688,6 +2782,120 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
   renderDocChrome(tab);
 }
 
+/** Listeners of custom tools: the document was replaced, the page changed */
+const docChangedFns = new Map<string, Set<() => void>>();
+const pageFns = new Map<string, Set<(page: number) => void>>();
+function listen<T>(map: Map<string, Set<T>>, tabId: string, fn: T) {
+  let set = map.get(tabId);
+  if (!set) map.set(tabId, (set = new Set()));
+  set.add(fn);
+  return (): void => void set.delete(fn);
+}
+
+/** A custom tool with work not applied may ask before it goes */
+async function mayCloseCustomTool(tab: Tab): Promise<boolean> {
+  const pt = tab.panelTool;
+  if (!pt || !('custom' in pt) || !pt.mounted.canClose) return true;
+  return pt.mounted.canClose();
+}
+
+/** Opens a tool Paperwing builds itself (tools/custom.ts) */
+function mountCustomTool(tab: Tab, tool: AppTool, def: CustomTool) {
+  disposeFrameTool(tab.panelTool);
+  const engines: Promise<ToolEngine>[] = [];
+  const unsubs: (() => void)[] = [];
+  const host: CustomToolHost = {
+    tabId: tab.id,
+    viewer,
+    docName: () => (tab.blank ? '' : tab.name),
+    isBlank: () => tab.blank,
+    pageCount: () => tab.page.total,
+    currentPage: () => tab.page.current || 1,
+    goToPage: (page) => viewer.goToPage(tab.id, page),
+    pageSizes: () => viewer.pageSizes(tab.id),
+    exportDoc: () => exportDoc(tab, `use ${tool.name} on`),
+    apply: (change, done, failed, page) =>
+      changePages(
+        tab,
+        change,
+        page ?? (tab.page.current || 1),
+        done,
+        true,
+        failed
+      ),
+    openNew: async (file, message) => {
+      const name = uniqueTabName(file.name);
+      const opened = await openDocument(
+        new File([file], name, { type: 'application/pdf' }),
+        {},
+        undefined,
+        undefined,
+        {}
+      );
+      if (opened)
+        savePrompt(
+          opened,
+          message ?? `${name} opened in a new tab. It isn't saved yet`
+        );
+    },
+    saveFile: (blob, name) => saveBlob(blob, name),
+    toast: (message, action) => toast(message, action),
+    error: (message) => errorToast(message, `${tool.id}: ${message}`),
+    ask: (title, message, choices, cancel) =>
+      askDialog(
+        title,
+        message,
+        choices.map((c) => ({ ...c, kind: c.kind ?? 'primary' })),
+        cancel
+      ),
+    popover: (anchor, content) => void showPopover(anchor, content),
+    close: () => {
+      if (tab.panelTool !== ct) return;
+      disposeFrameTool(tab.panelTool);
+      tab.panelTool = undefined;
+      renderLeftPanel(tab);
+    },
+    onDocChanged: (fn) => {
+      const off = listen(docChangedFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
+    onPage: (fn) => {
+      const off = listen(pageFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
+    engine: (href) => {
+      const e = ToolEngine.open(href, []);
+      engines.push(e);
+      return e;
+    },
+  };
+  const mounted = def.mount(host);
+  const ct: CustomPanelTool = {
+    native: true,
+    custom: true,
+    tool,
+    owner: tab.id,
+    el: h('div', { class: 'native-tool' }, mounted.el),
+    mounted,
+    dispose: () => {
+      for (const off of unsubs) off();
+      try {
+        mounted.dispose();
+      } catch (err) {
+        console.error(err);
+      }
+      for (const e of engines) void e.then((x) => x.dispose()).catch(() => {});
+    },
+  };
+  tab.panelTool = ct;
+  tab.panelOpen = true;
+  if (tab.blank) tab.name = tool.name;
+  renderTabs();
+  renderDocChrome(tab);
+}
+
 /** Pressing a native tool's button: the hidden page does the work on the
  *  document as it is now, and the result goes where the tool says */
 async function runNativeTool(tab: Tab, nt: NativeTool, values: Values) {
@@ -2807,6 +3015,8 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   if (!tool.href && !tool.action) return;
 
   if (tab.blank) {
+    const custom = customTool(tool.id);
+    if (custom?.startsEmpty) return mountCustomTool(tab, tool, custom);
     if (tool.href && startsEmpty(tool)) {
       const spec = nativeSpec(tool.id);
       return spec
@@ -2823,9 +3033,18 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   if (tool.action) return runViewerAction(tab, tool);
   if (tab.loading) return toast('The document is still loading…');
 
+  // Built by Paperwing on its own viewer
+  const custom = customTool(tool.id);
+  if (custom) {
+    if (tab.fullTool && !(await closeFullTool(tab))) return;
+    if (!(await mayCloseCustomTool(tab))) return;
+    return mountCustomTool(tab, tool, custom);
+  }
+
   // Paperwing's own panel, the tool's page hidden behind it
   const spec = nativeSpec(tool.id);
   if (spec) {
+    if (!(await mayCloseCustomTool(tab))) return;
     if (tab.fullTool && !(await closeFullTool(tab))) return;
     return mountNativeTool(tab, tool, spec);
   }
@@ -2957,11 +3176,13 @@ function renderLeftPanel(tab: Tab) {
         renderLeftPanel(tab);
       }),
       h('span', { class: 'lp-title' }, t.name),
-      iconBtn('expand', 'Open in full view', () => {
-        disposeFrameTool(tab.panelTool);
-        tab.panelTool = undefined;
-        void openToolOnDoc(tab, { ...t, full: true });
-      }),
+      // (a native tool is Paperwing's own: it has no page to show full)
+      !('native' in tab.panelTool) &&
+        iconBtn('expand', 'Open in full view', () => {
+          disposeFrameTool(tab.panelTool);
+          tab.panelTool = undefined;
+          void openToolOnDoc(tab, { ...t, full: true });
+        }),
       // (only in a small window, where the panel covers the page: the tool
       // keeps its settings, and its tab in the bar above brings it back)
       iconBtn(
@@ -3162,6 +3383,7 @@ function renderDocChrome(tab: Tab) {
   renderScriptBar();
   renderCertBar();
   renderFormPanel();
+  renderSidePanel();
   syncFormLayer(tab);
   $('#doc-stage').classList.toggle('is-blank', tab.blank);
   $('#view-doc').classList.toggle('is-workspace', tab.blank);
@@ -3464,6 +3686,15 @@ function quickMenu(tab: Tab, groupId: string, anchor: HTMLElement) {
 function renderQuickbar(tab: Tab) {
   const bar = $('#quickbar');
   const grip = h('div', { class: 'qb-grip', title: 'Drag to move' });
+  const qm = tab.loading || tab.blank ? undefined : quickModeOf(tab.id);
+  if (qm) {
+    bar.replaceChildren(grip, ...quickModeButtons(qm));
+    bar.setAttribute('aria-label', qm.label);
+    makeDraggable(bar, grip);
+    placeQuickbar();
+    return;
+  }
+  bar.removeAttribute('aria-label');
   const mode = tab.loading || tab.blank ? 'select' : viewer.mode(tab.id);
   const buttons = QUICK_GROUPS.map((g) => {
     const t = quickTool(g.id);
@@ -3580,6 +3811,65 @@ function renderQuickbar(tab: Tab) {
   makeDraggable(bar, grip);
   placeQuickbar();
 }
+
+/** A tool's own set in the toolbar (tools/quick-modes.ts): Select, its
+ *  tools, then Close */
+function quickModeButtons(qm: QuickMode): HTMLElement[] {
+  const active = qm.active();
+  const btn = (
+    id: string | null,
+    label: string,
+    name: IconName,
+    key?: string
+  ) => {
+    const on = active === id;
+    return h(
+      'div',
+      { class: 'qb-item' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `qb-btn${on ? ' is-active' : ''}`,
+          title: key ? `${label} (${key})` : label,
+          'aria-label': label,
+          'aria-pressed': String(on),
+          onClick: () => qm.pick(on && id ? null : id),
+        },
+        icon(name, 18)
+      )
+    );
+  };
+  return [
+    btn(null, 'Select', 'select'),
+    ...qm.tools.map((t) => btn(t.id, t.label, t.icon, t.key)),
+    ...(qm.close
+      ? [
+          h('div', { class: 'qb-div' }),
+          h(
+            'div',
+            { class: 'qb-item' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'qb-btn',
+                title: `Close ${qm.label}`,
+                'aria-label': `Close ${qm.label}`,
+                onClick: () => qm.close?.(),
+              },
+              icon('close', 18)
+            )
+          ),
+        ]
+      : []),
+  ];
+}
+
+onQuickModeChange((tabId) => {
+  const tab = activeTab();
+  if (tab?.id === tabId) renderQuickbar(tab);
+});
 
 /** Puts the quick toolbar where it was dragged to, kept inside the page
  *  area: a smaller window (snapped, Split View) moves it in, and a bigger
@@ -3711,6 +4001,7 @@ async function showPageVersion(
   renderTabs();
   if (activeId === tab.id) renderDocChrome(tab);
   scheduleRecoveryCopy(tab);
+  for (const fn of [...(docChangedFns.get(tab.id) ?? [])]) fn();
 }
 
 /** Ctrl+Z / Ctrl+Shift+Z for page changes (after the viewer's own edits) */
@@ -4357,7 +4648,24 @@ function renderRightRail(tab: Tab) {
           onClick: () => toggleFormPanel(tab),
         },
         icon('form')
-      )
+      ),
+    ...sidePanels()
+      .filter((p) => p.available(tab.id))
+      .map((p) => {
+        const on = openSidePanelId(tab.id) === p.id;
+        return h(
+          'button',
+          {
+            type: 'button',
+            class: `rr-btn${on ? ' is-on' : ''}`,
+            title: p.label,
+            'aria-label': p.label,
+            'aria-pressed': String(on),
+            onClick: () => toggleSidePanel(tab.id, p.id),
+          },
+          icon(p.icon)
+        );
+      })
   );
   const pageInput = h('input', {
     class: 'rr-page',
@@ -4456,7 +4764,11 @@ viewer.onZoom((tabId) => {
 
 viewer.onPanel((tabId) => {
   const tab = activeTab();
-  if (tab?.id === tabId) updateRailPanels(tab);
+  if (tab?.id !== tabId) return;
+  // The viewer's own panel opened: a tool's panel beside it closes
+  if (viewer.activePanel(tabId) && openSidePanelId(tabId))
+    closeSidePanel(tabId);
+  updateRailPanels(tab);
 });
 
 viewer.onZoom((tabId) => {
@@ -4466,6 +4778,7 @@ viewer.onZoom((tabId) => {
 });
 
 viewer.onPage((tabId, info) => {
+  for (const fn of [...(pageFns.get(tabId) ?? [])]) fn(info.current);
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
   tab.page = info;
