@@ -101,9 +101,14 @@ const USED_KEY = 'paperwing:tool-engines';
 /** Tools that always start PyMuPDF (so even their first run has it
  *  ready); others are learned as they use it (noteEngineUsed) */
 const ALWAYS_PYMUPDF = [
+  'cbz-to-pdf',
   'deskew-pdf',
+  'email-to-pdf',
+  'epub-to-pdf',
   'extract-images',
   'extract-tables',
+  'fb2-to-pdf',
+  'mobi-to-pdf',
   'pdf-to-csv',
   'pdf-to-excel',
   'pdf-to-markdown',
@@ -111,15 +116,37 @@ const ALWAYS_PYMUPDF = [
   'pdf-to-text',
   'pdf-to-word',
   'prepare-pdf-for-ai',
+  'psd-to-pdf',
   'rasterize-pdf',
+  'txt-to-pdf',
+  'xps-to-pdf',
 ];
 
-/** The engines (PyMuPDF) each tool page has loaded, by page */
+/** Tools that always start LibreOffice */
+const ALWAYS_LIBREOFFICE = [
+  'excel-to-pdf',
+  'odg-to-pdf',
+  'odp-to-pdf',
+  'ods-to-pdf',
+  'odt-to-pdf',
+  'pages-to-pdf',
+  'powerpoint-to-pdf',
+  'pub-to-pdf',
+  'rtf-to-pdf',
+  'vsd-to-pdf',
+  'word-to-pdf',
+  'wpd-to-pdf',
+  'wps-to-pdf',
+];
+
+/** The engines (PyMuPDF, LibreOffice) each tool page has loaded, by page */
 function usedEngines(href: string): string[] {
   const path = new URL(href, location.href).pathname;
-  const seeded = ALWAYS_PYMUPDF.some((id) => path.endsWith(`/${id}.html`))
-    ? ['pymupdf']
-    : [];
+  const is = (ids: string[]) => ids.some((id) => path.endsWith(`/${id}.html`));
+  const seeded = [
+    ...(is(ALWAYS_PYMUPDF) ? ['pymupdf'] : []),
+    ...(is(ALWAYS_LIBREOFFICE) ? ['libreoffice'] : []),
+  ];
   try {
     const all = JSON.parse(localStorage.getItem(USED_KEY) || '{}');
     const list = all[path];

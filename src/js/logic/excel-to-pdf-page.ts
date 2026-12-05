@@ -93,12 +93,26 @@ onPageReady(() => {
         return;
       }
 
-      const converter = getLibreOfficeConverter();
-
-      // Initialize LibreOffice if not already done
-      await converter.initialize((progress: LoadProgress) => {
-        showLoader(progress.message, progress.percent);
-      });
+      const lo = getLibreOfficeConverter();
+      // Paperwing: LibreOffice's CSV import never finishes in the browser
+      // build (it stops in lok_documentLoad), so a CSV goes through the CSV
+      // to PDF converter; LibreOffice starts only when a spreadsheet needs it
+      let started = false;
+      const converter = {
+        convertToPdf: async (file: File): Promise<Blob> => {
+          if (/\.csv$/i.test(file.name)) {
+            const { convertCsvToPdf } = await import('../utils/csv-to-pdf.js');
+            return convertCsvToPdf(file);
+          }
+          if (!started) {
+            await lo.initialize((progress: LoadProgress) => {
+              showLoader(progress.message, progress.percent);
+            });
+            started = true;
+          }
+          return lo.convertToPdf(file);
+        },
+      };
 
       if (state.files.length === 1) {
         const originalFile = state.files[0];

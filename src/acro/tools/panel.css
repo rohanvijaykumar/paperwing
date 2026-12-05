@@ -650,3 +650,20 @@ select.pref-select optgroup option:checked {
 .tp-info-row > span:last-child {
   text-align: right;
 }
+
+/* A row of small buttons, and a list of tips (custom tools' left panels) */
+.tp-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tp-tips {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.tp-tips li + li {
+  margin-top: 3px;
+}

@@ -36,10 +36,11 @@ function convertJSONsToPDFInWorker(fileBuffers, fileNames) {
       } catch (error) {
         const errorMsg =
           error && error.message ? error.message : 'Unknown error';
+        // Paperwing: said in the app's words (the detail goes to the log)
+        console.warn('[json-to-pdf]', errorMsg);
         throw new Error(
-          `Failed to convert "${fileName}" to PDF. ` +
-            `The JSON file must be in the format produced by cpdf's outputJSONMemory. ` +
-            `Error: ${errorMsg}`
+          `${fileName} isn't a PDF saved as JSON. ` +
+            `JSON to PDF reads only files made by PDF to JSON.`
         );
       }
 

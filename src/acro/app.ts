@@ -3665,9 +3665,12 @@ async function runNativeTool(
     }
   } catch (err) {
     // (answered Cancel to the tool's question: nothing to report)
+    if (err instanceof ToolSaid)
+      err.message = err.message.replace(/^Worker Error:\s*/i, '');
     if (
       err instanceof ToolSaid &&
-      !/error occurred|failed|unexpected|went wrong/i.test(err.message)
+      (/\bmust be\b/i.test(err.message) ||
+        !/error occurred|failed|unexpected|went wrong/i.test(err.message))
     ) {
       // Its own verdict on this document: said as it is, no report
       toast(err.message || `${failed}.`);
