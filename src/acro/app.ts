@@ -29,7 +29,7 @@ import {
   type PageInfo,
   type ViewMode,
 } from './viewer';
-import { Thumbnails, thumbUrl } from './thumbnails';
+import { Thumbnails, thumbUrl, loadPdfjs } from './thumbnails';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
@@ -82,6 +82,55 @@ import {
   type ThemePref,
 } from '../reskin/theme';
 import { toolsOrigin } from '../reskin/origins';
+import { nativeSpec } from './tools/registry';
+import {
+  actionLabel,
+  bentoSteps,
+  doneText,
+  fieldsOf,
+  loadsDoc,
+  optionalKeys,
+  perPageSteps,
+  resultOf,
+  type ResultKind,
+  type ToolSpec,
+  type Values,
+} from './tools/spec';
+import { DOC, infoContent, toolPanel, type ToolPanel } from './tools/panel';
+import { ToolEngine, type EngineFile, type EngineResult } from './tools/engine';
+import {
+  customTool,
+  type CustomTool,
+  type CustomToolHost,
+  type MountedTool,
+} from './tools/custom';
+import {
+  onQuickModeChange,
+  quickModeOf,
+  type QuickMode,
+} from './tools/quick-modes';
+import {
+  closeSidePanel,
+  forgetSidePanel,
+  onSidePanelsChange,
+  openSidePanelId,
+  sidePanel,
+  sidePanels,
+  toggleSidePanel,
+  type SidePanelDef,
+} from './tools/side-panels';
+import {
+  applyPendingRedactions,
+  installRedactionTracking,
+  prepareAnnotatedSave,
+} from './tools/custom/edit-pdf-save';
+import { linkSpecPanel, type PageSelection } from './tools/page-select';
+import { ToolPreviewer } from './tools/preview';
+import { engineSettingsSection } from './tools/engine-settings';
+
+// The native tools' checks (tools/qa.ts), for the benches: only on request
+if (new URLSearchParams(location.search).get('qa') === 'native')
+  void import('./tools/qa');
 import { initTooltips } from '../reskin/tooltip';
 import { initScrollbars } from '../reskin/scrollbars';
 import {
@@ -618,6 +667,35 @@ interface FrameTool {
   dirty?: boolean;
 }
 
+/** A tool Paperwing draws itself (src/acro/tools/): its panel, with the
+ *  tool's BentoPDF page hidden behind it doing the work */
+interface NativeTool {
+  native: true;
+  tool: AppTool;
+  spec: ToolSpec;
+  el: HTMLElement;
+  owner: string;
+  panel: ToolPanel;
+  /** The hidden page, loaded when the tool opens */
+  engine: () => Promise<ToolEngine>;
+  /** Its live preview on the pages, if it has one */
+  preview: ToolPreviewer | null;
+  /** A run going on */
+  running?: boolean;
+  dispose: () => void;
+}
+
+/** A tool Paperwing builds itself (tools/custom.ts) in the left panel */
+interface CustomPanelTool {
+  native: true;
+  custom: true;
+  tool: AppTool;
+  el: HTMLElement;
+  owner: string;
+  mounted: MountedTool;
+  dispose: () => void;
+}
+
 interface Tab {
   id: string;
   name: string;
@@ -635,7 +713,7 @@ interface Tab {
   panelOpen: boolean;
   /** container inside #left-panel */
   panelEl: HTMLElement;
-  panelTool?: FrameTool;
+  panelTool?: FrameTool | NativeTool | CustomPanelTool;
   fullTool?: FrameTool;
   page: PageInfo;
   activeAnnot: string | null;
@@ -967,6 +1045,7 @@ function closeTab(id: string) {
   cancelRecoveryCopy(tab);
   if (formLayer.current?.tabId === tab.id) formLayer.show(null);
   closeForm(tab);
+  forgetSidePanel(tab.id);
   // (its tools' frames and their copies of the document go too)
   disposeFrameTool(tab.panelTool);
   disposeFrameTool(tab.fullTool);
@@ -1683,6 +1762,7 @@ async function inspectDoc(
     renderRightRail(tab);
     renderScriptBar();
     renderFormPanel();
+    renderSidePanel();
     syncFormLayer(tab, true);
   }
   // Once per file a session: not again each time it's opened or restored
@@ -1922,6 +2002,8 @@ function renderScriptBar(): void {
 
 function toggleFormPanel(tab: Tab, open = !tab.formOpen) {
   tab.formOpen = open && !!tab.form;
+  // (one panel beside the document at a time)
+  if (tab.formOpen) closeSidePanel(tab.id);
   if (activeId !== tab.id) return;
   renderFormPanel();
   renderRightRail(tab);
@@ -1932,6 +2014,65 @@ function toggleFormPanel(tab: Tab, open = !tab.formOpen) {
   if (tab.formOpen && zoom && pageWidth && room > 0 && pageWidth * zoom > room)
     viewer.setZoom(tab.id, room / pageWidth);
 }
+
+/** A tool's panel beside the document (tools/side-panels.ts): Layers,
+ *  Attachments, Compare, the form being prepared. Where Form fields is, and
+ *  instead of it or the viewer's own panels. */
+function renderSidePanel(): void {
+  const tab = activeTab();
+  const id =
+    tab && !tab.loading && !tab.blank ? openSidePanelId(tab.id) : undefined;
+  const def = id ? sidePanel(id) : undefined;
+  const stage = $('#doc-stage');
+  stage.classList.toggle('has-side-panel', !!def);
+  const old = document.getElementById('side-panel');
+  if (!tab || !def) {
+    old?.remove();
+    return;
+  }
+  stage.style.setProperty('--side-panel-w', `${def.width ?? 300}px`);
+  const body = h('div', { class: 'fp-body sp-body' });
+  body.append(def.render(tab.id));
+  // Drawn again: keep where it was scrolled to
+  const scroll =
+    old?.dataset.panel === def.id
+      ? (old.querySelector('.sp-body')?.scrollTop ?? 0)
+      : 0;
+  const next = h(
+    'aside',
+    { id: 'side-panel', 'aria-label': def.label, 'data-panel': def.id },
+    h(
+      'div',
+      { class: 'fp-head' },
+      h('h2', {}, def.label),
+      h(
+        'div',
+        { class: 'sp-actions' },
+        ...(def.actions?.(tab.id) ?? []),
+        iconBtn('close', 'Close', () => closeSidePanel(tab.id, def.id))
+      )
+    ),
+    body
+  );
+  if (old) old.replaceWith(next);
+  else stage.append(next);
+  body.scrollTop = scroll;
+}
+
+onSidePanelsChange((tabId) => {
+  const tab = activeTab();
+  if (!tab || tab.id !== tabId) return;
+  if (openSidePanelId(tab.id)) {
+    // One panel beside the document at a time
+    if (tab.formOpen) {
+      tab.formOpen = false;
+      renderFormPanel();
+    }
+    if (viewer.activePanel(tab.id)) viewer.closePanel(tab.id);
+  }
+  renderSidePanel();
+  renderRightRail(tab);
+});
 
 /** The form fields panel beside the document: the same fields as on the
  *  page, listed (filled in the same way: PDFium holds the values) */
@@ -2147,6 +2288,15 @@ async function settleForms(list: Tab[]): Promise<void> {
     field.blur();
   formLayer.commit();
   await Promise.all(list.map((t) => t.formSession?.settled()));
+  // Custom tools put their work in progress into the document first
+  for (const t of list)
+    for (const fn of [...(beforeExportFns.get(t.id) ?? [])]) {
+      try {
+        await fn();
+      } catch (err) {
+        console.error(err);
+      }
+    }
 }
 
 /** Show the version of a tab's file that's on disk now (asks first if there
@@ -2410,9 +2560,10 @@ function createFrameTool(
 /** Longest a tool stays hidden waiting to say it's ready */
 const REVEAL_TIMEOUT_MS = 8000;
 
-function disposeFrameTool(ft?: FrameTool) {
+function disposeFrameTool(ft?: FrameTool | NativeTool | CustomPanelTool) {
   if (!ft) return;
-  frameTools.delete(ft);
+  if ('native' in ft) ft.dispose();
+  else frameTools.delete(ft);
   ft.el.remove();
 }
 
@@ -2654,6 +2805,767 @@ function mountTool(tab: Tab, tool: AppTool, files: File[]) {
   renderDocChrome(tab);
 }
 
+/** Opens a native tool in the left panel (see NativeTool) */
+/** Listeners of custom tools: the document was replaced, the page changed */
+const docChangedFns = new Map<string, Set<() => void>>();
+const pageFns = new Map<string, Set<(page: number) => void>>();
+const beforeExportFns = new Map<string, Set<() => Promise<void> | void>>();
+function listen<T>(map: Map<string, Set<T>>, tabId: string, fn: T) {
+  let set = map.get(tabId);
+  if (!set) map.set(tabId, (set = new Set()));
+  set.add(fn);
+  return (): void => void set.delete(fn);
+}
+
+/** Tabs edited with Annotate & draw (saved as BentoPDF's editor saves) */
+const annotatedTabs = new Set<string>();
+
+/** askDialog for tools (their choices' kind defaults to the accent) */
+const toolAsk = <T>(
+  title: string,
+  message: string,
+  choices: { label: string; value: T; kind?: DialogButton<T>['kind'] }[],
+  cancel: T
+): Promise<T> =>
+  askDialog(
+    title,
+    message,
+    choices.map((c) => ({ ...c, kind: c.kind ?? 'primary' })),
+    cancel
+  );
+
+/** A custom tool with work not applied may ask before it goes */
+async function mayCloseCustomTool(tab: Tab): Promise<boolean> {
+  const pt = tab.panelTool;
+  if (!pt || !('custom' in pt) || !pt.mounted.canClose) return true;
+  return pt.mounted.canClose();
+}
+
+/** Opens a tool Paperwing builds itself (tools/custom.ts) */
+function mountCustomTool(
+  tab: Tab,
+  tool: AppTool,
+  def: CustomTool,
+  files: File[] = []
+) {
+  disposeFrameTool(tab.panelTool);
+  if (def.id === 'edit-pdf') {
+    annotatedTabs.add(tab.id);
+    installRedactionTracking(viewer);
+  }
+  const engines: Promise<ToolEngine>[] = [];
+  const unsubs: (() => void)[] = [];
+  let area: HTMLElement | null = null;
+  let disposed = false;
+  let areaWatch: MutationObserver | null = null;
+  const host: CustomToolHost = {
+    tabId: tab.id,
+    viewer,
+    docName: () => (tab.blank ? '' : tab.name),
+    isBlank: () => tab.blank,
+    pageCount: () => tab.page.total,
+    currentPage: () => tab.page.current || 1,
+    goToPage: (page) => viewer.goToPage(tab.id, page),
+    pageSizes: () => viewer.pageSizes(tab.id),
+    exportDoc: () => exportDoc(tab, `use ${tool.name} on`),
+    apply: (change, done, failed, page) =>
+      changePages(
+        tab,
+        change,
+        page ?? (tab.page.current || 1),
+        done,
+        true,
+        failed
+      ),
+    openNew: async (file, message) => {
+      const name = uniqueTabName(file.name);
+      const opened = await openDocument(
+        new File([file], name, { type: 'application/pdf' }),
+        {},
+        undefined,
+        undefined,
+        {}
+      );
+      if (opened)
+        savePrompt(
+          opened,
+          message ?? `${name} opened in a new tab. It isn't saved yet`
+        );
+    },
+    saveFile: (blob, name) => saveBlob(blob, name),
+    toast: (message, action) => toast(message, action),
+    error: (message) => errorToast(message, `${tool.id}: ${message}`),
+    ask: (title, message, choices, cancel) =>
+      askDialog(
+        title,
+        message,
+        choices.map((c) => ({ ...c, kind: c.kind ?? 'primary' })),
+        cancel
+      ),
+    popover: (anchor, content) => {
+      showPopover(anchor, content);
+      const mine = closePopover;
+      return () => {
+        if (closePopover === mine) closePopover?.();
+      };
+    },
+    closePopover: () => closePopover?.(),
+    openHere: async (file) => {
+      if (!tab.blank || !tabs.includes(tab)) return false;
+      const opened = await openDocument(file, {}, undefined, tab);
+      return !!opened && opened === tab && tab.panelTool === ct;
+    },
+    openNewWithTool: async (file, message) => {
+      const name = uniqueTabName(file.name);
+      const opened = await openDocument(
+        new File([file], name, { type: 'application/pdf' }),
+        {},
+        undefined,
+        undefined,
+        {}
+      );
+      if (!opened) return;
+      savePrompt(
+        opened,
+        message ?? `${name} opened in a new tab. It isn't saved yet`
+      );
+      // This tool goes (and its empty workspace with it)
+      if (tab.panelTool === ct) {
+        disposeFrameTool(tab.panelTool);
+        tab.panelTool = undefined;
+      }
+      if (tab.blank && tabs.includes(tab)) closeTab(tab.id);
+      activate(opened.id);
+      await openToolOnDoc(opened, tool);
+    },
+    initialFiles: () => [...files],
+    pageSelection: () => tabSelection(tab).get(),
+    setPageSelection: (pages) => setPageSelection(tab, pages),
+    onPageSelection: (fn) => {
+      const off = listen(pageSelFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
+    onBeforeExport: (fn) => {
+      const off = listen(beforeExportFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
+    close: () => {
+      if (tab.panelTool !== ct) return;
+      disposeFrameTool(tab.panelTool);
+      tab.panelTool = undefined;
+      renderLeftPanel(tab);
+    },
+    onDocChanged: (fn) => {
+      const off = listen(docChangedFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
+    onPage: (fn) => {
+      const off = listen(pageFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
+    engine: (href) => {
+      const e = ToolEngine.open(href, []);
+      engines.push(e);
+      return e;
+    },
+    documentArea: () => {
+      if (area?.isConnected) return area;
+      // (asked after the tool closed, by work still finishing: an element
+      // that's never shown)
+      if (disposed) return (area ??= h('div', { class: 'tool-doc-area' }));
+      area = h('div', {
+        class: 'tool-doc-area',
+        'data-owner': tab.id,
+        'data-tool': tool.id,
+      });
+      area.hidden = activeId !== tab.id;
+      const stage = $('#doc-stage');
+      stage.append(area);
+      // (the rail drops the viewer's panels, which would open under it)
+      if (activeId === tab.id) {
+        viewer.closePanel(tab.id);
+        renderRightRail(tab);
+        renderQuickbar(tab);
+      }
+      // The tool takes its view away itself (Extract images' Close, Combine
+      // back to Files): the viewer's buttons come back
+      const shown = area;
+      areaWatch?.disconnect();
+      areaWatch = new MutationObserver(() => {
+        if (shown.isConnected) return;
+        areaWatch?.disconnect();
+        areaWatch = null;
+        if (activeId === tab.id && !disposed) {
+          renderRightRail(tab);
+          renderQuickbar(tab);
+        }
+      });
+      areaWatch.observe(stage, { childList: true });
+      return area;
+    },
+    formPanel: (open) => toggleFormPanel(tab, open),
+  };
+  const mounted = def.mount(host);
+  const ct: CustomPanelTool = {
+    native: true,
+    custom: true,
+    tool,
+    owner: tab.id,
+    el: h('div', { class: 'native-tool' }, mounted.el),
+    mounted,
+    dispose: () => {
+      disposed = true;
+      areaWatch?.disconnect();
+      for (const off of unsubs) off();
+      try {
+        mounted.dispose();
+      } catch (err) {
+        console.error(err);
+      }
+      for (const e of engines) void e.then((x) => x.dispose()).catch(() => {});
+      if (area) {
+        area.remove();
+        if (activeId === tab.id) {
+          renderRightRail(tab);
+          renderQuickbar(tab);
+        }
+      }
+    },
+  };
+  tab.panelTool = ct;
+  tab.panelOpen = true;
+  if (tab.blank) tab.name = tool.name;
+  renderTabs();
+  renderDocChrome(tab);
+}
+
+function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
+  disposeFrameTool(tab.panelTool);
+  // Its live preview on the pages (watermark, page numbers, greyscale…)
+  const preview =
+    spec.preview && !tab.blank
+      ? new ToolPreviewer(viewer, tab.id, spec, () => ({
+          pageCount: tab.page.total,
+          currentPage: tab.page.current || 1,
+          pageSizes: viewer.pageSizes(tab.id),
+          setValues: (v) => nt.panel.setValues(v),
+          docName: () => tab.name,
+        }))
+      : null;
+  const offPage = preview
+    ? listen(pageFns, tab.id, () => preview.refresh())
+    : null;
+  let engine: Promise<ToolEngine> | null = null;
+  const getEngine = (): Promise<ToolEngine> => {
+    if (!engine) {
+      engine = ToolEngine.open(tool.href!, []);
+      // A locked file the hidden page is given asks for its password in
+      // Paperwing's own dialog (Cancel skips that file, as BentoPDF's Skip)
+      void engine.then(
+        (e) => (e.onPassword = (name, wrong) => passwordDialog(name, wrong))
+      );
+    }
+    // (a page that failed to load is tried again next time)
+    engine.catch(() => {
+      engine = null;
+    });
+    return engine;
+  };
+  // Notes whose words are read from the hidden page as the options change
+  // (duplex's summary, Bates' preview): the page is given the document and
+  // the values, a moment after the last change
+  const liveNotes = fieldsOf(spec).flatMap((f) =>
+    f.kind === 'note' && f.live ? [{ key: f.key, live: f.live }] : []
+  );
+  let liveTimer = 0;
+  let liveDoc: { version: number; file: File } | null = null;
+  const refreshLive = async (): Promise<void> => {
+    if (tab.panelTool !== nt) return;
+    if (nt.running) {
+      scheduleLive();
+      return;
+    }
+    try {
+      if (liveDoc?.version !== tab.version) {
+        const bytes = await viewer.exportBytes(tab.id);
+        if (!bytes) return;
+        liveDoc = {
+          version: tab.version,
+          file: new File([bytes], tab.name, { type: 'application/pdf' }),
+        };
+      }
+      const file = liveDoc.file;
+      const withDoc = Object.fromEntries(
+        Object.entries(nt.panel.values()).map(([k, v]) => [
+          k,
+          Array.isArray(v) ? v.flatMap((x) => (x === DOC ? [file] : [x])) : v,
+        ])
+      );
+      const texts = await (
+        await getEngine()
+      ).mirror(
+        loadsDoc(spec) ? [file] : [],
+        bentoSteps(spec, withDoc),
+        liveNotes.map((n) => n.live)
+      );
+      if (tab.panelTool !== nt) return;
+      nt.panel.live(
+        Object.fromEntries(liveNotes.map((n, i) => [n.key, texts[i]]))
+      );
+    } catch (err) {
+      if (tab.panelTool === nt && tabs.includes(tab)) console.error(err);
+    }
+  };
+  const scheduleLive = (): void => {
+    if (!liveNotes.length || tab.blank) return;
+    clearTimeout(liveTimer);
+    liveTimer = window.setTimeout((): void => void refreshLive(), 350);
+  };
+  // Tools that need bookmarks (Table of contents) know how many there are
+  let bookmarks: number | undefined;
+  let marksRun = 0;
+  const countMarks = () => {
+    if (!spec.blocked || tab.blank) return;
+    const run = ++marksRun;
+    void countBookmarks(tab)
+      .then((n) => {
+        if (run !== marksRun) return;
+        bookmarks = n;
+        nt.panel.update();
+      })
+      .catch(() => {});
+  };
+  const nt: NativeTool = {
+    native: true,
+    tool,
+    spec,
+    owner: tab.id,
+    el: h('div', { class: 'native-tool' }),
+    panel: toolPanel(
+      spec,
+      {
+        popover: (anchor, content) => void showPopover(anchor, content),
+        docName: () => tab.name,
+        onChange: (v) => {
+          preview?.update(v);
+          scheduleLive();
+        },
+        pageCount: () => (tab.blank ? 0 : tab.page.total),
+        currentPage: () => tab.page.current || 1,
+        bookmarkCount: () => bookmarks,
+      },
+      (values) => void runNativeTool(tab, nt, values),
+      (index, values) => void runNativeTool(tab, nt, values, index)
+    ),
+    engine: getEngine,
+    preview,
+    dispose: () => {
+      offPage?.();
+      offPerPage?.();
+      offDoc();
+      clearTimeout(liveTimer);
+      preview?.destroy();
+      void engine?.then((e) => e.dispose()).catch(() => {});
+    },
+  };
+  // Per-page settings follow the page shown (watermark, "Apply to all
+  // pages" off); a changed document gets its notes and limits again
+  const offPerPage = spec.perPage
+    ? listen(pageFns, tab.id, (page) => nt.panel.showPage(page))
+    : null;
+  const offDoc = listen(docChangedFns, tab.id, () => {
+    nt.panel.update();
+    scheduleLive();
+    countMarks();
+  });
+  countMarks();
+  // The password the document was opened with fills Unlock's and Remove
+  // restrictions' password (PLACEMENT: the shell passes it; never stored)
+  if (/^(unlock-pdf|remove-restrictions)$/.test(spec.id)) {
+    const known = viewer.password(tab.id);
+    const field = fieldsOf(spec).find((f) => f.kind === 'password');
+    if (known && field) nt.panel.setValues({ [field.key]: known });
+  }
+  nt.el.append(nt.panel.el);
+  // A pages field and the thumbnail selection fill each other
+  const unlinkPages = tab.blank
+    ? null
+    : linkSpecPanel(nt.el, spec, tabSelection(tab), {
+        total: () => tab.page.total,
+      });
+  const disposeNt = nt.dispose;
+  nt.dispose = () => {
+    unlinkPages?.();
+    disposeNt();
+  };
+  tab.panelTool = nt;
+  tab.panelOpen = true;
+  if (tab.blank) tab.name = tool.name;
+  renderTabs();
+  renderDocChrome(tab);
+  void startNativeTool(tab, nt);
+}
+
+/** What a native tool does as it opens: its page loads (so the first run
+ *  doesn't wait), the options the document decides are read from it, and
+ *  a tool that only shows something shows it */
+async function startNativeTool(tab: Tab, nt: NativeTool) {
+  const { spec } = nt;
+  const fromPage = fieldsOf(spec).filter(
+    (f) => f.fromPage && typeof f.bento === 'string'
+  );
+  // Rows the page builds from the document (custom metadata fields)
+  const rowsFromPage = Object.fromEntries(
+    fieldsOf(spec).flatMap((f) =>
+      f.kind === 'repeat' && f.fromPage && f.rows ? [[f.key, f.rows]] : []
+    )
+  );
+  try {
+    const engine = await nt.engine();
+    if (
+      (fromPage.length || Object.keys(rowsFromPage).length) &&
+      !tab.blank &&
+      spec.input !== 'none'
+    ) {
+      const bytes = await viewer.exportBytes(tab.id);
+      if (!bytes || tab.panelTool !== nt) return;
+      const file = new File([bytes], tab.name, { type: 'application/pdf' });
+      const read = await engine.readWith([file], rowsFromPage);
+      const controls = read.controls;
+      if (tab.panelTool !== nt) return;
+      const found: Values = {};
+      for (const [key, rows] of Object.entries(read.rows))
+        found[key] = rows.map((r) =>
+          Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v ?? '']))
+        );
+      for (const f of fromPage) {
+        const c = controls.find((x) => x.key === f.bento);
+        if (!c) continue;
+        found[f.key] =
+          f.kind === 'checkbox'
+            ? !!c.checked
+            : f.kind === 'number' || f.kind === 'range'
+              ? Number(c.value) || f.default
+              : c.value;
+      }
+      nt.panel.setValues(found);
+    }
+  } catch (err) {
+    // (closed while its page loaded: nothing to say)
+    if (tab.panelTool === nt && tabs.includes(tab)) console.error(err);
+  }
+  if (spec.runOnOpen && tab.panelTool === nt && !tab.blank)
+    void runNativeTool(tab, nt, nt.panel.values());
+}
+
+/** A file a tool made, by what it is: PDFs and the files inside a ZIP of
+ *  them (BentoPDF zips several results) */
+async function toolOutputs(
+  files: EngineFile[]
+): Promise<{ pdfs: EngineFile[]; others: EngineFile[] }> {
+  const pdfs: EngineFile[] = [];
+  const others: EngineFile[] = [];
+  for (const f of files) {
+    if (isPdf({ name: f.name, type: f.blob.type })) {
+      pdfs.push(f);
+      continue;
+    }
+    if (/\.zip$/i.test(f.name) || f.blob.type === 'application/zip') {
+      try {
+        const { default: JSZip } = await import('jszip');
+        const zip = await JSZip.loadAsync(await f.blob.arrayBuffer());
+        const inside = Object.values(zip.files).filter((x) => !x.dir);
+        // Only a ZIP of PDFs is unpacked (anything else stays a ZIP, as
+        // BentoPDF gives it)
+        if (inside.length && inside.every((x) => /\.pdf$/i.test(x.name))) {
+          for (const x of inside)
+            pdfs.push({
+              name: x.name.split('/').pop() || x.name,
+              blob: new Blob([await x.async('arraybuffer')], {
+                type: 'application/pdf',
+              }),
+            });
+          continue;
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    others.push(f);
+  }
+  return { pdfs, others };
+}
+
+/** A document's top-level bookmarks, as shown now (unsaved edits count) */
+async function countBookmarks(tab: Tab): Promise<number> {
+  const bytes = await viewer.exportBytes(tab.id);
+  if (!bytes) return 0;
+  const { lib, worker } = await loadPdfjs();
+  const doc = await lib.getDocument({
+    data: new Uint8Array(bytes),
+    worker,
+    isEvalSupported: false,
+  }).promise;
+  try {
+    return ((await doc.getOutline()) ?? []).length;
+  } finally {
+    void doc.destroy();
+  }
+}
+
+/** Most PDFs a run opens as tabs: more go to the folder as a ZIP would */
+const MAX_TOOL_TABS = 12;
+
+/** Pressing a native tool's button (or one of its extra buttons): the
+ *  hidden page does the work on the document as it is now, and the result
+ *  goes where the tool says */
+async function runNativeTool(
+  tab: Tab,
+  nt: NativeTool,
+  values: Values,
+  extraIndex?: number
+) {
+  if (nt.running) return;
+  if (tab.loading) return toast('The document is still loading…');
+  const { spec, tool } = nt;
+  const extra = extraIndex === undefined ? undefined : spec.extra?.[extraIndex];
+  const label =
+    extra?.label ??
+    actionLabel(spec, values, { pageCount: tab.blank ? 0 : tab.page.total });
+  const busy = extra?.busy ?? spec.action.busy;
+  const result: ResultKind | 'copy' = extra
+    ? extra.result
+    : resultOf(spec, values);
+  const failed = `Couldn't ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+  /** The open document's page count before the run (done toasts) */
+  const pagesBefore = tab.blank ? 0 : tab.page.total;
+  /** The done toast for what the run made and said */
+  const doneOf = (made: {
+    messages: EngineResult['messages'];
+    files: unknown[];
+  }) =>
+    extra?.done ??
+    doneText(spec, values, {
+      messages: made.messages,
+      pageCount: pagesBefore,
+      files: made.files.length,
+    });
+  let done = typeof spec.done === 'string' ? spec.done : '';
+  // Each page's own settings (per-page mode), as they are now
+  const pageSettings = extra ? null : nt.panel.pageSettings();
+  nt.running = true;
+  nt.panel.busy(busy);
+  const work = async (bytes: ArrayBuffer | null) => {
+    const engine = await nt.engine();
+    const file = bytes
+      ? new File([bytes], tab.name, { type: 'application/pdf' })
+      : null;
+    // The open document's row in a file list is the document as it is now
+    const withDoc = Object.fromEntries(
+      Object.entries(values).map(([k, v]) => [
+        k,
+        Array.isArray(v)
+          ? v.flatMap((x) => (x === DOC ? (file ? [file] : []) : [x]))
+          : v,
+      ])
+    );
+    const made = await engine.perform(
+      file && loadsDoc(spec) ? [file] : [],
+      pageSettings
+        ? perPageSteps(spec, withDoc, pageSettings)
+        : bentoSteps(spec, withDoc),
+      extra?.bento ?? spec.action.bento,
+      {
+        info: extra ? extra.info : spec.info,
+        before: extra ? undefined : spec.action.before,
+        then: extra ? undefined : spec.action.then,
+        status: spec.status,
+        onPassword: (name, wrong) => passwordDialog(name, wrong),
+        reveal: spec.reveal?.(withDoc),
+        optional: optionalKeys(spec, withDoc),
+        slow: spec.perPage ? [spec.perPage.nav] : undefined,
+        onConfirm: (title, text) =>
+          askDialog(
+            title || tool.name,
+            text,
+            [
+              { label: 'Cancel', value: false, kind: 'secondary' },
+              { label: 'Continue', value: true, kind: 'primary' },
+            ],
+            false
+          ),
+        onProgress: (p) => {
+          if (tab.panelTool === nt) nt.panel.busy(p.text || busy, p.percent);
+        },
+      }
+    );
+    done = doneOf(made);
+    // What the tool shows beside its result (deskew's angles, OCR's text)
+    if (!extra && spec.info && result !== 'info' && tab.panelTool === nt)
+      nt.panel.info(infoContent(made.info ?? null));
+    return made;
+  };
+  /** New PDFs open as tabs, other files are saved */
+  const deliver = async (pdfs: EngineFile[], others: EngineFile[]) => {
+    const asTabs = result === 'tab' ? pdfs.slice(0, MAX_TOOL_TABS) : [];
+    const rest = [...pdfs.filter((p) => !asTabs.includes(p)), ...others];
+    for (const f of asTabs) {
+      const name = uniqueTabName(f.name);
+      const opened = await openDocument(
+        new File([f.blob], name, { type: 'application/pdf' }),
+        {},
+        undefined,
+        undefined,
+        {}
+      );
+      if (opened)
+        savePrompt(
+          opened,
+          asTabs.length > 1
+            ? `${done}: ${asTabs.length} files opened in new tabs. They aren't saved yet`
+            : `${done}: ${name} opened in a new tab. It isn't saved yet`
+        );
+      else saveBlob(f.blob, name);
+    }
+    for (const f of rest) {
+      saveBlob(f.blob, f.name);
+      toast(`Saved ${f.name}`);
+    }
+  };
+  try {
+    if (result === 'apply') {
+      let more: EngineFile[] = [];
+      const totalBefore = tab.page.total;
+      let ownBytes: ArrayBuffer | null = null;
+      const applied = await changePages(
+        tab,
+        async (bytes) => {
+          const made = await work(bytes);
+          const { pdfs, others } = await toolOutputs(made.files);
+          // The document's own result (by its name, else the first); any
+          // others (extra files the tool also did) open beside it
+          const own =
+            pdfs.find((p) => p.name === tab.name) ??
+            pdfs.find((p) =>
+              p.name.startsWith(tab.name.replace(/\.pdf$/i, ''))
+            ) ??
+            pdfs[0];
+          if (!own)
+            throw new Error(
+              made.messages.find((m) => m.kind === 'error')?.text ||
+                'the tool made nothing'
+            );
+          more = [...pdfs.filter((p) => p !== own), ...others];
+          const out = await own.blob.arrayBuffer();
+          ownBytes = out;
+          return out;
+        },
+        tab.page.current || 1,
+        undefined,
+        true,
+        failed
+      );
+      // (the document shows it now, not the preview)
+      if (applied) {
+        nt.preview?.hide();
+        // Signed (a certificate, a timestamp): saved byte for byte while
+        // unchanged, as writing it anew would break the signature
+        if (SIGNATURE_TOOLS.has(tool.id) && ownBytes)
+          tab.asOpened = {
+            version: tab.version,
+            file: new File([ownBytes], tab.name, { type: 'application/pdf' }),
+          };
+        // Pages went or came (Delete pages): a range naming the old pages
+        // no longer fits, so the page fields and selection start again
+        if (tab.page.total !== totalBefore) {
+          setPageSelection(tab, null);
+          const reset: Values = {};
+          for (const f of fieldsOf(spec))
+            if (f.kind === 'pages') reset[f.key] = f.default;
+          if (Object.keys(reset).length) nt.panel.setValues(reset);
+        }
+        // (its toast is worded from the run: "Posterized 3 pages into 6")
+        toast(done, {
+          label: 'Undo',
+          onClick: () => void stepPages(tab, 'undo'),
+        });
+      }
+      if (more.length) {
+        const { pdfs, others } = await toolOutputs(more);
+        for (const f of pdfs.slice(0, MAX_TOOL_TABS)) {
+          const name = uniqueTabName(f.name);
+          await openDocument(
+            new File([f.blob], name, { type: 'application/pdf' }),
+            {},
+            undefined,
+            undefined,
+            {}
+          );
+        }
+        for (const f of [...pdfs.slice(MAX_TOOL_TABS), ...others])
+          saveBlob(f.blob, f.name);
+      }
+    } else {
+      const bytes =
+        spec.input === 'none' || tab.blank
+          ? null
+          : await exportDoc(tab, `use ${tool.name} on`);
+      if (!bytes && spec.input !== 'none' && !tab.blank) return;
+      const made = await work(bytes);
+      if (result === 'copy') {
+        // What the page copied, put on the clipboard here (the hidden page
+        // can't reach it)
+        if (made.clipboard === undefined)
+          throw new Error(
+            made.messages.find((m) => m.kind === 'error')?.text ||
+              'the tool copied nothing'
+          );
+        await navigator.clipboard.writeText(made.clipboard);
+        toast(done);
+        return;
+      }
+      if (result === 'info') {
+        const shown = infoContent(made.info ?? null);
+        nt.panel.info(shown);
+        if (!shown) toast(made.messages.find((m) => m.text)?.text || done);
+        return;
+      }
+      if (!made.files.length) {
+        const said = made.messages.find((m) => m.text)?.text;
+        toast(said || done);
+        return;
+      }
+      const { pdfs, others } =
+        result === 'tab'
+          ? await toolOutputs(made.files)
+          : { pdfs: [], others: made.files };
+      await deliver(pdfs, others);
+    }
+  } catch (err) {
+    // (answered Cancel to the tool's question: nothing to report)
+    if ((err as Error).message !== 'Cancelled') {
+      console.error(err);
+      errorToast(
+        `${failed}: ${(err as Error).message ?? err}`,
+        `${failed} (${tool.id}): ${(err as Error).message ?? err}`
+      );
+    }
+  } finally {
+    nt.running = false;
+    nt.panel.idle();
+    // Passwords given to the hidden page don't stay there
+    if (fieldsOf(spec).some((f) => f.kind === 'password'))
+      void nt
+        .engine()
+        .then((e) => e.clear())
+        .catch(() => {});
+  }
+}
+
 /** Run a tool in a tab. With a document open it works on that document;
  *  in an empty workspace it either starts empty or asks for a PDF first. */
 async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
@@ -2662,7 +3574,14 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   if (!tool.href && !tool.action) return;
 
   if (tab.blank) {
-    if (tool.href && startsEmpty(tool)) return mountTool(tab, tool, files);
+    const custom = customTool(tool.id);
+    if (custom?.startsEmpty) return mountCustomTool(tab, tool, custom, files);
+    if (tool.href && startsEmpty(tool)) {
+      const spec = nativeSpec(tool.id);
+      return spec
+        ? mountNativeTool(tab, tool, spec)
+        : mountTool(tab, tool, files);
+    }
     await pickThenRun(tab, tool);
     return;
   }
@@ -2672,6 +3591,22 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   }
   if (tool.action) return runViewerAction(tab, tool);
   if (tab.loading) return toast('The document is still loading…');
+
+  // Built by Paperwing on its own viewer
+  const custom = customTool(tool.id);
+  if (custom) {
+    if (tab.fullTool && !(await closeFullTool(tab))) return;
+    if (!(await mayCloseCustomTool(tab))) return;
+    return mountCustomTool(tab, tool, custom, files);
+  }
+
+  // Paperwing's own panel, the tool's page hidden behind it
+  const spec = nativeSpec(tool.id);
+  if (spec) {
+    if (!(await mayCloseCustomTool(tab))) return;
+    if (tab.fullTool && !(await closeFullTool(tab))) return;
+    return mountNativeTool(tab, tool, spec);
+  }
 
   // Another full-page tool replaces the open one
   if (tool.full && !(await mayDiscardTool(tab))) return;
@@ -2720,6 +3655,7 @@ function showToolsSidebar(query = '') {
 
 /** A full-page tool with unsaved work: may it go? */
 async function mayDiscardTool(tab: Tab): Promise<boolean> {
+  if (!(await mayCloseCustomTool(tab))) return false;
   const ft = tab.fullTool;
   if (!ft?.dirty) return true;
   if (activeId !== tab.id) activate(tab.id);
@@ -2794,17 +3730,20 @@ function renderLeftPanel(tab: Tab) {
     const head = h(
       'div',
       { class: 'lp-head lp-head-tool' },
-      iconBtn('arrowLeft', 'Back to tools', () => {
+      iconBtn('arrowLeft', 'Back to tools', async () => {
+        if (!(await mayCloseCustomTool(tab))) return;
         disposeFrameTool(tab.panelTool);
         tab.panelTool = undefined;
         renderLeftPanel(tab);
       }),
       h('span', { class: 'lp-title' }, t.name),
-      iconBtn('expand', 'Open in full view', () => {
-        disposeFrameTool(tab.panelTool);
-        tab.panelTool = undefined;
-        void openToolOnDoc(tab, { ...t, full: true });
-      }),
+      // (a native tool is Paperwing's own: it has no page to show full)
+      !('native' in tab.panelTool) &&
+        iconBtn('expand', 'Open in full view', () => {
+          disposeFrameTool(tab.panelTool);
+          tab.panelTool = undefined;
+          void openToolOnDoc(tab, { ...t, full: true });
+        }),
       // (only in a small window, where the panel covers the page: the tool
       // keeps its settings, and its tab in the bar above brings it back)
       iconBtn(
@@ -2946,7 +3885,11 @@ function renderToolList(tab: Tab, list: HTMLElement) {
     .slice(0, 3)
     .map((t) => {
       const name = prefs.recentToolNames[t.id];
-      return name ? { ...t, name } : t;
+      // (a name saved before the tool's was put in sentence case shows as
+      // it is now: "Page Numbers" is "Page numbers")
+      return name && name.toLowerCase() !== t.name.toLowerCase()
+        ? { ...t, name }
+        : t;
     });
   const flat = (name: string, tools: AppTool[]) => {
     if (!tools.length) return;
@@ -3005,6 +3948,11 @@ function renderDocChrome(tab: Tab) {
   renderScriptBar();
   renderCertBar();
   renderFormPanel();
+  renderSidePanel();
+  // A tool's own view over the document area shows with its tab only
+  document
+    .querySelectorAll<HTMLElement>('.tool-doc-area')
+    .forEach((el) => (el.hidden = el.dataset.owner !== tab.id));
   syncFormLayer(tab);
   $('#doc-stage').classList.toggle('is-blank', tab.blank);
   $('#view-doc').classList.toggle('is-workspace', tab.blank);
@@ -3015,13 +3963,19 @@ function renderDocChrome(tab: Tab) {
   renderRightRail(tab);
 }
 
-$('#gb-tabs').addEventListener('click', (e) => {
+$('#gb-tabs').addEventListener('click', async (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(
     'button[data-panel]'
   );
   const tab = activeTab();
   if (!btn || !tab) return;
   const kind = btn.dataset.panel as PanelKind;
+  // (a tool with work not applied asks before another panel replaces it)
+  const replacing = !(
+    (tab.panelOpen && tab.panel === kind && !tab.panelTool) ||
+    (!tab.panelOpen && tab.panel === kind && tab.panelTool)
+  );
+  if (replacing && !(await mayCloseCustomTool(tab))) return;
   if (tab.panelOpen && tab.panel === kind && !tab.panelTool) {
     tab.panelOpen = false;
   } else if (!tab.panelOpen && tab.panel === kind && tab.panelTool) {
@@ -3307,6 +4261,24 @@ function quickMenu(tab: Tab, groupId: string, anchor: HTMLElement) {
 function renderQuickbar(tab: Tab) {
   const bar = $('#quickbar');
   const grip = h('div', { class: 'qb-grip', title: 'Drag to move' });
+  const qm = tab.loading || tab.blank ? undefined : quickModeOf(tab.id);
+  // A tool's own view covers the pages (the organize grid): the comment
+  // tools have nothing to work on (a tool's own set still shows)
+  bar.classList.toggle(
+    'is-covered',
+    !qm &&
+      !!document.querySelector(
+        `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
+      )
+  );
+  if (qm) {
+    bar.replaceChildren(grip, ...quickModeButtons(qm));
+    bar.setAttribute('aria-label', qm.label);
+    makeDraggable(bar, grip);
+    placeQuickbar();
+    return;
+  }
+  bar.removeAttribute('aria-label');
   const mode = tab.loading || tab.blank ? 'select' : viewer.mode(tab.id);
   const buttons = QUICK_GROUPS.map((g) => {
     const t = quickTool(g.id);
@@ -3424,6 +4396,65 @@ function renderQuickbar(tab: Tab) {
   placeQuickbar();
 }
 
+/** A tool's own set in the toolbar (tools/quick-modes.ts): Select, its
+ *  tools, then Close */
+function quickModeButtons(qm: QuickMode): HTMLElement[] {
+  const active = qm.active();
+  const btn = (
+    id: string | null,
+    label: string,
+    name: IconName,
+    key?: string
+  ) => {
+    const on = active === id;
+    return h(
+      'div',
+      { class: 'qb-item' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `qb-btn${on ? ' is-active' : ''}`,
+          title: key ? `${label} (${key})` : label,
+          'aria-label': label,
+          'aria-pressed': String(on),
+          onClick: () => qm.pick(on && id ? null : id),
+        },
+        icon(name, 18)
+      )
+    );
+  };
+  return [
+    btn(null, 'Select', 'select'),
+    ...qm.tools.map((t) => btn(t.id, t.label, t.icon, t.key)),
+    ...(qm.close
+      ? [
+          h('div', { class: 'qb-div' }),
+          h(
+            'div',
+            { class: 'qb-item' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'qb-btn',
+                title: `Close ${qm.label}`,
+                'aria-label': `Close ${qm.label}`,
+                onClick: () => qm.close?.(),
+              },
+              icon('close', 18)
+            )
+          ),
+        ]
+      : []),
+  ];
+}
+
+onQuickModeChange((tabId) => {
+  const tab = activeTab();
+  if (tab?.id === tabId) renderQuickbar(tab);
+});
+
 /** Puts the quick toolbar where it was dragged to, kept inside the page
  *  area: a smaller window (snapped, Split View) moves it in, and a bigger
  *  one lets it go back */
@@ -3488,7 +4519,9 @@ async function changePages(
   change: (bytes: ArrayBuffer) => Promise<ArrayBuffer>,
   page: number,
   done?: string,
-  keepSelection = false
+  keepSelection = false,
+  /** What a failure says ("Couldn't add page numbers") */
+  failed = "Couldn't change the pages"
 ): Promise<boolean> {
   if (tab.loading || tab.blank || tab.fullTool || tab.pageBusy) return false;
   tab.pageBusy = true;
@@ -3512,7 +4545,7 @@ async function changePages(
     toast(
       /encrypt/i.test(String(err))
         ? "Pages of a password-protected PDF can't be changed here. Remove its password first (Protect ▸ Remove password)."
-        : `Couldn't change the pages: ${(err as Error).message ?? err}`
+        : `${failed}: ${(err as Error).message ?? err}`
     );
     return false;
   } finally {
@@ -3552,6 +4585,7 @@ async function showPageVersion(
   renderTabs();
   if (activeId === tab.id) renderDocChrome(tab);
   scheduleRecoveryCopy(tab);
+  for (const fn of [...(docChangedFns.get(tab.id) ?? [])]) fn();
 }
 
 /** Ctrl+Z / Ctrl+Shift+Z for page changes (after the viewer's own edits) */
@@ -3707,6 +4741,34 @@ function setPageSelection(tab: Tab, pages: Iterable<number> | null) {
   const next = new Set(pages ?? []);
   tab.pageSel = next.size ? next : undefined;
   paintPageSelection();
+  const sorted = [...next].sort((a, b) => a - b);
+  for (const fn of [...(pageSelFns.get(tab.id) ?? [])]) fn(sorted);
+}
+
+/** Tools following a tab's thumbnail selection */
+const pageSelFns = new Map<string, Set<(pages: number[]) => void>>();
+
+/** A tab's thumbnail selection, for page-select.ts */
+function tabSelection(tab: Tab): PageSelection {
+  return {
+    get: () => [...(tab.pageSel ?? [])].sort((a, b) => a - b),
+    set: (pages) => setPageSelection(tab, pages),
+    on: (fn) => listen(pageSelFns, tab.id, fn),
+  };
+}
+
+/** A page tool is open: a plain click on a thumbnail picks that page */
+function pageToolOpen(tab: Tab): boolean {
+  const pt = tab.panelTool;
+  if (!pt || !('native' in pt)) return false;
+  if ('custom' in pt)
+    return /^(organize-pdf|pdf-multi-tool|remove-blank-pages)$/.test(
+      pt.tool.id
+    );
+  return (
+    pt.tool.id === 'rotate-pdf' ||
+    fieldsOf(pt.spec).some((f) => f.kind === 'pages')
+  );
 }
 
 /** Marks the selected thumbnails; the viewer redraws the list as it
@@ -3993,7 +5055,9 @@ function dragPage(
     if (!dragging) {
       // A plain click: the viewer goes to the page, which is now the only
       // one selected
-      if (drop && tab.pageSel) setPageSelection(tab, null);
+      // (a page tool open: the click picked that page, which stays)
+      if (drop && tab.pageSel && !pageToolOpen(tab))
+        setPageSelection(tab, null);
       tab.pageAnchor = from.page;
       return;
     }
@@ -4070,6 +5134,12 @@ $('#viewer-host').addEventListener(
       swallowClick = true;
       selectWithClick(tab, hit.page, e);
       return;
+    }
+    // (with a page tool open, a plain click makes that page the selection,
+    // which fills the tool's pages)
+    if (pageToolOpen(tab)) {
+      tab.pageAnchor = hit.page;
+      setPageSelection(tab, [hit.page]);
     }
     dragPage(tab, e, hit);
   },
@@ -4162,6 +5232,38 @@ function renderRightRail(tab: Tab) {
     btn.dataset.panel = panel;
     return btn;
   };
+  /** A tool's panel's rail button */
+  const sideBtn = (p: SidePanelDef) => {
+    const on = openSidePanelId(tab.id) === p.id;
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: `rr-btn${on ? ' is-on' : ''}`,
+        title: p.label,
+        'aria-label': p.label,
+        'aria-pressed': String(on),
+        onClick: () => toggleSidePanel(tab.id, p.id),
+      },
+      icon(p.icon)
+    );
+  };
+  const available = sidePanels().filter((p) => p.available(tab.id));
+  // A tool's own view covers the pages (Edit text, an XFA form, Organize):
+  // the viewer's panels would open under it, so their buttons go
+  const covered = !!document.querySelector(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
+  );
+  const viewerBtn = (b: HTMLElement) => (covered ? false : b);
+  /** A rail button, or the tool panel's that takes its place (Edit
+   *  bookmarks' own Bookmarks, Fill & Sign's Annotation style) */
+  const slot = (
+    key: NonNullable<SidePanelDef['replaces']>,
+    builtIn: HTMLElement | false | undefined
+  ) => {
+    const p = available.find((x) => x.replaces === key);
+    return p ? sideBtn(p) : builtIn;
+  };
   const top = h(
     'div',
     { class: 'rr-top' },
@@ -4171,34 +5273,57 @@ function renderRightRail(tab: Tab) {
       () => viewer.closePanel(tab.id),
       'rr-btn rr-collapse'
     ),
-    panelBtn('comments', 'Comments', 'comment-panel', () =>
-      viewer.toggleSidebar(tab.id, 'comment-panel')
-    ),
-    panelBtn('bookmark', 'Bookmarks', 'sidebar-panel:outline', () =>
-      viewer.toggleSidebar(tab.id, 'sidebar-panel', 'outline')
-    ),
-    panelBtn('thumbnails', 'Page thumbnails', 'sidebar-panel:thumbnails', () =>
-      viewer.toggleSidebar(tab.id, 'sidebar-panel', 'thumbnails')
-    ),
-    panelBtn('style', 'Annotation style', 'annotation-panel', () =>
-      viewer.toggleStyles(tab.id)
-    ),
-    panelBtn('search', 'Find text', 'search-panel', () =>
-      viewer.command(tab.id, 'panel:toggle-search')
-    ),
-    tab.form &&
-      h(
-        'button',
-        {
-          type: 'button',
-          class: `rr-btn${tab.formOpen ? ' is-on' : ''}`,
-          title: 'Form fields',
-          'aria-label': 'Form fields',
-          'aria-pressed': String(!!tab.formOpen),
-          onClick: () => toggleFormPanel(tab),
-        },
-        icon('form')
+    viewerBtn(
+      panelBtn('comments', 'Comments', 'comment-panel', () =>
+        viewer.toggleSidebar(tab.id, 'comment-panel')
       )
+    ),
+    slot(
+      'sidebar-panel:outline',
+      viewerBtn(
+        panelBtn('bookmark', 'Bookmarks', 'sidebar-panel:outline', () =>
+          viewer.toggleSidebar(tab.id, 'sidebar-panel', 'outline')
+        )
+      )
+    ),
+    viewerBtn(
+      panelBtn(
+        'thumbnails',
+        'Page thumbnails',
+        'sidebar-panel:thumbnails',
+        () => viewer.toggleSidebar(tab.id, 'sidebar-panel', 'thumbnails')
+      )
+    ),
+    slot(
+      'annotation-panel',
+      viewerBtn(
+        panelBtn('style', 'Annotation style', 'annotation-panel', () =>
+          viewer.toggleStyles(tab.id)
+        )
+      )
+    ),
+    viewerBtn(
+      panelBtn('search', 'Find text', 'search-panel', () =>
+        viewer.command(tab.id, 'panel:toggle-search')
+      )
+    ),
+    slot(
+      'form',
+      tab.form &&
+        h(
+          'button',
+          {
+            type: 'button',
+            class: `rr-btn${tab.formOpen ? ' is-on' : ''}`,
+            title: 'Form fields',
+            'aria-label': 'Form fields',
+            'aria-pressed': String(!!tab.formOpen),
+            onClick: () => toggleFormPanel(tab),
+          },
+          icon('form')
+        )
+    ),
+    ...available.filter((p) => !p.replaces).map(sideBtn)
   );
   const pageInput = h('input', {
     class: 'rr-page',
@@ -4262,6 +5387,9 @@ function renderRightRail(tab: Tab) {
       'rr-btn'
     )
   );
+  // (a tool's own view over the pages: the viewer's page and zoom
+  // controls would move pages no one can see)
+  if (covered) bottom.style.display = 'none';
   rail.replaceChildren(top, bottom);
   updateRailPanels(tab);
 }
@@ -4297,7 +5425,11 @@ viewer.onZoom((tabId) => {
 
 viewer.onPanel((tabId) => {
   const tab = activeTab();
-  if (tab?.id === tabId) updateRailPanels(tab);
+  if (tab?.id !== tabId) return;
+  // The viewer's own panel opened: a tool's panel beside it closes
+  if (viewer.activePanel(tabId) && openSidePanelId(tabId))
+    closeSidePanel(tabId);
+  updateRailPanels(tab);
 });
 
 viewer.onZoom((tabId) => {
@@ -4307,6 +5439,7 @@ viewer.onZoom((tabId) => {
 });
 
 viewer.onPage((tabId, info) => {
+  for (const fn of [...(pageFns.get(tabId) ?? [])]) fn(info.current);
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
   tab.page = info;
@@ -4464,9 +5597,30 @@ async function saveDoc(tab: Tab, saveAs = false): Promise<boolean> {
     if (choice === 'cancel') return false;
     if (choice === 'copy') return saveDoc(tab, true);
   }
+  // Redaction marks not applied yet: the text under them would still be in
+  // the file (BentoPDF's editor asks, then applies them)
+  if (
+    tab.id === activeId &&
+    !(await applyPendingRedactions(viewer, toolAsk, (m) =>
+      errorToast(m, `save: ${m}`)
+    ))
+  )
+    return false;
   const version = tab.version;
-  const blob = await docBlob(tab);
+  let blob = await docBlob(tab);
   if (!blob) return false;
+  // Edited with Annotate & draw: saved as BentoPDF's editor saves (free
+  // text becomes page text, its fonts embedded, redacted text cleaned)
+  if (annotatedTabs.has(tab.id) && tab.id === activeId) {
+    const out = await prepareAnnotatedSave(
+      viewer,
+      await blob.arrayBuffer(),
+      toolAsk,
+      (m) => errorToast(m, `save: ${m}`)
+    );
+    if (!out) return false;
+    blob = new Blob([out], { type: 'application/pdf' });
+  }
   const done = (name: string) => {
     tab.savedVersion = version;
     tab.name = name;
@@ -4825,20 +5979,63 @@ $('#share-btn').addEventListener(
   (e) => void showShareMenu(e.currentTarget as HTMLElement)
 );
 
+/** Words people use for the same thing ("remove pages" finds Delete pages) */
+const SEARCH_ALIASES: Record<string, string[]> = {
+  remove: ['delete'],
+  delete: ['remove'],
+  merge: ['combine'],
+  combine: ['merge'],
+  join: ['combine', 'merge'],
+  picture: ['image'],
+  photo: ['image'],
+  jpg: ['jpeg'],
+  jpeg: ['jpg'],
+  signature: ['sign'],
+  password: ['protect', 'unlock'],
+  shrink: ['compress'],
+  smaller: ['compress'],
+};
+
 function searchTools(q: string): AppTool[] {
   const query = q.trim().toLowerCase();
+  const words = query.split(/\s+/).filter(Boolean);
   const seen = new Set<string>();
-  const out: AppTool[] = [];
+  const found: { t: AppTool; rank: number; i: number }[] = [];
   for (const g of allToolGroups()) {
     for (const t of g.tools) {
-      if (seen.has(t.id)) continue;
-      if (!query || `${t.name} ${t.desc}`.toLowerCase().includes(query)) {
+      if (!query) {
+        if (seen.has(t.id)) continue;
         seen.add(t.id);
-        out.push(t);
+        found.push({ t, rank: 0, i: found.length });
+        continue;
       }
+      const name = t.name.toLowerCase();
+      const hay = `${name} ${t.desc.toLowerCase()}`;
+      const has = (text: string, w: string) =>
+        [w, ...(SEARCH_ALIASES[w] ?? [])].some((v) => text.includes(v));
+      // Every word somewhere, in any order
+      if (!words.every((w) => has(hay, w))) continue;
+      // Name matches first: exact, then starting with it, then containing
+      // it, then all the words in the name; a match in the description last
+      const rank =
+        name === query
+          ? 0
+          : name.startsWith(query)
+            ? 1
+            : name.includes(query)
+              ? 2
+              : words.every((w) => has(name, w))
+                ? 3
+                : 4;
+      found.push({ t, rank, i: found.length });
     }
   }
-  return out;
+  // (a tool listed twice, under another name too: its best match)
+  const best = new Set<string>();
+  return found
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .filter((f) => !best.has(f.t.id) && !!best.add(f.t.id))
+    .map((f) => f.t);
 }
 
 $('#find-btn').addEventListener('click', (e) =>
@@ -6264,6 +7461,11 @@ function confirmUnsaved(docs: Tab[]): Promise<UnsavedChoice> {
 /** Ask about unsaved documents (saving them if wanted); false = cancelled */
 /** Unsaved work in `list` (all tabs by default): ask once, and save if asked */
 async function settleUnsaved(list: Tab[] = tabs): Promise<boolean> {
+  for (const t of list) {
+    if (!t.panelTool || !('custom' in t.panelTool)) continue;
+    activate(t.id);
+    if (!(await mayCloseCustomTool(t))) return false;
+  }
   await settleForms(list);
   for (const t of list.filter((t) => t.fullTool?.dirty))
     if (!(await mayDiscardTool(t))) return false;
@@ -6673,39 +7875,13 @@ function showPreferences() {
         }
       ),
       h('div', { class: 'pref-group' }, 'Advanced'),
-      h(
-        'div',
-        { class: 'pref-row' },
-        h(
-          'span',
-          {},
-          h('b', {}, 'Engine settings'),
-          h(
-            'small',
-            {},
-            'Where PyMuPDF, Ghostscript and CoherentPDF are loaded from (for offline or custom setups).'
-          )
-        ),
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'pill-btn',
-            onClick: () => {
-              close();
-              void runTool({
-                id: 'wasm-settings',
-                name: 'Engine settings',
-                icon: 'gear-six',
-                color: '#6e6e6e',
-                desc: '',
-                href: `${import.meta.env.BASE_URL}wasm-settings.html`,
-              });
-            },
-          },
-          'Open'
-        )
-      )
+      // Where PyMuPDF, Ghostscript and CoherentPDF load from (BentoPDF's
+      // settings page, drawn by Paperwing)
+      engineSettingsSection({
+        toast: (m, a) => toast(m, a),
+        ask: (title, message, choices, cancel) =>
+          askDialog(title, message, choices, cancel),
+      })
     )
   );
 }
@@ -7143,7 +8319,15 @@ const isEditable = (el: HTMLElement | null) =>
     !!el.closest?.('select, [contenteditable="true"]'));
 
 /** Shared by the shell and by keys forwarded from tool frames */
-function handleKey(e: KeyInput, editing: boolean, fromFrame = false): boolean {
+function handleKey(
+  e: KeyInput,
+  editing: boolean,
+  fromFrame = false,
+  /** Focus is in a tool's own view over the pages (the organize grid):
+   *  its keys are its own, but Undo, Redo, Save, Print and Find stay the
+   *  app's */
+  inToolView = false
+): boolean {
   // An input method (Japanese, Chinese, Korean...) is still composing
   if (e.key === 'Process' || e.key === 'Unidentified') return false;
   const hasMod = e.ctrlKey || e.metaKey || e.altKey;
@@ -7163,6 +8347,12 @@ function handleKey(e: KeyInput, editing: boolean, fromFrame = false): boolean {
   ) {
     return false;
   }
+  if (
+    inToolView &&
+    (shortcut.singleKey ||
+      /^(nextPage|prevPage|firstPage|lastPage)$/.test(shortcut.id))
+  )
+    return false;
   return runShortcut(shortcut.id);
 }
 
@@ -7188,7 +8378,15 @@ window.addEventListener(
       e.stopImmediatePropagation();
       return;
     }
-    if (handleKey(e, isEditable(deepTarget(e)))) {
+    const target = deepTarget(e);
+    if (
+      handleKey(
+        e,
+        isEditable(target),
+        false,
+        !!target?.closest?.('.tool-doc-area')
+      )
+    ) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -7237,6 +8435,8 @@ window.addEventListener('drop', async (e) => {
   document.body.classList.remove('is-dragging');
   // Dropped onto the page thumbnails: inserted there instead
   if (droppedOnPages.has(e)) return;
+  // A tool's own view took it (the organize grid adds the pages)
+  if ((e.target as Element | null)?.closest?.('.tool-doc-area')) return;
   // Everything is read before the first await: once the drop event is over,
   // the browser empties what was dropped (a real drop from Explorer arrives
   // with no files after it)

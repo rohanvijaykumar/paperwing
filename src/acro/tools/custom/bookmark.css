@@ -1,0 +1,334 @@
+/* Edit bookmarks: the Bookmarks panel in edit mode (bookmark.ts). Tokens
+   only: both themes come from them. */
+
+.bm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+.bm-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bm .dlg-input {
+  margin: 0;
+}
+.bm-add {
+  display: flex;
+  gap: 6px;
+}
+.bm-add .dlg-input {
+  flex: 1;
+  min-width: 0;
+}
+.bm-add-btn {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+}
+.bm-add-btn:disabled,
+.bm-pick:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.bm-status {
+  margin: 4px 0;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.bm-status[hidden],
+.bm-bar[hidden],
+.bm-props[hidden] {
+  display: none;
+}
+
+/* Several selected: what can be done to them all */
+.bm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--accent-tint);
+}
+.bm-bar-count {
+  flex: 1 0 100%;
+  padding: 0 4px 2px;
+  font-weight: 700;
+}
+.bm-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.bm-bar-btn:hover {
+  background: var(--hover);
+}
+
+/* The tree */
+.bm-tree,
+.bm-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bm-tree {
+  min-height: 24px;
+  border-radius: 4px;
+}
+.bm-tree.is-drop-end {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.bm-item:focus {
+  outline: none;
+}
+.bm-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+  padding: 0 2px 0 calc(var(--depth, 0) * 16px + 2px);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tint, transparent) 8%, transparent);
+  cursor: pointer;
+}
+.bm-row:hover {
+  background: var(--hover-soft);
+}
+.bm-row.is-selected {
+  background: var(--accent-tint);
+}
+.bm-item:focus-visible > .bm-row {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.bm-row.is-match .bm-title {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.bm-item.is-dragging > .bm-row {
+  opacity: 0.45;
+}
+.bm-row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.bm-row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.bm-row.is-drop-inside {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.bm-chev {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-3);
+}
+.bm-chev:hover:not(.is-none) {
+  background: var(--hover);
+  color: var(--text);
+}
+.bm-chev .ic {
+  transition: transform 0.12s;
+}
+.bm-item[aria-expanded='true'] > .bm-row .bm-chev .ic {
+  transform: rotate(90deg);
+}
+.bm-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bm-untitled {
+  color: var(--text-3);
+}
+.bm-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bm-spot {
+  display: inline-flex;
+  color: var(--accent);
+}
+.bm-acts {
+  flex: none;
+  display: none;
+  gap: 1px;
+}
+.bm-row:hover .bm-acts,
+.bm-row.is-selected .bm-acts,
+.bm-row:focus-within .bm-acts,
+.bm-item:focus > .bm-row .bm-acts {
+  display: inline-flex;
+}
+.bm-act {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-2);
+}
+.bm-act:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.bm-act:focus-visible,
+.bm-chev:focus-visible,
+.bm-bar-btn:focus-visible,
+.bm-custom:focus-visible,
+.bm-pick:focus-visible,
+.bm-add-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.bm-inline {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+}
+
+/* The selected bookmark */
+.bm-props {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.bm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 0;
+}
+.bm-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.bm-select {
+  width: 100%;
+  min-width: 0;
+}
+.bm-pair {
+  display: flex;
+  gap: 6px;
+}
+.bm-pair > * {
+  flex: 1;
+  min-width: 0;
+}
+.bm-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.bm-swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.bm-hex {
+  overflow: hidden;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+.bm-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0 4px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bm-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.bm-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.bm-num {
+  font-variant-numeric: tabular-nums;
+}
+.bm-pick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* Picking a spot: over the document */
+.bm-banner {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 20px;
+  background: var(--toast-bg);
+  color: var(--toast-fg);
+  box-shadow: var(--float-shadow);
+  font-size: 13px;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+.bm-banner .pill-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-color: var(--toast-fg);
+  background: transparent;
+  color: var(--toast-fg);
+}
+.bm-banner .pill-btn:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+@media (hover: none) {
+  .bm-acts {
+    display: inline-flex;
+  }
+}

@@ -1371,6 +1371,13 @@ body.is-dragging .drop-inner {
   background: var(--surface);
   box-shadow: var(--float-shadow);
 }
+/* (between a tool's set and its Close: tools/quick-modes.ts) */
+.qb-div {
+  width: 20px;
+  height: 1px;
+  margin: 3px 0;
+  background: var(--border);
+}
 .qb-grip {
   width: 100%;
   height: 12px;
@@ -3933,4 +3940,85 @@ body.is-dragging-page * {
   .rr-bottom {
     gap: 2px;
   }
+}
+
+/* A tool's panel beside the document (renderSidePanel): as Form fields */
+#doc-stage {
+  --side-panel-w: 300px;
+}
+#doc-stage.has-side-panel #viewer-host {
+  right: var(--side-panel-w);
+}
+#doc-stage.has-side-panel #disk-bar,
+#doc-stage.has-side-panel #script-bar {
+  left: calc((100% - var(--side-panel-w)) / 2);
+  max-width: calc(100% - var(--side-panel-w) - 140px);
+}
+#side-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  width: var(--side-panel-w);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+#side-panel .fp-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+#side-panel .fp-head h2 {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#side-panel .sp-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+#side-panel .sp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+}
+
+/* A tool's own view over the document area (CustomToolHost.documentArea):
+   the Markdown editor, the organize grid, an XFA form */
+.tool-doc-area {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--canvas, var(--bg));
+}
+.tool-doc-area[hidden] {
+  display: none;
+}
+#doc-stage.has-side-panel > .tool-doc-area {
+  right: var(--side-panel-w);
+}
+#doc-stage.has-form-panel > .tool-doc-area {
+  right: var(--form-panel-w);
+}
+
+/* A tool's own view covers the pages: the comment toolbar goes */
+#quickbar.is-covered {
+  display: none;
 }

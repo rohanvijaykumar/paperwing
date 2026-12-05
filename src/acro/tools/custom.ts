@@ -1,0 +1,140 @@
+/**
+ * Tools Paperwing builds itself, beyond a spec's panel (spec.ts): Prepare a
+ * form, Fill & Sign, Compare, the Markdown editor, Organize, Bookmarks,
+ * Layers, Attachments… They still do what BentoPDF does, often with its
+ * code (or its hidden page, through `engine`), but work on Paperwing's
+ * viewer: its pages (page-overlay.ts), its floating toolbar
+ * (quick-modes.ts) and its right panels (side-panels.ts).
+ *
+ * A tool registers once (registerCustomTool). Opening it calls mount() with
+ * a host for the tab; its left-panel content is `el`, and dispose() is
+ * called when it closes (Back, another tool, the tab closing).
+ */
+import type { Viewer } from '../viewer';
+import type { ToolEngine } from './engine';
+
+export interface DialogChoice<T> {
+  label: string;
+  value: T;
+  /** The accent button (default), an outlined one, or a plain one */
+  kind?: 'primary' | 'secondary' | 'quiet';
+}
+
+export interface CustomToolHost {
+  readonly tabId: string;
+  readonly viewer: Viewer;
+  /** The open document's name ("Report.pdf"); '' in an empty workspace */
+  docName(): string;
+  /** Nothing is open: the tool started in an empty workspace */
+  isBlank(): boolean;
+  pageCount(): number;
+  /** 1-based */
+  currentPage(): number;
+  goToPage(page: number): void;
+  /** Each page's size in PDF points, unrotated */
+  pageSizes(): { width: number; height: number }[];
+  /** The document's bytes as they are now (unsaved changes, filled
+   *  fields, comments included); null if it couldn't be read (said) */
+  exportDoc(): Promise<ArrayBuffer | null>;
+  /**
+   * Replaces the open document with what `change` makes of it, as a page
+   * tool does: one step Ctrl+Z undoes, the tab gets unsaved changes and the
+   * viewer stays on `page`. Toasts `done` (with Undo), or `failed: reason`.
+   */
+  apply(
+    change: (bytes: ArrayBuffer) => Promise<ArrayBuffer>,
+    done: string,
+    failed: string,
+    page?: number
+  ): Promise<boolean>;
+  /** Opens a new tab with this PDF (not saved yet) */
+  openNew(file: File, message?: string): Promise<void>;
+  /** Opens this PDF in the tool's own tab (an empty workspace), keeping
+   *  the tool open; false if it couldn't be opened */
+  openHere(file: File): Promise<boolean>;
+  /** Opens this PDF in a new tab (not saved yet) with the same tool open
+   *  on it, then closes this tool (and this tab, if it's an empty
+   *  workspace): a blank form, made here, prepared there */
+  openNewWithTool(file: File, message?: string): Promise<void>;
+  /** The files the tool was opened with (dropped on the window, picked
+   *  from Create): may be empty */
+  initialFiles(): File[];
+  /** Pages selected in Page thumbnails, 0-based and sorted; [] for none */
+  pageSelection(): number[];
+  /** Selects these pages in Page thumbnails ([] clears) */
+  setPageSelection(pages: number[]): void;
+  /** The thumbnail selection changed (any cause) */
+  onPageSelection(fn: (pages: number[]) => void): () => void;
+  /** Called before the document is saved, printed or exported (Save,
+   *  Download, closing with unsaved changes), to put work in progress into
+   *  it first */
+  onBeforeExport(fn: () => Promise<void> | void): () => void;
+  /** Save as… for a file the tool made */
+  saveFile(blob: Blob, name: string): void;
+  toast(message: string, action?: { label: string; onClick: () => void }): void;
+  /** A failure, with Report */
+  error(message: string): void;
+  /** A Paperwing dialog with these buttons; Escape gives `cancel` */
+  ask<T>(
+    title: string,
+    message: string,
+    choices: DialogChoice<T>[],
+    cancel: T
+  ): Promise<T>;
+  /** Content in a popover by the anchor (the colour picker…); gives a
+   *  function that closes it */
+  popover(anchor: HTMLElement, content: HTMLElement): () => void;
+  /** Closes any open popover */
+  closePopover(): void;
+  /** Closes the tool (as its Back button) */
+  close(): void;
+  /** The document was replaced (apply, Undo, Redo, reopened) */
+  onDocChanged(fn: () => void): () => void;
+  /** The page shown changed */
+  onPage(fn: (page: number) => void): () => void;
+  /** A tool's BentoPDF page, hidden, to run its own code (see engine.ts) */
+  engine(href: string): Promise<ToolEngine>;
+  /**
+   * An element covering the document area (where the pages are, beside
+   * any right panel), for a tool that shows its own view there: the
+   * Markdown editor and preview, the organize grid, an XFA form. Shown only
+   * while this tab is in front; removed when the tool closes. The same
+   * element each call.
+   */
+  documentArea(): HTMLElement;
+  /** Opens or closes the Form fields panel (a document with a form) */
+  formPanel(open: boolean): void;
+}
+
+export interface MountedTool {
+  /** Its left-panel content (under the tool's name) */
+  el: HTMLElement;
+  dispose(): void;
+  /** Answer before it closes with work not applied ("Discard the fields
+   *  you've added?"); false keeps it open */
+  canClose?(): Promise<boolean>;
+}
+
+export interface CustomTool {
+  id: string;
+  /** It can start without a document (Markdown to PDF, a blank form) */
+  startsEmpty?: boolean;
+  mount(host: CustomToolHost): MountedTool;
+}
+
+const tools = new Map<string, CustomTool>();
+
+export function registerCustomTool(tool: CustomTool): void {
+  tools.set(tool.id, tool);
+}
+
+export function customTool(id: string): CustomTool | undefined {
+  return tools.get(id);
+}
+
+// Each tool in tools/custom/ registers itself by its default export
+const modules = import.meta.glob<{ default: CustomTool }>('./custom/*.ts', {
+  eager: true,
+});
+for (const m of Object.values(modules))
+  if (m.default?.id) registerCustomTool(m.default);

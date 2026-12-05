@@ -1,0 +1,257 @@
+/* Fill & Sign (sign-pdf.ts): its left panel, its signature dialog, the
+   saved signatures' list and its style panel. What it draws on the pages is
+   styled in the viewer's shadow root (OVERLAY_CSS). Tokens only. */
+
+/* Said to screen readers only */
+.fs-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fs-left .tp-note {
+  padding-top: 10px;
+}
+.fs-pending {
+  display: block;
+  margin: 0 0 4px;
+}
+.fs-pending[hidden] {
+  display: none;
+}
+
+/* The dialog */
+.dlg.fs-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.fs-tabs {
+  margin-bottom: 10px;
+}
+.fs-tabs .tp-seg-btn {
+  height: 32px;
+}
+.fs-panel[hidden] {
+  display: none;
+}
+.fs-pad {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 150px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.fs-type-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 44px;
+  font-style: italic;
+  font-weight: 400;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+.fs-type-input::placeholder {
+  color: var(--text-3);
+  font-size: 18px;
+  font-family: var(--font);
+  font-style: normal;
+}
+.fs-pad:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.fs-type-input:focus {
+  outline: none;
+}
+.fs-pad-hint {
+  color: var(--text-3);
+  font-size: 14px;
+  pointer-events: none;
+}
+.fs-pad-draw .fs-pad-hint {
+  position: absolute;
+}
+.fs-pad-hint[hidden] {
+  display: none;
+}
+.fs-draw {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.fs-pad-image.is-over {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+.fs-pad-image.is-busy {
+  cursor: progress;
+  opacity: 0.6;
+}
+.fs-image-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.fs-image-empty[hidden],
+.fs-image-preview[hidden] {
+  display: none;
+}
+.fs-image-preview {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+}
+.fs-image-preview svg {
+  width: 100%;
+  height: 100%;
+}
+.fs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 10px;
+}
+.fs-row-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fs-row-field .pref-select {
+  min-width: 140px;
+}
+.fs-grow {
+  flex: 1;
+}
+.fs-error {
+  margin: 10px 0 0;
+  color: var(--brand);
+  font-size: 13px;
+}
+.fs-error[hidden] {
+  display: none;
+}
+.fs-desc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 4px;
+}
+.fs-desc {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.fs-desc input {
+  margin: 0;
+  padding-right: 34px;
+}
+.fs-clear-desc {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--text-2);
+}
+.fs-clear-desc:hover:not(:disabled) {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.fs-clear-desc:disabled {
+  opacity: 0.35;
+}
+.fs-clear-desc:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+/* The saved signatures, from the toolbar */
+.fs-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 260px;
+  max-width: calc(100vw - 32px);
+}
+.fs-saved-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.fs-saved-use {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+}
+.fs-saved-preview {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 96px;
+  height: 36px;
+  color: var(--text);
+}
+.fs-saved-preview svg {
+  width: 100%;
+  height: 100%;
+}
+.fs-saved-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fs-saved-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+  color: var(--text-2);
+}
+.fs-saved-remove:hover {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.fs-saved :is(button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.fs-saved-row + .fs-saved-add {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 5px 5px;
+}
+
+/* The style panel */
+.fs-style {
+  padding-top: 4px;
+}
+.fs-update-row {
+  display: flex;
+  justify-content: flex-end;
+}
+.fs-update:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

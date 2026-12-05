@@ -1,0 +1,120 @@
+/* Edit attachments: the right Attachments panel (edit-attachments.ts).
+   Tokens only. */
+
+.at {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+.at.is-busy {
+  cursor: progress;
+}
+.at-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.at-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+}
+.at-quiet {
+  height: 32px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 4px;
+  color: var(--text-2);
+}
+.at-quiet:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.at-btn:disabled,
+.at-quiet:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.at-status {
+  margin: 4px 0;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.at-status[hidden] {
+  display: none;
+}
+.at-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.at-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 2px;
+  border-radius: 4px;
+}
+.at-row:hover {
+  background: var(--hover-soft);
+}
+.at-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-align: left;
+  color: inherit;
+}
+button.at-info:hover {
+  background: var(--hover);
+}
+.at-name {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.at-where {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.at-act {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-2);
+}
+.at-act:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.at-act:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.at-btn:focus-visible,
+.at-quiet:focus-visible,
+.at-info:focus-visible,
+.at-act:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

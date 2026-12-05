@@ -1,0 +1,609 @@
+/* Native tool panels (panel.ts): Paperwing's own controls, in the left
+   panel under the tool's name. Tokens only: both themes come free. */
+
+/* (the shell's holder: fills the panel under the tool's name, so the
+   button stays at the bottom) */
+.native-tool {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tp {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.tp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 14px 16px;
+}
+.tp-group + .tp-group,
+.tp-more-body .tp-group:first-child {
+  margin-top: 6px;
+}
+.tp-group[hidden] {
+  display: none;
+}
+.tp-group-title {
+  margin: 14px 0 2px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+}
+.tp-field[hidden] {
+  display: none;
+}
+.tp-label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tp-hint {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+/* (a control fills the panel's width, as in the print dialog) */
+.tp-control {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+select.pref-select.tp-control {
+  min-width: 0;
+}
+.tp-text,
+.tp-number {
+  padding: 0 10px;
+  font: inherit;
+}
+.tp-control:focus-visible,
+.tp-text:focus,
+.tp-number:focus,
+.tp-textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.tp-textarea {
+  height: auto;
+  min-height: 84px;
+  padding: 8px 10px;
+  font: inherit;
+  line-height: 1.4;
+  resize: vertical;
+}
+.tp-unit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tp-unit-row .tp-number {
+  flex: 1;
+}
+.tp-unit {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+/* A checkbox: the box on the right, as in Preferences */
+.tp-check {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+.tp-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tp-check input {
+  flex: none;
+  order: 2;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+
+/* Segmented buttons, as in the print dialog */
+.tp-seg {
+  display: flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tp-seg-btn {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.tp-seg-btn + .tp-seg-btn {
+  border-left: 1px solid var(--border-strong);
+}
+.tp-seg-btn:hover {
+  background: var(--hover-soft);
+}
+.tp-seg-btn.is-on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tp-seg-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* A slider with its value beside it */
+.tp-range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tp-range {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.tp-range-value {
+  flex: none;
+  min-width: 44px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* A colour: its swatch and code; the app's picker opens from it */
+.tp-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tp-swatch {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.tp-color-hex {
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* More options */
+.tp-more {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tp-more:hover {
+  background: var(--hover-soft);
+}
+.tp-more .ic {
+  transition: transform 0.15s;
+}
+.tp-more[aria-expanded='true'] .ic {
+  transform: rotate(90deg);
+}
+.tp-more:focus-visible,
+.tp-reset:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.tp-more-body {
+  padding-left: 4px;
+}
+.tp-more-body[hidden] {
+  display: none;
+}
+.tp-reset {
+  margin-top: 14px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.tp-reset:hover {
+  color: var(--text);
+}
+
+/* The tool's button, kept at the bottom; its work shows inside it */
+.tp-foot {
+  flex: none;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.tp-run {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.tp-run-label {
+  position: relative;
+}
+.tp-run-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: rgb(255 255 255 / 0.18);
+  transition: width 0.25s;
+}
+.tp-run.is-busy {
+  cursor: progress;
+}
+.tp-run.is-busy .tp-run-bar.is-indeterminate {
+  width: 40%;
+  animation: tp-busy 1.2s ease-in-out infinite;
+}
+@keyframes tp-busy {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 250% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-run.is-busy .tp-run-bar.is-indeterminate {
+    width: 100%;
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+/* Information a tool gives back (page sizes, metadata, validation) */
+.tp-info {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--hover-soft);
+  font-size: 13px;
+}
+.tp-info[hidden] {
+  display: none;
+}
+
+/* A list of files: add, drop, remove, order */
+.tp-files-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 8px;
+}
+.tp-files-box.is-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+}
+.tp-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tp-files:empty {
+  display: none;
+}
+.tp-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 2px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.tp-file.is-doc {
+  background: var(--hover-soft);
+}
+.tp-file-name {
+  grid-row: 1;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tp-file-meta {
+  grid-row: 2;
+  grid-column: 1;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.tp-file-btn {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tp-file-btn:hover:not(:disabled) {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.tp-file-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.tp-file-btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.tp-add {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tp-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  /* (live notes keep the page's lines: Bates' preview) */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.tp-note.tp-blocked {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-tint);
+  color: var(--text);
+  border-left: 3px solid var(--accent);
+}
+.tp-run:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tp-info-body {
+  overflow-x: auto;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.tp-info-body :is(h2, h3, h4, h5) {
+  margin: 10px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tp-info-body :is(h2, h3, h4, h5):first-child {
+  margin-top: 0;
+}
+.tp-info-body p {
+  margin: 4px 0;
+}
+.tp-info-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.tp-info-body :is(th, td) {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.tp-info-body th {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.tp-info-body :is(ul, ol) {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.tp-info-body dt {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.tp-info-body dd {
+  margin: 0;
+}
+
+/* Several choices (kind 'multi'): a list of checkboxes */
+.tp-multi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tp-multi-list {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.tp-multi-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tp-multi-item:hover {
+  background: var(--hover-soft);
+}
+.tp-multi-item[hidden] {
+  display: none;
+}
+.tp-multi-item input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Other things the tool does (spec.extra), above its main button */
+.tp-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.tp-extra {
+  flex: 1;
+  justify-content: center;
+}
+.tp-extra:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A field that can't be changed just now (a preset's own template) */
+.tp-field.is-readonly :is(input, textarea, select) {
+  color: var(--text-2);
+  background: var(--hover-soft);
+  cursor: default;
+}
+
+/* A number with its unit dropdown, or a button beside it ("Use half") */
+.tp-unit-select {
+  flex: none;
+  width: auto;
+  min-width: 64px;
+  max-width: 40%;
+}
+.tp-reset-value {
+  flex: none;
+  white-space: nowrap;
+}
+.tp-datetime {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Any number of rows of the same fields (rule cards, custom fields) */
+.tp-repeat {
+  gap: 8px;
+}
+.tp-repeat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tp-repeat-list:empty {
+  display: none;
+}
+.tp-repeat-item {
+  min-width: 0;
+  padding: 4px 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.tp-repeat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+.tp-repeat-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.tp-repeat-remove {
+  width: 26px;
+  height: 26px;
+}
+/* (compact: key and value side by side, then the remove button) */
+.tp-repeat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.tp-repeat-row > :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Text a tool gave back (OCR's recognised text), with Copy and Save as */
+.tp-info-text {
+  min-height: 140px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.tp-info-actions {
+  margin: 8px 0 0;
+}
+.tp-info-actions .pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A dropdown's option groups (paper sizes: US, A series…) */
+select.pref-select optgroup {
+  padding-top: 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+}
+select.pref-select optgroup option {
+  color: var(--text);
+  font-weight: 400;
+}
+select.pref-select optgroup option:checked {
+  font-weight: 600;
+}

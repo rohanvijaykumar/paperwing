@@ -1060,6 +1060,48 @@ export class Viewer {
     }
   }
 
+  /** Organize pages (tools/custom/organize-pdf-grid.ts): a page drawn as an
+   *  image, at `scale` of its size in points, turned as it's shown, with its
+   *  comments and fields. Null if it couldn't be drawn. */
+  async pageImage(
+    tabId: string,
+    pageIndex: number,
+    scale: number,
+    imageType: 'image/png' | 'image/webp' = 'image/webp'
+  ): Promise<Blob | null> {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return null;
+    try {
+      const doc = this.cap('document-manager').getDocument(id);
+      const page = doc?.pages?.[pageIndex];
+      if (!page) return null;
+      return await this.cap('render')
+        .forDocument(id)
+        .renderPage({
+          pageIndex,
+          options: {
+            scaleFactor: scale,
+            dpr: 1,
+            rotation: page.rotation ?? 0,
+            withAnnotations: true,
+            withForms: true,
+            imageType,
+          },
+        })
+        .toPromise();
+    } catch {
+      return null;
+    }
+  }
+
+  /** Organize pages: each page's rotation as shown, in quarter turns (0-3) */
+  pageRotations(tabId: string): number[] {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return [];
+    const doc = this.cap('document-manager').getDocument(id);
+    return (doc?.pages ?? []).map((p: any) => Number(p.rotation) || 0);
+  }
+
   /** Draws the pages again (after the document changed underneath) */
   refreshPages(tabId: string, pageIndexes: number[]) {
     const id = this.docIds.get(tabId);

@@ -1,0 +1,152 @@
+/* Extract images (extract-images.ts, extract-images-gallery.ts): the
+   gallery over the document area and the result in the left panel. Tokens
+   only: both themes come from them. */
+
+/* Left panel: fills the shell's holder, so the button stays at the bottom */
+.eig-left {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.eig-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.eig-summary p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.eig-found {
+  color: var(--text);
+  font-weight: 600;
+}
+.eig-skipped {
+  color: var(--text-2);
+}
+.eig-show {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.eig-show[hidden] {
+  display: none;
+}
+
+/* The gallery */
+.eig {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas, var(--bg));
+}
+.eig-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 44px;
+  padding: 4px 8px 4px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.eig-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+.eig-count {
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.eig-gap {
+  flex: 1;
+}
+.eig-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.eig-close:focus-visible,
+.eig-all:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.eig-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+.eig-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 480px) {
+  .eig-grid {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 10px;
+  }
+}
+.eig-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--card-shadow, none);
+}
+.eig-frame {
+  display: grid;
+  place-items: center;
+  height: 128px;
+  overflow: hidden;
+  background: var(--hover-soft);
+  color: var(--text-3);
+}
+.eig-frame.is-unshown {
+  align-content: center;
+  gap: 4px;
+}
+.eig-unshown {
+  font-size: 12px;
+}
+.eig-img {
+  display: block;
+  width: 100%;
+  height: 128px;
+  object-fit: cover;
+}
+.eig-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 4px 4px 10px;
+}
+.eig-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.eig-save.tp-file-btn {
+  flex: none;
+}

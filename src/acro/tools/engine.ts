@@ -1,0 +1,612 @@
+/**
+ * The engine behind a native tool: the tool's BentoPDF page, loaded off
+ * screen and never seen (see src/reskin/engine.ts for the page's side).
+ * Paperwing draws the tool's options itself; this sets them on the page,
+ * presses its button and collects what it makes.
+ */
+import type { EngineControl } from '../../reskin/engine';
+import { toolsOrigin } from '../../reskin/origins';
+import { getThemePref } from '../../reskin/theme';
+
+export type { EngineControl };
+
+export interface EngineFile {
+  blob: Blob;
+  name: string;
+}
+
+export interface EngineMessage {
+  title: string;
+  text: string;
+  kind: 'success' | 'error' | 'info';
+}
+
+export interface EngineResult {
+  files: EngineFile[];
+  messages: EngineMessage[];
+  /** What the tool showed (a spec's `info`), as the page's HTML: sanitize
+   *  before use */
+  info?: string | null;
+  /** What the page copied to the clipboard (the app copies it) */
+  clipboard?: string;
+}
+
+/** Asks for a locked file's password (null: skip the file) */
+export type PasswordAsk = (
+  name: string,
+  wrong: boolean
+) => Promise<string | null>;
+
+export interface RunOptions {
+  onProgress?: (p: Progress) => void;
+  /** The page's element holding what the tool shows, read once it's done */
+  info?: string;
+  /** Buttons pressed first, each once the page is quiet again (Generate
+   *  preview before Create, Detect before Remove) */
+  before?: string[];
+  /** A second button the tool shows when its work is done, pressed to get
+   *  the result (OCR's "Download searchable PDF") */
+  then?: string;
+  /** A status line whose text is a message (tools that don't alert) */
+  status?: string;
+  /** The page asks something (its own confirm dialog): the answer */
+  onConfirm?: (title: string, text: string) => Promise<boolean>;
+  /** The page asks for a locked file's password (else the engine's own
+   *  onPassword; with neither, the file is skipped, as Skip does) */
+  onPassword?: PasswordAsk;
+  /** Lazily drawn parts the values need, drawn first (spec.reveal) */
+  reveal?: string[];
+  /** Keys the page may not have (skipped when missing) */
+  optional?: string[];
+  /** Keys after which the page takes longer to be quiet (a page shown in
+   *  its own preview: it renders, then fills its options) */
+  slow?: string[];
+}
+
+export interface Progress {
+  text: string;
+  percent?: number;
+}
+
+const ORIGIN = toolsOrigin();
+/** Longest a page takes to load and take its document */
+const LOAD_TIMEOUT_MS = 30000;
+/** Longest a run may take (OCR and Office conversions are slow) */
+const RUN_TIMEOUT_MS = 15 * 60 * 1000;
+/** Quiet time after the work seems done before the run counts as over
+ *  (a tool may hide its loader, then download, then say so) */
+const SETTLE_MS = 700;
+/** A tool that only shows something may never say it's done: how long
+ *  without a sign of work before its run counts as over */
+const QUIET_MS = 1500;
+/** Pause after a value that makes the page draw more of its options */
+const STEP_MS = 250;
+/** Quiet time the page needs after a slow step (spec.perPage's page box) */
+const SLOW_QUIET_MS = 1200;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+let host: HTMLElement | null = null;
+/** Where engines live: in the page but out of sight and out of reach */
+function engineHost(): HTMLElement {
+  if (host?.isConnected) return host;
+  host = document.createElement('div');
+  host.className = 'tool-engines';
+  host.setAttribute('aria-hidden', 'true');
+  host.inert = true;
+  // Full size (tools lay out and measure), but off screen
+  Object.assign(host.style, {
+    position: 'fixed',
+    left: '-20000px',
+    top: '0',
+    width: '1280px',
+    height: '900px',
+    overflow: 'hidden',
+    pointerEvents: 'none',
+  });
+  document.body.append(host);
+  return host;
+}
+
+let nextId = 1;
+
+export class ToolEngine {
+  readonly frame: HTMLIFrameElement;
+  /** The page's address (to load it afresh) */
+  private readonly href: string;
+  /** Run once already: the next run starts from a fresh page (tools keep
+   *  their last result on screen, or start over half way) */
+  private used = false;
+  /** The files it works on (the document first), given again before each
+   *  run: many tools start over once they've made their result */
+  private files: File[] = [];
+  private listeners = new Set<(data: Record<string, unknown>) => void>();
+  /** Asks for locked files' passwords when the page's prompt shows (the
+   *  app's password dialog); a run's own onPassword comes first */
+  onPassword: PasswordAsk | null = null;
+  private runPassword: PasswordAsk | null = null;
+  /** The page's password prompt being answered */
+  private prompting: Promise<void> | null = null;
+  /** One thing at a time on the page (a run, a read, a live mirror) */
+  private chain: Promise<unknown> = Promise.resolve();
+  /** What the page has for live notes (spec `live`): its files, by
+   *  identity; null once anything else used the page */
+  private mirrored: { files: File[] } | null = null;
+  private onMessage = (e: MessageEvent) => {
+    if (e.origin !== ORIGIN || e.source !== this.frame.contentWindow) return;
+    if (!e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'acro:password') this.answerPasswords(e.data);
+    for (const fn of [...this.listeners]) fn(e.data);
+  };
+
+  /** The page's password prompt: each file asked for in turn, the answers
+   *  sent back. Listeners hear 'acro:password-done' afterwards. */
+  private answerPasswords(d: Record<string, unknown>) {
+    const names = Array.isArray(d.files) ? d.files.map(String) : [];
+    const wrong = d.wrong === true;
+    const ask = this.runPassword ?? this.onPassword;
+    const work = (async (): Promise<void> => {
+      const passwords: (string | null)[] = [];
+      for (const name of names)
+        passwords.push(
+          ask ? await ask(name, wrong).catch((): null => null) : null
+        );
+      this.post({ type: 'acro:password-answer', passwords });
+    })();
+    const done: Promise<void> = work.finally(() => {
+      if (this.prompting === done) this.prompting = null;
+      for (const fn of [...this.listeners]) fn({ type: 'acro:password-done' });
+    });
+    this.prompting = done;
+  }
+
+  /** Runs on the page once whatever else is using it is done */
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(fn, fn);
+    this.chain = next.catch(() => {});
+    return next;
+  }
+
+  private constructor(href: string) {
+    const src = new URL(
+      href,
+      ORIGIN === location.origin ? location.href : `${ORIGIN}/`
+    );
+    src.searchParams.set('embed', 'engine');
+    src.searchParams.set('theme', getThemePref());
+    src.searchParams.set('doc', '1');
+    this.href = src.href;
+    this.frame = document.createElement('iframe');
+    this.frame.className = 'tool-engine';
+    this.frame.src = src.href;
+    this.frame.tabIndex = -1;
+    // As the visible tool frames have (see createFrameTool)
+    this.frame.allow =
+      'cross-origin-isolated; clipboard-read; clipboard-write; local-fonts';
+    Object.assign(this.frame.style, {
+      width: '100%',
+      height: '100%',
+      border: '0',
+    });
+    window.addEventListener('message', this.onMessage);
+    engineHost().append(this.frame);
+  }
+
+  /** Loads a tool page and gives it its files (the document first) */
+  static async open(href: string, files: File[]): Promise<ToolEngine> {
+    const engine = new ToolEngine(href);
+    try {
+      await engine.ready();
+      await engine.load(files);
+      return engine;
+    } catch (err) {
+      engine.dispose();
+      throw err;
+    }
+  }
+
+  private async ready() {
+    await this.waitFor((d) => d.type === 'acro:ready', LOAD_TIMEOUT_MS);
+    this.post({ type: 'acro:theme', pref: getThemePref() });
+  }
+
+  /** The page again, as it first was */
+  private async reload() {
+    const loaded = this.ready();
+    this.frame.src = 'about:blank';
+    this.frame.src = this.href;
+    await loaded;
+  }
+
+  /** Forgets what the page was given (passwords): it's loaded afresh
+   *  before the next run */
+  clear(): void {
+    this.used = true;
+    this.mirrored = null;
+    this.frame.src = 'about:blank';
+  }
+
+  /** Gives the page its files, as the shell's tool frames do */
+  async load(files: File[]): Promise<void> {
+    this.files = files;
+    if (!files.length) return;
+    this.post({ type: 'acro:load-files', files });
+    await this.waitFor((d) => d.type === 'acro:files-loaded', LOAD_TIMEOUT_MS);
+  }
+
+  /**
+   * One run, from the start: a fresh page, the files, the options (in
+   * steps: a choice that makes more options appear comes first), then the
+   * button. Values are set after the files: some tools redraw their
+   * options for each document.
+   */
+  perform(
+    files: File[],
+    steps: Record<string, unknown>[],
+    button: string,
+    options: RunOptions = {}
+  ): Promise<EngineResult> {
+    return this.exclusive(async () => {
+      this.runPassword = options.onPassword ?? null;
+      try {
+        return await this.performNow(files, steps, button, options);
+      } finally {
+        this.runPassword = null;
+      }
+    });
+  }
+
+  private async performNow(
+    files: File[],
+    steps: Record<string, unknown>[],
+    button: string,
+    options: RunOptions
+  ): Promise<EngineResult> {
+    if (this.used) await this.reload();
+    this.used = true;
+    this.mirrored = null;
+    if (options.status)
+      this.post({ type: 'acro:watch', selector: options.status });
+    await this.load(files);
+    // (the page reads its files asynchronously: let it draw its options)
+    await this.settle();
+    // Lazily drawn controls the values need (thumbnails past the first few)
+    if (options.reveal?.length) {
+      const keys = [...new Set(steps.flatMap((s) => Object.keys(s)))];
+      await this.reveal(options.reveal, keys);
+    }
+    const optional = new Set(options.optional ?? []);
+    for (const values of steps) {
+      const missing = (await this.set(values)).filter((k) => !optional.has(k));
+      if (missing.length)
+        throw new Error(`The tool has no ${missing.join(', ')} any more`);
+      // Files given here are read before anything depends on them
+      await sleep(STEP_MS);
+      const slow = Object.keys(values).some((k) => options.slow?.includes(k));
+      await this.settle(slow ? SLOW_QUIET_MS : undefined);
+    }
+    const earlier: EngineMessage[] = [];
+    for (const b of options.before ?? []) {
+      const r = await this.run(b, { ...options, info: undefined, quiet: true });
+      earlier.push(...r.messages);
+    }
+    let result: EngineResult;
+    if (options.then) {
+      // The work, until its second button shows; then that button
+      const first = await this.run(button, { ...options, until: options.then });
+      result = await this.run(options.then, options);
+      result.messages.unshift(...first.messages);
+      result.files.unshift(...first.files);
+    } else result = await this.run(button, options);
+    result.messages.unshift(...earlier);
+    if (options.info) result.info = await this.read(options.info);
+    return result;
+  }
+
+  /**
+   * The page's controls once it has these files (a tool that shows what the
+   * document says: its title, its permissions), for the panel to start
+   * from. The next run starts from a fresh page.
+   */
+  async valuesWith(files: File[]): Promise<EngineControl[]> {
+    return (await this.readWith(files)).controls;
+  }
+
+  /** As valuesWith, and the rows the page built (spec 'repeat' fields
+   *  read from the page: custom metadata), by field key */
+  readWith(
+    files: File[],
+    rows: Record<string, { each: string; fields: Record<string, string> }> = {}
+  ): Promise<{
+    controls: EngineControl[];
+    rows: Record<string, Record<string, unknown>[]>;
+  }> {
+    return this.exclusive(async () => {
+      if (this.used) await this.reload();
+      this.used = true;
+      this.mirrored = null;
+      await this.load(files);
+      await this.settle();
+      const found: Record<string, Record<string, unknown>[]> = {};
+      for (const [key, r] of Object.entries(rows))
+        found[key] = await this.ask<Record<string, unknown>[]>(
+          { type: 'acro:rows', each: r.each, fields: r.fields },
+          'rows'
+        );
+      return { controls: await this.controls(), rows: found };
+    });
+  }
+
+  /**
+   * The page with these files and values, for text it shows as they
+   * change (live notes: duplex's summary, Bates' preview): read from these
+   * selectors. The page is loaded afresh only when the files changed;
+   * otherwise only the values are set again (files aren't given twice).
+   * The next run starts from a fresh page.
+   */
+  mirror(
+    files: File[],
+    steps: Record<string, unknown>[],
+    selectors: string[]
+  ): Promise<(string | null)[]> {
+    return this.exclusive(async () => {
+      // (the document and any files the values give: a new one, or one
+      // taken away, means a fresh page, as files are only ever added)
+      const all = [
+        ...files,
+        ...steps.flatMap((s) =>
+          Object.values(s).flatMap((v) =>
+            Array.isArray(v)
+              ? v.filter((x): x is File => x instanceof File)
+              : []
+          )
+        ),
+      ];
+      const fresh =
+        !this.mirrored ||
+        this.mirrored.files.length !== all.length ||
+        this.mirrored.files.some((f, i) => f !== all[i]);
+      if (fresh) {
+        if (this.used) await this.reload();
+        this.used = true;
+        await this.load(files);
+        await this.settle();
+      }
+      for (const values of steps) {
+        // (files already given stay as they are: a page adds them again)
+        const set = fresh
+          ? values
+          : Object.fromEntries(
+              Object.entries(values).filter(
+                ([, v]) =>
+                  !(Array.isArray(v) && v.some((x) => x instanceof File))
+              )
+            );
+        if (!Object.keys(set).length) continue;
+        await this.set(set);
+        await sleep(STEP_MS);
+        await this.settle();
+      }
+      this.mirrored = { files: all };
+      return this.ask<(string | null)[]>(
+        { type: 'acro:text', selectors },
+        'texts'
+      );
+    });
+  }
+
+  /** Draws lazily drawn parts (as if scrolled to) until the keys exist;
+   *  the keys still missing */
+  reveal(selectors: string[], keys: string[]): Promise<string[]> {
+    return this.ask<string[]>(
+      { type: 'acro:reveal', selectors, keys },
+      'missing',
+      90000
+    );
+  }
+
+  /** Once the page has stopped changing for a moment (and no password
+   *  prompt is waiting for an answer) */
+  async settle(quiet?: number): Promise<unknown> {
+    while (this.prompting) await this.prompting;
+    const r = await this.ask(
+      { type: 'acro:settle', quiet },
+      'id',
+      // (a prompt waits for the person: its time isn't the page's)
+      LOAD_TIMEOUT_MS * 4
+    );
+    while (this.prompting) await this.prompting;
+    return r;
+  }
+
+  /** Which of these keys reach nothing on the page */
+  missing(keys: string[]): Promise<string[]> {
+    return this.ask<string[]>({ type: 'acro:find', keys }, 'missing');
+  }
+
+  /** The HTML of an element on the page (null if it's missing or hidden) */
+  read(selector: string): Promise<string | null> {
+    return this.ask<string | null>({ type: 'acro:read', selector }, 'html');
+  }
+
+  private post(message: unknown) {
+    this.frame.contentWindow?.postMessage(message, ORIGIN);
+  }
+
+  private waitFor(
+    test: (d: Record<string, unknown>) => boolean,
+    timeout: number
+  ): Promise<Record<string, unknown>> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.listeners.delete(fn);
+        reject(new Error('The tool took too long to respond'));
+      }, timeout);
+      const fn = (d: Record<string, unknown>) => {
+        if (!test(d)) return;
+        clearTimeout(timer);
+        this.listeners.delete(fn);
+        resolve(d);
+      };
+      this.listeners.add(fn);
+    });
+  }
+
+  private async ask<T>(
+    message: Record<string, unknown>,
+    field: string,
+    timeout = LOAD_TIMEOUT_MS
+  ) {
+    const id = nextId++;
+    const reply = this.waitFor(
+      (d) => d.type === message.type && d.id === id,
+      timeout
+    );
+    this.post({ ...message, id });
+    return (await reply)[field] as T;
+  }
+
+  /** Every control on the page, as it is now */
+  controls(): Promise<EngineControl[]> {
+    return this.ask<EngineControl[]>({ type: 'acro:controls' }, 'controls');
+  }
+
+  /** Sets controls by key ('#id' or 'name=value'); returns those missing */
+  set(values: Record<string, unknown>): Promise<string[]> {
+    return this.ask<string[]>({ type: 'acro:set', values }, 'missing');
+  }
+
+  /**
+   * Presses the page's button and waits until the work is done: what it
+   * downloaded and what it said. An error it reports (with nothing made)
+   * rejects with its message.
+   */
+  async run(
+    button: string,
+    options: RunOptions & {
+      /** Done once this control shows (and nothing failed) */
+      until?: string;
+      /** Done once the page is quiet (a step before the real one) */
+      quiet?: boolean;
+    } = {}
+  ): Promise<EngineResult> {
+    const { onProgress } = options;
+    const result: EngineResult = { files: [], messages: [] };
+    let busy = false;
+    /** The page's password prompt is waiting for an answer */
+    let prompting = this.prompting !== null;
+    /** It showed its loader, and it's gone again */
+    let worked = false;
+    let settle = 0;
+    return new Promise<EngineResult>((resolve, reject) => {
+      const finish = (err?: Error) => {
+        clearTimeout(settle);
+        clearTimeout(timer);
+        this.listeners.delete(fn);
+        if (err) reject(err);
+        else resolve(result);
+      };
+      const maybeDone = (): void => {
+        clearTimeout(settle);
+        if (busy || prompting) return;
+        const failed = result.messages.find((m) => m.kind === 'error');
+        if (failed && !result.files.length) {
+          settle = window.setTimeout(
+            () => finish(new Error(failed.text || failed.title)),
+            SETTLE_MS
+          );
+          return;
+        }
+        if (options.until) return;
+        // (only a verdict counts: a remark ("Reading files…") doesn't end it
+        // at once)
+        const verdict = result.messages.some((m) => m.kind !== 'info');
+        if (result.files.length || verdict || worked || result.clipboard)
+          settle = window.setTimeout(() => finish(), SETTLE_MS);
+        else if (options.info || options.quiet || result.messages.length)
+          settle = window.setTimeout(() => finish(), QUIET_MS);
+      };
+      const fn = (d: Record<string, unknown>) => {
+        if (d.type === 'acro:progress' && d.note) {
+          // A status line saying what's going on: only words for the button
+          onProgress?.({ text: String(d.text ?? '') });
+        } else if (d.type === 'acro:progress') {
+          if (busy && d.done) worked = true;
+          busy = !d.done;
+          if (busy)
+            onProgress?.({
+              text: String(d.text ?? ''),
+              percent: typeof d.percent === 'number' ? d.percent : undefined,
+            });
+          maybeDone();
+        } else if (d.type === 'acro:download' && d.blob instanceof Blob) {
+          result.files.push({
+            blob: d.blob,
+            name: String(d.name || 'download'),
+          });
+          maybeDone();
+        } else if (d.type === 'acro:message') {
+          const kind =
+            d.kind === 'success' || d.kind === 'error' ? d.kind : 'info';
+          result.messages.push({
+            title: String(d.title ?? ''),
+            text: String(d.text ?? ''),
+            kind,
+          });
+          // Its verdict ends the work, even where the page leaves its loader
+          // up behind the alert (Extract attachments never hides it)
+          if (kind !== 'info' && busy) {
+            busy = false;
+            worked = true;
+          }
+          maybeDone();
+        } else if (d.type === 'acro:password') {
+          // (waiting for the password isn't the tool being slow, or done)
+          clearTimeout(settle);
+          prompting = true;
+        } else if (d.type === 'acro:password-done') {
+          prompting = false;
+          maybeDone();
+        } else if (d.type === 'acro:clipboard') {
+          result.clipboard = String(d.text ?? '');
+          maybeDone();
+        } else if (d.type === 'acro:confirm') {
+          // (waiting for the answer isn't the tool being slow)
+          clearTimeout(settle);
+          const ask =
+            options.onConfirm?.(String(d.title ?? ''), String(d.text ?? '')) ??
+            Promise.resolve(true);
+          void ask.then((yes) => {
+            this.post({ type: 'acro:confirm-answer', yes });
+            if (!yes) finish(new Error('Cancelled'));
+          });
+        } else if (d.type === 'acro:run' && d.ok === false) {
+          finish(new Error(`The tool's ${button} button isn't there`));
+        } else if (d.type === 'acro:run' && d.ok) {
+          // (a tool that only shows something: nothing more may come)
+          maybeDone();
+        }
+      };
+      const timer = setTimeout(
+        () => finish(new Error('The tool took too long')),
+        RUN_TIMEOUT_MS
+      );
+      this.listeners.add(fn);
+      this.post({ type: 'acro:run', id: nextId++, button });
+      if (options.until)
+        void this.ask(
+          { type: 'acro:await', key: options.until },
+          'id',
+          RUN_TIMEOUT_MS
+        )
+          .then(() => finish())
+          .catch((err) => finish(err as Error));
+    });
+  }
+
+  dispose() {
+    window.removeEventListener('message', this.onMessage);
+    this.listeners.clear();
+    this.frame.remove();
+  }
+}

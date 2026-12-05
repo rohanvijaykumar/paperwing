@@ -1,0 +1,353 @@
+/* Combine files (merge-pdf.ts, merge-pdf-grid.ts, merge-pdf-unlock.ts):
+   the file list with a Pages box per file, Page mode's grid over the
+   document area, and the password popover. Tokens only: both themes come
+   from them. */
+
+/* Left panel: fills the shell's holder, so Combine stays at the bottom */
+.mgf-left {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* A file row: handle, name, buttons; under them its details and Pages */
+.mgf-row.tp-file {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-rows: auto auto auto;
+  padding-left: 4px;
+}
+.mgf-list.is-page-mode .mgf-row.tp-file {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-left: 10px;
+}
+.mgf-row.is-dragged {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-pop);
+  opacity: 0.85;
+}
+.mgf-handle {
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 32px;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+}
+.mgf-handle:hover {
+  color: var(--text);
+}
+.mgf-list:not(.is-page-mode) .mgf-name,
+.mgf-list:not(.is-page-mode) .mgf-meta {
+  grid-column: 2;
+}
+.mgf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mgf-bad {
+  color: var(--text);
+  font-weight: 600;
+}
+.mgf-unlock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mgf-unlock:hover {
+  background: var(--hover-soft);
+  border-color: var(--border-hover);
+}
+.mgf-unlock:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A file's Pages box, on its own line under the name */
+.mgf-pages {
+  grid-column: 2 / -1;
+  grid-row: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 4px 2px 0;
+}
+.mgf-pages-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.mgf-of {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.mgf-range.tp-control {
+  height: 30px;
+  font-size: 13px;
+}
+.mgf-range[aria-invalid='true'] {
+  border-color: var(--text);
+}
+.mgf-error {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mgf-error[hidden] {
+  display: none;
+}
+.mgf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mgf-actions .mgf-clear {
+  margin: 0;
+}
+.mgf-clear[hidden] {
+  display: none;
+}
+
+/* Page mode: the grid over the document area -------------------------- */
+.mg {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas, var(--bg));
+}
+.mg-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.mg-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+.mg-count {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mg-hint {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.mg-hint .ic,
+.mg-hint svg {
+  flex: none;
+  margin-top: 1px;
+}
+.mg-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 16px 40px;
+}
+.mg-list {
+  --mg-w: 132px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--mg-w), 1fr));
+  gap: 20px 16px;
+  align-items: end;
+  justify-items: center;
+}
+@media (max-width: 480px) {
+  .mg-list {
+    --mg-w: 108px;
+  }
+}
+.mg-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: var(--mg-w);
+  max-width: 100%;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+  outline: none;
+}
+.mg-cell:hover {
+  background: var(--hover-soft);
+}
+.mg-cell:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.mg-cell.is-moving {
+  background: var(--accent-tint, var(--hover-soft));
+}
+.mg-cell.is-moving .mg-paper {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+}
+.mg-cell.is-dragged {
+  opacity: 0.45;
+}
+.mg-thumb {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+}
+.mg-paper {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1.4142;
+  /* (the page is paper: white in both themes, as in the viewer) */
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--card-shadow, none);
+  overflow: hidden;
+}
+.mg-cell:not(.is-drawn) .mg-paper {
+  background: var(--hover-soft);
+}
+.mg-paper canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.mg-cap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  line-height: 1.3;
+  text-align: center;
+}
+.mg-label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mg-name {
+  max-width: 100%;
+  color: var(--text-3);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mg-line {
+  position: absolute;
+  z-index: 2;
+  display: none;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.mg-line.is-on {
+  display: block;
+}
+.mg.is-dragging,
+.mg.is-dragging * {
+  cursor: grabbing !important;
+}
+.mg-ghost {
+  position: fixed;
+  z-index: 1000;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+  box-shadow: var(--shadow-pop);
+}
+.mg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The password popover (merge-pdf-unlock.ts; also Extract images) ------- */
+.mgu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(280px, calc(100vw - 32px));
+  padding: 12px;
+  box-sizing: border-box;
+}
+.mgu-label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mgu-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.mgu-error {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mgu-error[hidden] {
+  display: none;
+}
+.mgu-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

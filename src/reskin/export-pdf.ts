@@ -31,7 +31,7 @@ const BLOCKS =
 let exporting = false;
 
 /** The page on paper (as markdown-editor.css prints the tool's preview) */
-const PRINT_CSS = `<style>
+export const PRINT_CSS = `<style>
   @page { size: A4; margin: 16mm; }
   html, body { background: white; }
   body { max-width: none; margin: 0; padding: 0; overflow-wrap: break-word; }
@@ -91,7 +91,7 @@ function fromDesktop(shell: string, html: string): Promise<Uint8Array | null> {
 }
 
 /** The page drawn page by page (see above), as a PDF */
-async function fromBrowser(html: string): Promise<Uint8Array> {
+export async function fromBrowser(html: string): Promise<Uint8Array> {
   const [{ default: html2canvas }, { PDFDocument }] = await Promise.all([
     import('html2canvas'),
     import('pdf-lib'),

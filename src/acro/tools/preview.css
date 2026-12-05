@@ -1,0 +1,123 @@
+/* What the native tools' live previews draw on the pages (preview-draw.ts,
+   preview-pixels.ts, preview-watermark.ts). The pages are in the viewer's
+   shadow root: only the app's tokens reach here. What's drawn as the
+   document's content keeps the document's colours; the chrome (the grid,
+   the watermark's frame and handles) uses tokens. */
+
+.pv-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.pv-svg text {
+  white-space: pre;
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+
+/* Posterize: where the pages will be cut, and what two tiles share */
+.pv-grid line {
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+.pv-grid .pv-band {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* Pixel previews (text colour, adjust colours, scanner effect): the page
+   as the tool will redraw it */
+.pv-pixels {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+  pointer-events: none;
+}
+.pv-pixels.is-stale {
+  visibility: hidden;
+}
+
+/* Watermark */
+.pv-wm-tiles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pv-wm-box {
+  position: absolute;
+  box-sizing: border-box;
+  transform-origin: 50% 50%;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  outline: 1px dashed transparent;
+  outline-offset: 0;
+}
+.pv-wm-box:hover,
+.pv-wm-box:focus-visible,
+.pv-wm-box.is-dragging {
+  outline-color: var(--accent);
+}
+.pv-wm-box img,
+.pv-wm-box canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.pv-wm-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  background: var(--surface, #fff);
+  opacity: 0;
+  touch-action: none;
+}
+.pv-wm-box:hover .pv-wm-handle,
+.pv-wm-box:focus-visible .pv-wm-handle,
+.pv-wm-box.is-dragging .pv-wm-handle {
+  opacity: 1;
+}
+.pv-wm-handle[data-corner='nw'] {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.pv-wm-handle[data-corner='ne'] {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.pv-wm-handle[data-corner='sw'] {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.pv-wm-handle[data-corner='se'] {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+@media (pointer: coarse) {
+  .pv-wm-handle {
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    opacity: 1;
+  }
+}

@@ -35,6 +35,8 @@ import { SHELL_ORIGIN, shellOrigin } from './origins';
 import { initTooltips } from './tooltip';
 import { initScrollbars } from './scrollbars';
 import { initLabels } from './labels';
+import { initEngine } from './engine';
+import { initEditTextBridge } from './edit-text-bridge';
 
 /** Page id for page-specific styling, e.g. <html data-page="sign-pdf"> */
 document.documentElement.dataset.page =
@@ -67,7 +69,7 @@ if (embedded) {
   // The shell says whether this tool sits in the side panel or the
   // document area (?embed=panel|full)
   const mode = params.get('embed');
-  if (mode === 'full' || mode === 'panel') {
+  if (mode === 'full' || mode === 'panel' || mode === 'engine') {
     document.documentElement.classList.add(`rs-${mode}`);
   }
 }
@@ -96,6 +98,10 @@ const SITE_PAGES = new Set([
 if (shell) {
   const toShell = (message: unknown) =>
     window.parent.postMessage(message, shell);
+
+  // The engine of a native tool: never seen, driven by the shell's own
+  // panel (see engine.ts)
+  if (params.get('embed') === 'engine') initEngine(shell);
 
   // A tool left for one of them: it's done, so the shell closes it, and
   // the page never shows
@@ -349,6 +355,10 @@ if (shell) {
     attributes: true,
     attributeFilter: ['class', 'hidden', 'style'],
   });
+
+  // Edit text & images as a native tool: only its editing surface shows
+  // (after the download hook above, which it builds on)
+  initEditTextBridge(shell);
 
   const announceReady = () => toShell({ type: 'acro:ready' });
   if (document.readyState === 'complete') announceReady();
