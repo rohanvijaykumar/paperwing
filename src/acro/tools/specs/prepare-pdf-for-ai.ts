@@ -14,8 +14,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More PDFs',
-          hint: 'The open document is always done first.',
+          label: 'PDFs to prepare',
+          hint: 'Add more to prepare them all at once.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

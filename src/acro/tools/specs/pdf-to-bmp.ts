@@ -6,7 +6,7 @@ export default defineTool({
   // No options: every page is rendered at scale 2.0
   groups: [],
   action: {
-    label: 'Convert',
+    label: 'Convert to BMP',
     busy: 'Converting to BMP…',
     bento: '#process-btn',
   },

@@ -23,7 +23,7 @@ export default defineTool({
     },
   ],
   action: {
-    label: 'Convert',
+    label: 'Convert to WebP',
     busy: 'Converting to WebP…',
     bento: '#process-btn',
   },

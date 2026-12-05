@@ -13,8 +13,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More files',
-          hint: 'PDF files to repair as well',
+          label: 'PDFs to repair',
+          hint: 'Add more to repair them all at once.',
           default: [],
           accept: '.pdf',
           multiple: true,

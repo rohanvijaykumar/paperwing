@@ -37,7 +37,16 @@ registerSidePanel({
   label: 'Attachments',
   icon: 'paperclip',
   available: (tabId) => sessions.has(tabId),
-  render: (tabId) => sessions.get(tabId)?.root ?? el('div'),
+  render: (tabId) => {
+    const s = sessions.get(tabId);
+    // (the left panel's "Show the Attachments panel" goes)
+    if (s) queueMicrotask(() => s.drawLeft());
+    return s?.root ?? el('div');
+  },
+  onClose: (tabId) => {
+    const s = sessions.get(tabId);
+    if (s) queueMicrotask(() => s.drawLeft());
+  },
 });
 
 async function save(doc: PDFDocument): Promise<ArrayBuffer> {
@@ -81,6 +90,8 @@ class AttachmentsSession {
   private addLabel: HTMLElement;
   private saveAllBtn: HTMLButtonElement;
   private removeAllBtn: HTMLButtonElement;
+  /** The left panel (drawLeft): what's attached, and the actions on all */
+  readonly left: HTMLElement = el('div', { class: 'tp-body at-left' });
 
   constructor(private host: CustomToolHost) {
     this.addLabel = el('span', {}, 'Add files…');
@@ -100,7 +111,7 @@ class AttachmentsSession {
     this.saveAllBtn.addEventListener('click', () => void this.saveAll());
     this.removeAllBtn = el(
       'button',
-      { type: 'button', class: 'at-quiet' },
+      { type: 'button', class: 'quiet-btn at-quiet' },
       'Remove all'
     );
     this.removeAllBtn.addEventListener(
@@ -364,6 +375,106 @@ class AttachmentsSession {
     );
     if (hadFocus && !this.listEl.contains(document.activeElement))
       this.listEl.querySelector<HTMLElement>('button')?.focus();
+    this.drawLeft();
+  }
+
+  /** The left panel: a summary, and Add / Save all / Remove all, with the
+   *  list itself in the Attachments panel on the right */
+  drawLeft(): void {
+    if (this.disposed) return;
+    const ready = this.state === 'ready';
+    const idle = ready && !this.busy;
+    const n = this.list.length;
+    const onDoc = this.list.filter((a) => !a.page).length;
+    const pages = [
+      ...new Set(this.list.filter((a) => a.page).map((a) => a.page)),
+    ];
+    const status =
+      this.state === 'loading'
+        ? 'Reading attachments\u2026'
+        : this.state === 'error'
+          ? "Couldn't read the attachments."
+          : this.state === 'locked'
+            ? 'This PDF is password-protected. Remove its password first (Protect \u25b8 Remove password).'
+            : !n
+              ? 'This document has no attached files.'
+              : `This document has ${n} attached ${n === 1 ? 'file' : 'files'}` +
+                (pages.length
+                  ? `: ${onDoc} on the document, ${n - onDoc} on ${pages.length === 1 ? `page ${pages[0]}` : `${pages.length} pages`}.`
+                  : '.');
+    const btn = (
+      label: string,
+      name: IconName,
+      onClick: () => void,
+      disabled: boolean
+    ) => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'pill-btn tp-add' },
+        icon(name, 14),
+        label
+      );
+      b.disabled = disabled;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const focused = this.left.contains(document.activeElement)
+      ? document.activeElement?.textContent
+      : null;
+    this.left.replaceChildren(
+      el('p', { class: 'tp-field tp-note' }, status),
+      ...(openSidePanelId(this.host.tabId) === PANEL
+        ? []
+        : [
+            btn(
+              'Show the Attachments panel',
+              'paperclip',
+              () => openSidePanel(this.host.tabId, PANEL),
+              false
+            ),
+          ]),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Add'),
+        btn('Attach files\u2026', 'plus', () => this.pickFiles(), !idle),
+        el(
+          'small',
+          { class: 'tp-hint' },
+          'Any kind of file can be attached. It goes into the document as soon as you choose it.'
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'All attachments'),
+        el(
+          'div',
+          { class: 'at-left-row' },
+          btn(
+            'Save all as ZIP\u2026',
+            'download',
+            () => void this.saveAll(),
+            !idle || !n
+          ),
+          btn(
+            'Remove all',
+            'trash',
+            () => void this.remove(this.list.map((a) => a.id)),
+            !idle || !n
+          )
+        )
+      ),
+      el(
+        'small',
+        { class: 'tp-hint' },
+        'In the Attachments panel, save or remove each file; click a page attachment to go to its page. Ctrl+Z undoes a removal.'
+      )
+    );
+    if (focused)
+      [...this.left.querySelectorAll<HTMLButtonElement>('button')]
+        .find((b) => b.textContent === focused && !b.disabled)
+        ?.focus();
   }
 
   private row(a: Attachment): HTMLElement {
@@ -426,19 +537,7 @@ const tool: CustomTool = {
     sessions.set(host.tabId, session);
     openSidePanel(host.tabId, PANEL);
     void session.load();
-    const left = el(
-      'div',
-      { class: 'tp' },
-      el(
-        'div',
-        { class: 'tp-body' },
-        el(
-          'p',
-          { class: 'tp-note' },
-          'Attachments are in the Attachments panel.'
-        )
-      )
-    );
+    const left = el('div', { class: 'tp' }, session.left);
     return {
       el: left,
       dispose() {

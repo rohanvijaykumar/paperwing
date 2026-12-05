@@ -86,6 +86,131 @@ const SLOW_QUIET_MS = 1200;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Copies in memory of files picked from disk, by the file */
+const copies = new WeakMap<File, Promise<File>>();
+
+/**
+ * A file picked from disk (an <input>, a drop) is read from its path when
+ * it's used. The tool pages run in their own process, which may not read
+ * that path: Chromium ends the page ("bad IPC message"), and the run never
+ * finishes. So every file goes to the page as a copy in memory (made once
+ * per file).
+ */
+const USED_KEY = 'paperwing:tool-engines';
+
+/** Tools that always start PyMuPDF (so even their first run has it
+ *  ready); others are learned as they use it (noteEngineUsed) */
+const ALWAYS_PYMUPDF = [
+  'cbz-to-pdf',
+  'deskew-pdf',
+  'email-to-pdf',
+  'epub-to-pdf',
+  'extract-images',
+  'extract-tables',
+  'fb2-to-pdf',
+  'mobi-to-pdf',
+  'pdf-to-csv',
+  'pdf-to-excel',
+  'pdf-to-markdown',
+  'pdf-to-svg',
+  'pdf-to-text',
+  'pdf-to-word',
+  'prepare-pdf-for-ai',
+  'psd-to-pdf',
+  'rasterize-pdf',
+  'txt-to-pdf',
+  'xps-to-pdf',
+];
+
+/** Tools that always start LibreOffice */
+const ALWAYS_LIBREOFFICE = [
+  'excel-to-pdf',
+  'odg-to-pdf',
+  'odp-to-pdf',
+  'ods-to-pdf',
+  'odt-to-pdf',
+  'pages-to-pdf',
+  'powerpoint-to-pdf',
+  'pub-to-pdf',
+  'rtf-to-pdf',
+  'vsd-to-pdf',
+  'word-to-pdf',
+  'wpd-to-pdf',
+  'wps-to-pdf',
+];
+
+/** The engines (PyMuPDF, LibreOffice) each tool page has loaded, by page */
+function usedEngines(href: string): string[] {
+  const path = new URL(href, location.href).pathname;
+  const is = (ids: string[]) => ids.some((id) => path.endsWith(`/${id}.html`));
+  const seeded = [
+    ...(is(ALWAYS_PYMUPDF) ? ['pymupdf'] : []),
+    ...(is(ALWAYS_LIBREOFFICE) ? ['libreoffice'] : []),
+  ];
+  try {
+    const all = JSON.parse(localStorage.getItem(USED_KEY) || '{}');
+    const list = all[path];
+    const learned: string[] = Array.isArray(list)
+      ? list.filter((x) => typeof x === 'string')
+      : [];
+    return [...new Set([...seeded, ...learned])];
+  } catch {
+    return seeded;
+  }
+}
+
+function noteEngineUsed(href: string, name: string): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(USED_KEY) || '{}');
+    const key = new URL(href, location.href).pathname;
+    const list: string[] = Array.isArray(all[key]) ? all[key] : [];
+    if (list.includes(name)) return;
+    all[key] = [...list, name];
+    localStorage.setItem(USED_KEY, JSON.stringify(all));
+  } catch {
+    /* not kept: it's only a head start */
+  }
+}
+
+/** What the tool page itself said went wrong ("No tables were detected
+ *  in this PDF."): its verdict on this document, not a fault in the app */
+export class ToolSaid extends Error {
+  override name = 'ToolSaid';
+}
+
+export function inMemory(file: File): Promise<File> {
+  let copy = copies.get(file);
+  if (!copy) {
+    copy = file.arrayBuffer().then(
+      (data) =>
+        new File([data], file.name, {
+          type: file.type,
+          lastModified: file.lastModified,
+        })
+    );
+    copies.set(file, copy);
+    copy.catch(() => copies.delete(file));
+  }
+  return copy;
+}
+
+/** Values with every file in them (alone or in a list) in memory */
+async function valuesInMemory(
+  values: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(values))
+    out[k] =
+      v instanceof File
+        ? await inMemory(v)
+        : Array.isArray(v) && v.some((x) => x instanceof File)
+          ? await Promise.all(
+              v.map((x) => (x instanceof File ? inMemory(x) : x))
+            )
+          : v;
+  return out;
+}
+
 let host: HTMLElement | null = null;
 /** Where engines live: in the page but out of sight and out of reach */
 function engineHost(): HTMLElement {
@@ -94,15 +219,20 @@ function engineHost(): HTMLElement {
   host.className = 'tool-engines';
   host.setAttribute('aria-hidden', 'true');
   host.inert = true;
-  // Full size (tools lay out and measure), but off screen
+  // Full size (tools lay out and measure) and on screen, but unseen,
+  // behind everything: Chromium runs an off-screen cross-origin frame's
+  // timers once a second, which made every step of a run wait a second
   Object.assign(host.style, {
     position: 'fixed',
-    left: '-20000px',
+    left: '0',
     top: '0',
+    zIndex: '-1',
     width: '1280px',
     height: '900px',
     overflow: 'hidden',
+    opacity: '0',
     pointerEvents: 'none',
+    contain: 'strict',
   });
   document.body.append(host);
   return host;
@@ -117,6 +247,7 @@ export class ToolEngine {
   /** Run once already: the next run starts from a fresh page (tools keep
    *  their last result on screen, or start over half way) */
   private used = false;
+  private disposed = false;
   /** The files it works on (the document first), given again before each
    *  run: many tools start over once they've made their result */
   private files: File[] = [];
@@ -136,6 +267,8 @@ export class ToolEngine {
     if (e.origin !== ORIGIN || e.source !== this.frame.contentWindow) return;
     if (!e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'acro:password') this.answerPasswords(e.data);
+    if (e.data.type === 'acro:engine-used' && typeof e.data.name === 'string')
+      noteEngineUsed(this.href, e.data.name);
     for (const fn of [...this.listeners]) fn(e.data);
   };
 
@@ -208,6 +341,9 @@ export class ToolEngine {
   private async ready() {
     await this.waitFor((d) => d.type === 'acro:ready', LOAD_TIMEOUT_MS);
     this.post({ type: 'acro:theme', pref: getThemePref() });
+    // The engines this tool used before start loading now
+    const used = usedEngines(this.href);
+    if (used.length) this.post({ type: 'acro:warm', names: used });
   }
 
   /** The page again, as it first was */
@@ -219,18 +355,33 @@ export class ToolEngine {
   }
 
   /** Forgets what the page was given (passwords): it's loaded afresh
-   *  before the next run */
+   *  now, ready for the next run */
   clear(): void {
     this.used = true;
     this.mirrored = null;
-    this.frame.src = 'about:blank';
+    this.freshen();
+  }
+
+  /** A used page loaded afresh while nothing needs it (just after a run),
+   *  so the next run doesn't wait for it. In turn with everything else
+   *  on the page; a failed load leaves it to the next run. */
+  private freshen(): void {
+    void this.exclusive(async () => {
+      if (!this.used || this.disposed) return;
+      await this.reload();
+      this.used = false;
+      this.mirrored = null;
+    }).catch(() => {});
   }
 
   /** Gives the page its files, as the shell's tool frames do */
   async load(files: File[]): Promise<void> {
     this.files = files;
     if (!files.length) return;
-    this.post({ type: 'acro:load-files', files });
+    this.post({
+      type: 'acro:load-files',
+      files: await Promise.all(files.map(inMemory)),
+    });
     await this.waitFor((d) => d.type === 'acro:files-loaded', LOAD_TIMEOUT_MS);
   }
 
@@ -246,7 +397,7 @@ export class ToolEngine {
     button: string,
     options: RunOptions = {}
   ): Promise<EngineResult> {
-    return this.exclusive(async () => {
+    const run = this.exclusive(async () => {
       this.runPassword = options.onPassword ?? null;
       try {
         return await this.performNow(files, steps, button, options);
@@ -254,6 +405,9 @@ export class ToolEngine {
         this.runPassword = null;
       }
     });
+    // (queued behind the run: the page is fresh for the next one)
+    this.freshen();
+    return run;
   }
 
   private async performNow(
@@ -478,8 +632,11 @@ export class ToolEngine {
   }
 
   /** Sets controls by key ('#id' or 'name=value'); returns those missing */
-  set(values: Record<string, unknown>): Promise<string[]> {
-    return this.ask<string[]>({ type: 'acro:set', values }, 'missing');
+  async set(values: Record<string, unknown>): Promise<string[]> {
+    return this.ask<string[]>(
+      { type: 'acro:set', values: await valuesInMemory(values) },
+      'missing'
+    );
   }
 
   /**
@@ -518,7 +675,7 @@ export class ToolEngine {
         const failed = result.messages.find((m) => m.kind === 'error');
         if (failed && !result.files.length) {
           settle = window.setTimeout(
-            () => finish(new Error(failed.text || failed.title)),
+            () => finish(new ToolSaid(failed.text || failed.title)),
             SETTLE_MS
           );
           return;
@@ -611,6 +768,7 @@ export class ToolEngine {
   }
 
   dispose() {
+    this.disposed = true;
     window.removeEventListener('message', this.onMessage);
     this.listeners.clear();
     this.frame.remove();

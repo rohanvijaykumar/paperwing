@@ -142,7 +142,7 @@ export function showEnhanceDialog(
       ['medium', 'Medium'],
       ['high', 'High'],
     ];
-    const cancelBtn = el('button', { type: 'button', class: 'quiet-btn' }, 'Cancel');
+    const cancelBtn = el('button', { type: 'button', class: 'pill-btn' }, 'Cancel');
     const okBtn = el('button', { type: 'button', class: 'accent-btn' }, 'Enhance');
     const closeBtn = el('button', { type: 'button', class: 'tb-btn', title: 'Close', 'aria-label': 'Close' }, icon('close'));
     const backdrop = el(
@@ -156,9 +156,9 @@ export function showEnhanceDialog(
           'div',
           { class: 'dlg-body prefs' },
           el('p', { class: 'muted' }, `Cleans up every page of ${name}. Undo takes it back.`),
-          choice('Color', 'color', [
+          choice('Colour', 'color', [
             ['keep', 'Keep as it is'],
-            ['gray', 'Grayscale'],
+            ['gray', 'Greyscale'],
             ['bw', 'Black and white'],
           ]),
           check('Deskew (straighten crooked pages)', 'deskew'),

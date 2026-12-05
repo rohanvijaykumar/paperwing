@@ -140,9 +140,9 @@ export async function showPrintDialog(
       'aria-label': 'Copies',
     });
     const color = select(
-      'Color',
+      'Colour',
       [
-        ['color', 'Color'],
+        ['color', 'Colour'],
         ['mono', 'Black and white'],
       ],
       saved.color === false ? 'mono' : 'color'
@@ -333,7 +333,7 @@ export async function showPrintDialog(
       b.addEventListener('click', onClick);
       return b;
     };
-    const cancelBtn = btn('quiet-btn', 'Cancel', () => finish('cancelled'));
+    const cancelBtn = btn('pill-btn', 'Cancel', () => finish('cancelled'));
     const pdfBtn = btn('pill-btn', 'Save as PDF…', () => void save());
     const printBtn = btn('accent-btn', 'Print', () => void print());
 
@@ -384,7 +384,7 @@ export async function showPrintDialog(
               'No printers found. You can save the document as a PDF instead.'
             ),
         row('Copies', copies),
-        row('Color', color),
+        row('Colour', color),
         row('Two-sided', duplex)
       ),
       group(

@@ -47,6 +47,10 @@ import {
 } from './edit-pdf-text-panels';
 import './edit-pdf-text.css';
 
+/** After an edit goes in, the viewer's own page moves (reopening the
+ *  document) are ignored this long */
+const SETTLE_MS = 1500;
+
 const FORMAT = 'edit-pdf-text-format';
 const FIND = 'edit-pdf-text-find';
 const ORIGIN = toolsOrigin();
@@ -146,6 +150,9 @@ class TextEditor {
   private loading: HTMLElement;
   private selMenu: HTMLElement;
   private status: HTMLElement;
+  /** The left panel's controls (drawLeft): Add, what Edit changes, the
+   *  panels, and tips */
+  private left: HTMLElement;
   state: EditorState | null = null;
   private opened = false;
   /** It counts as open once it has opened this many documents */
@@ -154,6 +161,8 @@ class TextEditor {
   private offs: (() => void)[] = [];
   /** Our own change is going into the document (not one to reopen for) */
   private applying = false;
+  /** Until then, the viewer's page moves are its reopening (ignored) */
+  private settleUntil = 0;
   private flushTimer = 0;
   private flushing: Promise<boolean> | null = null;
   private flushSeq = 0;
@@ -216,9 +225,10 @@ class TextEditor {
       this.loading,
       this.selMenu
     );
-    host.documentArea().append(this.wrap);
+    host.documentArea({ viewerControls: true }).append(this.wrap);
 
     this.status = el('p', { class: 'tp-field tp-hint', role: 'status' });
+    this.left = el('div', { class: 'ept-left' });
     this.el = el(
       'div',
       { class: 'tp' },
@@ -228,11 +238,13 @@ class TextEditor {
         el(
           'p',
           { class: 'tp-field tp-note' },
-          'Click a paragraph to edit it. Format it in the Format panel.'
+          'Click a paragraph, image or shape on the page to edit it.'
         ),
-        this.status
+        this.status,
+        this.left
       )
     );
+    this.drawLeft();
 
     this.panelHost = {
       set: (id, value) => this.post({ type: 'pw-edit:set', id, value }),
@@ -261,7 +273,13 @@ class TextEditor {
       v.onZoom((tabId) => {
         if (tabId === host.tabId) this.syncZoom();
       }),
-      host.onPage((page) => this.syncPage(page)),
+      // (not while our own edit goes in, nor just after: the viewer passes
+      // page 1 as it opens the new bytes, and the editor jumped there from
+      // the page being edited)
+      host.onPage((page) => {
+        if (this.applying || performance.now() < this.settleUntil) return;
+        this.syncPage(page);
+      }),
       host.onDocChanged(() => {
         if (!this.applying) void this.reload();
       })
@@ -343,6 +361,7 @@ class TextEditor {
         );
       } finally {
         this.applying = false;
+        this.settleUntil = performance.now() + SETTLE_MS;
       }
       if (!ok) {
         this.post({ type: 'pw-edit:dirty' });
@@ -479,8 +498,10 @@ class TextEditor {
       } else if (s.page !== before.page && s.page !== this.host.currentPage())
         this.host.goToPage(s.page);
     }
-    if (before?.tool !== s.tool || before?.scope !== s.scope)
+    if (before?.tool !== s.tool || before?.scope !== s.scope) {
       setQuickMode(this.host.tabId, this.quickMode());
+      this.drawLeft();
+    }
     this.drawPanels();
     this.drawSelMenu();
     this.scheduleFlush();
@@ -557,8 +578,13 @@ class TextEditor {
       label: 'Edit text & images',
       tools: [
         { id: 'scope', label: scopeLabel(scope), icon: 'pencil' },
-        { id: 'addText', label: 'Add text', icon: 'text' },
-        { id: 'addImage', label: 'Add image', icon: 'imagePlus' },
+        { id: 'addText', label: 'Add text', icon: 'text', primary: true },
+        {
+          id: 'addImage',
+          label: 'Add image',
+          icon: 'imagePlus',
+          primary: true,
+        },
       ],
       active: () => (this.state?.tool === 'addText' ? 'addText' : null),
       pick: (id) => void this.pick(id),
@@ -581,6 +607,129 @@ class TextEditor {
       return;
     }
     if (id === 'scope') this.scopeMenu();
+  }
+
+  /** The left panel: the toolbar's choices, where they can be read */
+  private drawLeft() {
+    if (this.disposed) return;
+    const scope = this.state?.scope ?? 'all';
+    const on = new Set(scope === 'all' ? [] : scope.split(','));
+    const adding = this.state?.tool === 'addText';
+    const btn = (
+      label: string,
+      name: IconName,
+      onClick: () => void,
+      pressed?: boolean
+    ) => {
+      const b = el(
+        'button',
+        {
+          type: 'button',
+          class: `pill-btn tp-add${pressed ? ' is-on' : ''}`,
+        },
+        icon(name, 14),
+        label
+      );
+      if (pressed !== undefined)
+        b.setAttribute('aria-pressed', String(pressed));
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const check = (key: string, label: string) => {
+      const box = el('input', { type: 'checkbox' });
+      box.checked = key === 'all' ? on.size === 0 : on.has(key);
+      box.addEventListener('change', () => {
+        let next = new Set(on);
+        if (key === 'all') next = new Set();
+        else if (box.checked) next.add(key);
+        else next.delete(key);
+        const value =
+          next.size === 0 || next.size === 3
+            ? 'all'
+            : SCOPES.map(([k]) => k)
+                .filter((k) => next.has(k))
+                .join(',');
+        this.post({ type: 'pw-edit:scope', value });
+      });
+      return el('label', { class: 'tp-check' }, box, el('span', {}, label));
+    };
+    const focused = this.left.contains(document.activeElement)
+      ? document.activeElement?.closest('label, button')?.textContent
+      : null;
+    this.left.replaceChildren(
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Add'),
+        el(
+          'div',
+          { class: 'ept-left-row' },
+          btn(
+            'Add text',
+            'text',
+            () =>
+              this.post({
+                type: 'pw-edit:tool',
+                tool: adding ? 'edit' : 'addText',
+              }),
+            adding
+          ),
+          btn('Add image\u2026', 'imagePlus', () => void this.pick('addImage'))
+        ),
+        el(
+          'small',
+          { class: 'tp-hint' },
+          adding
+            ? 'Click the page where the text goes, then type.'
+            : 'Add text, then click the page where it goes.'
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field', role: 'group', 'aria-label': 'What Edit changes' },
+        el('span', { class: 'tp-label' }, 'What clicking edits'),
+        check('all', 'Everything'),
+        ...SCOPES.map(([k, name]) => check(k, name)),
+        el(
+          'small',
+          { class: 'tp-hint' },
+          'Leave out what you don\u2019t want to pick by accident (a background image under the text, say).'
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Panels'),
+        el(
+          'div',
+          { class: 'ept-left-row' },
+          btn('Format', 'style', () => openSidePanel(this.host.tabId, FORMAT)),
+          btn('Find and replace', 'search', () =>
+            openSidePanel(this.host.tabId, FIND)
+          )
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Tips'),
+        el(
+          'ul',
+          { class: 'ept-left-tips' },
+          ...[
+            'Click into a paragraph to type; the text reflows as you edit.',
+            'Drag a selected item to move it; its handles resize it.',
+            'The menu beside a selected item rotates, arranges, duplicates or deletes it.',
+            'Each edit goes into the document when you finish it; Ctrl+Z undoes it.',
+          ].map((t) => el('li', {}, t))
+        )
+      )
+    );
+    if (focused)
+      [...this.left.querySelectorAll<HTMLElement>('label, button')]
+        .find((b) => b.textContent === focused)
+        ?.querySelector<HTMLElement>('input')
+        ?.focus();
   }
 
   /** All, or any of Text, Images, Shapes (none or all three: All) */

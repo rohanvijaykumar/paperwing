@@ -42,6 +42,7 @@ import {
   inkBox,
   inkSvg,
   MARKS,
+  MAX_SAVED,
   removeSig,
   saveSig,
   savedInk,
@@ -63,14 +64,25 @@ type Kind = WriteItem['kind'];
 type Item = WriteItem & { id: string };
 
 const TOOLS: (QuickModeTool & { id: Kind })[] = [
-  { id: 'text', label: 'Text', icon: 'text' },
-  { id: 'check', label: 'Check', icon: 'check' },
+  { id: 'text', label: 'Text', icon: 'text', primary: true },
+  { id: 'check', label: 'Check', icon: 'check', primary: true },
   { id: 'cross', label: 'Cross', icon: 'close' },
   { id: 'dot', label: 'Dot', icon: 'dot' },
-  { id: 'date', label: 'Date', icon: 'calendar' },
-  { id: 'signature', label: 'Signature', icon: 'sign' },
+  { id: 'date', label: 'Date', icon: 'calendar', primary: true },
+  { id: 'signature', label: 'Signature', icon: 'sign', primary: true },
   { id: 'initials', label: 'Initials', icon: 'initials' },
 ];
+
+/** The left panel's tool buttons: what each does */
+const TOOL_TIPS: Record<Kind, string> = {
+  text: 'Type text anywhere on the page',
+  check: 'Put a check mark on the page',
+  cross: 'Put a cross on the page',
+  dot: 'Put a dot on the page',
+  date: "Put today's date on the page",
+  signature: 'Sign: a saved signature or a new one',
+  initials: 'Initial: saved initials or new ones',
+};
 
 /** What each is called in messages ("Removed the check mark") */
 const NAMES: Record<Kind, string> = {
@@ -256,6 +268,10 @@ class FillSign {
   private offs: (() => void)[] = [];
   private live: HTMLElement;
   private pendingNote: HTMLElement;
+  /** The left panel's tool buttons, by kind */
+  private toolBtns = new Map<Kind, HTMLButtonElement>();
+  /** The left panel's saved signatures and initials */
+  private savedBoxes: Record<SigKind, HTMLElement>;
   private run: HTMLButtonElement;
   private runLabel: HTMLElement;
   private runBar: HTMLElement;
@@ -292,6 +308,37 @@ class FillSign {
       this.runLabel
     );
     this.run.addEventListener('click', () => void this.done());
+    // The tools, as in the floating toolbar
+    const tools = el(
+      'div',
+      {
+        class: 'tp-tool-grid fs-tools',
+        role: 'group',
+        'aria-label': 'Add to the page',
+      },
+      ...TOOLS.map((t) => {
+        const b = el(
+          'button',
+          {
+            type: 'button',
+            class: 'tp-tool-btn fs-tool',
+            'aria-pressed': 'false',
+            title: TOOL_TIPS[t.id],
+          },
+          icon(t.icon as Parameters<typeof icon>[0], 16),
+          el('span', {}, t.label)
+        );
+        b.addEventListener('click', () =>
+          this.pick(this.picked === t.id && !isSig(t.id) ? null : t.id)
+        );
+        this.toolBtns.set(t.id, b);
+        return b;
+      })
+    );
+    this.savedBoxes = {
+      signature: el('div', { class: 'fs-saved-panel' }),
+      initials: el('div', { class: 'fs-saved-panel' }),
+    };
     this.el = el(
       'div',
       { class: 'tp fs-left' },
@@ -299,11 +346,37 @@ class FillSign {
         'div',
         { class: 'tp-body' },
         el(
-          'p',
-          { class: 'tp-field tp-note' },
-          'Pick a tool in the toolbar, then click the page. Fill in fields by clicking them.'
+          'section',
+          { class: 'tp-group' },
+          el(
+            'div',
+            { class: 'tp-field' },
+            el('span', { class: 'tp-label' }, 'Add to the page'),
+            tools,
+            el(
+              'small',
+              { class: 'tp-hint' },
+              'Pick one, then click the page where it goes. Fill in form fields by clicking them.'
+            )
+          )
         ),
         this.pendingNote,
+        el(
+          'section',
+          { class: 'tp-group' },
+          el(
+            'div',
+            { class: 'tp-field' },
+            el('span', { class: 'tp-label' }, 'Your signatures'),
+            this.savedBoxes.signature
+          ),
+          el(
+            'div',
+            { class: 'tp-field' },
+            el('span', { class: 'tp-label' }, 'Your initials'),
+            this.savedBoxes.initials
+          )
+        ),
         el(
           'section',
           { class: 'tp-group' },
@@ -328,6 +401,7 @@ class FillSign {
       el('div', { class: 'tp-foot' }, this.run)
     );
 
+    this.refreshSaved();
     setQuickMode(host.tabId, this.quickMode());
     this.offs.push(
       host.onDocChanged(() => {
@@ -361,7 +435,15 @@ class FillSign {
     return {
       id: 'sign-pdf',
       label: 'Fill & Sign',
-      tools: TOOLS,
+      tools: TOOLS.map((t) =>
+        isSig(t.id)
+          ? {
+              ...t,
+              menu: (anchor: HTMLElement) =>
+                void this.chooseSig(t.id as SigKind, anchor),
+            }
+          : t
+      ),
       active: () => this.picked,
       pick: (id) => this.pick(id as Kind | null),
       close: () => void this.closeTool(),
@@ -370,8 +452,14 @@ class FillSign {
 
   private toolbarButton(kind: Kind): HTMLElement | null {
     const label = TOOLS.find((t) => t.id === kind)?.label;
-    return document.querySelector<HTMLElement>(
-      `#quickbar .qb-btn[aria-label="${label}"]`
+    // (the toolbar shows a tool only while it's picked: else the left
+    // panel's button)
+    return (
+      document.querySelector<HTMLElement>(
+        `#quickbar .qb-btn[aria-label="${label}"]`
+      ) ??
+      this.toolBtns.get(kind) ??
+      null
     );
   }
 
@@ -394,8 +482,117 @@ class FillSign {
     this.hideGhost();
     this.overlay.setCapture(!!id && (!isSig(id) || !!pending));
     refreshQuickMode(this.host.tabId);
+    for (const [kind, b] of this.toolBtns)
+      b.setAttribute('aria-pressed', String(kind === id));
     this.overlay.refresh();
     this.refreshStyle();
+  }
+
+  /** The left panel's saved signatures and initials: click one to place
+   *  it, remove it, or make a new one */
+  refreshSaved() {
+    if (this.disposed) return;
+    for (const kind of ['signature', 'initials'] as const) {
+      const box = this.savedBoxes[kind];
+      const saved = savedSigs(kind);
+      const what = kind === 'signature' ? 'signature' : 'initials';
+      const rows = saved.map((s) => {
+        const name =
+          s.description || (kind === 'signature' ? 'Signature' : 'Initials');
+        const preview = el('span', { class: 'fs-card-preview' });
+        void savedInk(s).then((ink) => {
+          if (ink) preview.replaceChildren(inkSvg(ink, s.color ?? DEFAULT_INK));
+        });
+        const use = el(
+          'button',
+          {
+            type: 'button',
+            class: 'fs-card-use',
+            title: `Place this ${what}`,
+            'aria-label': `Place ${what}: ${name}`,
+          },
+          preview,
+          el('span', { class: 'fs-card-name' }, name)
+        );
+        use.addEventListener('click', async (e) => {
+          const keyboard = e.detail === 0;
+          this.commitEdit();
+          this.cancelDrag();
+          const ink = await savedInk(s);
+          if (this.disposed) return;
+          if (!ink) {
+            this.host.toast(`Couldn't use this ${NAMES[kind]}.`);
+            return;
+          }
+          this.setPicked(kind);
+          this.usePending(
+            {
+              kind,
+              ink,
+              description: s.description,
+              color: s.color ?? DEFAULT_INK,
+            },
+            undefined,
+            keyboard
+          );
+          if (!keyboard)
+            this.say(`Click the page to place the ${NAMES[kind]}.`);
+        });
+        const remove = el(
+          'button',
+          {
+            type: 'button',
+            class: 'fs-card-remove',
+            title: 'Remove',
+            'aria-label': `Remove ${what}: ${name}`,
+          },
+          icon('trash', 14)
+        );
+        remove.addEventListener('click', () => {
+          removeSig(kind, s.id);
+          this.refreshSaved();
+          this.say(`Removed the saved ${NAMES[kind]}.`);
+        });
+        return el('div', { class: 'fs-card' }, use, remove);
+      });
+      const add = el(
+        'button',
+        { type: 'button', class: 'pill-btn tp-add' },
+        icon('plus', 14),
+        kind === 'signature' ? 'New signature' : 'New initials'
+      );
+      add.addEventListener('click', () => {
+        this.commitEdit();
+        this.cancelDrag();
+        this.setPicked(kind);
+        void this.newSig(kind);
+      });
+      box.replaceChildren(
+        ...(rows.length
+          ? [el('div', { class: 'fs-cards' }, ...rows)]
+          : [
+              el(
+                'small',
+                { class: 'tp-hint' },
+                kind === 'signature'
+                  ? 'None saved yet. Signatures you save (up to 5) are kept here to use again.'
+                  : 'None saved yet. Initials you save (up to 5) are kept here to use again.'
+              ),
+            ]),
+        add,
+        ...(saved.length >= MAX_SAVED
+          ? [
+              el(
+                'small',
+                { class: 'tp-hint' },
+                kind === 'signature'
+                  ? '5 saved, the most there can be: remove one to save another.'
+                  : '5 saved, the most there can be: remove one to save another.'
+              ),
+            ]
+          : [])
+      );
+    }
   }
 
   /* Signatures and initials ------------------------------------------- */
@@ -478,6 +675,7 @@ class FillSign {
           );
           remove.addEventListener('click', () => {
             removeSig(kind, s.id);
+            this.refreshSaved();
             draw();
             list.querySelector<HTMLElement>('button')?.focus();
           });
@@ -532,10 +730,12 @@ class FillSign {
       if (this.picked === kind && !this.pending) this.setPicked(null);
       return;
     }
-    if (choice.save)
+    if (choice.save) {
       await saveSig(kind, choice.ink, choice.description, choice.color).catch(
         (err) => console.warn('Fill & Sign: saving the signature', err)
       );
+      this.refreshSaved();
+    }
     this.usePending(
       {
         kind,
@@ -1680,8 +1880,8 @@ class FillSign {
       'Add what you placed?',
       "What you placed on the pages isn't in the document yet.",
       [
-        { label: 'Keep editing', value: 'keep', kind: 'quiet' },
-        { label: 'Discard', value: 'discard', kind: 'secondary' },
+        { label: 'Discard', value: 'discard', kind: 'quiet' },
+        { label: 'Keep editing', value: 'keep', kind: 'secondary' },
         { label: 'Add', value: 'add', kind: 'primary' },
       ],
       'keep'
@@ -1769,9 +1969,9 @@ window.addEventListener(
 const tool: CustomTool = {
   id: 'sign-pdf',
   mount(host: CustomToolHost): MountedTool {
-    void importOldSignatures();
     instances.get(host.tabId)?.dispose();
     const inst = new FillSign(host);
+    void importOldSignatures().then(() => inst.refreshSaved());
     instances.set(host.tabId, inst);
     refreshSidePanel(host.tabId);
     host.onBeforeExport(() => inst.beforeExport());

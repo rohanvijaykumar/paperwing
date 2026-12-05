@@ -793,9 +793,42 @@ function routeClipboard(toShell: (m: unknown) => void) {
   }
 }
 
+/** The engines a tool used last time, loaded before it's asked to run:
+ *  PyMuPDF and LibreOffice take seconds to start, and the page is fresh
+ *  for every run */
+async function warmEngines(names: unknown[]): Promise<void> {
+  // (the page's own start first)
+  await new Promise((r) => setTimeout(r, 300));
+  // (a failure here is left to the run: it loads the engine again, and
+  // says what's wrong)
+  if (names.includes('pymupdf')) {
+    try {
+      const { loadPyMuPDF } = await import('../js/utils/pymupdf-loader');
+      await loadPyMuPDF();
+    } catch {
+      /* the run's */
+    }
+  }
+  if (names.includes('libreoffice')) {
+    try {
+      const { getLibreOfficeConverter } =
+        await import('../js/utils/libreoffice-loader');
+      await getLibreOfficeConverter().initialize();
+    } catch {
+      /* the run's */
+    }
+  }
+}
+
 /** Starts answering the shell, for a page loaded as an engine */
 export function initEngine(shell: string): void {
   const toShell = (m: unknown) => window.parent.postMessage(m, shell);
+  window.addEventListener('pw-engine-used', (e) =>
+    toShell({
+      type: 'acro:engine-used',
+      name: String((e as CustomEvent).detail ?? ''),
+    })
+  );
   trackObservers();
   watchMessages(toShell);
   routeClipboard(toShell);
@@ -864,6 +897,8 @@ export function initEngine(shell: string): void {
         /* none */
       }
       toShell({ type: 'acro:old-signatures', id: d.id, data });
+    } else if (d?.type === 'acro:warm' && Array.isArray(d.names)) {
+      void warmEngines(d.names);
     } else if (d?.type === 'acro:read' && typeof d.selector === 'string') {
       // Information the tool shows (page sizes, metadata): the shell keeps
       // only the structure (sanitized there)

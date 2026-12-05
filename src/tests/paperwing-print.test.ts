@@ -133,7 +133,7 @@ describe('print dialog', () => {
     const { done, notify, button, field, change, sentSheets } = await open(b);
     field<HTMLSelectElement>('Printer').value = 'label';
     field<HTMLInputElement>('Copies').value = '2';
-    change('Color', 'mono');
+    change('Colour', 'mono');
     field<HTMLSelectElement>('Two-sided').value = 'shortEdge';
     change('Paper size', 'a4');
     await vi.waitFor(() => expect(button('Print').disabled).toBe(false));
@@ -303,7 +303,7 @@ describe('remembered between prints', () => {
     const b = bridge([OFFICE], 'office');
     const first = await open(b, 6);
     first.change('Paper size', 'a5');
-    first.change('Color', 'mono');
+    first.change('Colour', 'mono');
     first.handling('Multiple');
     first.change('Current page (1)', true);
     await vi.waitFor(() => expect(first.button('Print').disabled).toBe(false));
@@ -312,7 +312,7 @@ describe('remembered between prints', () => {
 
     const second = await open(b, 6);
     expect(second.field<HTMLSelectElement>('Paper size').value).toBe('a5');
-    expect(second.field<HTMLSelectElement>('Color').value).toBe('mono');
+    expect(second.field<HTMLSelectElement>('Colour').value).toBe('mono');
     expect(document.querySelector('.pd-seg-btn.is-on')?.textContent).toBe(
       'Multiple'
     );
@@ -342,9 +342,9 @@ describe('print preview', () => {
     const { button, change } = await open(bridge([OFFICE], 'office'));
     const sheet = document.querySelector('.pd-sheet')!;
     expect(sheet.classList.contains('is-mono')).toBe(false);
-    change('Color', 'mono');
+    change('Colour', 'mono');
     expect(sheet.classList.contains('is-mono')).toBe(true);
-    change('Color', 'color');
+    change('Colour', 'color');
     expect(sheet.classList.contains('is-mono')).toBe(false);
     button('Cancel').click();
   });

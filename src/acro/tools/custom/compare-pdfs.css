@@ -31,30 +31,16 @@
 .cmp-locked-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 .cmp-error {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
 }
-.cmp-link-btn {
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.cmp-link-btn:hover {
-  color: var(--text);
-}
-.cmp-link-btn:focus-visible,
-.cmp-locked .pill-btn:focus-visible {
+.cmp-locked button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -79,13 +65,26 @@
 .cmp-pane {
   display: none;
 }
-/* Side by side, room enough: the changed file left of the controls */
+/* Side by side, room enough: the changed file left of the controls, the
+   panel's whole height, so its pages start level with the viewer's; the
+   panel's title sits over the controls only */
 .cmp.is-wide[data-view='side-by-side'] {
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: 300px;
+  margin-left: calc(100% - 300px);
 }
 .cmp.is-wide[data-view='side-by-side'] .cmp-pane {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(100% - 300px);
   display: flex;
   border-right: 1px solid var(--border);
+}
+#side-panel[data-panel='compare']:has(.cmp.is-wide[data-view='side-by-side'])
+  > .fp-head {
+  margin-left: calc(100% - 300px);
 }
 /* Side by side in a narrow window: the changed file above the controls */
 .cmp.is-stacked[data-view='side-by-side'] {
@@ -112,6 +111,50 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface);
   font-size: 13px;
+}
+/* Which side is which: a title strip over each side, as tall as the panel's title, so
+   both sides' pages start level below them */
+.cmp-side-label {
+  display: none;
+}
+.cmp.is-wide[data-view='side-by-side'] .cmp-pane-head,
+.cmp.is-wide[data-view='side-by-side'] .cmp-side-label.is-original {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+.cmp.is-wide[data-view='side-by-side'] .cmp-pane-head {
+  left: 0;
+  right: 0;
+}
+/* (over the viewer: the panel's left edge, less the viewer's width, which
+   side by side is the pane's) */
+.cmp.is-wide[data-view='side-by-side'] .cmp-side-label.is-original {
+  left: calc(300px - 100%);
+  width: calc(100% - 300px);
+  border-right: 1px solid var(--border);
+}
+.cmp.is-wide[data-view='side-by-side'] .cmp-pane-scroll {
+  margin-top: 44px;
+}
+#doc-stage:has(
+    > #side-panel[data-panel='compare'] .cmp.is-wide[data-view='side-by-side']
+  )
+  > #viewer-host {
+  top: 44px;
+}
+/* Comparing: the comment tools' floating toolbar would cover the original */
+#doc-stage:has(> #side-panel[data-panel='compare']) > #quickbar {
+  display: none !important;
 }
 .cmp-pane-label {
   flex: none;

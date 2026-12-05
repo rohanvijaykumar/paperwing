@@ -31,11 +31,9 @@
 }
 .tp-group-title {
   margin: 14px 0 2px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .tp-field {
   display: flex;
@@ -99,8 +97,10 @@ select.pref-select.tp-control {
   font-size: 13px;
 }
 
-/* A checkbox: the box on the right, as in Preferences */
+/* A checkbox: the box on the right, as in Preferences (a row of its own,
+   with or without .tp-field) */
 .tp-check {
+  display: flex;
   flex-direction: row;
   align-items: flex-start;
   justify-content: space-between;
@@ -157,6 +157,22 @@ select.pref-select.tp-control {
 .tp-seg-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+.tp-seg.is-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-strong);
+}
+.tp-seg.is-grid .tp-seg-btn {
+  border-left: 0;
+  background: var(--surface);
+}
+.tp-seg.is-grid .tp-seg-btn:hover {
+  background: var(--hover-soft);
+}
+.tp-seg.is-grid .tp-seg-btn.is-on {
+  background: var(--accent);
 }
 
 /* A slider with its value beside it */
@@ -606,4 +622,89 @@ select.pref-select optgroup option {
 }
 select.pref-select optgroup option:checked {
   font-weight: 600;
+}
+.tp-info-cards {
+  display: grid;
+  gap: 6px;
+}
+.tp-info-card {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.tp-info-card strong {
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+.tp-info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tp-info-row > span:first-child {
+  color: var(--text-3);
+}
+.tp-info-row > span:last-child {
+  text-align: right;
+}
+
+/* A row of small buttons, and a list of tips (custom tools' left panels) */
+.tp-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tp-tips {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.tp-tips li + li {
+  margin-top: 3px;
+}
+
+/* Tools to pick in a left panel (a tool's own set: field types, markup,
+   shapes…), instead of a long floating toolbar */
+.tp-tool-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.tp-tool-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.tp-tool-btn:hover {
+  background: var(--hover-soft);
+}
+.tp-tool-btn.is-on,
+.tp-tool-btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.tp-tool-btn svg {
+  flex: none;
+}
+/* (a long name never leaves its button) */
+.tp-tool-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

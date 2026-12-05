@@ -141,3 +141,24 @@
 .ept-find-status:empty {
   display: none;
 }
+
+/* The left panel */
+.ept-left-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ept-left .pill-btn.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ept-left-tips {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ept-left-tips li + li {
+  margin-top: 3px;
+}

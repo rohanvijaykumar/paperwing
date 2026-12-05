@@ -405,7 +405,7 @@ export async function editPicture(
           el(
             'div',
             { class: 'dlg-actions' },
-            button('Cancel', () => close(null), 'quiet-btn'),
+            button('Cancel', () => close(null), 'pill-btn'),
             doneBtn
           )
         )

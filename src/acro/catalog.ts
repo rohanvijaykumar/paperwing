@@ -259,6 +259,70 @@ export function getTool(id: string): AppTool | undefined {
   return byId.get(id);
 }
 
+/** Export a PDF's formats (every "Export PDF to" tool), by kind, named by
+ *  what they make: the picker at the top of each export tool's panel */
+export const EXPORT_FORMATS: {
+  group: string;
+  items: [id: string, label: string][];
+}[] = [
+  {
+    group: 'Documents',
+    items: [
+      ['pdf-to-word', 'Word (.docx)'],
+      ['pdf-to-excel', 'Excel (.xlsx)'],
+      ['pdf-to-csv', 'CSV (tables)'],
+      ['pdf-to-text', 'Text (.txt)'],
+      ['pdf-to-markdown', 'Markdown (.md)'],
+      ['pdf-to-json', 'JSON'],
+    ],
+  },
+  {
+    group: 'Images',
+    items: [
+      ['pdf-to-jpg', 'JPG'],
+      ['pdf-to-png', 'PNG'],
+      ['pdf-to-webp', 'WebP'],
+      ['pdf-to-bmp', 'BMP'],
+      ['pdf-to-tiff', 'TIFF'],
+      ['pdf-to-svg', 'SVG'],
+      ['extract-images', 'Images in the PDF (extract)'],
+    ],
+  },
+  {
+    group: 'Other',
+    items: [
+      ['pdf-to-cbz', 'Comic book (.cbz)'],
+      ['pdf-to-greyscale', 'Greyscale PDF'],
+      ['prepare-pdf-for-ai', 'For AI tools (LlamaIndex JSON)'],
+    ],
+  },
+];
+
+export const isExportTool = (id: string): boolean =>
+  EXPORT_FORMATS.some((g) => g.items.some(([x]) => x === id));
+
+const EXPORT_KEY = 'paperwing:export-format';
+
+/** The export format used last (Word the first time) */
+export function lastExportFormat(): string {
+  try {
+    const id = localStorage.getItem(EXPORT_KEY);
+    if (id && isExportTool(id) && byId.has(id)) return id;
+  } catch {
+    /* storage unavailable */
+  }
+  return 'pdf-to-word';
+}
+
+export function noteExportFormat(id: string): void {
+  if (!isExportTool(id)) return;
+  try {
+    localStorage.setItem(EXPORT_KEY, id);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /** Scanning (desktop app): Paperwing's own tools, not BentoPDF's pages */
 let scanning = false;
 

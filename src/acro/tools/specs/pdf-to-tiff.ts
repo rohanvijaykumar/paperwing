@@ -66,7 +66,7 @@ export default defineTool({
     },
   ],
   action: {
-    label: 'Convert',
+    label: 'Convert to TIFF',
     busy: 'Converting to TIFF…',
     bento: '#process-btn',
   },

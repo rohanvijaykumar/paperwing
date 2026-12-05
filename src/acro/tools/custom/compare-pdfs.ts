@@ -65,7 +65,9 @@ const PANEL = 'compare';
 const COLUMN_W = 300;
 /** Narrowest the changed file's pane gets beside the viewer */
 const MIN_PANE_W = 220;
-const EXPORT_NAME = 'paperwing-compare-export.pdf';
+/** The export's name: "a vs b.pdf" */
+const exportName = (a: string, b: string) =>
+  `${a.replace(/\.pdf$/i, '')} vs ${b.replace(/\.pdf$/i, '')}.pdf`;
 const OCR_LANGUAGE = 'eng';
 
 /* Wording ----------------------------------------------------------------- */
@@ -213,15 +215,28 @@ const sizeText = (n: number) =>
     : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 /** A change's description, with "→" as an arrow and line breaks kept */
+/** The engine's wording in Paperwing's: the original and the changed file
+ *  (not "first" and "second PDF"), and "1 region" */
+function wording(text: string): string {
+  return text
+    .replace(/exists only in the first PDF/g, 'is only in the original')
+    .replace(/exists only in the second PDF/g, 'is only in the changed file')
+    .replace(/\((\d+) regions\)/g, (_, n) =>
+      n === '1' ? '(1 region)' : `(${n} regions)`
+    );
+}
+
 function describe(text: string): Node[] {
   const out: Node[] = [];
-  text.split('\n').forEach((line, i) => {
-    if (i) out.push(el('br'));
-    line.split('→').forEach((part, j) => {
-      if (j) out.push(el('span', { class: 'cmp-arrow' }, '→'));
-      if (part) out.push(document.createTextNode(part));
+  wording(text)
+    .split('\n')
+    .forEach((line, i) => {
+      if (i) out.push(el('br'));
+      line.split('→').forEach((part, j) => {
+        if (j) out.push(el('span', { class: 'cmp-arrow' }, '→'));
+        if (part) out.push(document.createTextNode(part));
+      });
     });
-  });
   return out;
 }
 
@@ -458,14 +473,43 @@ class CompareSession {
   private drawFiles() {
     const rows: Node[] = [];
     if (this.docMode) {
+      // Both files listed: the open document (the original, which stays)
+      // and the one it's compared with
+      const pages = this.host.pageCount();
       rows.push(
+        el(
+          'div',
+          { class: 'tp-field', 'data-slot': 'original' },
+          el('span', { class: 'tp-label' }, 'Original'),
+          el(
+            'ul',
+            { class: 'tp-files', 'aria-label': 'Original' },
+            el(
+              'li',
+              { class: 'tp-file is-doc' },
+              el(
+                'span',
+                { class: 'tp-file-name', title: this.host.docName() },
+                this.host.docName()
+              ),
+              el(
+                'small',
+                { class: 'tp-file-meta' },
+                `Open document${pages ? ` · ${pages} ${pages === 1 ? 'page' : 'pages'}` : ''}`
+              )
+            )
+          )
+        ),
         this.slot(
           'changed',
-          'Compare with',
+          'Changed',
           this.right
-            ? { name: this.right.name, meta: sizeText(this.right.size) }
+            ? {
+                name: this.right.name,
+                meta: `${sizeText(this.right.size)} · ${this.right.doc.numPages} ${this.right.doc.numPages === 1 ? 'page' : 'pages'}`,
+              }
             : null,
-          'The open document is the original.'
+          this.right ? undefined : 'The PDF to compare the open document with.'
         )
       );
     } else {
@@ -530,7 +574,7 @@ class CompareSession {
       const input = el('input', {
         type: 'password',
         id: pid,
-        class: 'pref-select tp-control tp-text',
+        class: 'dlg-input tp-control tp-text',
         autocomplete: 'off',
         spellcheck: 'false',
         'aria-invalid': locked.wrong ? 'true' : undefined,
@@ -538,12 +582,12 @@ class CompareSession {
       });
       const unlock = el(
         'button',
-        { type: 'button', class: 'pill-btn', disabled: locked.busy },
+        { type: 'button', class: 'accent-btn', disabled: locked.busy },
         locked.busy ? 'Unlocking…' : 'Unlock'
       );
       const cancel = el(
         'button',
-        { type: 'button', class: 'cmp-link-btn' },
+        { type: 'button', class: 'pill-btn' },
         'Cancel'
       );
       const go = (): void => void this.unlock(input.value);
@@ -568,7 +612,7 @@ class CompareSession {
             { class: 'cmp-error', id: `${pid}-err`, role: 'alert' },
             "That password isn't right."
           ),
-        el('div', { class: 'cmp-locked-actions' }, unlock, cancel)
+        el('div', { class: 'cmp-locked-actions' }, cancel, unlock)
       );
       queueMicrotask(() => input.focus());
     }
@@ -733,6 +777,8 @@ class CompareSession {
     const lk = this.locked;
     if (!lk || lk.busy) return;
     lk.busy = true;
+    // (a new try: the last one's "isn't right" goes until this one fails)
+    lk.wrong = false;
     this.drawFiles();
     try {
       const L = await this.lib();
@@ -1047,7 +1093,9 @@ class CompareSession {
   /* On the original's pages -------------------------------------------- */
 
   private drawOnPage(p: OverlayPage) {
-    this.pane.setScale(p.scale);
+    // (the viewer zoomed: its pages moved, so the pane follows them)
+    if (this.pane.setScale(p.scale))
+      requestAnimationFrame(() => this.syncPaneFromViewer());
     const index = this.leftPair.get(p.index + 1);
     if (index === undefined) {
       this.releaseGhost(p.index);
@@ -1090,7 +1138,7 @@ class CompareSession {
   ): HTMLElement {
     const d = el('div', {
       class: `cmp-hl po-hit${active ? ' is-active' : ''}`,
-      title: c.description,
+      title: wording(c.description),
     });
     d.style.left = `${r.x * scale}px`;
     d.style.top = `${r.y * scale}px`;
@@ -1176,8 +1224,9 @@ class CompareSession {
         out.push({
           ...r,
           type: c.type,
+          background: tint(TYPE_COLOUR[c.type] ?? COMPARE_COLORS.modified),
           active: index === this.current && i === this.active,
-          title: c.description,
+          title: wording(c.description),
           onClick: () => this.select(index, i, false),
         });
     });
@@ -1201,11 +1250,54 @@ class CompareSession {
     this.syncPaneFromViewer();
   }
 
+  /** The pane takes the viewer's spacing: its gap between pages and its
+   *  margins, measured from the pages shown */
+  private copySpacing() {
+    const scroller = this.host.viewer.scrollArea();
+    const area = scroller?.getBoundingClientRect();
+    const rects = (this.overlay?.pages() ?? [])
+      .map((p) => ({ index: p.index, r: p.layer.getBoundingClientRect() }))
+      .sort((a, b) => a.index - b.index);
+    if (!scroller || !area || !rects.length) return;
+    let gap: number | null = null;
+    for (let i = 1; i < rects.length; i++)
+      if (rects[i].index === rects[i - 1].index + 1) {
+        // (page top to page top, less the pane's whole-pixel page: no
+        // drift from rounding, page after page)
+        const pair = this.leftPair.get(rects[i - 1].index + 1);
+        const h =
+          (pair !== undefined && this.pane.slotHeight(pair)) ||
+          Math.round(rects[i - 1].r.height);
+        gap = rects[i].r.top - rects[i - 1].r.top - h;
+        break;
+      }
+    const first = rects[0];
+    // (the first page's offset from the top of the scrolled content)
+    const g = this.leftGeo.get(first.index + 1);
+    const above = rects[0].index
+      ? rects[0].index * (gap ?? 0) +
+        this.sumHeights(first.index) * (first.r.height / (g?.shownHeight || 1))
+      : 0;
+    const padTop = first.r.top - area.top + scroller.scrollTop - above;
+    // (the viewer keeps the same margin all round; a page narrower than
+    // the view is centred, as the pane centres it)
+    this.pane.setSpacing(gap ?? 6, padTop, padTop);
+  }
+
+  /** Height (PDF points, as shown) of the original's pages before `index`
+   *  (0-based) */
+  private sumHeights(index: number): number {
+    let h = 0;
+    for (let i = 1; i <= index; i++) h += this.leftGeo.get(i)?.shownHeight ?? 0;
+    return h;
+  }
+
   private syncPaneFromViewer() {
     if (!this.sync || !this.paneShown()) return;
     const area = this.host.viewer.scrollArea()?.getBoundingClientRect();
     const pages = this.overlay?.pages() ?? [];
     if (!area || !pages.length) return;
+    this.copySpacing();
     const y = area.top + 40;
     let best: { index: number; top: number; height: number } | null = null;
     let bestD = Infinity;
@@ -1442,9 +1534,13 @@ class CompareSession {
       if (gen !== this.gen) return;
       this.panel.busy('Opening…');
       await this.host.openNew(
-        new File([bytes.slice().buffer as ArrayBuffer], EXPORT_NAME, {
-          type: 'application/pdf',
-        })
+        new File(
+          [bytes.slice().buffer as ArrayBuffer],
+          exportName(this.host.docName(), this.right.name),
+          {
+            type: 'application/pdf',
+          }
+        )
       );
     } catch (err) {
       console.error(err);
@@ -1474,6 +1570,8 @@ class CompareSession {
       ? { pane: this.pane.scrollState(), col: s.col.scrollTop }
       : null;
     const wide = this.sideWidth() > COLUMN_W;
+    s.originalName.textContent = this.host.docName();
+    s.originalName.title = this.host.docName();
     s.root.dataset.view = this.view;
     s.root.classList.toggle('is-wide', wide);
     s.root.classList.toggle(
@@ -1725,9 +1823,19 @@ class CompareSession {
       results,
       empty
     );
-    const root = el('div', { class: 'cmp' }, this.pane.el, col);
+    // Side by side: the open document's label, floating over the viewer
+    // (the changed file's is the pane's head)
+    const originalName = el('span', { class: 'cmp-pane-name' });
+    const originalLabel = el(
+      'div',
+      { class: 'cmp-side-label is-original' },
+      el('span', { class: 'cmp-pane-label' }, 'Original'),
+      originalName
+    );
+    const root = el('div', { class: 'cmp' }, originalLabel, this.pane.el, col);
     return {
       root,
+      originalName,
       col,
       status,
       statusText,

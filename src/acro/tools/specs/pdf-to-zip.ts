@@ -1,14 +1,14 @@
 import { defineTool } from '../spec';
 
 /**
- * PDFs to ZIP (src/pages/pdf-to-zip.html, logic/pdf-to-zip-page.ts). Takes
- * several PDFs, not the open document: it starts empty (as in Paperwing's
- * STARTS_EMPTY list) and zips the PDFs added, as they are. The ZIP is the
- * product, so it's saved, not unpacked.
+ * PDFs to ZIP (src/pages/pdf-to-zip.html, logic/pdf-to-zip-page.ts). On a
+ * document, the open document is the list's first row (as Alternate & mix
+ * has it); on its own it starts empty (Paperwing's STARTS_EMPTY list). It
+ * zips the PDFs as they are. The ZIP is the product, so it's saved, not
+ * unpacked.
  */
 export default defineTool({
   id: 'pdf-to-zip',
-  input: 'none',
   groups: [
     {
       fields: [
@@ -20,6 +20,7 @@ export default defineTool({
           accept: 'application/pdf',
           multiple: true,
           min: 1,
+          includeDoc: true,
           bento: '#file-input',
         },
         {

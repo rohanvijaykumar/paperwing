@@ -4,6 +4,16 @@
 .as-left .tp-note {
   padding-top: 10px;
 }
+.as-left .as-left-grid {
+  max-height: none;
+  overflow: visible;
+}
+.as-left-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
 
 /* The picker */
 .as-picker {
@@ -25,8 +35,12 @@
 }
 .as-stamp {
   display: grid;
+  /* (a definite row: the image's max-height needs one to resolve) */
+  grid-template-rows: 100%;
   place-items: center;
+  overflow: hidden;
   height: 64px;
+  box-sizing: border-box;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 6px;

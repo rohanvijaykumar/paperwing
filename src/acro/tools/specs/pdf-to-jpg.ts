@@ -23,7 +23,7 @@ export default defineTool({
     },
   ],
   action: {
-    label: 'Convert',
+    label: 'Convert to JPG',
     busy: 'Converting to JPG…',
     bento: '#process-btn',
   },

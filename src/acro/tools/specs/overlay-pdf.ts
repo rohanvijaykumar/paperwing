@@ -14,7 +14,9 @@ export default defineTool({
         {
           kind: 'files',
           key: 'overlay',
-          label: 'Overlay PDF',
+          label: 'PDFs',
+          hint: 'Choose the PDF to put on (or behind) the open document.',
+          roles: ['Base', 'Overlay'],
           default: [],
           accept: 'application/pdf',
           multiple: false,

@@ -243,6 +243,91 @@
   border-radius: 0 0 5px 5px;
 }
 
+/* The left panel: the tools, and the saved signatures and initials */
+/* (the tools: panel.css's .tp-tool-grid, as every tool's set) */
+.fs-tool:focus-visible,
+.fs-card :is(button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.fs-saved-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.fs-saved-panel > .tp-add {
+  align-self: flex-start;
+}
+.fs-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 6px;
+}
+.fs-card {
+  position: relative;
+}
+.fs-card-use {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.fs-card-use:hover {
+  border-color: var(--accent);
+}
+.fs-card-preview {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border-radius: 4px;
+  /* (ink is drawn in its own colour: on paper, as it will look) */
+  background: #fff;
+}
+.fs-card-preview svg {
+  width: 100%;
+  height: 100%;
+}
+.fs-card-name {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fs-card-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text-2);
+  opacity: 0;
+  cursor: pointer;
+}
+.fs-card:hover .fs-card-remove,
+.fs-card-remove:focus-visible {
+  opacity: 1;
+}
+.fs-card-remove:hover {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+
 /* The style panel */
 .fs-style {
   padding-top: 4px;

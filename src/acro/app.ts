@@ -13,7 +13,11 @@ import {
   convertTools,
   editTools,
   enableScanning,
+  EXPORT_FORMATS,
   getTool,
+  isExportTool,
+  lastExportFormat,
+  noteExportFormat,
   quickTools,
   recommendedTools,
   signTools,
@@ -97,7 +101,13 @@ import {
   type Values,
 } from './tools/spec';
 import { DOC, infoContent, toolPanel, type ToolPanel } from './tools/panel';
-import { ToolEngine, type EngineFile, type EngineResult } from './tools/engine';
+import {
+  inMemory,
+  ToolEngine,
+  ToolSaid,
+  type EngineFile,
+  type EngineResult,
+} from './tools/engine';
 import {
   customTool,
   type CustomTool,
@@ -2061,6 +2071,12 @@ function renderSidePanel(): void {
     return;
   }
   stage.style.setProperty('--side-panel-w', `${def.width ?? 300}px`);
+  // Drawn again (after each change to the document): what had the focus
+  // keeps it, so the keys go on working (moving a bookmark with Alt+↑ twice)
+  const focused =
+    old && old.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement)
+      : null;
   const body = h('div', { class: 'fp-body sp-body' });
   body.append(def.render(tab.id));
   // Drawn again: keep where it was scrolled to
@@ -2087,6 +2103,8 @@ function renderSidePanel(): void {
   if (old) old.replaceWith(next);
   else stage.append(next);
   body.scrollTop = scroll;
+  if (focused?.isConnected && document.activeElement !== focused)
+    focused.focus({ preventScroll: true });
 }
 
 onSidePanelsChange((tabId) => {
@@ -2366,7 +2384,7 @@ async function confirmOverwrite(tab: Tab): Promise<'save' | 'copy' | 'cancel'> {
     `A newer version of ${tab.name} is on disk`,
     'Another app saved this file after you opened it here. Saving now replaces that version with yours.',
     [
-      { label: 'Cancel', value: 'cancel', kind: 'quiet' },
+      { label: 'Cancel', value: 'cancel', kind: 'secondary' },
       { label: 'Save as a copy…', value: 'copy', kind: 'secondary' },
       { label: 'Replace it', value: 'save', kind: 'primary' },
     ],
@@ -2649,8 +2667,13 @@ window.addEventListener('message', async (e: MessageEvent) => {
   if (e.data?.type === 'acro:ready') {
     // The theme may have changed since the frame's URL was made
     postToFrame(ft, { type: 'acro:theme', pref: getThemePref() });
+    // (as copies in memory: the page's process may not read a picked
+    // file's path; see inMemory)
     if (ft.files.length)
-      postToFrame(ft, { type: 'acro:load-files', files: ft.files });
+      void Promise.all(ft.files.map(inMemory)).then(
+        (files) => postToFrame(ft, { type: 'acro:load-files', files }),
+        (err: unknown) => console.error('Tool files:', err)
+      );
     else ft.reveal();
   } else if (e.data?.type === 'acro:files-loaded') {
     ft.reveal();
@@ -3020,7 +3043,7 @@ function mountCustomTool(
       engines.push(e);
       return e;
     },
-    documentArea: () => {
+    documentArea: (opts) => {
       if (area?.isConnected) return area;
       // (asked after the tool closed, by work still finishing: an element
       // that's never shown)
@@ -3029,6 +3052,7 @@ function mountCustomTool(
         class: 'tool-doc-area',
         'data-owner': tab.id,
         'data-tool': tool.id,
+        'data-viewer-controls': opts?.viewerControls ? '' : undefined,
       });
       area.hidden = activeId !== tab.id;
       const stage = $('#doc-stage');
@@ -3123,6 +3147,12 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
     });
     return engine;
   };
+  // Its page loads while the options are being chosen, so the first run
+  // doesn't wait for it
+  if (!tab.blank)
+    setTimeout(() => {
+      if (tab.panelTool === made.nt) void getEngine();
+    }, 300);
   // Notes whose words are read from the hidden page as the options change
   // (duplex's summary, Bates' preview): the page is given the document and
   // the values, a moment after the last change
@@ -3376,6 +3406,32 @@ async function toolOutputs(
   return { pdfs, others };
 }
 
+/** A ZIP with just one file in it (Linearize on the open document alone)
+ *  is that file: no archive to unpack for one PDF */
+async function unwrapLone(files: EngineFile[]): Promise<EngineFile[]> {
+  if (files.length !== 1) return files;
+  const [f] = files;
+  if (!/\.zip$/i.test(f.name) && f.blob.type !== 'application/zip')
+    return files;
+  try {
+    const { default: JSZip } = await import('jszip');
+    const zip = await JSZip.loadAsync(await f.blob.arrayBuffer());
+    const inside = Object.values(zip.files).filter((x) => !x.dir);
+    if (inside.length !== 1) return files;
+    const name = inside[0].name.split('/').pop() || inside[0].name;
+    const type = /\.pdf$/i.test(name) ? 'application/pdf' : '';
+    return [
+      {
+        name,
+        blob: new Blob([await inside[0].async('arraybuffer')], { type }),
+      },
+    ];
+  } catch (err) {
+    console.error(err);
+    return files;
+  }
+}
+
 /** A document's top-level bookmarks, as shown now (unsaved edits count) */
 async function countBookmarks(tab: Tab): Promise<number> {
   const bytes = await viewer.exportBytes(tab.id);
@@ -3466,8 +3522,8 @@ async function runNativeTool(
         slow: spec.perPage ? [spec.perPage.nav] : undefined,
         onConfirm: (title, text) =>
           askDialog(
-            title || tool.name,
-            text,
+            sentenceCase(toolWords(title)) || tool.name,
+            toolWords(text),
             [
               { label: 'Cancel', value: false, kind: 'secondary' },
               { label: 'Continue', value: true, kind: 'primary' },
@@ -3482,7 +3538,13 @@ async function runNativeTool(
     done = doneOf(made);
     // What the tool shows beside its result (deskew's angles, OCR's text)
     if (!extra && spec.info && result !== 'info' && tab.panelTool === nt)
-      nt.panel.info(infoContent(made.info ?? null));
+      nt.panel.info(
+        infoContent(made.info ?? null, {
+          words: spec.infoWords,
+          tableCards: spec.infoTableCards,
+          rows: spec.infoRows,
+        })
+      );
     return made;
   };
   /** New PDFs open as tabs, other files are saved */
@@ -3513,6 +3575,9 @@ async function runNativeTool(
     }
   };
   try {
+    // Protect PDF: the document opens again with the password just set
+    if (spec.id === 'protect-pdf' && typeof values.userPassword === 'string')
+      viewer.knowPassword(tab.id, values.userPassword);
     if (result === 'apply') {
       let more: EngineFile[] = [];
       const totalBefore = tab.page.total;
@@ -3611,7 +3676,11 @@ async function runNativeTool(
         return;
       }
       if (result === 'info') {
-        const shown = infoContent(made.info ?? null);
+        const shown = infoContent(made.info ?? null, {
+          words: spec.infoWords,
+          tableCards: spec.infoTableCards,
+          rows: spec.infoRows,
+        });
         nt.panel.info(shown);
         if (!shown) toast(made.messages.find((m) => m.text)?.text || done);
         return;
@@ -3624,12 +3693,28 @@ async function runNativeTool(
       const { pdfs, others } =
         result === 'tab'
           ? await toolOutputs(made.files)
-          : { pdfs: [], others: made.files };
+          : {
+              pdfs: [],
+              // (a ZIP is what PDFs to ZIP is for, even of one file)
+              others:
+                spec.id === 'pdf-to-zip'
+                  ? made.files
+                  : await unwrapLone(made.files),
+            };
       await deliver(pdfs, others);
     }
   } catch (err) {
     // (answered Cancel to the tool's question: nothing to report)
-    if ((err as Error).message !== 'Cancelled') {
+    if (err instanceof ToolSaid)
+      err.message = err.message.replace(/^Worker Error:\s*/i, '');
+    if (
+      err instanceof ToolSaid &&
+      (/\bmust be\b/i.test(err.message) ||
+        !/error occurred|failed|unexpected|went wrong/i.test(err.message))
+    ) {
+      // Its own verdict on this document: said as it is, no report
+      toast(err.message || `${failed}.`);
+    } else if ((err as Error).message !== 'Cancelled') {
       console.error(err);
       errorToast(
         `${failed}: ${(err as Error).message ?? err}`,
@@ -3651,6 +3736,13 @@ async function runNativeTool(
 /** Run a tool in a tab. With a document open it works on that document;
  *  in an empty workspace it either starts empty or asks for a PDF first. */
 async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
+  // Export a PDF: the format used last (Word the first time), its panel
+  // led by the format picker (exportPicker)
+  if (tool.name === EXPORT_NAME) {
+    const last = getTool(lastExportFormat());
+    if (last && last.id !== tool.id) tool = { ...last, name: EXPORT_NAME };
+  }
+  noteExportFormat(tool.id);
   noteToolUsed(tool.id, tool.name);
   if (tool.paperwing) return runPaperwingTool(tool);
   if (!tool.href && !tool.action) return;
@@ -3802,6 +3894,50 @@ const PANEL_TITLES: Record<PanelKind, string> = {
   sign: 'E-Sign',
 };
 
+const EXPORT_NAME = 'Export a PDF';
+
+/** Export to: every export format, at the top of each export tool's panel.
+ *  A pick opens that format's tool in its place (keeping the name it was
+ *  opened under, Export a PDF or the format's own). */
+function exportPicker(tab: Tab, tool: AppTool): HTMLElement {
+  const id = `lp-export-${tab.id}`;
+  const select = h(
+    'select',
+    { class: 'pref-select', id },
+    ...EXPORT_FORMATS.map((g) =>
+      h(
+        'optgroup',
+        { label: g.group },
+        ...g.items
+          .filter(([x]) => getTool(x))
+          .map(([x, label]) => h('option', { value: x }, label))
+      )
+    )
+  ) as HTMLSelectElement;
+  select.value = tool.id;
+  select.addEventListener('change', async () => {
+    const next = getTool(select.value);
+    if (!next || next.id === tool.id) return;
+    if (!(await mayCloseCustomTool(tab))) {
+      select.value = tool.id;
+      return;
+    }
+    disposeFrameTool(tab.panelTool);
+    tab.panelTool = undefined;
+    noteExportFormat(next.id);
+    void openToolOnDoc(
+      tab,
+      tool.name === EXPORT_NAME ? { ...next, name: EXPORT_NAME } : next
+    );
+  });
+  return h(
+    'div',
+    { class: 'lp-export' },
+    h('label', { class: 'lp-export-label', for: id }, 'Export to'),
+    select
+  );
+}
+
 function renderLeftPanel(tab: Tab) {
   const el = tab.panelEl;
   $('#left-panel').classList.toggle('is-closed', !tab.panelOpen);
@@ -3838,10 +3974,13 @@ function renderLeftPanel(tab: Tab) {
         'tb-btn lp-close-small'
       )
     );
+    const picker = isExportTool(t.id) ? exportPicker(tab, t) : null;
     if (!el.contains(tab.panelTool.el)) {
-      el.replaceChildren(head, tab.panelTool.el);
+      el.replaceChildren(head, ...(picker ? [picker] : []), tab.panelTool.el);
     } else {
+      el.querySelector(':scope > .lp-export')?.remove();
       el.firstElementChild?.replaceWith(head);
+      if (picker) head.after(picker);
     }
     return;
   }
@@ -3914,16 +4053,6 @@ function toolRow(tab: Tab, tool: AppTool, redraw: () => void) {
       class: 'lp-tool',
       title: tool.desc,
       onClick: () => {
-        // "Export a PDF" lists every export format, like Acrobat
-        if (
-          tab.panel === 'all' &&
-          tool.id === 'pdf-to-word' &&
-          tool.name === 'Export a PDF' &&
-          !tab.blank
-        ) {
-          tab.panel = 'convert';
-          return renderDocChrome(tab);
-        }
         void openToolOnDoc(tab, tool);
       },
     },
@@ -4037,6 +4166,14 @@ function renderDocChrome(tab: Tab) {
     .forEach((el) => (el.hidden = el.dataset.owner !== tab.id));
   syncFormLayer(tab);
   $('#doc-stage').classList.toggle('is-blank', tab.blank);
+  // The blank tab's card names the tool open in it
+  const openTool = tab.blank && tab.panelOpen ? tab.panelTool?.tool : null;
+  $('#doc-empty .de-title').textContent = openTool
+    ? openTool.name
+    : 'Pick a tool, or open a PDF to work on';
+  $('#doc-empty .de-sub').textContent = openTool
+    ? 'Its options are in the panel on the left. To use it on a PDF, open one or drop it anywhere.'
+    : 'Search every tool in the panel on the left, or drop files anywhere.';
   $('#view-doc').classList.toggle('is-workspace', tab.blank);
   for (const id of ['#save-btn', '#print-btn', '#share-btn', '#download-btn']) {
     $<HTMLButtonElement>(id).disabled = tab.blank;
@@ -4506,9 +4643,41 @@ function quickModeButtons(qm: QuickMode): HTMLElement[] {
       )
     );
   };
+  // The tool's few most used, and the picked one (review/tool-audit/
+  // RULES.md): the whole set is in its left panel
+  const shown = qm.tools.filter((t) => t.primary || t.id === active);
   return [
     btn(null, 'Select', 'select'),
-    ...qm.tools.map((t) => btn(t.id, t.label, t.icon, t.key)),
+    ...shown.map((t) => {
+      const item = btn(t.id, t.label, t.icon, t.key);
+      const menu = t.menu;
+      if (!menu) return item;
+      // Options: the small arrow, as on the main toolbar's buttons
+      const main = item.querySelector<HTMLElement>('.qb-btn')!;
+      item.classList.add('has-menu');
+      item.append(
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'qb-arrow',
+            title: `${t.label} options`,
+            'aria-label': `${t.label} options`,
+            'aria-haspopup': 'menu',
+            onClick: (e: MouseEvent) => {
+              e.stopPropagation();
+              menu(main);
+            },
+          },
+          icon('chevronDown', 10, 2.4)
+        )
+      );
+      main.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        menu(main);
+      });
+      return item;
+    }),
     ...(qm.close
       ? [
           h('div', { class: 'qb-div' }),
@@ -5475,8 +5644,12 @@ function renderRightRail(tab: Tab) {
     )
   );
   // (a tool's own view over the pages: the viewer's page and zoom
-  // controls would move pages no one can see)
-  if (covered) bottom.style.display = 'none';
+  // controls would move pages no one can see, unless the view follows
+  // them, as Edit text's does)
+  const follows = !!document.querySelector(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"][data-viewer-controls]`
+  );
+  if (covered && !follows) bottom.style.display = 'none';
   rail.replaceChildren(top, bottom);
   updateRailPanels(tab);
 }
@@ -5653,12 +5826,12 @@ async function mayDropSignatures(
         : `${tab.name} is digitally signed. The copy you save will have your changes, so its signatures will no longer be valid. The signed original stays as it is.`,
     doing === 'save'
       ? [
-          { label: 'Cancel', value: 'cancel', kind: 'quiet' },
+          { label: 'Cancel', value: 'cancel', kind: 'secondary' },
           { label: 'Save anyway', value: 'go', kind: 'secondary' },
           { label: 'Save as a copy…', value: 'copy', kind: 'primary' },
         ]
       : [
-          { label: 'Cancel', value: 'cancel', kind: 'quiet' },
+          { label: 'Cancel', value: 'cancel', kind: 'secondary' },
           {
             label: doing === 'sign' ? 'Sign anyway' : 'Save',
             value: 'go',
@@ -6388,12 +6561,33 @@ document.querySelectorAll<HTMLButtonElement>('[data-layout]').forEach((b) =>
   })
 );
 $('#home-search').addEventListener('input', () => void refreshRecent());
+// The sheen softens as the page scrolls, so the Recent list scrolling over
+// it stays readable
+{
+  const home = $('#view-home');
+  const main = home.querySelector<HTMLElement>('.home-main')!;
+  let frame = 0;
+  main.addEventListener(
+    'scroll',
+    () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        home.style.setProperty(
+          '--home-scrolled',
+          String(Math.min(1, main.scrollTop / 360))
+        );
+      });
+    },
+    { passive: true }
+  );
+}
 $('#clear-recent').addEventListener('click', async () => {
   const choice = await askDialog(
     'Clear recent files?',
     "They're removed from this list only, not from your computer. Starred files stay.",
     [
-      { label: 'Cancel', value: false, kind: 'quiet' },
+      { label: 'Cancel', value: false, kind: 'secondary' },
       { label: 'Clear', value: true, kind: 'primary' },
     ],
     false
@@ -7283,6 +7477,28 @@ interface DialogButton<T> {
 }
 
 /** Modal with buttons; resolves with the clicked button's value */
+/** A tool page's words in Paperwing's: "2 page(s)" counted out, its
+ *  line breaks as spaces (a dialog's text is one paragraph) */
+function toolWords(text: string): string {
+  return text
+    .replace(/(\d+) ([a-z]+)\(s\)/gi, (_, n: string, w: string) =>
+      n === '1' ? `${n} ${w}` : `${n} ${w}s`
+    )
+    .replace(/\s*\n+\s*/g, ' ')
+    .trim();
+}
+
+/** "Uneven Blocks" -> "Uneven blocks" (names in capitals stay: PDF) */
+function sentenceCase(text: string): string {
+  return text.replace(
+    /(?<=\s)([A-Z])([a-z]+)/g,
+    (_, a: string, b: string) => a.toLowerCase() + b
+  );
+}
+
+/** The order of a dialog's buttons, left to right */
+const RANK = { quiet: 0, secondary: 1, primary: 2 } as const;
+
 function askDialog<T>(
   title: string,
   message: string,
@@ -7307,22 +7523,29 @@ function askDialog<T>(
     const actions = h(
       'div',
       { class: 'dlg-actions' },
-      ...buttons.map((b) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class:
-              b.kind === 'primary'
-                ? 'accent-btn'
-                : b.kind === 'quiet'
-                  ? 'quiet-btn'
-                  : 'pill-btn',
-            onClick: () => finish(b.value),
-          },
-          b.label
+      // Every dialog's buttons in one order (review/tool-audit/RULES.md):
+      // a quiet one (Don't save, Discard) on the left, then Cancel, then the
+      // main one on the right
+      ...[...buttons]
+        .sort(
+          (x, y) => RANK[x.kind ?? 'secondary'] - RANK[y.kind ?? 'secondary']
         )
-      )
+        .map((b) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class:
+                b.kind === 'primary'
+                  ? 'accent-btn'
+                  : b.kind === 'quiet'
+                    ? 'quiet-btn'
+                    : 'pill-btn',
+              onClick: () => finish(b.value),
+            },
+            b.label
+          )
+        )
     );
     backdrop.append(
       h(

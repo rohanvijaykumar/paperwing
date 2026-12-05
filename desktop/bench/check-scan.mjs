@@ -60,7 +60,7 @@ check(
 );
 check(
   JSON.stringify(d?.colors) ===
-    JSON.stringify(['Autodetect', 'Color', 'Grayscale', 'Black and white']),
+    JSON.stringify(['Autodetect', 'Colour', 'Greyscale', 'Black and white']),
   'color modes, Autodetect first',
   JSON.stringify(d?.colors)
 );
@@ -149,7 +149,7 @@ await L.waitReady(page);
 
 /* Flatbed: preview, the box, scan, more, complete --------------------- */
 await choose(page, 'Source', 'Flatbed');
-await choose(page, 'Color mode', 'Color');
+await choose(page, 'Colour mode', 'Colour');
 await press(page, 'Preview');
 await L.waitIdle(page);
 d = await dialog(page);

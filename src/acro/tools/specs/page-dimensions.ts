@@ -46,6 +46,23 @@ export default defineTool({
   ],
   result: 'info',
   info: '#dimensions-results',
+  // Seven columns don't fit the panel: one card per page
+  infoTableCards: true,
+  infoRows: true,
+  infoWords: (t) =>
+    ({
+      'Page #': 'Page',
+      'Standard Size': 'Size',
+      'Aspect Ratio': 'Aspect ratio',
+      'Total Pages': 'Pages',
+      'Unique Page Sizes': 'Different sizes',
+      'Document Type': 'Sizes',
+      Uniform: 'All the same',
+      'Mixed Sizes': 'Mixed',
+      'Mixed Page Sizes Detected': 'Pages of different sizes',
+    })[t] ??
+    // "612.00 x 792.00 pt" -> "612 × 792 pt"
+    t.replace(/(\d)\.00\b/g, '$1').replace(/(\d) x (\d)/g, '$1 × $2'),
   done: 'Read the page sizes',
   ignore: {
     '#file-input': 'the open document, given by the shell',

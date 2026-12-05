@@ -1,4 +1,4 @@
-## Paperwing 2.0.0-test.1205.5
+## Paperwing 2.0.0-test.1205.6
 
 Paperwing comes to Linux, reads your PDFs aloud, shares them, and has a new look. Organizations can
 deploy it and manage it centrally, and zooming, scanning and small windows are better everywhere.

@@ -18,8 +18,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More PDFs',
-          hint: 'Linearized with the open document.',
+          label: 'PDFs to linearize',
+          hint: 'Add more to linearize them all at once.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

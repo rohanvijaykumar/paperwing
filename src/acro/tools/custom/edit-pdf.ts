@@ -19,6 +19,7 @@ import type { CustomTool, CustomToolHost, MountedTool } from '../custom';
 import { refreshQuickMode, setQuickMode, type QuickMode } from '../quick-modes';
 import type { IconName } from '../../icons';
 import { el } from '../dom';
+import { icon } from '../../icons';
 import { menuList, quickButton } from './edit-menu';
 import { installRedactionTracking } from './edit-pdf-save';
 
@@ -39,6 +40,9 @@ interface Group {
   label: string;
   tools: Tool[];
 }
+
+/** The groups always on the toolbar (More and Measure: the left panel) */
+const PRIMARY_GROUPS = new Set(['markup', 'draw', 'text', 'comment']);
 
 const GROUPS: Group[] = [
   {
@@ -325,20 +329,21 @@ class AnnotateDraw {
           this.active = null;
         }
         this.pending = null;
-        refreshQuickMode(host.tabId);
+        this.refresh(host.tabId);
       }),
       v.onMode((tabId) => {
-        if (tabId === host.tabId) refreshQuickMode(host.tabId);
+        if (tabId === host.tabId) this.refresh(host.tabId);
       }),
       host.onDocChanged(() => {
         // A new viewer document: its measuring aids start from ours
         this.active = null;
         this.writeSnap();
-        refreshQuickMode(host.tabId);
+        this.refresh(host.tabId);
       })
     );
     this.writeSnap();
     setQuickMode(host.tabId, this.quickMode());
+    this.syncLeft();
     // The style of what's picked or selected, beside the document
     if (!v.activePanel(host.tabId)) v.toggleStyles(host.tabId);
   }
@@ -353,7 +358,16 @@ class AnnotateDraw {
         { id: 'hand', label: 'Hand', icon: 'hand', key: 'H' },
         ...GROUPS.map((g) => {
           const t = shownTool(g);
-          return { id: g.id, label: g.label, icon: t.icon };
+          return {
+            id: g.id,
+            label: g.label,
+            icon: t.icon,
+            primary: PRIMARY_GROUPS.has(g.id),
+            menu:
+              g.tools.length > 1
+                ? (anchor: HTMLElement) => this.groupMenu(g, anchor)
+                : undefined,
+          };
         }),
       ],
       active: () => {
@@ -372,11 +386,15 @@ class AnnotateDraw {
     if (id === 'hand') {
       this.toSelect();
       v.setMode(tabId, 'hand');
-      return refreshQuickMode(tabId);
+      return this.refresh(tabId);
     }
     const g = GROUPS.find((x) => x.id === id);
     if (!g) return;
-    const anchor = quickButton(g.label);
+    this.groupMenu(g, quickButton(g.label));
+  }
+
+  /** A group's tools, as a menu by its button (else its last tool) */
+  private groupMenu(g: Group, anchor: HTMLElement | null) {
     const menu = menuList(
       g.label,
       g.tools.map((t) => ({
@@ -407,6 +425,26 @@ class AnnotateDraw {
       v.toggleSidebar(tabId, 'redaction-panel');
     // (the button now shows this tool)
     setQuickMode(tabId, this.quickMode());
+    this.syncLeft();
+  }
+
+  /** The toolbar and the left panel, after a pick */
+  private refresh(tabId: string) {
+    refreshQuickMode(tabId);
+    this.syncLeft();
+  }
+
+  /** The left panel's buttons: the picked tool (or Select, or Hand) on */
+  private syncLeft() {
+    const v = this.host.viewer;
+    const hand = v.mode(this.host.tabId) === 'hand';
+    const on = hand ? 'hand' : (this.active ?? 'select');
+    for (const b of this.el?.querySelectorAll<HTMLElement>('.tp-tool-btn') ??
+      []) {
+      const is = b.dataset.tool === on;
+      b.classList.toggle('is-on', is);
+      b.setAttribute('aria-pressed', String(is));
+    }
   }
 
   private toSelect() {
@@ -416,7 +454,7 @@ class AnnotateDraw {
     this.pending = null;
     v.setTool(tabId, null);
     v.setMode(tabId, 'select');
-    refreshQuickMode(tabId);
+    this.refresh(tabId);
   }
 
   /** Escape leaves the picked tool (the shell does it for annotation
@@ -454,6 +492,50 @@ class AnnotateDraw {
     }
   }
 
+  /** Every tool, by group, to pick from the left panel (the toolbar
+   *  keeps only Select, the picked tool and Close) */
+  private toolGroups(): HTMLElement[] {
+    const button = (
+      id: string,
+      label: string,
+      name: IconName,
+      onClick: () => void
+    ) => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'tp-tool-btn', 'aria-pressed': 'false' },
+        icon(name, 16),
+        el('span', {}, label)
+      );
+      b.dataset.tool = id;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const group = (title: string, buttons: HTMLElement[]) =>
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, title),
+        el('div', { class: 'tp-tool-grid' }, ...buttons)
+      );
+    return [
+      group('Pointer', [
+        button('select', 'Select', 'select', () => this.pick(null)),
+        button('hand', 'Hand', 'hand', () => this.pick('hand')),
+      ]),
+      ...GROUPS.map((g) =>
+        group(
+          g.label,
+          g.tools.map((t) =>
+            button(t.id, t.label, t.icon, () =>
+              this.active === t.id ? this.toSelect() : this.use(g, t)
+            )
+          )
+        )
+      ),
+    ];
+  }
+
   private render(): HTMLElement {
     const check = (
       key: keyof Snap,
@@ -489,8 +571,9 @@ class AnnotateDraw {
       el(
         'p',
         { class: 'tp-field tp-note' },
-        'Pick a tool in the toolbar, then use it on the page.'
+        'Pick a tool, then use it on the page. Esc goes back to Select.'
       ),
+      ...this.toolGroups(),
       el(
         'div',
         { class: 'tp-group' },

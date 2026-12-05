@@ -169,7 +169,11 @@ export function toolPanel(
   /** The extra buttons (spec.extra), by index */
   onExtra?: (index: number, values: Values) => void,
   /** Values to start from instead of the remembered ones */
-  initial?: Values
+  initial?: Values,
+  /** The panel this one is drawn again as (setValues, Reset): it takes
+   *  this one's methods, so the tool's handle keeps working however many
+   *  times it's drawn again */
+  into?: ToolPanel
 ): ToolPanel {
   const values = initial ? { ...initial } : remembered(spec);
   const rows = new Map<string, { field: Field; row: HTMLElement }>();
@@ -377,8 +381,10 @@ export function toolPanel(
         return s;
       }
       case 'segmented': {
+        // (more than five choices don't fit in a row: a grid of three,
+        // as Watermark's nine positions)
         const seg = el('div', {
-          class: 'tp-seg',
+          class: f.options.length > 5 ? 'tp-seg is-grid' : 'tp-seg',
           role: 'radiogroup',
           id,
           'aria-label': f.label,
@@ -491,7 +497,12 @@ export function toolPanel(
         });
         input.value = String(bind.get());
         const out = el('output', { class: 'tp-range-value', for: id });
-        const show = () => (out.textContent = `${input.value}${f.unit ?? ''}`);
+        // (a word unit takes a space: 300 DPI, but 30%, 45°, 2×, 4px)
+        const unit =
+          f.unit && /^[A-Za-z]{2,}/.test(f.unit) && f.unit !== 'px'
+            ? ` ${f.unit}`
+            : (f.unit ?? '');
+        const show = () => (out.textContent = `${input.value}${unit}`);
         input.addEventListener('input', () => {
           show();
           bind.put(Number(input.value));
@@ -706,6 +717,32 @@ export function toolPanel(
       hidden: true,
     });
     const files = () => (bind.get() as (File | string)[]) ?? [];
+    /** The open document goes in with these files but isn't one of the
+     *  list's values (the shell gives it to the page first): shown as a
+     *  fixed first row, so every file the tool uses is listed */
+    const pinned =
+      spec.input !== 'none' && !f.includeDoc && /pdf/i.test(f.accept);
+    const role = (i: 0 | 1) => (f.roles ? `${f.roles[i]} \u00b7 ` : '');
+    const docMeta = () => {
+      const n = host.pageCount?.() ?? 0;
+      return (
+        role(0) +
+        (n
+          ? `Open document \u00b7 ${n} page${n === 1 ? '' : 's'}`
+          : 'Open document')
+      );
+    };
+    const docRow = () =>
+      el(
+        'li',
+        { class: 'tp-file is-doc is-pinned' },
+        el(
+          'span',
+          { class: 'tp-file-name', title: host.docName() },
+          host.docName()
+        ),
+        el('small', { class: 'tp-file-meta' }, docMeta())
+      );
     const update = (next: (File | string)[]) => {
       bind.put(next);
       draw();
@@ -742,9 +779,18 @@ export function toolPanel(
       b.addEventListener('click', fn);
       return b;
     };
+    /** The button's words follow the list (a second pick replaces a
+     *  single file) */
+    const pickText = document.createTextNode('');
     const draw = () => {
       const all = files();
+      pickText.data = f.multiple
+        ? 'Add files'
+        : all.some((x) => x !== DOC)
+          ? 'Choose another file'
+          : 'Choose a file';
       list.replaceChildren(
+        ...(pinned ? [docRow()] : []),
         ...all.map((file, i) => {
           const isDoc = file === DOC;
           const name = isDoc ? host.docName() : (file as File).name;
@@ -764,7 +810,7 @@ export function toolPanel(
             el(
               'small',
               { class: 'tp-file-meta' },
-              isDoc ? 'Open document' : size((file as File).size)
+              isDoc ? docMeta() : role(1) + size((file as File).size)
             ),
             f.order && btn('Move up', 'chevronUp', () => move(i - 1), i === 0),
             f.order &&
@@ -790,11 +836,7 @@ export function toolPanel(
       'button',
       { type: 'button', class: 'pill-btn tp-add' },
       icon('plus', 14),
-      f.multiple
-        ? 'Add files'
-        : files().some((x) => x !== DOC)
-          ? 'Choose another file'
-          : 'Choose a file'
+      pickText
     );
     pick.addEventListener('click', () => input.click());
     const box = el('div', { class: 'tp-files-box' }, list, pick, input);
@@ -915,9 +957,9 @@ export function toolPanel(
   reset.addEventListener('click', () => {
     localStorage.removeItem(storeKey(spec.id));
     pageStores.delete(host);
-    const fresh = toolPanel(spec, host, onRun, onExtra);
-    panel.el.replaceWith(fresh.el);
-    Object.assign(panel, fresh);
+    const old = panel.el;
+    toolPanel(spec, host, onRun, onExtra, undefined, panel);
+    old.replaceWith(panel.el);
   });
   // What the tool gives back (its info): under its options
   const infoBox = el('div', { class: 'tp-info', 'aria-live': 'polite' });
@@ -1022,10 +1064,12 @@ export function toolPanel(
   );
   refresh();
 
-  const panel: ToolPanel = {
+  const methods: ToolPanel = {
     el: root,
     values: () => ({ ...values }),
     busy(text, percent) {
+      // (BentoPDF's status lines end in three dots)
+      text = text?.replace(/\.\.\.$/, '…');
       run.classList.add('is-busy');
       run.setAttribute('aria-busy', 'true');
       label.textContent =
@@ -1054,10 +1098,11 @@ export function toolPanel(
     },
     setValues(v) {
       // Drawn again from these values, in place
-      const fresh = toolPanel(spec, host, onRun, onExtra, { ...values, ...v });
-      fresh.live(liveTexts);
-      panel.el.replaceWith(fresh.el);
-      Object.assign(panel, fresh);
+      const old = panel.el;
+      const texts = liveTexts;
+      toolPanel(spec, host, onRun, onExtra, { ...values, ...v }, panel);
+      panel.live(texts);
+      old.replaceWith(panel.el);
     },
     live(texts) {
       liveTexts = { ...liveTexts, ...texts };
@@ -1086,6 +1131,7 @@ export function toolPanel(
   };
   // (a live preview starts from these)
   host.onChange?.({ ...values });
+  const panel: ToolPanel = into ? Object.assign(into, methods) : methods;
   return panel;
 }
 
@@ -1122,19 +1168,93 @@ const INFO_TAGS = new Set([
 
 /** What a tool showed, rebuilt from its HTML with only plain structure
  *  (null when it showed nothing) */
-export function infoContent(html: string | null): HTMLElement | null {
+export function infoContent(
+  html: string | null,
+  opts: {
+    /** The page's words in Paperwing's (each text, trimmed; '' drops it) */
+    words?: (text: string) => string;
+    /** Tables as one card per row, each cell under its heading: a wide
+     *  table doesn't fit the panel */
+    tableCards?: boolean;
+    /** A label and its value side by side ("Total pages  3"): a block
+     *  holding just two parts, the first a short label */
+    rows?: boolean;
+  } = {}
+): HTMLElement | null {
   if (!html) return null;
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const say = (t: string) => {
+    if (!opts.words) return t;
+    const core = t.trim();
+    if (!core) return t;
+    return t.replace(core, opts.words(core));
+  };
+  const cards = (table: Element): Node => {
+    const head = [...table.querySelectorAll('thead th, tr:first-child th')].map(
+      (c) => say(c.textContent?.trim() ?? '')
+    );
+    const rows = [...table.querySelectorAll('tbody tr, tr')].filter(
+      (r) => !r.querySelector('th')
+    );
+    const box = el('div', { class: 'tp-info-cards' });
+    for (const r of rows) {
+      const cells = [...r.querySelectorAll('td')].map((c) =>
+        say(c.textContent?.trim() ?? '')
+      );
+      if (!cells.length) continue;
+      box.append(
+        el(
+          'div',
+          { class: 'tp-info-card' },
+          el('strong', {}, `${head[0] ?? ''} ${cells[0]}`.trim()),
+          ...cells
+            .slice(1)
+            .map((v, i) =>
+              el(
+                'div',
+                { class: 'tp-info-row' },
+                el('span', {}, head[i + 1] ?? ''),
+                el('span', {}, v)
+              )
+            )
+        )
+      );
+    }
+    return box;
+  };
   const copy = (from: Node): Node | null => {
     if (from.nodeType === Node.TEXT_NODE)
-      return document.createTextNode(from.textContent ?? '');
+      return document.createTextNode(say(from.textContent ?? ''));
     if (!(from instanceof Element)) return null;
-    // (hidden parts of the page stay hidden; buttons aren't the panel's)
+    if (opts.tableCards && from.tagName === 'TABLE') return cards(from);
+    // (hidden parts of the page stay hidden; its controls aren't the
+    // panel's: the panel has its own)
     if (
       from.classList.contains('hidden') ||
-      from.matches('button, svg, i[data-lucide]')
+      from.matches('button, select, label[for], svg, i[data-lucide]')
     )
       return null;
+    if (opts.rows && /^(DIV|LI)$/.test(from.tagName)) {
+      const parts = [...from.children];
+      const [label, value] = parts;
+      const text = (e: Element) => e.textContent?.trim() ?? '';
+      // (not a section: a heading over a list or other blocks)
+      if (
+        parts.length === 2 &&
+        !label.children.length &&
+        !/^H[1-6]$/.test(label.tagName) &&
+        !value.matches('ul, ol, table') &&
+        !value.querySelector('li, table, div, p') &&
+        text(label).length <= 40 &&
+        text(value)
+      )
+        return el(
+          'div',
+          { class: 'tp-info-row' },
+          el('span', {}, say(text(label))),
+          el('span', {}, say(text(value)))
+        );
+    }
     const kids = [...from.childNodes].map(copy).filter((n): n is Node => !!n);
     if (!INFO_TAGS.has(from.tagName)) {
       const frag = document.createDocumentFragment();
@@ -1143,6 +1263,13 @@ export function infoContent(html: string | null): HTMLElement | null {
     }
     const out = document.createElement(from.tagName.toLowerCase());
     out.append(...kids);
+    // BentoPDF's headings are in Title Case: Paperwing's, sentence case
+    // ("No Signatures Found" -> "No signatures found"; PDF, XMP stay)
+    if (/^H[2-5]$/.test(from.tagName))
+      out.textContent = (out.textContent ?? '').replace(
+        /(?<=\s)([A-Z])([a-z]+)/g,
+        (_, a: string, b: string) => a.toLowerCase() + b
+      );
     return out;
   };
   const root = el('div', { class: 'tp-info-body' });

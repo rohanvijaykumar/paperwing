@@ -248,7 +248,7 @@ function chooseId(
       el('span', { class: 'cid-spacer' }),
       button(
         'pill-btn',
-        'Configure New Digital ID…',
+        'Configure new Digital ID…',
         () => void configure(),
         'cid-configure'
       )
@@ -260,7 +260,7 @@ function chooseId(
       'Show all certificates'
     );
     fill(f, intro, list, tools, showAllRow);
-    const cancelBtn = button('quiet-btn', 'Cancel', () => done(null));
+    const cancelBtn = button('pill-btn', 'Cancel', () => done(null));
     const continueBtn = button(
       'accent-btn',
       'Continue',
@@ -492,7 +492,7 @@ async function configureNewId(ctx: SignContext): Promise<DigitalId | null> {
       resolve(v);
     };
     f.actions.append(
-      button('quiet-btn', 'Cancel', () => done(null)),
+      button('pill-btn', 'Cancel', () => done(null)),
       button(
         'accent-btn',
         'Continue',
@@ -1118,7 +1118,7 @@ function editAppearance(
           done('deleted');
         })
       );
-    else f.actions.append(button('quiet-btn', 'Cancel', () => done(null)));
+    else f.actions.append(button('pill-btn', 'Cancel', () => done(null)));
     if (!isNew)
       f.actions.append(button('pill-btn', 'Cancel', () => done(null)));
     f.actions.append(

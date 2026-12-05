@@ -26,16 +26,9 @@
   height: 32px;
   padding: 0 12px;
 }
+/* (Remove all: app.css's .quiet-btn, on the right of its row) */
 .at-quiet {
-  height: 32px;
   margin-left: auto;
-  padding: 0 8px;
-  border-radius: 4px;
-  color: var(--text-2);
-}
-.at-quiet:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
 }
 .at-btn:disabled,
 .at-quiet:disabled {
@@ -117,4 +110,14 @@ button.at-info:hover {
 .at-act:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* The left panel */
+.at-left .tp-note {
+  padding-top: 10px;
+}
+.at-left-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }

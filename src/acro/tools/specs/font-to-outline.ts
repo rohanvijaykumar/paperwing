@@ -1,13 +1,25 @@
 import { defineTool } from '../spec';
 
 /** Font to outline (src/pages/font-to-outline.html,
- *  logic/font-to-outline-page.ts, Ghostscript). The open document only
- *  (decided): the page's extra files aren't offered. */
+ *  logic/font-to-outline-page.ts, Ghostscript). The open
+ *  document first; extra PDFs are added after it (each pick appends), and
+ *  open beside it. */
 export default defineTool({
   id: 'font-to-outline',
   groups: [
     {
       fields: [
+        {
+          kind: 'files',
+          key: 'files',
+          label: 'PDFs to convert',
+          hint: 'Add more to convert them all at once.',
+          default: [],
+          accept: 'application/pdf',
+          multiple: true,
+          min: 0,
+          bento: '#file-input',
+        },
         {
           kind: 'note',
           key: 'about',
@@ -26,9 +38,8 @@ export default defineTool({
   result: 'apply',
   done: 'Converted text to outlines',
   ignore: {
-    '#file-input': 'the open document, given by the shell',
-    '#add-more-btn': 'extra files: the open document only (decided)',
-    '#clear-files-btn': 'extra files: the open document only (decided)',
+    '#add-more-btn': "the page's own Add files: the Files field adds them",
+    '#clear-files-btn': "the page's own Clear all: the Files field clears",
     '#alert-ok': "the page's alert, answered by the engine",
   },
 });

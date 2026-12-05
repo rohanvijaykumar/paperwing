@@ -369,9 +369,9 @@ button:disabled {
   gap: 4px;
   height: 26px;
   margin-left: 6px;
-  padding: 0 10px 0 7px;
+  padding: 0 11px 0 8px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: 13px;
   background: var(--surface);
   font-size: 13px;
   white-space: nowrap;
@@ -506,7 +506,13 @@ button:disabled {
   background: var(--home-sheen);
   filter: blur(46px) saturate(1.15);
   mask-image: linear-gradient(to bottom, #000 30%, transparent 92%);
-  opacity: var(--home-sheen-opacity);
+  /* It stays put but softens as the page scrolls, to a fifth by 360 px, so
+     the Recent list scrolling over it stays readable (--home-scrolled: 0 at
+     the top to 1, set from .home-main's scroll) */
+  opacity: calc(
+    var(--home-sheen-opacity) * (1 - 0.8 * var(--home-scrolled, 0))
+  );
+  will-change: opacity;
   pointer-events: none;
 }
 #view-home > .home-welcome,
@@ -1054,6 +1060,23 @@ body.is-dragging .drop-inner {
 .lp-head-tool .lp-title {
   flex: 1;
 }
+/* Export a PDF: the format picker, above the format's own options */
+.lp-export {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.lp-export-label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lp-export .pref-select {
+  width: 100%;
+}
 .lp-title {
   font-size: 15px;
   font-weight: 700;
@@ -1065,11 +1088,9 @@ body.is-dragging .drop-inner {
 }
 .lp-group {
   padding: 14px 10px 4px;
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  color: var(--text-3);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 .lp-tool {
   display: flex;
@@ -1720,10 +1741,9 @@ body:has(> .dlg-backdrop) > #popover-layer {
 }
 .find-head {
   padding: 8px 10px 4px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  text-transform: uppercase;
 }
 
 .dlg-backdrop {
@@ -2403,11 +2423,9 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 }
 .whats-new h3 {
   margin: 16px 0 6px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .whats-new ul {
   margin: 0;
@@ -2429,11 +2447,9 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 }
 .pref-group {
   margin: 14px 0 6px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .pref-group:first-child {
   margin-top: 0;
@@ -2629,11 +2645,9 @@ select.pref-select option:disabled {
 }
 .pd-group h3 {
   margin: 16px 0 2px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .pd-group:first-child h3 {
   margin-top: 0;

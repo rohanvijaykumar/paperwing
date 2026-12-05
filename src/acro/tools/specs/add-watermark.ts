@@ -78,8 +78,10 @@ export default defineTool({
           kind: 'text',
           key: 'text',
           label: 'Text',
-          default: '',
-          placeholder: 'CONFIDENTIAL',
+          // (filled in, as the preview shows it: an empty box behind a
+          // CONFIDENTIAL placeholder left the button off with no reason)
+          default: 'CONFIDENTIAL',
+          placeholder: 'Watermark text',
           required: true,
           bento: '#watermark-text',
           when: (v) => v.type === 'text',

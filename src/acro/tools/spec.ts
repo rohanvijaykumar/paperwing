@@ -110,6 +110,9 @@ export type Field =
       includeDoc?: boolean;
       /** The files can be put in order (their order matters) */
       order?: boolean;
+      /** What the open document and the picked file are to the tool, shown
+       *  in their rows (Overlay: ['Base', 'Overlay']) */
+      roles?: [string, string];
     })
   /** A date and time, as BentoPDF's datetime-local inputs give it
    *  ('2026-12-04T09:30'; blank for none) */
@@ -248,6 +251,12 @@ export interface ToolSpec {
   /** The info is text (a text box's value): shown as text with Copy and
    *  Save as…, under this title, saved as `<document>.<ext>` */
   infoText?: { title: string; ext: string; type: string };
+  /** What the tool shows, in Paperwing's words (each text, trimmed) */
+  infoWords?: (text: string) => string;
+  /** What the tool shows has a wide table: one card per row */
+  infoTableCards?: boolean;
+  /** What the tool shows pairs labels with values: shown side by side */
+  infoRows?: boolean;
   /**
    * Fields that follow each other, as BentoPDF's do: called when a value
    * changes (with its key), and once as the panel opens (null). Gives the

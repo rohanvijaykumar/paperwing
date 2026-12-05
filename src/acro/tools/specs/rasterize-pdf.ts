@@ -14,8 +14,8 @@ export default defineTool({
         {
           kind: 'files',
           key: 'files',
-          label: 'More PDFs',
-          hint: 'The open document is always rasterized first.',
+          label: 'PDFs to rasterize',
+          hint: 'Add more to rasterize them all at once.',
           default: [],
           accept: 'application/pdf',
           multiple: true,

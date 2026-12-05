@@ -203,7 +203,7 @@ export const dialog = (page) =>
       presets: opts('Preset'),
       sources: opts('Source'),
       sides: opts('Pages'),
-      colors: opts('Color mode'),
+      colors: opts('Colour mode'),
       dpi: opts('Resolution'),
       papers: opts('Paper size'),
       paper: value('Paper size'),

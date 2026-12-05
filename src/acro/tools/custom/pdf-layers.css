@@ -39,6 +39,13 @@
 .ly-row:hover {
   background: var(--hover-soft);
 }
+/* (the layer picked: a click on it) */
+.ly-row:has(> .ly-name:focus) {
+  background: var(--accent-tint);
+}
+.ly-name:focus {
+  outline: none;
+}
 .ly-row.is-off .ly-name {
   color: var(--text-3);
 }
@@ -132,4 +139,24 @@
   .ly-acts {
     opacity: 1;
   }
+}
+
+/* The left panel */
+.ly-left .tp-note {
+  padding-top: 10px;
+}
+.ly-left-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ly-left-tips {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ly-left-tips li + li {
+  margin-top: 3px;
 }

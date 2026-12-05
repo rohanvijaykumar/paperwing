@@ -443,6 +443,14 @@ function step1() {
             `You have an unsent report: “${draft.summary.trim() || categoryById(draft.category)!.label}”`
           ),
           button(
+            'Discard',
+            () => {
+              resetState();
+              step1();
+            },
+            'quiet-btn'
+          ),
+          button(
             'Continue',
             () => {
               state.category = categoryById(draft.category)!;
@@ -451,14 +459,6 @@ function step1() {
               step2();
             },
             'pill-btn'
-          ),
-          button(
-            'Discard',
-            () => {
-              resetState();
-              step1();
-            },
-            'quiet-btn'
           )
         )
       : null;
@@ -479,7 +479,7 @@ function step1() {
       'div',
       { class: 'dlg-actions' },
       bridge
-        ? button('My reports', () => void showMyReports(), 'quiet-btn')
+        ? button('My reports', () => void showMyReports(), 'pill-btn')
         : '',
       button('Cancel', () => frame().close(), 'pill-btn')
     )
@@ -838,7 +838,7 @@ async function screenshot() {
           'Menus from the system and other windows aren’t captured.'
         )
       ),
-      button('Cancel', () => finish(null), 'quiet-btn'),
+      button('Cancel', () => finish(null), 'pill-btn'),
       captureBtn
     );
     document.addEventListener('keydown', onKey, true);
@@ -991,7 +991,7 @@ function trimPanel() {
           abort.abort();
           if (!frame().busy) step2();
         },
-        'quiet-btn'
+        'pill-btn'
       ),
       apply
     )
@@ -1296,7 +1296,7 @@ async function step3() {
     progress.hidden = files.length === 0;
     progress.value = 0;
     sendBtn.disabled = true;
-    const cancel = button('Cancel', () => void bridge.cancel(), 'quiet-btn');
+    const cancel = button('Cancel', () => void bridge.cancel(), 'pill-btn');
     actions.replaceChildren(
       el('span', { class: 'rp-sending', role: 'status' }, 'Sending…'),
       cancel
@@ -1522,7 +1522,7 @@ export async function showMyReports() {
           state.category = null;
           step1();
         },
-        'quiet-btn'
+        'pill-btn'
       ),
       button('Close', () => frame().close(), 'accent-btn', {
         'data-autofocus': '',

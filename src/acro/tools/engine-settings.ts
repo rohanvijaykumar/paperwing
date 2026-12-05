@@ -276,7 +276,7 @@ export function engineSettingsSection(ui: EngineSettingsUi): HTMLElement {
   );
   const reset = el(
     'button',
-    { type: 'button', class: 'es-reset', 'data-bento-id': 'clear-btn' },
+    { type: 'button', class: 'quiet-btn es-reset', 'data-bento-id': 'clear-btn' },
     'Reset to defaults'
   );
 
@@ -310,7 +310,7 @@ export function engineSettingsSection(ui: EngineSettingsUi): HTMLElement {
       'Reset to defaults?',
       'Clear your custom addresses and the downloaded engines?',
       [
-        { label: 'Cancel', value: false, kind: 'quiet' },
+        { label: 'Cancel', value: false, kind: 'secondary' },
         { label: 'Reset', value: true, kind: 'primary' },
       ],
       false

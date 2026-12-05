@@ -164,7 +164,7 @@ export default defineTool({
     },
   ],
   action: {
-    label: 'Convert',
+    label: 'Convert to CBZ',
     busy: 'Converting to CBZ…',
     bento: '#process-btn',
   },

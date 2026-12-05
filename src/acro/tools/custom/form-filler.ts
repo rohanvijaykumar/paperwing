@@ -15,6 +15,7 @@
  *   saveDocument(), which writes the XFA data), as a change Ctrl+Z undoes,
  *   so Paperwing's Save, Save as and Print have it.
  */
+import '../panel.css';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { CustomTool, CustomToolHost, MountedTool } from '../custom';
 import { el } from '../dom';
@@ -350,15 +351,102 @@ const FRAME_CSS = `
 }
 `;
 
+/** PDF.js's field kinds, in Paperwing's words */
+const KINDS: Record<string, [string, string]> = {
+  text: ['text field', 'text fields'],
+  checkbox: ['checkbox', 'checkboxes'],
+  radiobutton: ['choice button', 'choice buttons'],
+  combobox: ['drop-down list', 'drop-down lists'],
+  listbox: ['list', 'lists'],
+  signature: ['signature field', 'signature fields'],
+  button: ['button', 'buttons'],
+};
+
+type FieldObjects = Record<
+  string,
+  { type?: string; page?: number; editable?: boolean }[]
+>;
+
+/** The left panel for a regular form: what it has, and where */
+function formSummary(host: CustomToolHost, fields: FieldObjects): HTMLElement {
+  const counts = new Map<string, number>();
+  const pages = new Map<number, number>();
+  for (const widgets of Object.values(fields)) {
+    // (the first entry can be the parent field, with no type)
+    const w = widgets.find((x) => x.type);
+    if (!w?.type) continue;
+    counts.set(w.type, (counts.get(w.type) ?? 0) + 1);
+    for (const x of widgets)
+      if (typeof x.page === 'number' && x.page >= 0)
+        pages.set(x.page, (pages.get(x.page) ?? 0) + 1);
+  }
+  const parts = [...counts.entries()]
+    .filter(([k]) => KINDS[k])
+    .map(([k, n]) => `${n} ${KINDS[k][n === 1 ? 0 : 1]}`);
+  const jump = [...pages.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([page, n]) => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'pill-btn tp-add' },
+        `Page ${page + 1} \u00b7 ${n} ${n === 1 ? 'field' : 'fields'}`
+      );
+      b.addEventListener('click', () => host.goToPage(page + 1));
+      return b;
+    });
+  const show = el(
+    'button',
+    { type: 'button', class: 'pill-btn tp-add' },
+    'Show Form fields'
+  );
+  show.addEventListener('click', () => host.formPanel(true));
+  return el(
+    'div',
+    { class: 'ff-left' },
+    ...(parts.length
+      ? [
+          el(
+            'div',
+            { class: 'tp-field' },
+            el('span', { class: 'tp-label' }, 'This form has'),
+            el('p', { class: 'tp-hint' }, parts.join(', '))
+          ),
+        ]
+      : []),
+    ...(jump.length > 1
+      ? [
+          el(
+            'div',
+            { class: 'tp-field' },
+            el('span', { class: 'tp-label' }, 'Go to'),
+            el('div', { class: 'tp-btn-row' }, ...jump)
+          ),
+        ]
+      : []),
+    el('div', { class: 'tp-field' }, show),
+    el(
+      'div',
+      { class: 'tp-field' },
+      el('span', { class: 'tp-label' }, 'Tips'),
+      el(
+        'ul',
+        { class: 'tp-tips' },
+        ...[
+          'Form fields on the right lists every field, with what it holds.',
+          'Save keeps what you entered; the fields stay fillable.',
+          'To make the answers part of the page for good, use Flatten PDF after filling in.',
+        ].map((t) => el('li', {}, t))
+      )
+    )
+  );
+}
+
 const tool: CustomTool = {
   id: 'form-filler',
   mount(host: CustomToolHost): MountedTool {
     const note = el('p', { class: 'tp-note' }, 'Reading the form…');
-    const root = el(
-      'div',
-      { class: 'tp' },
-      el('div', { class: 'tp-body' }, note)
-    );
+    const body = el('div', { class: 'tp-body' }, note);
+    const root = el('div', { class: 'tp' }, body);
     let view: XfaView | null = null;
     let disposed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -389,6 +477,7 @@ const tool: CustomTool = {
         void pdf.destroy();
         if (disposed) return;
         note.textContent = fields ? HINT : NO_FORM;
+        if (fields) body.append(formSummary(host, fields as FieldObjects));
         if (fields) {
           host.formPanel(true);
           // (a document opened a moment ago may not have its form read yet,

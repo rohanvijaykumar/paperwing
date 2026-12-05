@@ -64,6 +64,10 @@ export class LibreOfficeConverter {
 
   async initialize(onProgress?: ProgressCallback): Promise<void> {
     if (this.initialized) return;
+    // Paperwing: the tool's next page starts LibreOffice ahead of the run
+    window.dispatchEvent(
+      new CustomEvent('pw-engine-used', { detail: 'libreoffice' })
+    );
 
     if (this.initializing) {
       while (this.initializing) {

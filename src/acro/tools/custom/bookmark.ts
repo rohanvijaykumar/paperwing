@@ -59,9 +59,18 @@ registerSidePanel({
   icon: 'bookmark',
   width: 320,
   available: (tabId) => sessions.has(tabId),
-  render: (tabId) => sessions.get(tabId)?.root ?? el('div'),
+  render: (tabId) => {
+    const s = sessions.get(tabId);
+    // (the left panel's "Show the Bookmarks panel" goes)
+    if (s) queueMicrotask(() => s.drawLeft());
+    return s?.root ?? el('div');
+  },
   actions: (tabId) => sessions.get(tabId)?.headActions() ?? [],
-  onClose: (tabId) => sessions.get(tabId)?.stopPick(),
+  onClose: (tabId) => {
+    const s = sessions.get(tabId);
+    s?.stopPick();
+    if (s) queueMicrotask(() => s.drawLeft());
+  },
 });
 
 const COLOR_LABELS: Record<string, string> = {
@@ -229,6 +238,8 @@ class BookmarkSession {
   private searchInput: HTMLInputElement;
   private addInput: HTMLInputElement;
   private addBtn: HTMLButtonElement;
+  /** The left panel (drawLeft): the count, the file actions and the keys */
+  readonly left: HTMLElement = el('div', { class: 'tp-body bm-left' });
 
   constructor(private host: CustomToolHost) {
     this.tabId = host.tabId;
@@ -499,6 +510,130 @@ class BookmarkSession {
     this.drawBar();
     this.drawProps(forceProps);
     this.overlay.refresh();
+    this.drawLeft();
+  }
+
+  /** The left panel: what the document has, what can be done with all of
+   *  it (the ⋯ menu's actions, shown), and how the tree is worked */
+  drawLeft(): void {
+    if (this.disposed) return;
+    const ready = this.state === 'ready';
+    const n = countAll(this.tree);
+    const status =
+      this.state === 'loading'
+        ? 'Reading the bookmarks\u2026'
+        : this.state === 'locked'
+          ? 'This PDF is locked. Unlock it to edit its bookmarks.'
+          : this.state === 'error'
+            ? "Couldn't read the bookmarks."
+            : n
+              ? `This document has ${n} ${n === 1 ? 'bookmark' : 'bookmarks'}.`
+              : 'This document has no bookmarks yet.';
+    const btn = (
+      label: string,
+      name: IconName,
+      onClick: () => void,
+      disabled = false
+    ) => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'pill-btn tp-add' },
+        icon(name, 14),
+        label
+      );
+      b.disabled = disabled;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const showPanel = btn('Show the Bookmarks panel', 'bookmark', () =>
+      openSidePanel(this.tabId, PANEL)
+    );
+    const focused = this.left.contains(document.activeElement)
+      ? document.activeElement?.textContent
+      : null;
+    this.left.replaceChildren(
+      el('p', { class: 'tp-field tp-note' }, status),
+      el(
+        'small',
+        { class: 'tp-hint bm-left-hint' },
+        'Add, rename and arrange bookmarks in the Bookmarks panel on the right. Each change goes into the document as you make it; Ctrl+Z undoes it.'
+      ),
+      ...(openSidePanelId(this.tabId) === PANEL ? [] : [showPanel]),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Import'),
+        el(
+          'div',
+          { class: 'bm-left-row' },
+          btn('CSV\u2026', 'filePlus', () => this.importFile('csv'), !ready),
+          btn('JSON\u2026', 'filePlus', () => this.importFile('json'), !ready)
+        ),
+        el(
+          'small',
+          { class: 'tp-hint' },
+          'Imported bookmarks replace the ones the document has.'
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Export'),
+        el(
+          'div',
+          { class: 'bm-left-row' },
+          btn(
+            'CSV\u2026',
+            'download',
+            () => this.exportFile('csv'),
+            !ready || !n
+          ),
+          btn(
+            'JSON\u2026',
+            'download',
+            () => this.exportFile('json'),
+            !ready || !n
+          )
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'All bookmarks'),
+        el(
+          'div',
+          { class: 'bm-left-row' },
+          btn('Expand all', 'expandAll', () => this.setOpen(true), !n),
+          btn('Collapse all', 'collapseAll', () => this.setOpen(false), !n),
+          btn(
+            'Delete all\u2026',
+            'trash',
+            () => void this.deleteAll(),
+            !ready || !n
+          )
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Tips'),
+        el(
+          'ul',
+          { class: 'bm-left-tips' },
+          ...[
+            'Drag a bookmark to move it, or onto another to nest it.',
+            'Click a bookmark to go to its page; Ctrl or Shift selects several.',
+            'Alt+\u2191/\u2193 moves it; Alt+\u2192/\u2190 nests it or takes it out.',
+            'F2 renames, + adds a bookmark inside it, Delete deletes.',
+            'Set a spot in its properties to open it at a place on the page.',
+          ].map((t) => el('li', {}, t))
+        )
+      )
+    );
+    if (focused)
+      [...this.left.querySelectorAll<HTMLButtonElement>('button')]
+        .find((b) => b.textContent === focused && !b.disabled)
+        ?.focus();
   }
 
   private drawTree(): void {
@@ -854,7 +989,12 @@ class BookmarkSession {
       this.drawTree();
     });
     titleInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') titleInput.blur();
+      if (e.key !== 'Enter') return;
+      // Done renaming (F2): back to the bookmark, so the keys that move,
+      // nest and delete it work again (focus was left on the page)
+      e.preventDefault();
+      titleInput.blur();
+      this.rowOf(b.id)?.focus();
     });
 
     // Colour
@@ -1678,15 +1818,7 @@ const tool: CustomTool = {
     sessions.set(host.tabId, session);
     openSidePanel(host.tabId, PANEL);
     void session.load();
-    const left = el(
-      'div',
-      { class: 'tp' },
-      el(
-        'div',
-        { class: 'tp-body' },
-        el('p', { class: 'tp-note' }, 'Edit bookmarks in the Bookmarks panel.')
-      )
-    );
+    const left = el('div', { class: 'tp' }, session.left);
     return {
       el: left,
       dispose() {

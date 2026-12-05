@@ -24,6 +24,8 @@ import {
   registerSidePanel,
 } from '../side-panels';
 import { refreshQuickMode, setQuickMode, type QuickMode } from '../quick-modes';
+import { el } from '../dom';
+import { icon } from '../../icons';
 import {
   BLANK_SIZES,
   TYPES,
@@ -105,6 +107,14 @@ const BLANK_SPEC = defineTool({
   ignore: {},
 });
 
+/** The field types always on the toolbar */
+const PRIMARY_TYPES = new Set<FieldType>([
+  'text',
+  'checkbox',
+  'dropdown',
+  'signature',
+]);
+
 /** While preparing: the hint, the grid, and Apply */
 const EDIT_SPEC = defineTool({
   id: 'form-creator',
@@ -114,8 +124,7 @@ const EDIT_SPEC = defineTool({
         {
           key: 'hint',
           kind: 'note',
-          label:
-            'Pick a field type in the toolbar, then click or drag on the page.',
+          label: 'Pick a field type, then click or drag on the page.',
           default: '',
         },
       ],
@@ -334,7 +343,52 @@ class FormPrep {
     clear.textContent = 'Clear all fields';
     clear.addEventListener('click', () => void this.clearAll());
     this.clearBtn = clear;
-    root.querySelector('.tp-group')?.append(clear);
+    const first = root.querySelector('.tp-group');
+    first?.append(clear);
+    // The field types (as the toolbar has them, with their names), what
+    // the document has, and tips
+    const types = TYPE_ORDER.map((t) => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'tp-tool-btn', 'aria-pressed': 'false' },
+        icon(TYPES[t].icon, 16),
+        el('span', {}, TYPES[t].label)
+      );
+      b.dataset.type = t;
+      b.addEventListener('click', () =>
+        this.pick(this.pickedType === t ? null : t)
+      );
+      return b;
+    });
+    this.countEl = el('p', { class: 'tp-hint ffc-count' });
+    first?.after(
+      el(
+        'div',
+        { class: 'tp-group ffc-left' },
+        el(
+          'div',
+          { class: 'tp-field' },
+          el('span', { class: 'tp-label' }, 'Field types'),
+          el('div', { class: 'tp-tool-grid' }, ...types)
+        ),
+        el('div', { class: 'tp-field' }, this.countEl),
+        el(
+          'div',
+          { class: 'tp-field' },
+          el('span', { class: 'tp-label' }, 'Tips'),
+          el(
+            'ul',
+            { class: 'tp-tips' },
+            ...[
+              'Drag on the page to draw a field at the size you want; a click places it at its usual size.',
+              'Select a field to set its name, value and look in Form fields on the right.',
+              'Arrow keys move the selected field (Shift for bigger steps); Delete removes it.',
+              'Apply fields puts them into the document; Ctrl+Z undoes that.',
+            ].map((t) => el('li', {}, t))
+          )
+        )
+      )
+    );
     const follow = (e: Event) => {
       if ((e.target as Element).closest?.('.tp-reset')) {
         // (the panel is drawn again with the defaults)
@@ -352,7 +406,34 @@ class FormPrep {
     this.syncButtons();
   }
 
+  /** The left panel's count of fields */
+  private countEl: HTMLElement | null = null;
+
+  /** The left panel: the picked type, and the count of fields */
+  private syncLeft() {
+    for (const b of this.panel?.el.querySelectorAll<HTMLElement>(
+      '.tp-tool-btn'
+    ) ?? []) {
+      const on = b.dataset.type === this.pickedType;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    if (!this.countEl) return;
+    const all = this.fields.length;
+    const fresh = this.fields.filter((f) => f.origin === 'new').length;
+    this.countEl.textContent = !all
+      ? 'No fields yet.'
+      : `${all} ${all === 1 ? 'field' : 'fields'}` +
+        (fresh && fresh < all
+          ? ` (${fresh} new, not applied yet)`
+          : fresh
+            ? ', not applied yet'
+            : '') +
+        '.';
+  }
+
   private syncButtons() {
+    this.syncLeft();
     const run = this.panel?.el.querySelector<HTMLButtonElement>('.tp-run');
     if (run) {
       run.disabled = !this.dirty || this.busy;
@@ -376,6 +457,7 @@ class FormPrep {
   }
 
   private quickMode(): QuickMode {
+    // (the toolbar's few; all ten are in the left panel)
     return {
       id: 'form-creator',
       label: 'Prepare a form',
@@ -383,6 +465,7 @@ class FormPrep {
         id: t,
         label: TYPES[t].label,
         icon: TYPES[t].icon,
+        primary: PRIMARY_TYPES.has(t),
       })),
       active: () => this.pickedType,
       pick: (id) => this.pick(id as FieldType | null),
@@ -394,6 +477,7 @@ class FormPrep {
     this.pickedType = type;
     this.layer?.setCapture(!!type);
     refreshQuickMode(this.tabId);
+    this.syncLeft();
   }
 
   private async closeTool() {
@@ -607,8 +691,8 @@ class FormPrep {
       'Clear all fields',
       "Remove all the fields you've added?",
       [
-        { label: 'Clear', value: true },
-        { label: 'Cancel', value: false, kind: 'quiet' },
+        { label: 'Cancel', value: false, kind: 'secondary' },
+        { label: 'Clear', value: true, kind: 'primary' },
       ],
       false
     );

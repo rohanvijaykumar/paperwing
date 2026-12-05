@@ -152,10 +152,10 @@ for (const theme of ['dark', 'light']) {
     `${theme}: its dropdowns draw their own list`
   );
   check(
-    !!(await openList('Color mode')),
+    !!(await openList('Colour mode')),
     `${theme}: a dropdown opens with a click`
   );
-  const looks = await optionLooks('Color mode');
+  const looks = await optionLooks('Colour mode');
   check(
     looks.hover &&
       looks.hover.bg === t.hoverSoft &&
@@ -183,7 +183,7 @@ for (const theme of ['dark', 'light']) {
   await sleep(300);
   const afterEscape = await page.evaluate(() => ({
     open: document
-      .querySelector('.dlg-scan select[aria-label="Color mode"]')
+      .querySelector('.dlg-scan select[aria-label="Colour mode"]')
       ?.matches(':open'),
     dialog: !!document.querySelector('.dlg-scan'),
     focus: document.activeElement?.getAttribute('aria-label'),
@@ -191,7 +191,7 @@ for (const theme of ['dark', 'light']) {
   check(
     afterEscape.open === false &&
       afterEscape.dialog &&
-      afterEscape.focus === 'Color mode',
+      afterEscape.focus === 'Colour mode',
     `${theme}: Escape closes just the list (the dialog stays, focus on the dropdown)`,
     JSON.stringify(afterEscape)
   );
@@ -199,7 +199,7 @@ for (const theme of ['dark', 'light']) {
   // option, Enter
   const { was, last } = await page.evaluate(() => {
     const s = document.querySelector(
-      '.dlg-scan select[aria-label="Color mode"]'
+      '.dlg-scan select[aria-label="Colour mode"]'
     );
     return { was: s.value, last: s.selectedIndex === s.options.length - 1 };
   });
@@ -209,10 +209,10 @@ for (const theme of ['dark', 'light']) {
   await page.keyboard.press('Enter');
   await sleep(300);
   const now = await page.evaluate(() => ({
-    value: document.querySelector('.dlg-scan select[aria-label="Color mode"]')
+    value: document.querySelector('.dlg-scan select[aria-label="Colour mode"]')
       .value,
     shown: document.querySelector(
-      '.dlg-scan select[aria-label="Color mode"] selectedcontent'
+      '.dlg-scan select[aria-label="Colour mode"] selectedcontent'
     )?.textContent,
     summary: document.querySelector('.dlg-scan .sd-summary').textContent,
   }));
@@ -337,7 +337,7 @@ const presetMenu = await until(page, () => {
   const items = [...document.querySelectorAll('.menu .menu-item')].map((m) =>
     m.textContent.trim()
   );
-  return items.includes('Grayscale document') && items;
+  return items.includes('Greyscale document') && items;
 });
 check(
   presetMenu?.includes('Receipts and invoices for the tax return'),

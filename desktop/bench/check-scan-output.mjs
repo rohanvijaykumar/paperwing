@@ -80,7 +80,7 @@ async function prep(o = {}) {
   }
   if (o.source) await must(choose(page, 'Source', o.source), o.source);
   if (o.sides) await must(choose(page, 'Pages', o.sides), o.sides);
-  if (o.color) await must(choose(page, 'Color mode', o.color), o.color);
+  if (o.color) await must(choose(page, 'Colour mode', o.color), o.color);
   if (o.dpi) await must(choose(page, 'Resolution', o.dpi), o.dpi);
   if (o.paper) await must(choose(page, 'Paper size', o.paper), o.paper);
   if (o.orientation)
@@ -186,7 +186,7 @@ async function areaRun(env, label) {
   writeFileSync(log, '');
   await launch({ ...env, PAPERWING_SCAN_TEST_LOG: log });
   await open();
-  await prep({ source: 'Flatbed', color: 'Color', dpi: '100 dpi' });
+  await prep({ source: 'Flatbed', color: 'Colour', dpi: '100 dpi' });
   await click(page, '.dlg-scan .sd-tabs .pd-seg-btn', 'Preview');
   await press(page, 'Preview');
   await L.waitIdle(page);
@@ -313,12 +313,16 @@ if (part(2)) {
     'Refresh looks for scanners again and keeps the one chosen',
     fmt(afterRefresh.scanners)
   );
+<<<<<<< HEAD
   await prep({
     source: 'Flatbed',
     color: 'Color',
     dpi: '100 dpi',
     paper: 'Letter',
   });
+=======
+  await prep({ source: 'Flatbed', color: 'Colour', dpi: '100 dpi', paper: 'Letter' });
+>>>>>>> origin/feature/native-tools
   await click(page, '.dlg-scan .sd-tabs .pd-seg-btn', 'Preview');
   const empty = await page.evaluate(() => {
     const st = document.querySelector('.dlg-scan .sp-stage');
@@ -417,14 +421,14 @@ if (part(2)) {
   await sleep(600);
   // Live: color mode, threshold, brightness, contrast, invert
   const look = {};
-  await choose(page, 'Color mode', 'Color');
+  await choose(page, 'Colour mode', 'Colour');
   await lookShows({ color: 'color' });
   look.color = P.colorShare(await previewPixels());
-  await choose(page, 'Color mode', 'Grayscale');
+  await choose(page, 'Colour mode', 'Greyscale');
   await lookShows({ color: 'gray' });
   look.gray = P.colorShare(await previewPixels());
   await shot('live-grayscale');
-  await choose(page, 'Color mode', 'Black and white');
+  await choose(page, 'Colour mode', 'Black and white');
   await L.setValue(page, 'Threshold', 128);
   await lookShows({ color: 'bw', threshold: 128 });
   let px = await previewPixels();
@@ -437,7 +441,7 @@ if (part(2)) {
   await L.setValue(page, 'Threshold', 50);
   await lookShows({ color: 'bw', threshold: 50 });
   look.bwDark50 = P.darkShare(region(await previewPixels(), 1.5, 7.4, 5, 0.5));
-  await choose(page, 'Color mode', 'Grayscale');
+  await choose(page, 'Colour mode', 'Greyscale');
   await lookShows({ color: 'gray', brightness: 0 });
   const wedge0 = region(await previewPixels(), 1.5, 7.45, 5, 0.4);
   await L.setValue(page, 'Brightness', 50);
@@ -452,7 +456,7 @@ if (part(2)) {
     P.stdLuma(region(await previewPixels(), 1.5, 7.45, 5, 0.4)) /
     P.stdLuma(wedge0);
   await L.setValue(page, 'Contrast', 0);
-  await choose(page, 'Color mode', 'Autodetect');
+  await choose(page, 'Colour mode', 'Autodetect');
   await lookShows({ color: 'auto', contrast: 0 });
   look.auto = P.colorShare(await previewPixels());
   check(
@@ -476,7 +480,7 @@ if (part(2)) {
     fmt(look)
   );
   // Invert (Options) with black and white
-  await choose(page, 'Color mode', 'Black and white');
+  await choose(page, 'Colour mode', 'Black and white');
   await L.setValue(page, 'Threshold', 128);
   await click(page, '.dlg-scan .sd-link', 'Options…');
   await until(page, () =>
@@ -507,7 +511,7 @@ if (part(2)) {
     '[aria-label="Scanner options"]'
   );
   await click(page, '[aria-label="Scanner options"] .accent-btn', 'OK');
-  await choose(page, 'Color mode', 'Color');
+  await choose(page, 'Colour mode', 'Colour');
   // Keyboard: the corners move with the arrow keys (0.1 in, Shift 0.5 in)
   const before = await boxNow();
   await page.focus('.dlg-scan .sp-nw');
@@ -640,7 +644,7 @@ if (part(2)) {
 if (part(3)) {
   await launch();
   await open();
-  await prep({ source: 'Flatbed', color: 'Color', dpi: '100 dpi' });
+  await prep({ source: 'Flatbed', color: 'Colour', dpi: '100 dpi' });
   const papers = [
     ['Letter', 'Portrait', 612, 792],
     ['A4', 'Portrait', 595.4, 841.7],
@@ -731,6 +735,7 @@ if (part(3)) {
 
   // Color modes, one pass each
   await open();
+<<<<<<< HEAD
   await prep({
     source: 'Flatbed',
     paper: 'Letter',
@@ -744,6 +749,11 @@ if (part(3)) {
     'Autodetect',
   ].entries()) {
     await choose(page, 'Color mode', mode);
+=======
+  await prep({ source: 'Flatbed', paper: 'Letter', orientation: 'Portrait', dpi: '100 dpi' });
+  for (const [k, mode] of ['Colour', 'Greyscale', 'Black and white', 'Autodetect'].entries()) {
+    await choose(page, 'Colour mode', mode);
+>>>>>>> origin/feature/native-tools
     if (mode === 'Black and white') await L.setValue(page, 'Threshold', 128);
     await pass(k ? 'Scan more pages' : 'Scan');
   }
@@ -786,12 +796,16 @@ if (part(3)) {
 if (part(4)) {
   await launch({ PAPERWING_SCAN_TEST_MAX_DPI: '1200' });
   await open();
+<<<<<<< HEAD
   await prep({
     source: 'Flatbed',
     color: 'Grayscale',
     paper: 'Letter',
     orientation: 'Portrait',
   });
+=======
+  await prep({ source: 'Flatbed', color: 'Greyscale', paper: 'Letter', orientation: 'Portrait' });
+>>>>>>> origin/feature/native-tools
   for (const [k, dpi] of [75, 150, 300].entries()) {
     await choose(page, 'Resolution', `${dpi} dpi`);
     await pass(k ? 'Scan more pages' : 'Scan', 120000);
@@ -811,7 +825,7 @@ if (part(4)) {
   );
   // A resolution typed in (the feeder takes 100-600 dpi in 50s)
   await open('Paperwing Test Feeder');
-  await prep({ color: 'Grayscale', paper: 'Letter' });
+  await prep({ color: 'Greyscale', paper: 'Letter' });
   await choose(page, 'Resolution', 'Custom…');
   await L.setValue(page, 'Custom resolution (dpi)', 250);
   await pass('Scan', 120000);
@@ -828,6 +842,7 @@ if (part(4)) {
 if (part(5)) {
   await launch();
   await open();
+<<<<<<< HEAD
   await prep({
     source: 'Flatbed',
     color: 'Grayscale',
@@ -837,6 +852,9 @@ if (part(5)) {
     brightness: 0,
     contrast: 0,
   });
+=======
+  await prep({ source: 'Flatbed', color: 'Greyscale', paper: 'Letter', orientation: 'Portrait', dpi: '100 dpi', brightness: 0, contrast: 0 });
+>>>>>>> origin/feature/native-tools
   const runs = [
     [0, 0],
     [50, 0],
@@ -971,12 +989,16 @@ if (part(6)) {
   );
   // Both sides on a one-sided feeder, flipped backs: asked to turn the stack
   await open('Paperwing Test Feeder');
+<<<<<<< HEAD
   await prep({
     sides: 'Both sides',
     color: 'Grayscale',
     paper: 'Letter',
     flip: true,
   });
+=======
+  await prep({ sides: 'Both sides', color: 'Greyscale', paper: 'Letter', flip: true });
+>>>>>>> origin/feature/native-tools
   await pass();
   d = await dialog(page);
   check(
@@ -1004,6 +1026,7 @@ if (part(6)) {
   );
   // A two-sided feeder, flipped backs
   await open();
+<<<<<<< HEAD
   await prep({
     source: 'Document feeder',
     sides: 'Both sides',
@@ -1011,6 +1034,9 @@ if (part(6)) {
     paper: 'Letter',
     flip: true,
   });
+=======
+  await prep({ source: 'Document feeder', sides: 'Both sides', color: 'Greyscale', paper: 'Letter', flip: true });
+>>>>>>> origin/feature/native-tools
   await pass();
   got = await labels(await complete(6), 6);
   check(
@@ -1028,7 +1054,7 @@ if (part(7)) {
     PAPERWING_SCAN_TEST_UPSIDE_DOWN: '3',
   });
   await open('Paperwing Test Feeder');
-  await prep({ color: 'Grayscale', paper: 'Letter', clean: { deskew: false } });
+  await prep({ color: 'Greyscale', paper: 'Letter', clean: { deskew: false } });
   await pass();
   await prep({ keepClean: false, clean: { deskew: true, autoRotate: true } });
   await pass('Scan more pages', 120000);
@@ -1062,7 +1088,7 @@ if (part(7)) {
 
   await launch({ PAPERWING_SCAN_TEST_EDGE_SHADOW: '1' });
   await open('Paperwing Test Feeder');
-  await prep({ color: 'Grayscale', paper: 'Letter' });
+  await prep({ color: 'Greyscale', paper: 'Letter' });
   await pass();
   await prep({ clean: { edgeShadow: true } });
   await pass('Scan more pages');
@@ -1081,6 +1107,7 @@ if (part(7)) {
   // The chart: descreen, sharpening, despeckle, background, auto-crop
   await launch({ PAPERWING_SCAN_TEST_MAX_DPI: '300' });
   await open();
+<<<<<<< HEAD
   await prep({
     source: 'Flatbed',
     color: 'Grayscale',
@@ -1089,8 +1116,11 @@ if (part(7)) {
     dpi: '100 dpi',
     brightness: 0,
   });
+=======
+  await prep({ source: 'Flatbed', color: 'Greyscale', paper: 'Letter', orientation: 'Portrait', dpi: '100 dpi', brightness: 0 });
+>>>>>>> origin/feature/native-tools
   await L.openGroup(page, 'File size');
-  await choose(page, 'Color and grayscale compression', 'ZIP (lossless)');
+  await choose(page, 'Colour and greyscale compression', 'ZIP (lossless)');
   // (dust is checked at 300 dpi: at 100 its specks are a pixel or none)
   const passes = [
     {},
@@ -1170,6 +1200,7 @@ if (part(7)) {
   // Remove blank pages (and Keep)
   await launch({ PAPERWING_SCAN_TEST_SKEW: 'none' });
   await open();
+<<<<<<< HEAD
   await prep({
     source: 'Document feeder',
     sides: 'Both sides',
@@ -1177,6 +1208,9 @@ if (part(7)) {
     paper: 'Letter',
     clean: { removeBlank: true },
   });
+=======
+  await prep({ source: 'Document feeder', sides: 'Both sides', color: 'Greyscale', paper: 'Letter', clean: { removeBlank: true } });
+>>>>>>> origin/feature/native-tools
   await pass();
   let d = await dialog(page);
   check(
@@ -1194,6 +1228,7 @@ if (part(7)) {
     left.join()
   );
   await open();
+<<<<<<< HEAD
   await prep({
     source: 'Document feeder',
     sides: 'Both sides',
@@ -1201,6 +1236,9 @@ if (part(7)) {
     paper: 'Letter',
     clean: { removeBlank: true },
   });
+=======
+  await prep({ source: 'Document feeder', sides: 'Both sides', color: 'Greyscale', paper: 'Letter', clean: { removeBlank: true } });
+>>>>>>> origin/feature/native-tools
   await pass();
   await click(page, '.dlg-scan .sr-keep');
   bytes = await complete(6);
@@ -1225,6 +1263,7 @@ if (part(8)) {
     [0.6, 'ZIP (lossless)'],
   ]) {
     await open();
+<<<<<<< HEAD
     await prep({
       source: 'Flatbed',
       color: 'Color',
@@ -1233,20 +1272,23 @@ if (part(8)) {
       dpi: '100 dpi',
       keepClean: true,
     });
+=======
+    await prep({ source: 'Flatbed', color: 'Colour', paper: 'Letter', orientation: 'Portrait', dpi: '100 dpi', keepClean: true });
+>>>>>>> origin/feature/native-tools
     await pass();
-    await choose(page, 'Color mode', 'Black and white');
+    await choose(page, 'Colour mode', 'Black and white');
     await pass('Scan more pages');
-    await choose(page, 'Color mode', 'Color');
+    await choose(page, 'Colour mode', 'Colour');
     await L.openGroup(page, 'File size');
     await L.setValue(page, 'File size and quality', q);
-    await choose(page, 'Color and grayscale compression', comp);
+    await choose(page, 'Colour and greyscale compression', comp);
     const bytes = await complete(2);
     made.push({ bytes, f: (await P.pdfFacts(bytes)).map((x) => x.images[0]) });
   }
   await open();
   await L.openGroup(page, 'File size');
   await L.setValue(page, 'File size and quality', 0.6);
-  await choose(page, 'Color and grayscale compression', 'JPEG (smaller)');
+  await choose(page, 'Colour and greyscale compression', 'JPEG (smaller)');
   await press(page, 'Cancel');
   const [small, high, zip] = made;
   check(
@@ -1287,6 +1329,7 @@ if (part(9)) {
   });
   await open();
   await prep({ source: 'Flatbed', paper: 'Business card', keepClean: true });
+<<<<<<< HEAD
   const presets = [
     'Black and white document',
     'Grayscale document',
@@ -1294,6 +1337,9 @@ if (part(9)) {
     'Color photograph',
     'Autodetect color mode',
   ];
+=======
+  const presets = ['Black and white document', 'Greyscale document', 'Colour document', 'Colour photograph', 'Autodetect colour mode'];
+>>>>>>> origin/feature/native-tools
   const ui = [];
   for (const [k, p] of presets.entries()) {
     await choose(page, 'Preset', p);
@@ -1308,7 +1354,7 @@ if (part(9)) {
         const c = (l) =>
           document.querySelector(`.dlg-scan input[aria-label="${l}"]`)?.checked;
         return {
-          color: v('Color mode'),
+          color: v('Colour mode'),
           dpi: v('Resolution'),
           despeckle: c('Despeckle (remove stray dots)'),
           background: v('Background removal'),
@@ -1321,6 +1367,7 @@ if (part(9)) {
     );
     await pass(k ? 'Scan more pages' : 'Scan', 120000);
   }
+<<<<<<< HEAD
   const pf = (await P.pdfFacts(await complete(5, 120000))).map(
     (p) => p.images[0]
   );
@@ -1361,6 +1408,14 @@ if (part(9)) {
     'preset Autodetect color mode',
     fmt(ui[4])
   );
+=======
+  const pf = (await P.pdfFacts(await complete(5, 120000))).map((p) => p.images[0]);
+  check(ui[0].color === 'Black and white' && ui[0].despeckle && pf[0].bpc === 1 && pf[0].filter === 'CCITTFaxDecode' && pf[0].width === 1050, 'preset Black and white document: 1-bit CCITT at 300 dpi, despeckle on', `${fmt(ui[0])} ${fmt(pf[0])}`);
+  check(ui[1].background === 'Low' && pf[1].colorSpace === 'DeviceGray' && pf[1].width === 1050, 'preset Greyscale document: gray at 300 dpi, background removal Low', `${fmt(ui[1])} ${fmt(pf[1])}`);
+  check(pf[2].colorSpace === 'DeviceRGB' && pf[2].filter === 'DCTDecode' && pf[2].width === 1050, 'preset Colour document: color JPEG at 300 dpi', fmt(pf[2]));
+  check(ui[3].dpi === '600 dpi' && !ui[3].deskew && ui[3].quality === '0.9' && pf[3].colorSpace === 'DeviceRGB' && pf[3].width === 2100, 'preset Colour photograph: color at 600 dpi, high quality, no deskew', `${fmt(ui[3])} ${fmt(pf[3])}`);
+  check(ui[4].color === 'Autodetect', 'preset Autodetect colour mode', fmt(ui[4]));
+>>>>>>> origin/feature/native-tools
   // Save as preset: its settings come back, and are used
   await open();
   await prep({
@@ -1375,7 +1430,7 @@ if (part(9)) {
   );
   await page.type('[aria-label="Preset name"]', 'Receipts QA');
   await click(page, '[aria-label="Save as preset"] .accent-btn', 'Save');
-  await choose(page, 'Preset', 'Color document');
+  await choose(page, 'Preset', 'Colour document');
   await choose(page, 'Preset', 'Receipts QA');
   const back = await dialog(page);
   await pass('Scan', 120000);
@@ -1398,6 +1453,7 @@ if (part(9)) {
     await L.waitReady(page);
   };
   await open();
+<<<<<<< HEAD
   await prep({
     preset: 'My settings',
     source: 'Flatbed',
@@ -1406,6 +1462,9 @@ if (part(9)) {
     dpi: '100 dpi',
     keepClean: true,
   });
+=======
+  await prep({ preset: 'My settings', source: 'Flatbed', color: 'Greyscale', paper: 'Business card', dpi: '100 dpi', keepClean: true });
+>>>>>>> origin/feature/native-tools
   const win = process.platform === 'win32';
   const [drivers, ids] = {
     win32: [
@@ -1456,7 +1515,7 @@ if (part(9)) {
       await choose(page, 'Transfer method', 'Native', o);
     });
   }
-  await choose(page, 'Color mode', 'Black and white');
+  await choose(page, 'Colour mode', 'Black and white');
   await pass('Scan more pages');
   const bwAsked = requests(log)
     .filter((r) => r.command === 'scan')
@@ -1485,7 +1544,7 @@ if (part(9)) {
 if (part(10)) {
   await launch({ PAPERWING_SCAN_TEST_SKEW: 'none' });
   await open('Paperwing Test Feeder');
-  await prep({ color: 'Grayscale', paper: 'Letter' });
+  await prep({ color: 'Greyscale', paper: 'Letter' });
   await pass();
   await pass('Scan more pages');
   const ids = () =>
@@ -1550,12 +1609,16 @@ if (part(11)) {
   );
   await sleep(1000);
   await must(L.openDialog(page), 'the scan dialog opens');
+<<<<<<< HEAD
   await prep({
     scanner: 'Paperwing Test Feeder',
     color: 'Grayscale',
     paper: 'Letter',
     keepClean: true,
   });
+=======
+  await prep({ scanner: 'Paperwing Test Feeder', color: 'Greyscale', paper: 'Letter', keepClean: true });
+>>>>>>> origin/feature/native-tools
   await click(page, '.dlg-scan .pd-radio', 'Append to file');
   await pass();
   await press(page, 'Scan is complete');

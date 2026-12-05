@@ -184,7 +184,11 @@ export async function convertToPdfA(
     `-dPDFA=${pdfaMap[level]}`,
     '-dPDFACompatibilityPolicy=1',
     `-dCompatibilityLevel=${level === 'PDF/A-1b' ? '1.4' : '1.7'}`,
-    '-sColorConversionStrategy=UseDeviceIndependentColor',
+    // Paperwing: device RGB, matching the sRGB output intent. Ghostscript
+    // 10.06 refuses device-independent colour for PDF/A ("reverting to
+    // normal output"), which left the file not PDF/A at all.
+    '-sColorConversionStrategy=RGB',
+    '-sProcessColorModel=DeviceRGB',
     '-sICCProfilesDir=/tmp/',
     `-sOutputICCProfile=${iccPath}`,
     `-sDefaultRGBProfile=${iccPath}`,

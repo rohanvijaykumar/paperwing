@@ -61,6 +61,7 @@ class ImagesSession {
       {
         popover: (anchor, content) => void host.popover(anchor, content),
         docName: () => host.docName(),
+        pageCount: () => host.pageCount(),
       },
       (v) => void this.run(v)
     );
