@@ -46,6 +46,14 @@ export default defineTool({
   ],
   result: 'info',
   info: '#dimensions-results',
+  // Seven columns don't fit the panel: one card per page
+  infoTableCards: true,
+  infoWords: (t) =>
+    ({
+      'Page #': 'Page',
+      'Standard Size': 'Size',
+      'Aspect Ratio': 'Aspect ratio',
+    })[t] ?? t,
   done: 'Read the page sizes',
   ignore: {
     '#file-input': 'the open document, given by the shell',

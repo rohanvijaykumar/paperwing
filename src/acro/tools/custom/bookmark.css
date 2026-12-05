@@ -332,3 +332,23 @@
     display: inline-flex;
   }
 }
+
+/* The left panel */
+.bm-left .tp-note {
+  padding-top: 10px;
+}
+.bm-left-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bm-left-tips {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.bm-left-tips li + li {
+  margin-top: 3px;
+}

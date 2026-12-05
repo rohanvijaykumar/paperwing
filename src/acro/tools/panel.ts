@@ -381,8 +381,10 @@ export function toolPanel(
         return s;
       }
       case 'segmented': {
+        // (more than five choices don't fit in a row: a grid of three,
+        // as Watermark's nine positions)
         const seg = el('div', {
-          class: 'tp-seg',
+          class: f.options.length > 5 ? 'tp-seg is-grid' : 'tp-seg',
           role: 'radiogroup',
           id,
           'aria-label': f.label,
@@ -495,7 +497,12 @@ export function toolPanel(
         });
         input.value = String(bind.get());
         const out = el('output', { class: 'tp-range-value', for: id });
-        const show = () => (out.textContent = `${input.value}${f.unit ?? ''}`);
+        // (a word unit takes a space: 300 DPI, but 30%, 45°, 2×, 4px)
+        const unit =
+          f.unit && /^[A-Za-z]{2,}/.test(f.unit) && f.unit !== 'px'
+            ? ` ${f.unit}`
+            : (f.unit ?? '');
+        const show = () => (out.textContent = `${input.value}${unit}`);
         input.addEventListener('input', () => {
           show();
           bind.put(Number(input.value));
@@ -1061,6 +1068,8 @@ export function toolPanel(
     el: root,
     values: () => ({ ...values }),
     busy(text, percent) {
+      // (BentoPDF's status lines end in three dots)
+      text = text?.replace(/\.\.\.$/, '…');
       run.classList.add('is-busy');
       run.setAttribute('aria-busy', 'true');
       label.textContent =
@@ -1159,13 +1168,62 @@ const INFO_TAGS = new Set([
 
 /** What a tool showed, rebuilt from its HTML with only plain structure
  *  (null when it showed nothing) */
-export function infoContent(html: string | null): HTMLElement | null {
+export function infoContent(
+  html: string | null,
+  opts: {
+    /** The page's words in Paperwing's (each text, trimmed; '' drops it) */
+    words?: (text: string) => string;
+    /** Tables as one card per row, each cell under its heading: a wide
+     *  table doesn't fit the panel */
+    tableCards?: boolean;
+  } = {}
+): HTMLElement | null {
   if (!html) return null;
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const say = (t: string) => {
+    if (!opts.words) return t;
+    const core = t.trim();
+    if (!core) return t;
+    return t.replace(core, opts.words(core));
+  };
+  const cards = (table: Element): Node => {
+    const head = [...table.querySelectorAll('thead th, tr:first-child th')].map(
+      (c) => say(c.textContent?.trim() ?? '')
+    );
+    const rows = [...table.querySelectorAll('tbody tr, tr')].filter(
+      (r) => !r.querySelector('th')
+    );
+    const box = el('div', { class: 'tp-info-cards' });
+    for (const r of rows) {
+      const cells = [...r.querySelectorAll('td')].map((c) =>
+        say(c.textContent?.trim() ?? '')
+      );
+      if (!cells.length) continue;
+      box.append(
+        el(
+          'div',
+          { class: 'tp-info-card' },
+          el('strong', {}, `${head[0] ?? ''} ${cells[0]}`.trim()),
+          ...cells
+            .slice(1)
+            .map((v, i) =>
+              el(
+                'div',
+                { class: 'tp-info-row' },
+                el('span', {}, head[i + 1] ?? ''),
+                el('span', {}, v)
+              )
+            )
+        )
+      );
+    }
+    return box;
+  };
   const copy = (from: Node): Node | null => {
     if (from.nodeType === Node.TEXT_NODE)
-      return document.createTextNode(from.textContent ?? '');
+      return document.createTextNode(say(from.textContent ?? ''));
     if (!(from instanceof Element)) return null;
+    if (opts.tableCards && from.tagName === 'TABLE') return cards(from);
     // (hidden parts of the page stay hidden; buttons aren't the panel's)
     if (
       from.classList.contains('hidden') ||

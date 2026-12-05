@@ -251,6 +251,10 @@ export interface ToolSpec {
   /** The info is text (a text box's value): shown as text with Copy and
    *  Save as…, under this title, saved as `<document>.<ext>` */
   infoText?: { title: string; ext: string; type: string };
+  /** What the tool shows, in Paperwing's words (each text, trimmed) */
+  infoWords?: (text: string) => string;
+  /** What the tool shows has a wide table: one card per row */
+  infoTableCards?: boolean;
   /**
    * Fields that follow each other, as BentoPDF's do: called when a value
    * changes (with its key), and once as the panel opens (null). Gives the

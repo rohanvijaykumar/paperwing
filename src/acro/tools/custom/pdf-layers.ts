@@ -35,7 +35,16 @@ registerSidePanel({
   label: 'Layers',
   icon: 'layers',
   available: (tabId) => sessions.has(tabId),
-  render: (tabId) => sessions.get(tabId)?.root ?? el('div'),
+  render: (tabId) => {
+    const s = sessions.get(tabId);
+    // (the left panel's "Show the Layers panel" goes)
+    if (s) queueMicrotask(() => s.drawLeft());
+    return s?.root ?? el('div');
+  },
+  onClose: (tabId) => {
+    const s = sessions.get(tabId);
+    if (s) queueMicrotask(() => s.drawLeft());
+  },
 });
 
 async function save(doc: PDFDocument): Promise<ArrayBuffer> {
@@ -62,6 +71,9 @@ class LayersSession {
   private statusEl: HTMLElement;
   private nameInput: HTMLInputElement;
   private addBtn: HTMLButtonElement;
+  /** The left panel (drawLeft): what the document has, Show all / Hide
+   *  all, and how the list is worked */
+  readonly left: HTMLElement = el('div', { class: 'tp-body ly-left' });
 
   constructor(private host: CustomToolHost) {
     this.statusEl = el('p', { class: 'ly-status', role: 'status' });
@@ -236,6 +248,117 @@ class LayersSession {
     this.addBtn.disabled = !ready || !this.nameInput.value.trim();
     this.root.classList.toggle('is-busy', this.busy);
     this.root.setAttribute('aria-busy', String(this.busy));
+    this.drawLeft();
+  }
+
+  /** Every unlocked layer shown or hidden: one change, one Ctrl+Z step */
+  private async showAll(on: boolean): Promise<void> {
+    const keys = this.layers
+      .filter((l) => !l.label && !l.locked && l.on !== on)
+      .map((l) => l.key);
+    if (!keys.length) return;
+    await this.change(
+      (doc) => {
+        for (const key of keys) setVisibility(doc, key, on);
+      },
+      on ? 'All layers shown' : 'All layers hidden',
+      "Couldn't change the layers"
+    );
+  }
+
+  drawLeft(): void {
+    if (this.disposed) return;
+    const idle = this.state === 'ready' && !this.busy;
+    const layers = this.layers.filter((l) => !l.label);
+    const n = layers.length;
+    const hidden = layers.filter((l) => !l.on).length;
+    const locked = layers.filter((l) => l.locked).length;
+    const status =
+      this.state === 'loading'
+        ? 'Reading layers\u2026'
+        : this.state === 'error'
+          ? "Couldn't read the layers."
+          : this.state === 'locked'
+            ? 'This PDF is password-protected. Remove its password first (Protect \u25b8 Remove password).'
+            : !n
+              ? 'This document has no layers yet. Name one in the Layers panel and add it.'
+              : `This document has ${n} ${n === 1 ? 'layer' : 'layers'}` +
+                (hidden ? `, ${hidden} hidden` : ', all shown') +
+                (locked ? ` (${locked} locked)` : '') +
+                '.';
+    const btn = (
+      label: string,
+      name: IconName,
+      onClick: () => void,
+      disabled: boolean
+    ) => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'pill-btn tp-add' },
+        icon(name, 14),
+        label
+      );
+      b.disabled = disabled;
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const changeable = layers.filter((l) => !l.locked);
+    const focused = this.left.contains(document.activeElement)
+      ? document.activeElement?.textContent
+      : null;
+    this.left.replaceChildren(
+      el('p', { class: 'tp-field tp-note' }, status),
+      ...(openSidePanelId(this.host.tabId) === PANEL
+        ? []
+        : [
+            btn(
+              'Show the Layers panel',
+              'layers',
+              () => openSidePanel(this.host.tabId, PANEL),
+              false
+            ),
+          ]),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'All layers'),
+        el(
+          'div',
+          { class: 'ly-left-row' },
+          btn(
+            'Show all',
+            'eye',
+            () => void this.showAll(true),
+            !idle || !changeable.some((l) => !l.on)
+          ),
+          btn(
+            'Hide all',
+            'hide',
+            () => void this.showAll(false),
+            !idle || !changeable.some((l) => l.on)
+          )
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Tips'),
+        el(
+          'ul',
+          { class: 'ly-left-tips' },
+          ...[
+            'The eye shows or hides a layer on the pages; it stays in the PDF either way.',
+            'Name a layer at the bottom of the Layers panel and press Add layer.',
+            '+ on a layer adds a sublayer inside it; × deletes it (or press Delete).',
+            'Each change goes into the document at once; Ctrl+Z undoes it.',
+          ].map((t) => el('li', {}, t))
+        )
+      )
+    );
+    if (focused)
+      [...this.left.querySelectorAll<HTMLButtonElement>('button')]
+        .find((b) => b.textContent === focused && !b.disabled)
+        ?.focus();
   }
 
   private draw(): void {
@@ -385,15 +508,7 @@ const tool: CustomTool = {
     sessions.set(host.tabId, session);
     openSidePanel(host.tabId, PANEL);
     void session.load();
-    const left = el(
-      'div',
-      { class: 'tp' },
-      el(
-        'div',
-        { class: 'tp-body' },
-        el('p', { class: 'tp-note' }, 'Layers are in the Layers panel.')
-      )
-    );
+    const left = el('div', { class: 'tp' }, session.left);
     return {
       el: left,
       dispose() {

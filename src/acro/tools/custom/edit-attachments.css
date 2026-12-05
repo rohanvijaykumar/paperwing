@@ -118,3 +118,13 @@ button.at-info:hover {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* The left panel */
+.at-left .tp-note {
+  padding-top: 10px;
+}
+.at-left-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

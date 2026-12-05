@@ -2,7 +2,9 @@
  * Add stamps (BentoPDF's add-stamps), on Paperwing's own viewer instead of
  * the PDF.js annotation viewer BentoPDF embeds (review/tool-audit/
  * PLACEMENT.md, "Add stamps"):
- * - the left panel only says what to do: stamps go into the document as
+ * - the left panel shows every stamp (Default, and Your stamps with Create
+ *   stamp and Upload image), as the toolbar's picker does: picking one
+ *   there or in the picker is the same. Stamps go into the document as
  *   they're placed (the viewer's Stamp annotations, undone with Ctrl+Z),
  *   and Back closes the tool;
  * - the floating toolbar has Select and Stamp (quick-modes.ts). Stamp opens
@@ -195,6 +197,8 @@ function stampPixels(img: HTMLImageElement, turn: number): ImageData {
 class AddStamps {
   readonly el: HTMLElement;
   private fileInput: HTMLInputElement;
+  /** The left panel's stamps and actions (drawLeft) */
+  private left: HTMLElement;
   /** The stamp put down where the page is clicked */
   private current: Stamp | null = null;
   /** Clicks on the pages put the stamp down (Stamp is on in the toolbar) */
@@ -223,20 +227,9 @@ class AddStamps {
       this.fileInput.value = '';
       if (file) void this.upload(file);
     });
-    this.el = el(
-      'div',
-      { class: 'tp as-left' },
-      el(
-        'div',
-        { class: 'tp-body' },
-        el(
-          'p',
-          { class: 'tp-field tp-note' },
-          'Pick a stamp in the toolbar, then click the page.'
-        )
-      ),
-      this.fileInput
-    );
+    this.left = el('div', { class: 'tp-body' });
+    this.el = el('div', { class: 'tp as-left' }, this.left, this.fileInput);
+    this.drawLeft();
 
     // Whatever comment tool was picked gives way to this tool's own set
     host.viewer.setTool(host.tabId, null);
@@ -330,6 +323,7 @@ class AddStamps {
     this.placing = true;
     this.overlay.setCapture(true);
     refreshQuickMode(tabId);
+    this.drawLeft();
   }
 
   private stopPlacing() {
@@ -338,6 +332,99 @@ class AddStamps {
     this.overlay.setCapture(false);
     this.hideGhost();
     refreshQuickMode(this.host.tabId);
+    this.drawLeft();
+  }
+
+  /* The left panel ------------------------------------------------------ */
+
+  /** One stamp's button (the panel's and the picker's) */
+  private stampButton(s: Stamp): HTMLElement {
+    const on = s === this.current && this.placing;
+    const b = el(
+      'button',
+      {
+        type: 'button',
+        class: `as-stamp${on ? ' is-on' : ''}`,
+        title: s.name,
+        'aria-label': s.name,
+        'aria-pressed': String(on),
+      },
+      el('img', { src: s.url, alt: '', draggable: 'false' })
+    );
+    b.addEventListener('click', () => void this.use(s));
+    return b;
+  }
+
+  private drawLeft() {
+    if (this.disposed) return;
+    const doing =
+      this.placing && this.current
+        ? `Click the page to put down \u201c${this.current.name}\u201d. Click as often as you like; Esc stops.`
+        : 'Pick a stamp, then click the page where it goes.';
+    const create = el(
+      'button',
+      { type: 'button', class: 'pill-btn tp-add' },
+      icon('plus', 14),
+      'Create stamp\u2026'
+    );
+    create.addEventListener('click', () => void this.create());
+    const upload = el(
+      'button',
+      { type: 'button', class: 'pill-btn tp-add' },
+      icon('imagePlus', 14),
+      'Upload image\u2026'
+    );
+    upload.addEventListener('click', () => this.fileInput.click());
+    const focused = this.left.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement).getAttribute('aria-label')
+      : null;
+    this.left.replaceChildren(
+      el('p', { class: 'tp-field tp-note as-doing' }, doing),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Stamps'),
+        el(
+          'div',
+          {
+            class: 'as-grid as-left-grid',
+            role: 'group',
+            'aria-label': 'Stamps',
+          },
+          ...DEFAULT_STAMPS.map((s) => this.stampButton(s))
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Your stamps'),
+        customStamps.length
+          ? el(
+              'div',
+              {
+                class: 'as-grid as-left-grid',
+                role: 'group',
+                'aria-label': 'Your stamps',
+              },
+              ...customStamps.map((s) => this.stampButton(s))
+            )
+          : el(
+              'small',
+              { class: 'tp-hint' },
+              'Stamps you create or upload show here until you close Paperwing.'
+            ),
+        el('div', { class: 'as-left-actions' }, create, upload),
+        el(
+          'small',
+          { class: 'tp-hint' },
+          'Select a placed stamp to move or resize it; Delete removes it.'
+        )
+      )
+    );
+    if (focused)
+      this.left
+        .querySelector<HTMLElement>(`[aria-label="${CSS.escape(focused)}"]`)
+        ?.focus();
   }
 
   private drawPage(page: OverlayPage) {
@@ -482,21 +569,7 @@ class AddStamps {
       const grid = el(
         'div',
         { class: 'as-grid', role: 'tabpanel', 'aria-label': 'Stamps' },
-        ...list.map((s) => {
-          const b = el(
-            'button',
-            {
-              type: 'button',
-              class: `as-stamp${s === this.current ? ' is-on' : ''}`,
-              title: s.name,
-              'aria-label': s.name,
-              'aria-pressed': String(s === this.current),
-            },
-            el('img', { src: s.url, alt: '', draggable: 'false' })
-          );
-          b.addEventListener('click', () => void this.use(s));
-          return b;
-        })
+        ...list.map((s) => this.stampButton(s))
       );
       const parts: HTMLElement[] = [tabs];
       if (list.length) parts.push(grid);

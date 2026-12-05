@@ -4,6 +4,16 @@
 .as-left .tp-note {
   padding-top: 10px;
 }
+.as-left .as-left-grid {
+  max-height: none;
+  overflow: visible;
+}
+.as-left-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
 
 /* The picker */
 .as-picker {

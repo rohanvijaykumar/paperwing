@@ -158,6 +158,22 @@ select.pref-select.tp-control {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+.tp-seg.is-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border-strong);
+}
+.tp-seg.is-grid .tp-seg-btn {
+  border-left: 0;
+  background: var(--surface);
+}
+.tp-seg.is-grid .tp-seg-btn:hover {
+  background: var(--hover-soft);
+}
+.tp-seg.is-grid .tp-seg-btn.is-on {
+  background: var(--accent);
+}
 
 /* A slider with its value beside it */
 .tp-range-row {
@@ -606,4 +622,31 @@ select.pref-select optgroup option {
 }
 select.pref-select optgroup option:checked {
   font-weight: 600;
+}
+.tp-info-cards {
+  display: grid;
+  gap: 6px;
+}
+.tp-info-card {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.tp-info-card strong {
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+.tp-info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tp-info-row > span:first-child {
+  color: var(--text-3);
+}
+.tp-info-row > span:last-child {
+  text-align: right;
 }

@@ -3458,8 +3458,8 @@ async function runNativeTool(
         slow: spec.perPage ? [spec.perPage.nav] : undefined,
         onConfirm: (title, text) =>
           askDialog(
-            title || tool.name,
-            text,
+            sentenceCase(toolWords(title)) || tool.name,
+            toolWords(text),
             [
               { label: 'Cancel', value: false, kind: 'secondary' },
               { label: 'Continue', value: true, kind: 'primary' },
@@ -3474,7 +3474,12 @@ async function runNativeTool(
     done = doneOf(made);
     // What the tool shows beside its result (deskew's angles, OCR's text)
     if (!extra && spec.info && result !== 'info' && tab.panelTool === nt)
-      nt.panel.info(infoContent(made.info ?? null));
+      nt.panel.info(
+        infoContent(made.info ?? null, {
+          words: spec.infoWords,
+          tableCards: spec.infoTableCards,
+        })
+      );
     return made;
   };
   /** New PDFs open as tabs, other files are saved */
@@ -3603,7 +3608,10 @@ async function runNativeTool(
         return;
       }
       if (result === 'info') {
-        const shown = infoContent(made.info ?? null);
+        const shown = infoContent(made.info ?? null, {
+          words: spec.infoWords,
+          tableCards: spec.infoTableCards,
+        });
         nt.panel.info(shown);
         if (!shown) toast(made.messages.find((m) => m.text)?.text || done);
         return;
@@ -7122,6 +7130,25 @@ interface DialogButton<T> {
 }
 
 /** Modal with buttons; resolves with the clicked button's value */
+/** A tool page's words in Paperwing's: "2 page(s)" counted out, its
+ *  line breaks as spaces (a dialog's text is one paragraph) */
+function toolWords(text: string): string {
+  return text
+    .replace(/(\d+) ([a-z]+)\(s\)/gi, (_, n: string, w: string) =>
+      n === '1' ? `${n} ${w}` : `${n} ${w}s`
+    )
+    .replace(/\s*\n+\s*/g, ' ')
+    .trim();
+}
+
+/** "Uneven Blocks" -> "Uneven blocks" (names in capitals stay: PDF) */
+function sentenceCase(text: string): string {
+  return text.replace(
+    /(?<=\s)([A-Z])([a-z]+)/g,
+    (_, a: string, b: string) => a.toLowerCase() + b
+  );
+}
+
 function askDialog<T>(
   title: string,
   message: string,
