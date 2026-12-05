@@ -1,16 +1,11 @@
-import { defineTool, type Field } from '../spec';
+import { defineTool, type Field, type Values } from '../spec';
 
-const custom = (v: Record<string, unknown>) => v.level === 'custom';
-
-/** One of the page's Hyper Compress switches (`#hyper-opt-<key>`). Most
- *  are sent only with level Custom: a level fills them with its own values
- *  on the page. The few the page keeps across levels are always sent. */
+/** One of the page's Hyper Compress switches (`#hyper-opt-<key>`) */
 function option(
   key: string,
   label: string,
   def: boolean,
-  hint?: string,
-  keptAcrossLevels = false
+  hint?: string
 ): Field {
   return {
     kind: 'checkbox',
@@ -19,8 +14,85 @@ function option(
     hint,
     default: def,
     bento: `#hyper-opt-${key}`,
-    when: keptAcrossLevels ? undefined : custom,
   };
+}
+
+/**
+ * The levels' values, ported from hyper-compress-wasm's HYPER_PRESETS
+ * (lib/sdk/node/presets.js; a test keeps them in step), for the options the
+ * panel shows. Maximum resolution is a dropdown here, so it's a string.
+ */
+const BASE: Values = {
+  imageQuality: 50,
+  maxDpi: '150',
+  lossless: false,
+  forceDownsample: false,
+  reduceColor: true,
+  clipImages: true,
+  removeAlternates: false,
+  flattenIcc: true,
+  preferJpx: true,
+  subsetFonts: true,
+  removeStandardFonts: false,
+  unembedAliasedFonts: false,
+  rasterizePages: false,
+  rasterizeDpi: 150,
+  rasterizeQuality: 50,
+  mergeFonts: true,
+  removeAnnots: false,
+  flattenForms: false,
+  flattenLinks: false,
+  removeThumbnails: true,
+  removeAppData: true,
+  removeStructTree: false,
+  removeThreads: false,
+  removeSpiderInfo: false,
+  removeOutputIntents: false,
+};
+export const LEVELS: Record<string, Values> = {
+  low: { ...BASE, imageQuality: 80, maxDpi: '200', clipImages: false },
+  medium: { ...BASE },
+  high: {
+    ...BASE,
+    imageQuality: 20,
+    maxDpi: '72',
+    removeAlternates: true,
+    removeStandardFonts: true,
+    unembedAliasedFonts: true,
+    removeThreads: true,
+    removeSpiderInfo: true,
+  },
+  lossless: {
+    ...BASE,
+    imageQuality: 100,
+    maxDpi: '0',
+    lossless: true,
+    clipImages: false,
+    flattenIcc: false,
+    preferJpx: false,
+  },
+};
+
+/** The level whose values these are (compress.ts matchHyperPreset: the
+ *  options a level keeps, Greyscale, PDF/A, Brotli and Override, don't
+ *  count), else Custom */
+export function matchLevel(v: Values): string {
+  return (
+    Object.keys(LEVELS).find((level) =>
+      Object.entries(LEVELS[level]).every(([k, x]) => v[k] === x)
+    ) ?? 'custom'
+  );
+}
+
+/** As on the page: a level fills in its values (Custom changes nothing);
+ *  changing one moves the level to the level it now matches, or Custom */
+function link(changed: string | null, v: Values): Values | void {
+  if (changed === null || changed === 'level') {
+    const preset = LEVELS[String(v.level)];
+    if (preset) return { ...preset };
+    return;
+  }
+  if (changed in BASE) return { level: matchLevel(v) };
 }
 
 /** Target sizes: the six SEO pages (compress-pdf-to-100kb… and -for-email)
@@ -144,7 +216,6 @@ export default defineTool({
           max: 100,
           step: 1,
           bento: '#hyper-opt-imageQuality',
-          when: custom,
         },
         {
           kind: 'select',
@@ -162,15 +233,13 @@ export default defineTool({
             { value: '300', label: '300 DPI' },
           ],
           bento: '#hyper-opt-maxDpi',
-          when: custom,
         },
         option('forceDownsample', 'Always resample', false),
         option(
           'grayscale',
           'Greyscale',
           false,
-          'Removes colour to save space.',
-          true
+          'Removes colour to save space.'
         ),
         option('reduceColor', 'Reduce colour complexity', true),
         option('clipImages', 'Clip invisible parts', true),
@@ -241,7 +310,7 @@ export default defineTool({
           step: 1,
           unit: 'DPI',
           bento: '#hyper-opt-rasterizeDpi',
-          when: (v) => custom(v) && v.rasterizePages === true,
+          when: (v) => v.rasterizePages === true,
         },
         {
           kind: 'number',
@@ -252,7 +321,7 @@ export default defineTool({
           max: 100,
           step: 1,
           bento: '#hyper-opt-rasterizeQuality',
-          when: (v) => custom(v) && v.rasterizePages === true,
+          when: (v) => v.rasterizePages === true,
         },
       ],
     },
@@ -260,13 +329,12 @@ export default defineTool({
       title: 'Output',
       more: true,
       fields: [
-        option('preserveConformance', 'Preserve PDF/A', false, undefined, true),
+        option('preserveConformance', 'Preserve PDF/A', false),
         option(
           'brotli',
           'Brotli (PDF 2.0)',
           false,
-          'Only some readers can open it.',
-          true
+          'Only some readers can open it.'
         ),
       ],
     },
@@ -285,6 +353,10 @@ export default defineTool({
     '#toggle-custom-settings':
       'opens the Custom settings section: the panel shows its own More options',
   },
+  // A level fills in the switches, and a switch moves the level, as on the
+  // page (whose own level and switches follow the same way: the level is
+  // set first, then every switch, which leaves it on the same level)
+  link,
   // (the extra PDFs are checked before they're listed; a level replaces
   // the switches with its values, so it goes before them)
   sequence: ['files', 'level'],

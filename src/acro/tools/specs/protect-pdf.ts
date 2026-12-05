@@ -39,7 +39,11 @@ export default defineTool({
     bento: '#process-btn',
   },
   result: 'apply',
-  done: 'Added a password. Save to keep it.',
+  // (PLACEMENT: without an owner password nothing is restricted, so it says so)
+  done: (v) =>
+    String(v.ownerPassword ?? '')
+      ? 'Password added. Save to keep it.'
+      : 'Password added. Save to keep it. There are no limits on printing or copying.',
   ignore: {
     '#file-input': 'the open document, given by the shell',
     '#alert-ok': "the page's alert, answered by the engine",

@@ -3893,3 +3893,8 @@ body.is-dragging-page * {
 #doc-stage.has-form-panel > .tool-doc-area {
   right: var(--form-panel-w);
 }
+
+/* A tool's own view covers the pages: the comment toolbar goes */
+#quickbar.is-covered {
+  display: none;
+}

@@ -1,16 +1,10 @@
-import { defineTool, type Field, type Group, type Values } from '../spec';
+import { defineTool, type Values } from '../spec';
 
-/** The page's rule cards have no ids: each is reached by its place in
- *  `#label-rules` (header, pages, style + prefix, start + continue) */
+/** A rule card's control: the page's cards have no ids, so each is reached
+ *  by its place in `#label-rules` (header, pages, style + prefix, start +
+ *  continue) */
 const card = (n: number, rest: string) =>
   `@#label-rules > div:nth-child(${n}) > div:nth-child(${rest}`;
-
-/** How many rules are on: rule 1 always, then each "Add a rule" switch */
-const rulesOn = (v: Values) =>
-  1 +
-  (v.rule2 ? 1 : 0) +
-  (v.rule3 && v.rule2 ? 1 : 0) +
-  (v.rule4 && v.rule3 && v.rule2 ? 1 : 0);
 
 const STYLES = [
   { value: 'DecimalArabic', label: '1, 2, 3' },
@@ -21,112 +15,120 @@ const STYLES = [
   { value: 'NoLabelPrefixOnly', label: 'Prefix only' },
 ];
 
-/** One rule card's fields */
-function rule(n: number): Field[] {
-  const on = (v: Values) => rulesOn(v) >= n;
-  return [
-    {
-      kind: 'pages',
-      key: `pages${n}`,
-      label: 'Pages',
-      hint: 'Blank is every page. Also odd, even and end.',
-      default: '',
-      bento: card(n, '2) > input'),
-      when: on,
-    },
-    {
-      kind: 'select',
-      key: `style${n}`,
-      label: 'Style',
-      default: 'DecimalArabic',
-      options: STYLES,
-      bento: card(n, '3) select'),
-      when: on,
-    },
-    {
-      kind: 'text',
-      key: `prefix${n}`,
-      label: 'Prefix',
-      default: '',
-      placeholder: 'Optional, e.g. A-',
-      bento: card(n, '3) input[type="text"]'),
-      when: on,
-    },
-    {
-      kind: 'number',
-      key: `start${n}`,
-      label: 'Start at',
-      default: 1,
-      min: 0,
-      step: 1,
-      bento: card(n, '4) input[type="number"]'),
-      when: on,
-    },
-    {
-      kind: 'checkbox',
-      key: `continue${n}`,
-      label: 'Continue numbering across separate ranges',
-      default: false,
-      bento: card(n, '4) input[type="checkbox"]'),
-      when: on,
-    },
-  ];
-}
-
-/** "Add a rule" switches: each presses the page's Add rule once */
-function addRule(n: number, label: string): Field {
-  return {
-    kind: 'checkbox',
-    key: `rule${n}`,
-    label,
-    default: false,
-    bento: (v) => (v ? { '#add-rule-btn': true } : {}),
-    when: (v) => rulesOn(v) >= n - 1 && (n === 2 || !!v[`rule${n - 1}`]),
-  };
-}
-
-const groups: Group[] = [
-  {
-    fields: [
-      {
-        kind: 'note',
-        key: 'how',
-        label:
-          'Each rule labels a set of pages. Where rules overlap, the later one wins.',
-        default: '',
-      },
-    ],
-  },
-  { title: 'Rule 1', fields: rule(1) },
-  { title: 'Rule 2', fields: [addRule(2, 'Add a second rule'), ...rule(2)] },
-  { title: 'Rule 3', fields: [addRule(3, 'Add a third rule'), ...rule(3)] },
-  { title: 'Rule 4', fields: [addRule(4, 'Add a fourth rule'), ...rule(4)] },
-  {
-    fields: [
-      {
-        kind: 'note',
-        key: 'examples',
-        label:
-          'Examples: 1-4 as i, ii, iii for front matter; 15-20 with prefix A- from 0.',
-        default: '',
-      },
-      {
-        kind: 'checkbox',
-        key: 'removeExisting',
-        label: 'Remove existing labels first',
-        default: true,
-        bento: '#remove-existing-labels',
-      },
-    ],
-  },
-];
+/** A new rule, as the page's createLabelRule makes it */
+const RULE: Values = {
+  pages: '',
+  style: 'DecimalArabic',
+  prefix: '',
+  start: 1,
+  continue: false,
+};
 
 /** Add page labels (src/pages/add-page-labels.html,
- *  logic/add-page-labels-page.ts). BentoPDF allows any number of rules; the
- *  format has no repeatable group, so this offers four (spec-notes-A.md). */
+ *  logic/add-page-labels-page.ts). Any number of rules, as BentoPDF: the
+ *  page starts with one card, Add rule is pressed once for each more, then
+ *  every card is filled in. */
 export default defineTool({
   id: 'add-page-labels',
-  groups,
+  groups: [
+    {
+      fields: [
+        {
+          kind: 'note',
+          key: 'how',
+          label:
+            'Each rule labels a set of pages. Where rules overlap, the later one wins.',
+          default: '',
+        },
+      ],
+    },
+    {
+      title: 'Rules',
+      fields: [
+        {
+          kind: 'repeat',
+          key: 'rules',
+          label: 'Rules',
+          item: 'Rule',
+          add: 'Add rule',
+          min: 1,
+          default: [RULE],
+          fields: [
+            {
+              kind: 'pages',
+              key: 'pages',
+              label: 'Pages',
+              hint: 'Blank is every page. Also odd, even and end.',
+              default: '',
+            },
+            {
+              kind: 'select',
+              key: 'style',
+              label: 'Style',
+              default: 'DecimalArabic',
+              options: STYLES,
+            },
+            {
+              kind: 'text',
+              key: 'prefix',
+              label: 'Prefix',
+              default: '',
+              placeholder: 'Optional, e.g. A-',
+            },
+            {
+              kind: 'number',
+              key: 'start',
+              label: 'Start at',
+              default: 1,
+              min: 0,
+              step: 1,
+            },
+            {
+              kind: 'checkbox',
+              key: 'continue',
+              label: 'Continue numbering across separate ranges',
+              default: false,
+            },
+          ],
+          // Add rule for each card past the first (it redraws the cards),
+          // then each card's values
+          bento: (v) => {
+            const rules = (v as Values[]) ?? [];
+            const fill: Values = {};
+            rules.forEach((r, i) => {
+              const n = i + 1;
+              fill[card(n, '2) > input')] = r.pages ?? '';
+              fill[card(n, '3) select')] = r.style ?? 'DecimalArabic';
+              fill[card(n, '3) input[type="text"]')] = r.prefix ?? '';
+              fill[card(n, '4) input[type="number"]')] = r.start ?? 1;
+              fill[card(n, '4) input[type="checkbox"]')] = !!r.continue;
+            });
+            return rules.length > 1
+              ? [{ '#add-rule-btn': rules.length - 1 }, fill]
+              : [fill];
+          },
+        },
+      ],
+    },
+    {
+      fields: [
+        {
+          kind: 'note',
+          key: 'examples',
+          label:
+            'Examples: 1-4 as i, ii, iii for front matter; 15-20 with prefix A- from 0.',
+          default: '',
+        },
+        {
+          kind: 'checkbox',
+          key: 'removeExisting',
+          label: 'Remove existing labels first',
+          default: true,
+          bento: '#remove-existing-labels',
+        },
+      ],
+    },
+  ],
   action: {
     label: 'Add page labels',
     busy: 'Applying labels…',
@@ -138,7 +140,6 @@ export default defineTool({
     '#file-input': 'the open document, given by the shell',
     '#alert-ok': "the page's alert, answered by the engine",
   },
-  // (each Add rule redraws the cards: pressed one at a time, before the
-  // rules' values)
-  sequence: ['rule2', 'rule3', 'rule4'],
+  // (Add rule redraws the cards, so it's pressed before they're filled)
+  sequence: ['rules'],
 });

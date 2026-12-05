@@ -35,6 +35,7 @@ import { SHELL_ORIGIN, shellOrigin } from './origins';
 import { initTooltips } from './tooltip';
 import { initLabels } from './labels';
 import { initEngine } from './engine';
+import { initEditTextBridge } from './edit-text-bridge';
 
 /** Page id for page-specific styling, e.g. <html data-page="sign-pdf"> */
 document.documentElement.dataset.page =
@@ -352,6 +353,10 @@ if (shell) {
     attributes: true,
     attributeFilter: ['class', 'hidden', 'style'],
   });
+
+  // Edit text & images as a native tool: only its editing surface shows
+  // (after the download hook above, which it builds on)
+  initEditTextBridge(shell);
 
   const announceReady = () => toShell({ type: 'acro:ready' });
   if (document.readyState === 'complete') announceReady();

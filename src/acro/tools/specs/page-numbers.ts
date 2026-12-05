@@ -1,4 +1,13 @@
 import { defineTool } from '../spec';
+import {
+  PREVIEW_CSS,
+  cornerTextPosition,
+  cssColor,
+  drawTexts,
+  intOr,
+  pageNumberText,
+  textWidth,
+} from '../preview-draw';
 
 /** Page numbers (src/pages/page-numbers.html, logic/page-numbers-page.ts) */
 export default defineTool({
@@ -61,6 +70,25 @@ export default defineTool({
     label: 'Add page numbers',
     busy: 'Adding page numbers…',
     bento: '#process-btn',
+  },
+  // Each page's number where addPageNumbers puts it (pdf-operations.ts:438)
+  preview: {
+    draw: (page, v, ctx) => {
+      // (page-numbers-page.ts: parseInt(...) || 12)
+      const size = intOr(v.size, 12);
+      const text = pageNumberText(page.index, ctx.pageCount, String(v.format));
+      const { x, y } = cornerTextPosition(
+        page.width,
+        page.height,
+        textWidth(text, size) ?? 0,
+        size,
+        String(v.position)
+      );
+      drawTexts(page, [
+        { text, x, y, size, color: cssColor(v.color), font: 'Helvetica' },
+      ]);
+    },
+    css: PREVIEW_CSS,
   },
   result: 'apply',
   done: 'Added page numbers',

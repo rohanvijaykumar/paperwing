@@ -1,0 +1,420 @@
+/* Organize pages and Duplicate & organize: the page grid over the document
+   area (organize-pdf-grid.ts) and their left panels. Tokens only: both
+   themes come from them. */
+
+/* The document area holding the grid; "Document" view hides it */
+.tool-doc-area.og-area-off {
+  display: none !important;
+}
+
+.og {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas, var(--bg));
+}
+.og.is-busy .og-list {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Header: count and page actions */
+.og-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.og-count {
+  min-width: 0;
+  padding: 0 6px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.og-gap {
+  flex: 1;
+}
+.og-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+.og-head .tb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: none;
+}
+.og-head .tb-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The grid */
+.og-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 20px 40px;
+}
+.og-list {
+  --og-w: 164px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--og-w), 1fr));
+  gap: 22px 18px;
+  align-items: end;
+  justify-items: center;
+  outline: none;
+}
+.og-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: var(--og-w);
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+.og-cell:hover {
+  background: var(--hover-soft);
+}
+.og-cell:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.og-cell.is-selected {
+  background: var(--accent-tint, var(--hover-soft));
+}
+.og-thumb {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+}
+.og-paper {
+  position: relative;
+  width: 100%;
+  max-height: calc(var(--og-w) * 1.6);
+  /* (the page is paper: white in both themes, as in the viewer) */
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--card-shadow, none);
+  overflow: hidden;
+}
+.og-paper img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.og-cell.is-selected .og-paper {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+/* Page size's preview: the page fitted into the new size */
+.og-cell.is-preview .og-paper {
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 0 0 3px var(--accent-tint, var(--border));
+}
+.og-cell.is-preview.is-selected .og-paper {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.og-cap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  line-height: 1.3;
+  text-align: center;
+}
+.og-label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.og-cell.is-selected .og-label {
+  color: var(--accent);
+}
+.og-size {
+  max-width: 100%;
+  color: var(--text-3);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* ⋯ on hover (always on touch) */
+.og-more {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+}
+.og-cell:hover .og-more,
+.og-cell:focus-within .og-more,
+.og-more.is-open {
+  opacity: 1;
+}
+.og-more:hover {
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .og-more {
+    opacity: 1;
+  }
+}
+
+/* Dragging: the line where pages go, the count by the pointer */
+.og-line {
+  position: absolute;
+  z-index: 2;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  display: none;
+}
+.og-line.is-on {
+  display: block;
+}
+.og.is-dragging,
+.og.is-dragging * {
+  cursor: grabbing !important;
+}
+.og-ghost {
+  position: fixed;
+  z-index: 1000;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+  box-shadow: var(--shadow-pop);
+}
+.og.is-moving .og-cell.is-selected .og-paper {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+}
+
+/* Files dragged over the grid */
+.og-drop {
+  position: absolute;
+  inset: 44px 0 0;
+  z-index: 3;
+  display: none;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: 10px;
+  margin: 8px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--text);
+  font-weight: 600;
+  pointer-events: none;
+}
+.og.is-over .og-drop {
+  display: grid;
+}
+
+/* A right-click menu's anchor: a point at the pointer */
+.og-spot {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.og-menu {
+  min-width: 240px;
+}
+
+/* Left panel */
+.og-panel .tp-seg.is-disabled {
+  opacity: 0.5;
+}
+.og-hint {
+  margin: 6px 0;
+}
+.og-error {
+  color: var(--text);
+  font-weight: 600;
+}
+.og-error[hidden] {
+  display: none;
+}
+.og-summary {
+  margin: 8px 0 0;
+}
+.og-summary:empty {
+  display: none;
+}
+.og-readout {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.og-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px -6px 0;
+}
+.og-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 6px;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--text);
+}
+.og-task:hover {
+  background: var(--hover-soft);
+}
+.og-task:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.og-task-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  color: var(--text-2);
+}
+.og-task-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.og-task-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.og-task-hint {
+  color: var(--text-3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.og-task-go {
+  flex: none;
+  color: var(--text-3);
+}
+.og-task-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 4px -6px;
+}
+.og-task-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.og-back:focus-visible,
+.og-notice-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.tp-foot[hidden] {
+  display: none;
+}
+
+/* Mixed page sizes */
+.og-notice {
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--hover-soft);
+  font-size: 13px;
+}
+.og-notice[hidden] {
+  display: none;
+}
+.og-notice p {
+  margin: 0 0 8px;
+  line-height: 1.4;
+}
+.og-notice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.og-notice-btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* Width × height and unit on one row (wrapping on narrow panels) */
+.og-dims {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 8px;
+}
+.og-dims > .tp-field {
+  flex: 1 1 70px;
+  min-width: 0;
+}
+.og-times {
+  padding-bottom: 14px;
+  color: var(--text-3);
+}
+.og-size-row > * {
+  min-width: 0;
+}
+.og-size-row select.pref-select {
+  flex: 0 0 76px;
+}
+.og-file {
+  min-width: 0;
+}
+
+/* Started empty: the files to open */
+.og-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.og-empty .tp-hint {
+  margin: 0;
+}

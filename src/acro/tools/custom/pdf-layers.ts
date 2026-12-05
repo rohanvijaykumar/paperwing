@@ -305,30 +305,33 @@ class LayersSession {
       layer.locked
     );
     eye.setAttribute('aria-pressed', String(layer.on));
+    // (append writes false as text: only the parts that apply)
     li.append(
-      eye,
-      el('span', { class: 'ly-name', title: name }, name),
-      layer.locked &&
-        el(
-          'span',
-          { class: 'ly-lock', title: 'Locked', 'aria-label': 'Locked' },
-          icon('lock', 14)
-        ),
-      !layer.locked &&
-        el(
-          'span',
-          { class: 'ly-acts' },
-          btn('ly-act', 'plus', `Add sublayer to ${name}`, () => {
-            this.addingUnder = layer.key;
-            this.draw();
-          }),
-          btn(
-            'ly-act',
-            'close',
-            `Delete ${name}`,
-            () => void this.remove(layer)
-          )
-        )
+      ...[
+        eye,
+        el('span', { class: 'ly-name', title: name }, name),
+        layer.locked &&
+          el(
+            'span',
+            { class: 'ly-lock', title: 'Locked', 'aria-label': 'Locked' },
+            icon('lock', 14)
+          ),
+        !layer.locked &&
+          el(
+            'span',
+            { class: 'ly-acts' },
+            btn('ly-act', 'plus', `Add sublayer to ${name}`, () => {
+              this.addingUnder = layer.key;
+              this.draw();
+            }),
+            btn(
+              'ly-act',
+              'close',
+              `Delete ${name}`,
+              () => void this.remove(layer)
+            )
+          ),
+      ].filter((x): x is HTMLElement => !!x)
     );
     return li;
   }

@@ -1,9 +1,31 @@
 import { defineTool } from '../spec';
+import type { ScanSettings } from '../../../js/types/scanner-effect-type';
+import { applyScannerEffect } from '../../../js/utils/image-effects';
+import { PREVIEW_CSS, floatOr, intOr } from '../preview-draw';
+import { drawPixels } from '../preview-pixels';
+
+/** scanner-effect-page.ts getSettings, from the panel's values */
+function settingsOf(v: Record<string, unknown>): ScanSettings {
+  return {
+    grayscale: v.greyscale === true,
+    border: v.border === true,
+    rotate: floatOr(v.tilt, 0),
+    rotateVariance: floatOr(v.tiltVariance, 0),
+    brightness: intOr(v.brightness, 0),
+    contrast: intOr(v.contrast, 0),
+    blur: floatOr(v.blur, 0),
+    // (parseInt of the slider: 0 stays 0)
+    noise: parseInt(String(v.noise ?? '10'), 10) || 0,
+    yellowish: intOr(v.yellowish, 0),
+    resolution: intOr(v.resolution, 150),
+  };
+}
 
 /** Scanner effect (src/pages/scanner-effect.html,
  *  logic/scanner-effect-page.ts, utils/image-effects.ts): every page is
- *  redrawn as an image with the effect. The page's live preview (page 1,
- *  preview-canvas) isn't expressible here: see spec-notes-D.md. */
+ *  redrawn as an image with the effect. The live preview runs BentoPDF's own
+ *  applyScannerEffect on the viewer's image of the page shown
+ *  (preview-pixels.ts). */
 export default defineTool({
   id: 'scanner-effect',
   groups: [
@@ -131,6 +153,32 @@ export default defineTool({
     label: 'Apply scanner effect',
     busy: 'Applying…',
     bento: '#process-btn',
+  },
+  // The page shown, through BentoPDF's own applyScannerEffect
+  // (image-effects.ts:78) on the viewer's image of it, at the strength the
+  // output gets (preview-pixels.ts; preview-notes.md)
+  preview: {
+    pages: (_v, index, ctx) => index === ctx.currentPage - 1,
+    draw: (page, v) => {
+      const settings = settingsOf(v);
+      const dpiScale = settings.resolution / 72;
+      drawPixels(page, (source, out, pxPerPt) =>
+        // The engine renders at Resolution and scales blur and noise by
+        // dpiScale: blur is in points then, and noise's strength grows with
+        // the resolution. Here blur is scaled to the image's pixels, and
+        // noise to the strength the output gets. Like BentoPDF's own
+        // preview, the tilt is the fixed one (the random part differs on
+        // every run).
+        applyScannerEffect(
+          source,
+          out,
+          { ...settings, noise: (settings.noise * dpiScale) / pxPerPt },
+          settings.rotate,
+          pxPerPt
+        )
+      );
+    },
+    css: PREVIEW_CSS,
   },
   result: 'apply',
   done: 'Applied the scanner effect',

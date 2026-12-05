@@ -1,15 +1,16 @@
 import { defineTool } from '../spec';
 
-/** How many pages a range names, when it's only closed numbers and ranges
- *  ("2, 4-6"); otherwise null (the button then says just "Delete pages") */
-function countPages(range: string): number | null {
+/** How many pages a range names ("2, 4-6"; open ranges, "9-" or "9-end",
+ *  run to the document's last page); null when it isn't a range (the
+ *  button then says just "Delete pages") */
+function countPages(range: string, total: number): number | null {
   const pages = new Set<number>();
   for (const part of range.split(',').map((s) => s.trim())) {
     if (!part) continue;
-    const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(part);
+    const m = /^(\d+)(?:\s*(-)\s*(\d+|end)?)?$/i.exec(part);
     if (!m) return null;
     const a = Number(m[1]);
-    const b = m[2] ? Number(m[2]) : a;
+    const b = !m[2] ? a : !m[3] || /end/i.test(m[3]) ? total : Number(m[3]);
     if (!a || b < a) return null;
     for (let i = a; i <= b; i++) pages.add(i);
   }
@@ -37,8 +38,8 @@ export default defineTool({
     },
   ],
   action: {
-    label: (v) => {
-      const n = countPages(String(v.pages ?? ''));
+    label: (v, ctx) => {
+      const n = countPages(String(v.pages ?? ''), ctx.pageCount);
       return n === 1
         ? 'Delete 1 page'
         : n

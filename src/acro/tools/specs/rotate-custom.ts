@@ -31,7 +31,8 @@ export default defineTool({
           label: 'Pages',
           default: '',
           // Each chosen page's own angle input (0-based ids). They exist
-          // only once that page's thumbnail has rendered: see notes.
+          // only once that page's thumbnail has rendered, so the run first
+          // shows the hidden page those thumbnails (`reveal`).
           bento: (v, all) =>
             Object.fromEntries(
               pagesOf(String(v ?? '')).map((n): [string, unknown] => [
@@ -64,9 +65,17 @@ export default defineTool({
     busy: 'Rotating…',
     bento: '#process-btn',
   },
+  // The page draws thumbnails (and their angle inputs) as they scroll into
+  // view, past the first 16: the chosen pages' placeholders are shown to it
+  reveal: (v) =>
+    pagesOf(String(v.pages ?? '')).map(
+      (n) => `#page-thumbnails [data-page-number="${n}"]`
+    ),
   result: 'apply',
   done: 'Rotated the pages',
   ignore: {
+    '#page-angle-*':
+      "each page's own angle: set for the pages chosen, with the Angle field",
     '#file-input': 'the open document, given by the shell',
     '#batch-decrement': "Angle's own − button",
     '#batch-increment': "Angle's own + button",

@@ -1,10 +1,44 @@
 import { defineTool } from '../spec';
+import { PREVIEW_CSS } from '../preview-draw';
+import { drawWatermark, watermarkOnPage } from '../preview-watermark';
 
 const percent = (id: string) => (v: unknown) => ({ [id]: Number(v) / 100 });
 
+/** The page's nine Position buttons (data-pos: x,y of the centre) */
+const PRESETS = [
+  '0.15,0.15',
+  '0.5,0.15',
+  '0.85,0.15',
+  '0.15,0.5',
+  '0.5,0.5',
+  '0.85,0.5',
+  '0.15,0.85',
+  '0.5,0.85',
+  '0.85,0.85',
+];
+
+/** What each page keeps its own of with "Apply to all pages" off (the
+ *  page's PageWatermarkConfig) */
+const PER_PAGE = [
+  'type',
+  'layout',
+  'text',
+  'fontSize',
+  'color',
+  'opacityText',
+  'angleText',
+  'image',
+  'scale',
+  'opacityImage',
+  'angleImage',
+  'position',
+  'gapX',
+  'gapY',
+];
+
 /** Add watermark (src/pages/add-watermark.html,
  *  logic/add-watermark-page.ts). The live preview, dragging and resizing
- *  the watermark, and the tile preview are on the page, built separately
+ *  the watermark, and the tile preview are on the page (preview-watermark.ts)
  *  (spec-notes-A.md). Type, Layout and Position are buttons on the page:
  *  setting one to true clicks it. */
 export default defineTool({
@@ -169,7 +203,24 @@ export default defineTool({
             { value: '0.5,0.85', label: 'Bottom' },
             { value: '0.85,0.85', label: 'Bottom right' },
           ],
-          bento: (v) => ({ [`@.pos-preset-btn[data-pos="${v}"]`]: true }),
+          // A preset presses its button; a dragged position ("x,y", the
+          // box's centre as fractions of the page from its top left, as
+          // the page keeps it) drags the page's own box there
+          bento: (v) => {
+            const pos = String(v);
+            if (PRESETS.includes(pos))
+              return { [`@.pos-preset-btn[data-pos="${pos}"]`]: true };
+            const [x, y] = pos.split(',').map(Number);
+            return Number.isFinite(x) && Number.isFinite(y)
+              ? {
+                  'drag:#watermark-box': {
+                    x,
+                    y,
+                    within: '#preview-container',
+                  },
+                }
+              : {};
+          },
           when: (v) => v.layout === 'single',
         },
         {
@@ -241,6 +292,10 @@ export default defineTool({
     busy: 'Adding watermark…',
     bento: '#process-btn',
   },
+  // On every page it goes on, as the engine places it; Single can be
+  // dragged to one of the nine positions and resized by its corners
+  // (preview-watermark.ts)
+  preview: { pages: watermarkOnPage, draw: drawWatermark, css: PREVIEW_CSS },
   result: 'apply',
   done: 'Added watermark',
   ignore: {
@@ -250,6 +305,14 @@ export default defineTool({
     '#prev-page-btn': "the preview's page navigation: Paperwing's viewer",
     '#page-num-input': "the preview's page navigation: Paperwing's viewer",
     '#next-page-btn': "the preview's page navigation: Paperwing's viewer",
+  },
+  // With "Apply to all pages" off, each page has its own settings: they
+  // follow the page shown, and the run shows each page in the hidden page
+  // (its page box) and sets them there, as BentoPDF keeps them per page
+  perPage: {
+    when: (v) => v.allPages === false,
+    keys: PER_PAGE,
+    nav: '#page-num-input',
   },
   // (Type and Layout show and hide the page's options, so they're clicked
   // first. Apply to all pages is set after the watermark's settings, as the

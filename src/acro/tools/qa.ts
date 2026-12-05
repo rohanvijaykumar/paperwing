@@ -17,6 +17,7 @@ import {
   defaults,
   fieldsOf,
   loadsDoc,
+  optionalKeys,
   type ToolSpec,
   type Values,
 } from './spec';
@@ -78,7 +79,12 @@ async function coverage(id: string, doc?: File): Promise<CoverageReport> {
     const wanted = [
       ...new Set([...steps.flatMap((s) => Object.keys(s)), spec.action.bento]),
     ];
-    report.missing = await engine.missing(wanted);
+    // (a field's optional controls may be absent: the web's missing
+    // desktop boxes; '@@' keys may match nothing)
+    const optional = new Set(optionalKeys(spec, defaults(spec)));
+    report.missing = (await engine.missing(wanted)).filter(
+      (k) => !optional.has(k)
+    );
   } catch (err) {
     report.error = (err as Error).message;
   } finally {
@@ -108,6 +114,9 @@ async function run(id: string, values: Values = {}, doc?: File) {
         before: spec.action.before,
         then: spec.action.then,
         status: spec.status,
+        reveal: spec.reveal?.(all),
+        optional: optionalKeys(spec, all),
+        slow: spec.perPage ? [spec.perPage.nav] : undefined,
       }
     );
     return {

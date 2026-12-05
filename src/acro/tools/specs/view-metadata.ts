@@ -19,12 +19,13 @@ export default defineTool({
   },
   extra: [
     {
-      // BentoPDF copies the info dictionary only, to the clipboard
+      // BentoPDF copies the info dictionary only, as JSON: the hidden page
+      // writes it, and the app puts that same text on the clipboard
       label: 'Copy as JSON',
       busy: 'Copying…',
       bento: '#copy-metadata',
-      result: 'info',
-      info: '#metadata-display',
+      result: 'copy',
+      done: 'Copied the metadata as JSON',
     },
   ],
   result: 'info',

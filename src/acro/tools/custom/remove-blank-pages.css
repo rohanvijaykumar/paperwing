@@ -1,0 +1,35 @@
+/* Remove blank pages (remove-blank-pages.ts): the search and its result in
+   the left panel. The marks on the pages are styled in the overlay (the
+   pages are in the viewer's shadow root). Tokens only. */
+
+/* Left panel: fills the shell's holder, so the button stays at the bottom */
+.rbp-left {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rbp-find {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.rbp-find:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.rbp-status {
+  margin: 0 0 4px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.rbp-status[hidden],
+.rbp-pages[hidden] {
+  display: none;
+}
+.rbp-error {
+  color: var(--text);
+  font-weight: 600;
+}

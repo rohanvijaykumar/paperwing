@@ -1,5 +1,5 @@
 import { tesseractLanguages } from '../../../js/config/tesseract-languages';
-import { defineTool } from '../spec';
+import { defineTool, type Values } from '../spec';
 
 /** The page's language list (populateLanguageList): every Tesseract
  *  language, in that file's order (the desktop build limits none) */
@@ -12,10 +12,27 @@ const LANGUAGES = Object.entries(tesseractLanguages).map(([value, label]) => ({
 const langBox = (code: string) =>
   `@#lang-list input.lang-checkbox[value="${code}"]`;
 
+/** The presets' characters (ocr-pdf-page.ts whitelistPresets) */
+const CHARACTERS: Record<string, string> = {
+  alphanumeric:
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,!?-\'"',
+  'numbers-currency': '0123456789$€£¥.,- ',
+  'letters-only': 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ',
+  'numbers-only': '0123456789',
+  invoice: '0123456789$.,/-#: ',
+  forms:
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,()-_/@#:',
+};
+
+/** A preset's characters are fixed (the page disables its box); All and
+ *  Custom leave them to type */
+const fixed = (v: Values) => v.preset !== '' && v.preset !== 'custom';
+
 /** OCR PDF (src/pages/ocr-pdf.html, logic/ocr-pdf-page.ts, utils/ocr.ts):
  *  the searchable PDF replaces the open document (decided). The run makes
  *  no download: its "Download searchable PDF" is pressed once it shows.
- *  The recognised text can't be read back yet: see spec-notes-B. */
+ *  The recognised text the run leaves on the page is shown in the panel,
+ *  with Copy and Save as… (the same run: OCR isn't done twice). */
 export default defineTool({
   id: 'ocr-pdf',
   groups: [
@@ -107,13 +124,16 @@ export default defineTool({
           bento: '#whitelist-preset',
         },
         {
+          // Always shown, as on the page: a preset's characters, read-only;
+          // All clears them, and with All or Custom they're typed (and sent)
           kind: 'text',
           key: 'whitelist',
-          label: 'Custom characters',
+          label: 'Allowed characters',
+          hint: 'Blank recognises every character.',
           default: '',
           placeholder: 'e.g. abcdefghijklmnopqrstuvwxyz0123456789$.,',
-          bento: '#ocr-whitelist',
-          when: (v) => v.preset === 'custom',
+          readOnly: fixed,
+          bento: (chars, v) => (fixed(v) ? {} : { '#ocr-whitelist': chars }),
         },
       ],
     },
@@ -126,13 +146,25 @@ export default defineTool({
   },
   result: 'apply',
   done: 'Recognised text',
+  // The recognised text, shown in the panel with Copy and Save as…
+  info: '#ocr-text-output',
+  infoText: { title: 'Recognised text', ext: 'txt', type: 'text/plain' },
+  // As the page: a preset fills in its characters, All clears them
+  link: (changed, v): Values | void => {
+    if (changed !== null && changed !== 'preset') return;
+    if (v.preset === '')
+      return changed === null ? undefined : { whitelist: '' };
+    const chars = CHARACTERS[String(v.preset)];
+    if (chars !== undefined) return { whitelist: chars };
+  },
   ignore: {
     '#file-input': 'the open document, given by the shell',
     '#lang-search':
       "searches the language list: the Languages field's own search",
-    '#ocr-text-output': 'the recognised text (a result): see spec-notes-B',
-    '#copy-text-btn': "the recognised text's Copy: see spec-notes-B",
-    '#download-txt-btn': "the recognised text's Save as: see spec-notes-B",
+    '#copy-text-btn':
+      "the recognised text's Copy: the panel's own Copy, beside the text",
+    '#download-txt-btn':
+      "the recognised text's Download: the panel's own Save as…",
     '#alert-ok': "the page's alert, answered by the engine",
   },
   // The preset fills in (or clears) the characters before Custom's are set

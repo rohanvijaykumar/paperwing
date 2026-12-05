@@ -28,9 +28,29 @@
  *   page  -> shell { type: 'acro:find', id, missing: string[] }
  *   shell -> page  { type: 'acro:watch', selector: string }
  *       (that element's text is a message too: a status line)
+ *   shell -> page  { type: 'acro:text', id, selectors: string[] }
+ *   page  -> shell { type: 'acro:text', id, texts: (string | null)[] }
+ *       (what elements say now: live notes, BentoPDF's own summaries)
+ *   shell -> page  { type: 'acro:rows', id, each: string,
+ *                    fields: Record<string, string> }
+ *   page  -> shell { type: 'acro:rows', id, rows: Record<string, unknown>[] }
+ *       (rows the page built, such as custom metadata fields)
+ *   shell -> page  { type: 'acro:reveal', id, selectors: string[],
+ *                    keys: string[] }
+ *   page  -> shell { type: 'acro:reveal', id, missing: string[] }
+ *       (lazily drawn parts, drawn as if scrolled to, until the keys exist)
+ *   page  -> shell { type: 'acro:password', files: string[], wrong: boolean }
+ *   shell -> page  { type: 'acro:password-answer', passwords:
+ *                    (string | null)[] }
+ *       (the page's password prompt for locked files: the shell asks;
+ *       null skips that file, as the prompt's Skip does)
+ *   page  -> shell { type: 'acro:clipboard', text: string }
+ *       (what the page copies: the shell puts it on the clipboard)
  *
  * Keys are '#id', 'name=value' (a radio or box without an id), or '@' and
  * a CSS selector (controls with neither, such as a list of checkboxes).
+ * '@@' and a selector is every control it matches (none is fine). A button
+ * given a number is pressed that many times.
  *
  * Messages are read from the page's own loader and alert (BentoPDF's
  * showLoader/showAlert) and from alert()/confirm(), so no tool page changes.
@@ -110,8 +130,23 @@ export function describeControls(): EngineControl[] {
   return out;
 }
 
+/** Every control a key reaches ('@@' keys: all their matches) */
+function findAll(key: string): HTMLElement[] {
+  if (key.startsWith('@@')) {
+    try {
+      return [...document.querySelectorAll<HTMLElement>(key.slice(2))];
+    } catch {
+      return [];
+    }
+  }
+  const el = find(key);
+  return el ? [el] : [];
+}
+
 function find(key: string): HTMLElement | null {
+  if (key.startsWith('drag:')) return find(key.slice(5));
   if (key.startsWith('#')) return document.getElementById(key.slice(1));
+  if (key.startsWith('@@')) return findAll(key)[0] ?? null;
   if (key.startsWith('@')) {
     try {
       return document.querySelector<HTMLElement>(key.slice(1));
@@ -130,35 +165,251 @@ function find(key: string): HTMLElement | null {
   );
 }
 
+/** Sets one control as a person would */
+function setOne(el: HTMLElement, value: unknown) {
+  const input = el as HTMLInputElement;
+  // A button that acts as a choice (Left / Right): pressed for true; a
+  // number presses it that many times (Add rule, for each rule)
+  if (el.tagName === 'BUTTON' || input.type === 'button') {
+    const times = typeof value === 'number' ? value : value ? 1 : 0;
+    for (let i = 0; i < times; i++) el.click();
+    return;
+  }
+  if (input.type === 'file') {
+    const dt = new DataTransfer();
+    for (const f of (value as File[]) ?? []) dt.items.add(f);
+    input.files = dt.files;
+  } else if (input.type === 'checkbox' || input.type === 'radio') {
+    input.checked = !!value;
+  } else if ('value' in input) {
+    input.value = String(value ?? '');
+  }
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 /** Sets the page's controls as a person would, so its own code reacts:
  *  values for fields, true/false for boxes and radios, File[] for files */
 export function setControls(values: Record<string, unknown>): string[] {
   const missing: string[] = [];
   for (const [key, value] of Object.entries(values)) {
+    // (every match, found before any is pressed: removing rows one by one)
+    if (key.startsWith('@@')) {
+      for (const el of findAll(key)) setOne(el, value);
+      continue;
+    }
     const el = find(key);
     if (!el) {
       missing.push(key);
       continue;
     }
-    const input = el as HTMLInputElement;
-    // A button that acts as a choice (Left / Right): pressed for true
-    if (el.tagName === 'BUTTON' || input.type === 'button') {
-      if (value) el.click();
-      continue;
-    }
-    if (input.type === 'file') {
-      const dt = new DataTransfer();
-      for (const f of (value as File[]) ?? []) dt.items.add(f);
-      input.files = dt.files;
-    } else if (input.type === 'checkbox' || input.type === 'radio') {
-      input.checked = !!value;
-    } else if ('value' in input) {
-      input.value = String(value ?? '');
-    }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (key.startsWith('drag:')) dragTo(el, value as DragTarget);
+    else setOne(el, value);
   }
   return missing;
+}
+
+/** Where 'drag:' moves a box: its centre, as fractions of `within` (by
+ *  default its parent), measured from the top left */
+export interface DragTarget {
+  x: number;
+  y: number;
+  within?: string;
+}
+
+/**
+ * Drags a box as a person would: pressed at its centre, moved so its
+ * centre lands at (x, y) of the area, released. The page's own pointer
+ * handlers place it (BentoPDF's watermark box keeps a dragged position
+ * only in its own state, with no input to set).
+ */
+export function dragTo(box: HTMLElement, to: DragTarget): void {
+  const area =
+    (to.within ? document.querySelector<HTMLElement>(to.within) : null) ??
+    box.parentElement ??
+    box;
+  const b = box.getBoundingClientRect();
+  const a = area.getBoundingClientRect();
+  const at = (el: Element, type: string, x: number, y: number) => {
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX: x,
+      clientY: y,
+      button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+    };
+    const Ctor =
+      typeof PointerEvent === 'function'
+        ? PointerEvent
+        : (MouseEvent as unknown as typeof PointerEvent);
+    try {
+      el.dispatchEvent(new Ctor(type, init));
+    } catch {
+      /* (the page's pointer capture refuses a pointer that isn't real:
+         its own state is already set by then) */
+    }
+  };
+  const x = a.left + Math.max(0, Math.min(1, to.x)) * a.width;
+  const y = a.top + Math.max(0, Math.min(1, to.y)) * a.height;
+  at(box, 'pointerdown', b.left + b.width / 2, b.top + b.height / 2);
+  at(area, 'pointermove', x, y);
+  at(area, 'pointerup', x, y);
+}
+
+/** What elements say now (null for one that's missing or hidden): a
+ *  summary or warning BentoPDF writes as its options change. Lines are
+ *  kept (a preview of several lines). */
+export function readTexts(selectors: string[]): (string | null)[] {
+  return selectors.map((sel) => {
+    let el: HTMLElement | null = null;
+    try {
+      el = document.querySelector<HTMLElement>(sel);
+    } catch {
+      return null;
+    }
+    if (!el || el.hidden || el.closest('.hidden')) return null;
+    const text = (el.textContent ?? '')
+      .split('\n')
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .join('\n');
+    return text || null;
+  });
+}
+
+/** Rows the page built (custom metadata fields): each row's controls'
+ *  values, by the field keys given */
+export function readRows(
+  each: string,
+  fields: Record<string, string>
+): Record<string, unknown>[] {
+  let rows: HTMLElement[] = [];
+  try {
+    rows = [...document.querySelectorAll<HTMLElement>(each)];
+  } catch {
+    return [];
+  }
+  return rows.map((row) =>
+    Object.fromEntries(
+      Object.entries(fields).map(([k, sel]) => {
+        const c = row.querySelector<HTMLInputElement>(sel);
+        return [
+          k,
+          !c ? undefined : c.type === 'checkbox' ? c.checked : c.value,
+        ];
+      })
+    )
+  );
+}
+
+/* Lazily drawn parts ---------------------------------------------------- */
+
+interface Tracked {
+  callback: IntersectionObserverCallback;
+  observer: IntersectionObserver;
+  targets: Set<Element>;
+}
+const tracked = new Set<Tracked>();
+
+/**
+ * Keeps track of the page's IntersectionObservers and what they watch.
+ * Lazily drawn lists (thumbnails) draw an item once it's scrolled near;
+ * in the hidden page nothing is ever seen, so `revealControls` tells their
+ * observer an item is in view, exactly as scrolling to it would.
+ */
+export function trackObservers(win: Window = window): void {
+  const w = win as Window & {
+    IntersectionObserver?: typeof IntersectionObserver;
+  };
+  const Native = w.IntersectionObserver;
+  if (!Native || (Native as unknown as { tracked?: true }).tracked) return;
+  const records = new WeakMap<IntersectionObserver, Tracked>();
+  class TrackedObserver extends Native {
+    static tracked = true;
+    constructor(
+      callback: IntersectionObserverCallback,
+      options?: IntersectionObserverInit
+    ) {
+      super(callback, options);
+      const rec: Tracked = { callback, observer: this, targets: new Set() };
+      records.set(this, rec);
+      tracked.add(rec);
+    }
+    observe(target: Element) {
+      records.get(this)?.targets.add(target);
+      super.observe(target);
+    }
+    unobserve(target: Element) {
+      records.get(this)?.targets.delete(target);
+      super.unobserve(target);
+    }
+    disconnect() {
+      const rec = records.get(this);
+      if (rec) {
+        rec.targets.clear();
+        tracked.delete(rec);
+      }
+      super.disconnect();
+    }
+  }
+  w.IntersectionObserver = TrackedObserver;
+}
+
+/** An entry saying a watched element is in view */
+function inView(target: Element): IntersectionObserverEntry {
+  const rect = target.getBoundingClientRect();
+  return {
+    target,
+    isIntersecting: true,
+    intersectionRatio: 1,
+    boundingClientRect: rect,
+    intersectionRect: rect,
+    rootBounds: null,
+    time: performance.now(),
+  } as IntersectionObserverEntry;
+}
+
+/**
+ * Draws lazily drawn items (the elements the selectors match, if an
+ * observer watches them) as if they'd been scrolled to, then waits until
+ * the keys exist. Resolves with the keys still missing.
+ */
+export function revealControls(
+  selectors: string[],
+  keys: string[],
+  timeout = Math.min(60000, 3000 + 400 * selectors.length)
+): Promise<string[]> {
+  for (const sel of selectors) {
+    let els: Element[] = [];
+    try {
+      els = [...document.querySelectorAll(sel)];
+    } catch {
+      continue;
+    }
+    for (const el of els)
+      for (const rec of [...tracked])
+        if (rec.targets.has(el)) rec.callback([inView(el)], rec.observer);
+  }
+  const missing = () => keys.filter((k) => !find(k));
+  return new Promise((resolve) => {
+    if (!missing().length) return resolve([]);
+    const obs = new MutationObserver(() => {
+      if (missing().length) return;
+      done();
+    });
+    const timer = window.setTimeout(done, timeout);
+    obs.observe(document.documentElement, { subtree: true, childList: true });
+    function done() {
+      obs.disconnect();
+      clearTimeout(timer);
+      resolve(missing());
+    }
+  });
 }
 
 /** Whether a message from the tool reports success, a failure or neither */
@@ -211,8 +462,26 @@ function awaitControl(key: string, reply: () => void) {
   });
 }
 
+/** What a status line's text is: its colours say it where the page gives
+ *  them (BentoPDF's showStatus: red, green, blue), else its words */
+export function statusKind(
+  el: Element,
+  text: string
+): 'success' | 'error' | 'info' {
+  const cls = typeof el.className === 'string' ? el.className : '';
+  if (/(?:^|\s)(?:bg|text|border)-red-\d/.test(cls)) return 'error';
+  if (/(?:^|\s)(?:bg|text|border)-green-\d/.test(cls)) return 'success';
+  if (
+    /(?:^|\s)(?:bg|text|border)-(?:blue|indigo|gray|yellow|amber)-\d/.test(cls)
+  )
+    return 'info';
+  return messageKind('', text);
+}
+
 /** A status line the tool writes to instead of alerting (its errors):
- *  each new text is a message */
+ *  each new text is a message. Only its successes and errors are: a line
+ *  saying what's going on ("Converting…") is words for the button, and
+ *  never ends the run. */
 function watchStatus(selector: string, toShell: (m: unknown) => void) {
   let last = '';
   const check = () => {
@@ -221,10 +490,12 @@ function watchStatus(selector: string, toShell: (m: unknown) => void) {
       el && usable(el)
         ? (el.textContent ?? '').replace(/\s+/g, ' ').trim()
         : '';
-    if (t === last) return;
-    last = t;
+    const kind = el ? statusKind(el, t) : 'info';
+    // (the same words shown again as another kind are a new message)
+    const key = `${kind}|${t}`;
+    if (key === last) return;
+    last = key;
     if (!t) return;
-    const kind = messageKind('', t);
     // ("Converting…" is the work going on, not its end)
     if (kind === 'info')
       toShell({ type: 'acro:progress', text: t, note: true });
@@ -340,15 +611,33 @@ function readShown(selector: string): string | null {
   return copy.innerHTML;
 }
 
+/** The page is visibly still at work, or waiting for a password */
+function blocked(): boolean {
+  const shown = (id: string) => {
+    const el = document.getElementById(id);
+    return !!el && !el.classList.contains('hidden');
+  };
+  return (
+    shown('loader-modal') ||
+    shown('password-modal') ||
+    shown('password-batch-modal')
+  );
+}
+
 /** Replies once the page has stopped changing for a moment (it has read
- *  its files and drawn their options), or after `max` regardless */
+ *  its files and drawn their options) and shows no loader or password
+ *  prompt, or after `max` regardless */
 function settle(reply: () => void, quiet = 400, max = 20000) {
-  let timer = window.setTimeout(done, quiet);
+  let timer = window.setTimeout(maybe, quiet);
   const cap = window.setTimeout(done, max);
   const obs = new MutationObserver(() => {
     clearTimeout(timer);
-    timer = window.setTimeout(done, quiet);
+    timer = window.setTimeout(maybe, quiet);
   });
+  function maybe() {
+    if (blocked()) timer = window.setTimeout(maybe, quiet);
+    else done();
+  }
   obs.observe(document.documentElement, {
     subtree: true,
     childList: true,
@@ -363,10 +652,154 @@ function settle(reply: () => void, quiet = 400, max = 20000) {
   }
 }
 
+/**
+ * The page's password prompt for locked files (BentoPDF's
+ * password-prompt.ts: #password-modal for one file, #password-batch-modal
+ * for several): the shell asks for each file in its own dialog, and the
+ * answers are typed in and submitted here. A wrong password shows the
+ * prompt's error, and the shell asks again. Returns the answer handler.
+ */
+export function watchPasswords(
+  toShell: (m: unknown) => void
+): (passwords: (string | null)[]) => void {
+  const byId = <T extends HTMLElement>(id: string) =>
+    document.getElementById(id) as T | null;
+  const shown = (el: HTMLElement | null) =>
+    !!el && !el.classList.contains('hidden');
+  /** Asked and not answered yet; answered and not settled */
+  let asking: 'single' | 'batch' | null = null;
+  let answered = false;
+  /** The batch rows asked about, by their index in the prompt */
+  let batchRows: number[] = [];
+
+  const pendingRows = (): HTMLElement[] =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '#batch-modal-filelist [data-file-idx]'
+      ),
+    ].filter(
+      (row) =>
+        !row.classList.contains('opacity-40') &&
+        !row.querySelector<HTMLInputElement>('input[data-pw-idx]')?.disabled
+    );
+
+  const check = () => {
+    if (asking) return;
+    const single = byId('password-modal');
+    const batch = byId('password-batch-modal');
+    if (!shown(single) && !shown(batch)) {
+      answered = false;
+      return;
+    }
+    if (shown(single)) {
+      const submit = byId<HTMLButtonElement>('password-modal-submit');
+      // (checking the password: wait for its verdict)
+      if (!submit || submit.disabled) return;
+      const wrong = shown(byId('password-modal-error'));
+      if (answered && !wrong) return;
+      asking = 'single';
+      toShell({
+        type: 'acro:password',
+        files: [byId('password-modal-subtitle')?.textContent?.trim() || ''],
+        wrong: answered && wrong,
+      });
+      return;
+    }
+    const submit = byId<HTMLButtonElement>('batch-modal-submit');
+    if (!submit || submit.disabled) return;
+    const wrong = shown(byId('batch-modal-error'));
+    if (answered && !wrong) return;
+    const rows = pendingRows();
+    if (!rows.length) return;
+    asking = 'batch';
+    batchRows = rows.map((r) => Number(r.dataset.fileIdx));
+    toShell({
+      type: 'acro:password',
+      files: rows.map(
+        (r) => r.querySelector('span[title]')?.getAttribute('title') ?? ''
+      ),
+      wrong: answered && wrong,
+    });
+  };
+  new MutationObserver(check).observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['class', 'disabled'],
+  });
+
+  return (passwords) => {
+    const which = asking;
+    asking = null;
+    answered = true;
+    if (which === 'single') {
+      const pw = passwords[0];
+      if (pw == null) {
+        byId('password-modal-cancel')?.click();
+        return;
+      }
+      const input = byId<HTMLInputElement>('password-modal-input');
+      if (input) input.value = pw;
+      byId('password-modal-submit')?.click();
+      return;
+    }
+    if (which !== 'batch') return;
+    // One password per file: the prompt's own list of fields
+    const same = byId<HTMLInputElement>('batch-modal-same-pw');
+    if (same?.checked) {
+      same.checked = false;
+      same.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const list = byId('batch-modal-filelist');
+    batchRows.forEach((idx, i) => {
+      const pw = passwords[i];
+      if (pw == null)
+        list
+          ?.querySelector<HTMLButtonElement>(`[data-skip-idx="${idx}"]`)
+          ?.click();
+      else {
+        const input = list?.querySelector<HTMLInputElement>(
+          `input[data-pw-idx="${idx}"]`
+        );
+        if (input) input.value = pw;
+      }
+    });
+    // (skipping every file closes the prompt by itself)
+    if (shown(byId('password-batch-modal')))
+      byId('batch-modal-submit')?.click();
+  };
+}
+
+/** What the page copies goes to the shell, which puts it on the
+ *  clipboard: the hidden page can't (it never has focus) */
+function routeClipboard(toShell: (m: unknown) => void) {
+  const writeText = async (text: string) => {
+    toShell({ type: 'acro:clipboard', text: String(text ?? '') });
+  };
+  try {
+    if (navigator.clipboard)
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        value: writeText,
+        configurable: true,
+      });
+    else
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText },
+        configurable: true,
+      });
+  } catch {
+    /* left as it is */
+  }
+}
+
 /** Starts answering the shell, for a page loaded as an engine */
 export function initEngine(shell: string): void {
   const toShell = (m: unknown) => window.parent.postMessage(m, shell);
+  trackObservers();
   watchMessages(toShell);
+  routeClipboard(toShell);
+  const answerPasswords = watchPasswords(toShell);
   window.addEventListener('message', (e: MessageEvent) => {
     if (e.origin !== shell || e.source !== window.parent) return;
     const d = e.data;
@@ -383,13 +816,36 @@ export function initEngine(shell: string): void {
       b?.click();
       toShell({ type: 'acro:run', id: d.id, ok: !!b });
     } else if (d?.type === 'acro:settle') {
-      settle(() => toShell({ type: 'acro:settle', id: d.id }));
+      settle(
+        () => toShell({ type: 'acro:settle', id: d.id }),
+        typeof d.quiet === 'number' ? d.quiet : undefined
+      );
     } else if (d?.type === 'acro:find' && Array.isArray(d.keys)) {
       toShell({
         type: 'acro:find',
         id: d.id,
-        missing: (d.keys as string[]).filter((k) => !find(k)),
+        // ('@@' keys reach every match, and none is fine)
+        missing: (d.keys as string[]).filter(
+          (k) => !k.startsWith('@@') && !find(k)
+        ),
       });
+    } else if (d?.type === 'acro:text' && Array.isArray(d.selectors)) {
+      toShell({ type: 'acro:text', id: d.id, texts: readTexts(d.selectors) });
+    } else if (d?.type === 'acro:rows' && typeof d.each === 'string') {
+      toShell({
+        type: 'acro:rows',
+        id: d.id,
+        rows: readRows(d.each, d.fields ?? {}),
+      });
+    } else if (d?.type === 'acro:reveal' && Array.isArray(d.selectors)) {
+      void revealControls(d.selectors, d.keys ?? []).then((missing) =>
+        toShell({ type: 'acro:reveal', id: d.id, missing })
+      );
+    } else if (
+      d?.type === 'acro:password-answer' &&
+      Array.isArray(d.passwords)
+    ) {
+      answerPasswords(d.passwords);
     } else if (d?.type === 'acro:confirm-answer') {
       document
         .getElementById(d.yes ? 'confirm-proceed' : 'confirm-cancel')

@@ -1,4 +1,34 @@
 import { defineTool } from '../spec';
+import type { PreviewContext, Values } from '../spec';
+import {
+  PREVIEW_CSS,
+  batesTextFor,
+  cornerTextPosition,
+  cssColor,
+  drawTexts,
+  intOr,
+  textWidth,
+  type StandardFontName,
+} from '../preview-draw';
+
+/** The open document's name, for [FILENAME] (its extension dropped, as
+ *  applyBatesNumbers does). PreviewContext doesn't carry it yet (see
+ *  preview-notes.md): until then, "document". */
+function fileName(ctx: PreviewContext): string {
+  const name = ctx.docName();
+  return name ? name.replace(/\.pdf$/i, '') : 'document';
+}
+
+/** The presets' templates (bates-numbering-page.ts STYLE_PRESETS: the key
+ *  gives the padding) */
+const TEMPLATES: Record<string, string> = {
+  full: 'Exhibit [FILE] Case XYZ [BATES] Page [PAGE]',
+  'no-page': 'Exhibit [FILE] Case XYZ [BATES]',
+  case: 'Case XYZ [BATES]',
+  bates: '[BATES]',
+};
+const templateOf = (style: unknown): string | undefined =>
+  TEMPLATES[String(style).replace(/-\d+$/, '')];
 
 /** Bates numbering (src/pages/bates-numbering.html,
  *  logic/bates-numbering-page.ts). The open document is numbered first;
@@ -54,18 +84,27 @@ export default defineTool({
             { value: 'full-0', label: 'Exhibit 1 Case XYZ 1 Page 1' },
             { value: 'custom', label: 'Custom' },
           ],
-          bento: '#style-preset',
+          // (typing in the page's template switches its style to Custom,
+          // so the template and padding go only with Custom; a preset
+          // fills the page's template itself)
+          bento: (style, v) =>
+            style === 'custom'
+              ? {
+                  '#style-preset': 'custom',
+                  '#bates-template': v.template,
+                  '#bates-padding': v.padding,
+                }
+              : { '#style-preset': style },
         },
         {
-          // (typing in the page's template switches its style to Custom,
-          // so it's sent only for Custom; presets fill it themselves)
+          // Always shown, as on the page: a preset's template, read-only,
+          // or Custom's own
           kind: 'text',
           key: 'template',
           label: 'Template',
           hint: 'Placeholders: [BATES] [PAGE] [FILE] [FILENAME]',
           default: '[BATES]',
-          bento: '#bates-template',
-          when: (v) => v.style === 'custom',
+          readOnly: (v) => v.style !== 'custom',
         },
         {
           kind: 'select',
@@ -79,7 +118,6 @@ export default defineTool({
             { value: '3', label: '3 digits (001)' },
             { value: '0', label: 'None (1)' },
           ],
-          bento: '#bates-padding',
           when: (v) => v.style === 'custom',
         },
         {
@@ -152,11 +190,52 @@ export default defineTool({
         },
       ],
     },
+    {
+      title: 'Preview',
+      fields: [
+        {
+          // The page's own preview: the first and last numbers of each
+          // file, read from the hidden page as the options change
+          kind: 'note',
+          key: 'numbers',
+          label: '',
+          default: '',
+          live: '#preview-content',
+        },
+      ],
+    },
   ],
+  // A preset shows its template, as the page does
+  link: (changed, v): Values | void => {
+    if (changed !== null && changed !== 'style') return;
+    const template = templateOf(v.style);
+    if (template !== undefined) return { template };
+  },
   action: {
     label: 'Add Bates numbers',
     busy: 'Numbering…',
     bento: '#process-btn',
+  },
+  // The open document's numbers (it's the first file), where
+  // applyBatesNumbers puts them (bates-numbering-page.ts calculatePosition)
+  preview: {
+    draw: (page, v, ctx) => {
+      const text = batesTextFor(v, page.index, fileName(ctx));
+      if (!text) return;
+      const font: StandardFontName =
+        v.font === 'TimesRoman' || v.font === 'Courier' ? v.font : 'Helvetica';
+      // (parseInt(...) || 10)
+      const size = intOr(v.size, 10);
+      const { x, y } = cornerTextPosition(
+        page.width,
+        page.height,
+        textWidth(text, size, font) ?? 0,
+        size,
+        String(v.position)
+      );
+      drawTexts(page, [{ text, x, y, size, color: cssColor(v.color), font }]);
+    },
+    css: PREVIEW_CSS,
   },
   result: 'apply',
   done: 'Added Bates numbers',

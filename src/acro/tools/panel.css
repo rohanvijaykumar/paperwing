@@ -397,6 +397,9 @@ select.pref-select.tp-control {
   color: var(--text-2);
   font-size: 13px;
   line-height: 1.45;
+  /* (live notes keep the page's lines: Bates' preview) */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .tp-run:disabled {
   opacity: 0.5;
@@ -495,4 +498,105 @@ select.pref-select.tp-control {
 .tp-extra:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* A field that can't be changed just now (a preset's own template) */
+.tp-field.is-readonly :is(input, textarea, select) {
+  color: var(--text-2);
+  background: var(--hover-soft);
+  cursor: default;
+}
+
+/* A number with its unit dropdown, or a button beside it ("Use half") */
+.tp-unit-select {
+  flex: none;
+  width: auto;
+  min-width: 64px;
+  max-width: 40%;
+}
+.tp-reset-value {
+  flex: none;
+  white-space: nowrap;
+}
+.tp-datetime {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Any number of rows of the same fields (rule cards, custom fields) */
+.tp-repeat {
+  gap: 8px;
+}
+.tp-repeat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tp-repeat-list:empty {
+  display: none;
+}
+.tp-repeat-item {
+  min-width: 0;
+  padding: 4px 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.tp-repeat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+.tp-repeat-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.tp-repeat-remove {
+  width: 26px;
+  height: 26px;
+}
+/* (compact: key and value side by side, then the remove button) */
+.tp-repeat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.tp-repeat-row > :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Text a tool gave back (OCR's recognised text), with Copy and Save as */
+.tp-info-text {
+  min-height: 140px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.tp-info-actions {
+  margin: 8px 0 0;
+}
+.tp-info-actions .pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A dropdown's option groups (paper sizes: US, A series…) */
+select.pref-select optgroup {
+  padding-top: 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+}
+select.pref-select optgroup option {
+  color: var(--text);
+  font-weight: 400;
+}
+select.pref-select optgroup option:checked {
+  font-weight: 600;
 }

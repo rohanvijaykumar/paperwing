@@ -130,6 +130,20 @@ export default defineTool({
           when: (v) => v.mode === 'n-times',
         },
         {
+          // The page's warning when the pages don't divide evenly
+          kind: 'note',
+          key: 'remainder',
+          label: '',
+          default: '',
+          when: (v) => v.mode === 'n-times',
+          text: (v, ctx) => {
+            const n = parseInt(String(v.n)) || 5;
+            const left = ctx.pageCount % n;
+            if (!ctx.pageCount || n < 1 || !left) return '';
+            return `The document has ${ctx.pageCount} pages, which don't divide evenly by ${n}. The last file will have ${left} ${left === 1 ? 'page' : 'pages'}.`;
+          },
+        },
+        {
           kind: 'segmented',
           key: 'output',
           label: 'Output',

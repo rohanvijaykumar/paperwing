@@ -12,6 +12,9 @@ import {
   actionLabel,
   defaults,
   fieldsOf,
+  rowDefaults,
+  type Choice,
+  type DocContext,
   type Field,
   type Group,
   type ToolSpec,
@@ -26,6 +29,10 @@ export interface PanelHost {
   /** The options changed (and once as the panel is drawn): a live
    *  preview follows them */
   onChange?(values: Values): void;
+  /** The open document's page count (computed notes, limits) */
+  pageCount?(): number;
+  /** The page shown in the viewer, 1-based (per-page settings) */
+  currentPage?(): number;
 }
 
 /** The open document's place in a file list (see 'files', includeDoc) */
@@ -37,10 +44,19 @@ export interface ToolPanel {
   /** The button shows the work going on ("Adding page numbers… 40%") */
   busy(text: string, percent?: number): void;
   idle(): void;
-  /** Shows what the tool gave back (result 'info'), or clears it */
+  /** Shows what the tool gave back (its `info`), or clears it */
   info(content: HTMLElement | null): void;
   /** Sets values from outside (what the document says: fromPage) */
   setValues(v: Values): void;
+  /** Text read from the hidden page for `live` notes, by field key */
+  live(texts: Record<string, string | null>): void;
+  /** The document changed: computed notes and limits are worked out again */
+  update(): void;
+  /** The viewer shows another page (1-based): with per-page settings on,
+   *  the panel shows that page's */
+  showPage(page: number): void;
+  /** Each page's own settings, when per-page settings are on (else null) */
+  pageSettings(): Map<number, Values> | null;
 }
 
 type Attrs = Record<string, string | boolean | undefined>;
@@ -62,6 +78,25 @@ function el<K extends keyof HTMLElementTagNameMap>(
 /** Options are remembered per tool, as Acrobat does */
 const storeKey = (id: string) => `paperwing:tool-options:${id}`;
 
+/** A repeat field's rows as saved: each a row of its fields, with their
+ *  defaults for what's missing, and at least its fewest */
+function cleanRows(
+  f: Extract<Field, { kind: 'repeat' }>,
+  v: unknown
+): Values[] | null {
+  if (!Array.isArray(v)) return null;
+  const rows = v
+    .filter((r): r is Values => !!r && typeof r === 'object')
+    .map((r) => {
+      const row = rowDefaults(f);
+      for (const x of f.fields)
+        if (typeof r[x.key] === typeof x.default) row[x.key] = r[x.key];
+      return row;
+    });
+  while (rows.length < (f.min ?? 0)) rows.push(rowDefaults(f));
+  return rows;
+}
+
 function remembered(spec: ToolSpec): Values {
   const base = defaults(spec);
   try {
@@ -77,6 +112,11 @@ function remembered(spec: ToolSpec): Values {
       }
       if ('options' in f && !f.options.some((o) => o.value === v)) continue;
       if (!remembers(f)) continue;
+      if (f.kind === 'repeat') {
+        const rows = cleanRows(f, v);
+        if (rows) base[f.key] = rows;
+        continue;
+      }
       if (typeof v === typeof f.default) base[f.key] = v;
     }
   } catch {
@@ -97,7 +137,28 @@ function remembers(f: Field): boolean {
   );
 }
 
+/** Two values the same (rows and lists compared by content) */
+const same = (a: unknown, b: unknown) =>
+  a === b ||
+  (typeof a === 'object' &&
+    typeof b === 'object' &&
+    JSON.stringify(a) === JSON.stringify(b));
+
+/** How a control reads and writes its value: a field of the panel, or a
+ *  field of one row of a repeat */
+interface Bind {
+  get(): unknown;
+  put(v: unknown): void;
+}
+
 let uid = 0;
+
+/** Each page's own settings (spec.perPage), kept by the panel's host: the
+ *  panel is drawn again (setValues) without losing them */
+const pageStores = new WeakMap<
+  PanelHost,
+  { store: Map<number, Values>; page: number }
+>();
 
 export function toolPanel(
   spec: ToolSpec,
@@ -112,6 +173,27 @@ export function toolPanel(
   const rows = new Map<string, { field: Field; row: HTMLElement }>();
   for (const f of fieldsOf(spec))
     if (f.kind === 'files' && f.includeDoc && !initial) values[f.key] = [DOC];
+  // Fields that follow others start in step with them
+  if (spec.link) Object.assign(values, spec.link(null, { ...values }) || {});
+  /** Text read from the hidden page (live notes) */
+  let liveTexts: Record<string, string | null> = {};
+  /** Select fields drawn as another field's unit, by their owner */
+  const unitOwner = new Map<string, string>();
+  for (const f of fieldsOf(spec))
+    if (f.kind === 'number' && f.unitField) unitOwner.set(f.unitField, f.key);
+  const ctx = (): DocContext => ({ pageCount: host.pageCount?.() ?? 0 });
+  // Per-page settings (BentoPDF's watermark with "Apply to all pages" off)
+  const per = spec.perPage;
+  const pages = per
+    ? (pageStores.get(host) ?? {
+        store: new Map<number, Values>(),
+        page: host.currentPage?.() ?? 1,
+      })
+    : null;
+  if (pages) pageStores.set(host, pages);
+  const pick = (v: Values): Values =>
+    Object.fromEntries((per?.keys ?? []).map((k) => [k, v[k]]));
+
   // (files aren't remembered: they're picked each time)
   const save = () =>
     localStorage.setItem(
@@ -126,15 +208,73 @@ export function toolPanel(
       )
     );
   const set = (key: string, value: unknown) => {
+    const wasPerPage = !!per?.when(values);
     values[key] = value;
+    // What follows it changes too, and is drawn again (not the field being
+    // edited: it keeps its focus)
+    const linked: Values = spec.link?.(key, { ...values }) || {};
+    const changed = Object.keys(linked).filter(
+      (k) => k !== key && !same(values[k], linked[k])
+    );
+    Object.assign(values, linked);
+    for (const k of changed) redraw(unitOwner.get(k) ?? k);
+    if (per && pages && per.when(values)) {
+      // Turned on: every page without its own settings gets these, as
+      // BentoPDF copies the settings shown to every page
+      if (!wasPerPage) {
+        const now = pick(values);
+        const count = Math.max(1, host.pageCount?.() ?? 1);
+        for (let p = 1; p <= count; p++)
+          if (!pages.store.has(p)) pages.store.set(p, { ...now });
+      }
+      pages.store.set(pages.page, pick(values));
+    }
     save();
     refresh();
     host.onChange?.({ ...values });
   };
+  const bindTop = (f: Field): Bind => ({
+    get: () => values[f.key],
+    put: (v) => set(f.key, v),
+  });
+  /** A field drawn again from its value (changed from outside it) */
+  const redraw = (key: string) => {
+    const r = rows.get(key);
+    if (!r) return;
+    const fresh = fieldRow(r.field, bindTop(r.field), true);
+    r.row.replaceWith(fresh);
+  };
+
   // Fields that depend on others show and hide as those change
   const refresh = () => {
-    for (const { field, row } of rows.values())
+    const c = ctx();
+    for (const { field, row } of rows.values()) {
       row.hidden = !!field.when && !field.when(values);
+      if (field.kind === 'note' && !row.hidden) {
+        const text = field.live
+          ? (liveTexts[field.key] ?? '')
+          : field.text
+            ? field.text(values, c)
+            : field.label;
+        row.textContent = text;
+        row.hidden = !text;
+      }
+      if (field.readOnly) {
+        const ro = field.readOnly(values);
+        row.classList.toggle('is-readonly', ro);
+        for (const input of row.querySelectorAll<
+          HTMLInputElement | HTMLTextAreaElement
+        >('input, textarea'))
+          input.readOnly = ro;
+        for (const s of row.querySelectorAll<HTMLSelectElement>('select'))
+          s.disabled = ro;
+      }
+      if (field.kind === 'number' && field.maxPageCount) {
+        const input = row.querySelector<HTMLInputElement>('.tp-number');
+        const max = maxOf(field);
+        if (input && max !== undefined) input.max = String(max);
+      }
+    }
     // The button works once every file list has what it needs
     if (run) {
       const short = fieldsOf(spec).find(
@@ -159,7 +299,7 @@ export function toolPanel(
           : '';
       for (const b of extraBtns) b.disabled = run.disabled;
       if (!run.classList.contains('is-busy'))
-        label.textContent = actionLabel(spec, values);
+        label.textContent = actionLabel(spec, values, ctx());
     }
     for (const g of groupEls)
       g.hidden = ![...g.querySelectorAll<HTMLElement>('.tp-field')].some(
@@ -167,46 +307,54 @@ export function toolPanel(
       );
   };
 
-  const field = (f: Field): HTMLElement => {
+  /** A number field's maximum (the document's page count, for some) */
+  const maxOf = (f: Extract<Field, { kind: 'number' }>) => {
+    if (!f.maxPageCount) return f.max;
+    const n = host.pageCount?.() ?? 0;
+    return n > 0 ? Math.min(n, f.max ?? n) : f.max;
+  };
+
+  /** A field's row: its label, its control and its hint. Rows of the
+   *  panel itself are kept (to show, hide and draw again); a repeat's
+   *  rows aren't. */
+  const fieldRow = (f: Field, bind: Bind, top: boolean): HTMLElement => {
     const id = `tp-${spec.id}-${f.key}-${++uid}`;
     const hint = f.hint ? el('small', { class: 'tp-hint' }, f.hint) : null;
     let row: HTMLElement;
     if (f.kind === 'note') {
       row = el('p', { class: 'tp-field tp-note' }, f.label);
-      rows.set(f.key, { field: f, row });
-      return row;
-    }
-    if (f.kind === 'checkbox') {
+    } else if (f.kind === 'checkbox') {
       const box = el('input', { type: 'checkbox', id });
-      box.checked = !!values[f.key];
-      box.addEventListener('change', () => set(f.key, box.checked));
+      box.checked = !!bind.get();
+      box.addEventListener('change', () => bind.put(box.checked));
       row = el(
         'label',
         { class: 'tp-field tp-check', for: id },
         box,
         el('span', {}, el('span', { class: 'tp-label' }, f.label), hint)
       );
+    } else if (f.kind === 'repeat') {
+      row = repeatField(f, bind, hint);
     } else {
       row = el(
         'div',
         { class: 'tp-field' },
         el('label', { class: 'tp-label', for: id }, f.label),
-        control(f, id),
+        control(f, id, bind),
         hint
       );
     }
-    rows.set(f.key, { field: f, row });
+    if (top) rows.set(f.key, { field: f, row });
     return row;
   };
 
-  const control = (f: Field, id: string): HTMLElement => {
+  const control = (f: Field, id: string, bind: Bind): HTMLElement => {
     switch (f.kind) {
       case 'select': {
         const s = el('select', { class: 'pref-select tp-control', id });
-        for (const o of f.options)
-          s.append(el('option', { value: o.value }, o.label));
-        s.value = String(values[f.key]);
-        s.addEventListener('change', () => set(f.key, s.value));
+        s.append(...optionEls(f.options));
+        s.value = String(bind.get());
+        s.addEventListener('change', () => bind.put(s.value));
         return s;
       }
       case 'segmented': {
@@ -218,7 +366,7 @@ export function toolPanel(
         });
         const draw = () => {
           for (const b of seg.children) {
-            const on = (b as HTMLElement).dataset.value === values[f.key];
+            const on = (b as HTMLElement).dataset.value === bind.get();
             b.classList.toggle('is-on', on);
             b.setAttribute('aria-checked', String(on));
             (b as HTMLElement).tabIndex = on ? 0 : -1;
@@ -232,7 +380,7 @@ export function toolPanel(
           );
           b.dataset.value = o.value;
           b.addEventListener('click', () => {
-            set(f.key, o.value);
+            bind.put(o.value);
             draw();
           });
           seg.append(b);
@@ -247,10 +395,10 @@ export function toolPanel(
                 : 0;
           if (!step) return;
           e.preventDefault();
-          const i = f.options.findIndex((o) => o.value === values[f.key]);
+          const i = f.options.findIndex((o) => o.value === bind.get());
           const next =
             f.options[(i + step + f.options.length) % f.options.length];
-          set(f.key, next.value);
+          bind.put(next.value);
           draw();
           (seg.children[f.options.indexOf(next)] as HTMLElement).focus();
         });
@@ -258,30 +406,59 @@ export function toolPanel(
         return seg;
       }
       case 'number': {
+        const max = maxOf(f);
         const input = el('input', {
           class: 'pref-select tp-control tp-number',
           type: 'number',
           id,
           min: f.min === undefined ? undefined : String(f.min),
-          max: f.max === undefined ? undefined : String(f.max),
+          max: max === undefined ? undefined : String(max),
           step: f.step === undefined ? undefined : String(f.step),
         });
-        input.value = String(values[f.key]);
+        input.value = String(bind.get());
         input.addEventListener('change', () => {
           let n = Number(input.value);
           if (!Number.isFinite(n)) n = f.default;
           if (f.min !== undefined) n = Math.max(f.min, n);
-          if (f.max !== undefined) n = Math.min(f.max, n);
+          const top = maxOf(f);
+          if (top !== undefined) n = Math.min(top, n);
           input.value = String(n);
-          set(f.key, n);
+          bind.put(n);
         });
-        return f.unit
-          ? el(
-              'span',
-              { class: 'tp-unit-row' },
-              input,
-              el('span', { class: 'tp-unit' }, f.unit)
-            )
+        const parts: HTMLElement[] = [input];
+        // Its unit: a dropdown in the same row (Overlap: pt, in, mm)
+        const unit = f.unitField
+          ? fieldsOf(spec).find((x) => x.key === f.unitField)
+          : undefined;
+        if (unit?.kind === 'select') {
+          const s = el('select', {
+            class: 'pref-select tp-unit-select',
+            'aria-label': unit.label,
+          });
+          s.append(...optionEls(unit.options));
+          s.value = String(values[unit.key]);
+          s.addEventListener('change', () => set(unit.key, s.value));
+          parts.push(s);
+        } else if (f.unit) {
+          parts.push(el('span', { class: 'tp-unit' }, f.unit));
+        }
+        // A value worked out from the document ("Use half")
+        if (f.reset) {
+          const { label: words, value } = f.reset;
+          const b = el(
+            'button',
+            { type: 'button', class: 'pill-btn tp-reset-value' },
+            words
+          );
+          b.addEventListener('click', () => {
+            const n = value(ctx());
+            input.value = String(n);
+            bind.put(n);
+          });
+          parts.push(b);
+        }
+        return parts.length > 1
+          ? el('span', { class: 'tp-unit-row' }, ...parts)
           : input;
       }
       case 'range': {
@@ -293,12 +470,12 @@ export function toolPanel(
           max: String(f.max),
           step: String(f.step ?? 1),
         });
-        input.value = String(values[f.key]);
+        input.value = String(bind.get());
         const out = el('output', { class: 'tp-range-value', for: id });
         const show = () => (out.textContent = `${input.value}${f.unit ?? ''}`);
         input.addEventListener('input', () => {
           show();
-          set(f.key, Number(input.value));
+          bind.put(Number(input.value));
         });
         show();
         return el('span', { class: 'tp-range-row' }, input, out);
@@ -310,12 +487,30 @@ export function toolPanel(
           class: 'pref-select tp-control tp-text',
           type: f.kind === 'password' ? 'password' : 'text',
           id,
-          placeholder: f.kind === 'pages' ? 'All pages' : f.placeholder,
+          // (pages left blank mean all of them, unless pages must be named:
+          // "Pages to delete" can't be all of them)
+          placeholder:
+            f.kind === 'pages'
+              ? f.required
+                ? 'e.g. 2, 5-7'
+                : 'All pages'
+              : f.placeholder,
           spellcheck: f.kind === 'text' ? undefined : 'false',
           autocomplete: 'off',
         });
-        input.value = String(values[f.key] ?? '');
-        input.addEventListener('input', () => set(f.key, input.value));
+        input.value = String(bind.get() ?? '');
+        input.addEventListener('input', () => bind.put(input.value));
+        return input;
+      }
+      case 'datetime': {
+        // (as BentoPDF's own: a date and a time, to the minute)
+        const input = el('input', {
+          class: 'pref-select tp-control tp-text tp-datetime',
+          type: 'datetime-local',
+          id,
+        });
+        input.value = String(bind.get() ?? '');
+        input.addEventListener('change', () => bind.put(input.value));
         return input;
       }
       case 'textarea': {
@@ -325,15 +520,17 @@ export function toolPanel(
           placeholder: f.placeholder,
           rows: '4',
         });
-        area.value = String(values[f.key] ?? '');
-        area.addEventListener('input', () => set(f.key, area.value));
+        area.value = String(bind.get() ?? '');
+        area.addEventListener('input', () => bind.put(area.value));
         return area;
       }
       case 'multi':
-        return checklist(f, id);
+        return checklist(f, id, bind);
       case 'files':
-        return fileList(f, id);
+        return fileList(f, id, bind);
       case 'note':
+      case 'checkbox':
+      case 'repeat':
         return el('span');
       case 'color': {
         const swatch = el('span', { class: 'tp-swatch' });
@@ -350,13 +547,13 @@ export function toolPanel(
           label
         );
         const draw = () => {
-          const hex = String(values[f.key]);
+          const hex = String(bind.get());
           swatch.style.background = hex;
           label.textContent = hex.toUpperCase();
         };
         btn.addEventListener('click', () => {
-          const picker = colorPicker(String(values[f.key]), (hex) => {
-            set(f.key, normalizeHex(hex) ?? hex);
+          const picker = colorPicker(String(bind.get()), (hex) => {
+            bind.put(normalizeHex(hex) ?? hex);
             draw();
           });
           host.popover(btn, picker);
@@ -368,8 +565,120 @@ export function toolPanel(
     }
   };
 
+  /** A select's options, under their group headings where they have them
+   *  (consecutive options of one group share its heading) */
+  const optionEls = (options: Choice[]): HTMLElement[] => {
+    const out: HTMLElement[] = [];
+    let group: HTMLOptGroupElement | null = null;
+    for (const o of options) {
+      const opt = el('option', { value: o.value }, o.label);
+      if (!o.group) {
+        group = null;
+        out.push(opt);
+        continue;
+      }
+      if (group?.label !== o.group) {
+        group = el('optgroup', { label: o.group });
+        out.push(group);
+      }
+      group.append(opt);
+    }
+    return out;
+  };
+
+  /**
+   * Any number of rows of the same fields: a card per row (a title, its
+   * remove button and its fields), or a line per row when compact; and an
+   * add button under them.
+   */
+  const repeatField = (
+    f: Extract<Field, { kind: 'repeat' }>,
+    bind: Bind,
+    hint: HTMLElement | null
+  ): HTMLElement => {
+    const list = el('div', { class: 'tp-repeat-list' });
+    const all = () => (bind.get() as Values[]) ?? [];
+    const draw = (focus?: number) => {
+      const now = all();
+      list.replaceChildren(...now.map((_, i) => item(i, now.length)));
+      if (focus !== undefined)
+        list.children[focus]
+          ?.querySelector<HTMLElement>('input, select, textarea, button')
+          ?.focus();
+    };
+    const item = (i: number, count: number): HTMLElement => {
+      const sub = (x: Field): Bind => ({
+        get: () => all()[i]?.[x.key],
+        put: (v) =>
+          bind.put(all().map((r, k) => (k === i ? { ...r, [x.key]: v } : r))),
+      });
+      const title = f.compact
+        ? `${f.label} ${i + 1}`
+        : `${f.item ?? f.label} ${i + 1}`;
+      const remove = el(
+        'button',
+        {
+          type: 'button',
+          class: 'tp-file-btn tp-repeat-remove',
+          title: `Remove ${title.toLowerCase()}`,
+          'aria-label': `Remove ${title.toLowerCase()}`,
+          disabled: count <= (f.min ?? 0),
+        },
+        icon('close', 14)
+      );
+      remove.addEventListener('click', () => {
+        bind.put(all().filter((_, k) => k !== i));
+        draw(Math.max(0, Math.min(i, all().length - 1)));
+      });
+      if (f.compact) {
+        const line = el('div', {
+          class: 'tp-repeat-row',
+          role: 'group',
+          'aria-label': title,
+        });
+        for (const x of f.fields) {
+          const c = control(x, `tp-${spec.id}-${x.key}-${++uid}`, sub(x));
+          c.setAttribute('aria-label', x.label);
+          if (c instanceof HTMLInputElement && !c.placeholder)
+            c.placeholder = x.label;
+          line.append(c);
+        }
+        line.append(remove);
+        return line;
+      }
+      return el(
+        'section',
+        { class: 'tp-repeat-item', 'aria-label': title },
+        el(
+          'div',
+          { class: 'tp-repeat-head' },
+          el('h4', { class: 'tp-repeat-title' }, title),
+          remove
+        ),
+        ...f.fields.map((x) => fieldRow(x, sub(x), false))
+      );
+    };
+    const add = el(
+      'button',
+      { type: 'button', class: 'pill-btn tp-add' },
+      icon('plus', 14),
+      f.add
+    );
+    add.addEventListener('click', () => {
+      bind.put([...all(), rowDefaults(f)]);
+      draw(all().length - 1);
+    });
+    draw();
+    list.setAttribute('aria-label', f.label);
+    return el('div', { class: 'tp-field tp-repeat' }, list, add, hint);
+  };
+
   /** A list of files: add (or drop), remove, and put in order */
-  const fileList = (f: Extract<Field, { kind: 'files' }>, id: string) => {
+  const fileList = (
+    f: Extract<Field, { kind: 'files' }>,
+    id: string,
+    bind: Bind
+  ) => {
     const list = el('ul', { class: 'tp-files', id, 'aria-label': f.label });
     const input = el('input', {
       type: 'file',
@@ -377,9 +686,9 @@ export function toolPanel(
       multiple: f.multiple,
       hidden: true,
     });
-    const files = () => (values[f.key] as (File | string)[]) ?? [];
+    const files = () => (bind.get() as (File | string)[]) ?? [];
     const update = (next: (File | string)[]) => {
-      set(f.key, next);
+      bind.put(next);
       draw();
     };
     const add = (picked: File[]) => {
@@ -495,7 +804,10 @@ export function toolPanel(
       'section',
       { class: 'tp-group' },
       g.title && el('h3', { class: 'tp-group-title' }, g.title),
-      ...g.fields.map(field)
+      // (a field drawn as another's unit isn't drawn on its own)
+      ...g.fields
+        .filter((f) => !unitOwner.has(f.key))
+        .map((f) => fieldRow(f, bindTop(f), true))
     );
     groupEls.push(box);
     return box;
@@ -504,9 +816,10 @@ export function toolPanel(
   /** A list of checkboxes, with a search box when it's long */
   const checklist = (
     f: Extract<Field, { kind: 'multi' }>,
-    id: string
+    id: string,
+    bind: Bind
   ): HTMLElement => {
-    const chosen = () => new Set((values[f.key] as string[]) ?? []);
+    const chosen = () => new Set((bind.get() as string[]) ?? []);
     const summary = () => {
       const n = chosen().size;
       return n === 0 ? 'None chosen' : n === 1 ? '1 chosen' : `${n} chosen`;
@@ -520,10 +833,7 @@ export function toolPanel(
         const next = chosen();
         if (box.checked) next.add(o.value);
         else next.delete(o.value);
-        set(
-          f.key,
-          f.options.map((x) => x.value).filter((v) => next.has(v))
-        );
+        bind.put(f.options.map((x) => x.value).filter((v) => next.has(v)));
         count.textContent = summary();
       });
       const row = el(
@@ -580,19 +890,81 @@ export function toolPanel(
   );
   reset.addEventListener('click', () => {
     localStorage.removeItem(storeKey(spec.id));
+    pageStores.delete(host);
     const fresh = toolPanel(spec, host, onRun, onExtra);
     panel.el.replaceWith(fresh.el);
     Object.assign(panel, fresh);
   });
-  // What the tool gives back (result 'info'): under its options
+  // What the tool gives back (its info): under its options
   const infoBox = el('div', { class: 'tp-info', 'aria-live': 'polite' });
   infoBox.hidden = true;
   body.append(infoBox, reset);
 
+  /** Text the tool gave back (OCR's recognised text): a read-only box,
+   *  with Copy and Save as… working on what's already read */
+  const infoAsText = (
+    text: string,
+    how: NonNullable<ToolSpec['infoText']>
+  ): HTMLElement => {
+    const area = el('textarea', {
+      class: 'pref-select tp-control tp-textarea tp-info-text',
+      readonly: true,
+      rows: '8',
+      'aria-label': how.title,
+      spellcheck: 'false',
+    });
+    area.value = text;
+    const copy = el(
+      'button',
+      { type: 'button', class: 'pill-btn tp-extra' },
+      icon('copy', 14),
+      'Copy'
+    );
+    let shown = 0;
+    copy.addEventListener('click', () => {
+      void navigator.clipboard.writeText(text).then(
+        () => {
+          copy.lastChild!.textContent = 'Copied';
+          clearTimeout(shown);
+          shown = window.setTimeout(
+            () => (copy.lastChild!.textContent = 'Copy'),
+            1500
+          );
+        },
+        () => {
+          // (refused: the text stays selected, to copy by hand)
+          area.select();
+        }
+      );
+    });
+    const saveAs = el(
+      'button',
+      { type: 'button', class: 'pill-btn tp-extra' },
+      icon('save', 14),
+      'Save as…'
+    );
+    saveAs.addEventListener('click', () => {
+      const base = host.docName().replace(/\.pdf$/i, '') || 'text';
+      const url = URL.createObjectURL(new Blob([text], { type: how.type }));
+      const a = el('a', { href: url, download: `${base}.${how.ext}` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    });
+    return el(
+      'div',
+      { class: 'tp-info-body' },
+      el('h3', { class: 'tp-group-title' }, how.title),
+      area,
+      el('div', { class: 'tp-extras tp-info-actions' }, copy, saveAs)
+    );
+  };
+
   const label = el(
     'span',
     { class: 'tp-run-label' },
-    actionLabel(spec, values)
+    actionLabel(spec, values, ctx())
   );
   const extraBtns = (spec.extra ?? []).map((x, i) => {
     const b = el(
@@ -640,14 +1012,18 @@ export function toolPanel(
       bar.classList.toggle('is-indeterminate', percent === undefined);
     },
     info(content) {
-      infoBox.replaceChildren(...(content ? [content] : []));
-      infoBox.hidden = !content;
-      if (content) infoBox.scrollIntoView({ block: 'nearest' });
+      const shown =
+        content && spec.infoText
+          ? infoAsText(content.textContent ?? '', spec.infoText)
+          : content;
+      infoBox.replaceChildren(...(shown ? [shown] : []));
+      infoBox.hidden = !shown;
+      if (shown) infoBox.scrollIntoView({ block: 'nearest' });
     },
     idle() {
       run.classList.remove('is-busy');
       run.removeAttribute('aria-busy');
-      label.textContent = actionLabel(spec, values);
+      label.textContent = actionLabel(spec, values, ctx());
       bar.style.width = '';
       bar.classList.remove('is-indeterminate');
       for (const b of extraBtns) b.disabled = run.disabled;
@@ -655,8 +1031,33 @@ export function toolPanel(
     setValues(v) {
       // Drawn again from these values, in place
       const fresh = toolPanel(spec, host, onRun, onExtra, { ...values, ...v });
+      fresh.live(liveTexts);
       panel.el.replaceWith(fresh.el);
       Object.assign(panel, fresh);
+    },
+    live(texts) {
+      liveTexts = { ...liveTexts, ...texts };
+      refresh();
+    },
+    update() {
+      refresh();
+    },
+    showPage(page) {
+      if (!per || !pages || page === pages.page) return;
+      const old = pages.page;
+      pages.page = page;
+      if (!per.when(values)) return;
+      // This page's settings (a page never given any: the defaults, as
+      // BentoPDF's getDefaultConfig)
+      pages.store.set(old, pick(values));
+      const next = pages.store.get(page) ?? pick(defaults(spec));
+      panel.setValues(next);
+    },
+    pageSettings() {
+      if (!per || !pages || !per.when(values)) return null;
+      const all = new Map(pages.store);
+      all.set(pages.page, pick(values));
+      return all;
     },
   };
   // (a live preview starts from these)

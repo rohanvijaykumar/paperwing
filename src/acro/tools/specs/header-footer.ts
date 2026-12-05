@@ -1,4 +1,10 @@
 import { defineTool } from '../spec';
+import {
+  PREVIEW_CSS,
+  drawTexts,
+  headerFooterTexts,
+  parsePageRanges,
+} from '../preview-draw';
 
 /** Header & footer (src/pages/header-footer.html,
  *  logic/header-footer-page.ts): Helvetica, 40 pt from the edges (fixed) */
@@ -102,6 +108,17 @@ export default defineTool({
     label: 'Add header & footer',
     busy: 'Adding header & footer…',
     bento: '#process-btn',
+  },
+  // The six texts on the pages in range, where addHeaderFooter draws them
+  preview: {
+    pages: (v, index, ctx) =>
+      parsePageRanges(String(v.pages ?? ''), ctx.pageCount).includes(index),
+    draw: (page, v, ctx) =>
+      drawTexts(
+        page,
+        headerFooterTexts(v, page.index, ctx.pageCount, page.width, page.height)
+      ),
+    css: PREVIEW_CSS,
   },
   result: 'apply',
   done: 'Added header & footer',

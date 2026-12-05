@@ -63,7 +63,8 @@ export default defineTool({
     bento: '#process-btn',
   },
   result: 'apply',
-  done: 'Applied overlay',
+  done: (v) =>
+    v.mode === 'underlay' ? 'Applied the underlay' : 'Applied the overlay',
   ignore: {
     '#base-file-input': 'the open document (the base), given by the shell',
     '#alert-ok': "the page's alert, answered by the engine",

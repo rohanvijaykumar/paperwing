@@ -59,6 +59,12 @@ export interface CustomToolHost {
   /** The files the tool was opened with (dropped on the window, picked
    *  from Create): may be empty */
   initialFiles(): File[];
+  /** Pages selected in Page thumbnails, 0-based and sorted; [] for none */
+  pageSelection(): number[];
+  /** Selects these pages in Page thumbnails ([] clears) */
+  setPageSelection(pages: number[]): void;
+  /** The thumbnail selection changed (any cause) */
+  onPageSelection(fn: (pages: number[]) => void): () => void;
   /** Called before the document is saved, printed or exported (Save,
    *  Download, closing with unsaved changes), to put work in progress into
    *  it first */

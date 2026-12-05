@@ -2,6 +2,12 @@ import { defineTool } from '../spec';
 
 /** PDF to TIFF (src/pages/pdf-to-tiff.html, logic/pdf-to-tiff-page.ts) */
 export default defineTool({
+  // CCITT Group 4 sets black & white, as the page does
+  link: (changed, v) =>
+    (changed === null || changed === 'compression') &&
+    v.compression === 'ccittfax4'
+      ? { colour: 'bw' }
+      : undefined,
   id: 'pdf-to-tiff',
   groups: [
     {
@@ -36,7 +42,7 @@ export default defineTool({
         },
         {
           // With CCITT Group 4 the page sets black & white itself (on the
-          // compression's change), so it isn't sent then
+          // compression's change); the panel shows it set and locked
           kind: 'select',
           key: 'colour',
           label: 'Colour',
@@ -47,14 +53,7 @@ export default defineTool({
             { value: 'bw', label: 'Black & white' },
           ],
           bento: '#tiff-color-mode',
-          when: (v) => v.compression !== 'ccittfax4',
-        },
-        {
-          kind: 'note',
-          key: 'bwNote',
-          label: 'CCITT Group 4 saves in black & white.',
-          default: '',
-          when: (v) => v.compression === 'ccittfax4',
+          readOnly: (v) => v.compression === 'ccittfax4',
         },
         {
           kind: 'checkbox',

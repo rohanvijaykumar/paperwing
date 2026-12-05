@@ -11,12 +11,24 @@
 export type Values = Record<string, unknown>;
 
 /** How a field reaches the page: a control's key ('#id' or 'name=value'),
- *  or a function giving several controls their values */
-export type BentoMap = string | ((value: unknown, all: Values) => Values);
+ *  or a function giving several controls their values. A function may give
+ *  a list instead: each is set in turn, with a pause after each (press Add
+ *  rule three times, then fill the cards). */
+export type BentoMap =
+  | string
+  | ((value: unknown, all: Values) => Values | Values[]);
 
 export interface Choice {
   value: string;
   label: string;
+  /** The heading it's listed under (a select's option groups: "A series") */
+  group?: string;
+}
+
+/** What computed text and limits know of the open document */
+export interface DocContext {
+  /** Its page count (0 with no document) */
+  pageCount: number;
 }
 
 interface Base {
@@ -35,6 +47,12 @@ interface Base {
   /** The button waits until this is filled in (a blank range would mean
    *  something else to the page) */
   required?: boolean;
+  /** Shown, but can't be changed while this says so (a preset's own
+   *  template or characters, as BentoPDF shows them) */
+  readOnly?: (v: Values) => boolean;
+  /** The page may not have this control (the desktop app's only): when
+   *  it's missing, it's skipped instead of failing the run */
+  optional?: boolean;
 }
 
 export type Field =
@@ -47,6 +65,15 @@ export type Field =
       max?: number;
       step?: number;
       unit?: string;
+      /** Its maximum is the document's page count (as the page sets it) */
+      maxPageCount?: boolean;
+      /** A select field drawn inside this one's row as its unit, one
+       *  control (Overlap with pt / in / mm). That field keeps its own key
+       *  and bento; it isn't drawn on its own. */
+      unitField?: string;
+      /** A small button beside it giving a value worked out from the
+       *  document (duplex's "Use half") */
+      reset?: { label: string; value: (ctx: DocContext) => number };
     })
   | (Base & {
       kind: 'range';
@@ -82,8 +109,43 @@ export type Field =
       /** The files can be put in order (their order matters) */
       order?: boolean;
     })
-  /** Read-only text in the panel (a note BentoPDF shows) */
-  | (Base & { kind: 'note'; default: '' })
+  /** A date and time, as BentoPDF's datetime-local inputs give it
+   *  ('2026-12-04T09:30'; blank for none) */
+  | (Base & { kind: 'datetime'; default: string })
+  /** Read-only text in the panel (a note BentoPDF shows). Its words are
+   *  the label, or worked out from the values and the document (`text`),
+   *  or read from the hidden page as the options change (`live`: a
+   *  selector; BentoPDF's own summary or warning). Hidden while empty. */
+  | (Base & {
+      kind: 'note';
+      default: '';
+      text?: (v: Values, ctx: DocContext) => string;
+      live?: string;
+    })
+  /**
+   * Any number of the same set of fields (BentoPDF's rule cards, its
+   * custom metadata rows): its value is a list of rows, each a Values of
+   * `fields`. Its bento function gets the whole list.
+   */
+  | (Base & {
+      kind: 'repeat';
+      /** One row's fields (keys within the row; their own `bento` is
+       *  unused: the repeat's bento places them) */
+      fields: Field[];
+      default: Values[];
+      /** Fewest rows (the remove button is disabled at it) */
+      min?: number;
+      /** A row's title, numbered ("Rule" → "Rule 1"); none when compact */
+      item?: string;
+      /** The add button's words ("Add a rule") */
+      add: string;
+      /** Each row is one line of controls without labels (key and value) */
+      compact?: boolean;
+      /** With fromPage: where the page keeps its rows, read as the tool
+       *  opens. `each` selects every row; `fields` gives each row field's
+       *  control inside a row (a selector). */
+      rows?: { each: string; fields: Record<string, string> };
+    })
   /** Several choices at once, as a list of checkboxes (searchable when
    *  long): OCR's languages. Its value is the chosen values. */
   | (Base & { kind: 'multi'; options: Choice[]; default: string[] });
@@ -106,6 +168,16 @@ export type ResultKind =
   /** Shown in the panel */
   | 'info';
 
+/** What a done toast knows of the run */
+export interface DoneInfo {
+  /** What the tool said ("Booklet created with 6 sheets!") */
+  messages: { title: string; text: string; kind: string }[];
+  /** The open document's page count before the run */
+  pageCount: number;
+  /** How many files it made */
+  files: number;
+}
+
 export interface ToolSpec {
   id: string;
   /** What it works on: the open document (the default), or nothing, for a
@@ -116,7 +188,8 @@ export interface ToolSpec {
   action: {
     /** The button's words (or words that follow the options: "Apply
      *  underlay") */
-    label: string | ((v: Values) => string);
+    /** (worked out from the values, and the document: "Delete 4 pages") */
+    label: string | ((v: Values, ctx: DocContext) => string);
     /** Said in the button while it works ("Adding page numbers…") */
     busy: string;
     /** The page's button that does it */
@@ -134,9 +207,13 @@ export interface ToolSpec {
     label: string;
     busy: string;
     bento: string;
-    result: 'files' | 'info';
+    /** 'copy': what the page puts on the clipboard is copied by the app
+     *  (the hidden page can't reach the clipboard) */
+    result: 'files' | 'info' | 'copy';
     /** For 'info': the page's element holding it */
     info?: string;
+    /** Its toast once done (else the tool's) */
+    done?: string;
   }[];
   /** A status line the page writes instead of alerting (its errors) */
   status?: string;
@@ -145,18 +222,90 @@ export interface ToolSpec {
   /** What it shows on the open document's pages while it's open, before
    *  it's applied (PLACEMENT "On page: live preview"); see preview.ts */
   preview?: ToolPreview;
-  result: ResultKind;
-  /** The toast once it's done (apply: with Undo) */
-  done: string;
+  /** What becomes of the result: one kind, or one for these values
+   *  (duplex: the document reordered, or documents in new tabs) */
+  result: ResultKind | ((v: Values) => ResultKind);
+  /** The toast once it's done (apply: with Undo); a function words it
+   *  from the values and the run ("Posterized 3 pages into 6") */
+  done: string | ((v: Values, run: DoneInfo) => string);
   /** The page's controls deliberately not drawn, with why: the file input
    *  the shell fills, the alert's OK, its own Download… */
   ignore: Record<string, string>;
   /** Information the tool shows in its page after a run, read back and
-   *  shown in the panel (result 'info'): the page's element holding it */
+   *  shown in the panel: the page's element holding it. With result
+   *  'info' it's the result; with another, it's shown beside it (deskew's
+   *  angles, OCR's text). */
   info?: string;
+  /** The info is text (a text box's value): shown as text with Copy and
+   *  Save as…, under this title, saved as `<document>.<ext>` */
+  infoText?: { title: string; ext: string; type: string };
+  /**
+   * Fields that follow each other, as BentoPDF's do: called when a value
+   * changes (with its key), and once as the panel opens (null). Gives the
+   * other values that change with it (a compression level fills its
+   * switches; editing a switch moves the level to its preset or Custom).
+   */
+  link?: (changed: string | null, v: Values) => Values | void;
+  /** Parts of the page drawn only once scrolled to (lazy thumbnails) that
+   *  these values need: selectors of the placeholders, drawn first */
+  reveal?: (v: Values) => string[];
+  /**
+   * Settings each page keeps its own of, as BentoPDF's per-page mode
+   * (watermark with "Apply to all pages" off). While `when` says so, the
+   * panel's `keys` follow the page shown in Paperwing's viewer, and the run
+   * shows each page in the hidden page (`nav`, its page box, set to the
+   * page's number) and sets that page's values there.
+   */
+  perPage?: {
+    when: (v: Values) => boolean;
+    keys: string[];
+    nav: string;
+  };
   /** Before the button: values the page needs set first, in order, with a
    *  pause after each (a choice that makes other controls appear) */
   sequence?: string[];
+}
+
+/** Two values the same: lists item by item (files by identity), the rest
+ *  as they are */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((x, i) => x === b[i]);
+  return a === b;
+}
+
+/**
+ * The steps for a per-page run (spec.perPage): page 1's values with the
+ * rest of the options (turning "Apply to all pages" off copies them to
+ * every page, as on BentoPDF's page), then for each page whose settings
+ * differ, its page shown and its own values set. Pages are 1-based.
+ */
+export function perPageSteps(
+  spec: ToolSpec,
+  values: Values,
+  pages: Map<number, Values>
+): Values[] {
+  const per = spec.perPage;
+  if (!per) return bentoSteps(spec, values);
+  const first = pages.get(1) ?? {};
+  const steps = bentoSteps(spec, { ...values, ...first });
+  const own: ToolSpec = {
+    ...spec,
+    groups: [
+      { fields: fieldsOf(spec).filter((f) => per.keys.includes(f.key)) },
+    ],
+  };
+  for (const [page, v] of [...pages].sort((a, b) => a[0] - b[0])) {
+    if (page === 1 || per.keys.every((k) => sameValue(v[k], first[k])))
+      continue;
+    steps.push(
+      { [per.nav]: page },
+      ...bentoSteps(own, { ...values, ...v }).filter(
+        (s) => Object.keys(s).length
+      )
+    );
+  }
+  return steps;
 }
 
 export function defineTool(spec: ToolSpec): ToolSpec {
@@ -164,9 +313,23 @@ export function defineTool(spec: ToolSpec): ToolSpec {
 }
 
 /** The button's words for these values */
-export function actionLabel(spec: ToolSpec, v: Values): string {
+export function actionLabel(
+  spec: ToolSpec,
+  v: Values,
+  ctx: DocContext = { pageCount: 0 }
+): string {
   const l = spec.action.label;
-  return typeof l === 'function' ? l(v) : l;
+  return typeof l === 'function' ? l(v, ctx) : l;
+}
+
+/** What becomes of the result for these values */
+export function resultOf(spec: ToolSpec, v: Values): ResultKind {
+  return typeof spec.result === 'function' ? spec.result(v) : spec.result;
+}
+
+/** The done toast for these values and this run */
+export function doneText(spec: ToolSpec, v: Values, run: DoneInfo): string {
+  return typeof spec.done === 'function' ? spec.done(v, run) : spec.done;
 }
 
 /** Every field of a spec */
@@ -174,52 +337,69 @@ export function fieldsOf(spec: ToolSpec): Field[] {
   return spec.groups.flatMap((g) => g.fields);
 }
 
+/** A repeat field's new row: its fields' defaults */
+export function rowDefaults(f: Extract<Field, { kind: 'repeat' }>): Values {
+  return Object.fromEntries(f.fields.map((x) => [x.key, x.default]));
+}
+
 /** The defaults, as values (files start empty) */
 export function defaults(spec: ToolSpec): Values {
   return Object.fromEntries(
     fieldsOf(spec).map((f): [string, unknown] => [
       f.key,
-      f.kind === 'files' ? [] : f.default,
+      f.kind === 'files'
+        ? []
+        : f.kind === 'repeat'
+          ? f.default.map((r) => ({ ...r }))
+          : f.default,
     ])
   );
 }
 
+/** One field's settings on the page: one step, or several in turn */
+function mapped(f: Field, values: Values): Values[] {
+  if (!f.bento || (f.when && !f.when(values))) return [];
+  const v = values[f.key] ?? f.default;
+  if (typeof f.bento === 'string') return [{ [f.bento]: v }];
+  const out = f.bento(v, values);
+  return Array.isArray(out) ? out : [out];
+}
+
 /** What to set on the page for these values (fields that aren't shown
- *  aren't sent: the page keeps its own default) */
+ *  aren't sent: the page keeps its own default), all at once */
 export function bentoValues(spec: ToolSpec, values: Values): Values {
-  const out: Values = {};
-  for (const f of fieldsOf(spec)) {
-    if (!f.bento || (f.when && !f.when(values))) continue;
-    const v = values[f.key] ?? f.default;
-    if (typeof f.bento === 'string') out[f.bento] = v;
-    else Object.assign(out, f.bento(v, values));
-  }
-  return out;
+  return Object.assign(
+    {},
+    ...fieldsOf(spec).flatMap((f) => mapped(f, values))
+  ) as Values;
 }
 
 /** The values in the order they're set: each of the spec's `sequence`
- *  fields alone first (the page draws more options for it), then the rest */
+ *  fields alone first (the page draws more options for it), then the
+ *  steps of a field that gives several (each alone), then the rest */
 export function bentoSteps(spec: ToolSpec, values: Values): Values[] {
   const first = spec.sequence ?? [];
-  const steps = first.map((key) =>
-    bentoValues(
-      {
-        ...spec,
-        groups: [{ fields: fieldsOf(spec).filter((f) => f.key === key) }],
-      },
-      values
-    )
-  );
-  const rest = bentoValues(
-    {
-      ...spec,
-      groups: [
-        { fields: fieldsOf(spec).filter((f) => !first.includes(f.key)) },
-      ],
-    },
-    values
-  );
+  const all = fieldsOf(spec);
+  const steps: Values[] = [];
+  for (const key of first) {
+    const f = all.find((x) => x.key === key);
+    if (f) steps.push(...mapped(f, values));
+  }
+  const rest: Values = {};
+  for (const f of all) {
+    if (first.includes(f.key)) continue;
+    const m = mapped(f, values);
+    if (m.length > 1) steps.push(...m);
+    else Object.assign(rest, m[0]);
+  }
   return [...steps.filter((v) => Object.keys(v).length), rest];
+}
+
+/** Keys the page may not have (optional fields): skipped when missing */
+export function optionalKeys(spec: ToolSpec, values: Values): string[] {
+  return fieldsOf(spec)
+    .filter((f) => f.optional)
+    .flatMap((f) => mapped(f, values).flatMap((s) => Object.keys(s)));
 }
 
 /** The open document isn't loaded on its own when it's a row of a file
@@ -239,6 +419,8 @@ export function coveredKeys(spec: ToolSpec): Set<string> {
   for (const b of spec.action.before ?? []) keys.add(b);
   if (spec.action.then) keys.add(spec.action.then);
   for (const x of spec.extra ?? []) keys.add(x.bento);
+  // (what the tool shows, read back after a run: OCR's text box)
+  if (spec.info) keys.add(spec.info);
   const all = defaults(spec);
   for (const f of fieldsOf(spec)) {
     if (!f.bento) continue;
@@ -249,11 +431,17 @@ export function coveredKeys(spec: ToolSpec): Set<string> {
     const tries: unknown[] =
       f.kind === 'multi'
         ? [f.options.map((o) => o.value)]
-        : 'options' in f
-          ? f.options.map((o) => o.value)
-          : [f.default, !f.default];
-    for (const t of tries)
-      for (const k of Object.keys(f.bento(t, all))) keys.add(k);
+        : f.kind === 'repeat'
+          ? // (as it starts, and with two more rows)
+            [f.default, [...f.default, rowDefaults(f), rowDefaults(f)]]
+          : 'options' in f
+            ? f.options.map((o) => o.value)
+            : [f.default, !f.default];
+    for (const t of tries) {
+      const out = f.bento(t, all);
+      for (const step of Array.isArray(out) ? out : [out])
+        for (const k of Object.keys(step)) keys.add(k);
+    }
   }
   return keys;
 }
@@ -269,6 +457,8 @@ export interface PreviewContext {
    *  position; resizing it, its size): the panel shows them and the
    *  preview is drawn again */
   setValues(v: Values): void;
+  /** The open document's name (Bates' [FILENAME]) */
+  docName(): string;
 }
 
 /**

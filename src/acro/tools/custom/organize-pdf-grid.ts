@@ -1,0 +1,1387 @@
+/**
+ * Organize's page grid: the open document's pages as thumbnails over the
+ * document area while Organize pages (pdf-multi-tool) or Duplicate &
+ * organize (organize-pdf) is open. It is Page thumbnails widened into a
+ * grid (PLACEMENT.md, Decided 12), with BentoPDF's organize mode's page
+ * actions (review/tool-audit/settings/group-3.md, pdf-multi-tool B, D, E,
+ * F, G):
+ * - select: click (again: deselect), Shift+click range, Ctrl/Cmd+click
+ *   adds or removes, empty space clears; linked to Page thumbnails;
+ * - drag to reorder (mouse after 8 px, touch long-press, keyboard Space to
+ *   pick up, arrows, Space to drop, Esc to cancel); a selected page drags
+ *   the whole selection, with a count;
+ * - rotate, delete (at once, with Undo), duplicate, cut / copy / paste
+ *   (an internal page clipboard), insert a blank page, pages from a file
+ *   or the clipboard, replace a page, extract, move up / down;
+ * - ⋯ button and right-click menu; double-click opens the page;
+ * - PDFs and images dropped on the grid are added at the end;
+ * - Smaller / Larger thumbnails (remembered); each page's label and size.
+ * Every change goes through host.apply: one Ctrl+Z step, unsaved changes.
+ */
+import type { CustomToolHost } from '../custom';
+import { el } from '../dom';
+import { icon, type IconName } from '../../icons';
+import {
+  deletePages,
+  extractPages,
+  insertBlankPage,
+  movePages,
+  rotatePages,
+} from '../../pages';
+import type { PageSelection } from '../page-select';
+import {
+  duplicatePages,
+  filesToPdf,
+  insertPdfAt,
+  isImageFile,
+  isPdfFile,
+  load,
+  readPageLabels,
+  replacePage,
+  sizeLabel,
+} from './organize-pdf-ops';
+
+/** Thumbnail widths, smallest first (the setting is remembered) */
+const SIZES = [96, 128, 164, 212, 272];
+const SIZE_KEY = 'paperwing:organize-thumb-size';
+
+/** Pages cut or copied, for Paste (BentoPDF's is shared by documents too) */
+let clipboard: { bytes: ArrayBuffer; count: number } | null = null;
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement &&
+  (t.isContentEditable || !!t.closest('input, textarea, select'));
+
+const plural = (n: number, one: string, many = `${one}s`) =>
+  `${n} ${n === 1 ? one : many}`;
+
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+
+/* Keys: the grid's own shortcuts (R, Delete, Ctrl+D, arrows…) would be the
+   shell's (rotate view, delete comment, page navigation) once its window
+   listener has them. This listener is registered as this module loads,
+   which is before app.ts registers its own, so the grid has them first
+   while focus is in it. */
+const grids = new Set<PageGrid>();
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.isComposing) return;
+    for (const g of grids)
+      if (g.ownsKey(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+  },
+  true
+);
+
+interface MenuItem {
+  label?: string;
+  icon?: IconName;
+  key?: string;
+  disabled?: boolean;
+  divider?: boolean;
+  onClick?: () => void;
+}
+
+export interface GridOptions {
+  /** The pages' selection, shared with Page thumbnails */
+  selection: PageSelection;
+  /** Show the document at this page (double-click, Enter) */
+  openPage(page: number): void;
+  /** Extract ▸ As images…: opens the left panel's Extract */
+  extractImages?(pages: number[]): void;
+  /** Something the left panel shows changed (pages, labels, selection) */
+  onState?(): void;
+}
+
+export class PageGrid {
+  readonly root: HTMLElement;
+  private head: HTMLElement;
+  private countEl: HTMLElement;
+  private scroller: HTMLElement;
+  private list: HTMLElement;
+  private dropHint: HTMLElement;
+  private cells: HTMLElement[] = [];
+  private urls = new Map<number, string>();
+  /** Pages waiting to be drawn, and how many draw now */
+  private queue: number[] = [];
+  private drawing = 0;
+  /** Bumped when the document changes: older drawings are dropped */
+  private generation = 0;
+  private observer: IntersectionObserver;
+  private sizeIdx: number;
+  private sel = new Set<number>();
+  private anchor = -1;
+  private lead = 0;
+  private busy = false;
+  private disposed = false;
+  private offs: (() => void)[] = [];
+  /** Keyboard move: the pages picked up and where they'd go */
+  private moving: { pages: number[]; before: number } | null = null;
+  private dropLine: HTMLElement;
+  private ghost: HTMLElement;
+  /** Page size's preview: these pages drawn at the new size */
+  private preview: { pages: Set<number>; w: number; h: number } | null = null;
+  private labelsCache: string[] | null = null;
+  private labelsToken = 0;
+  private btns: Record<string, HTMLButtonElement> = {};
+
+  constructor(
+    private host: CustomToolHost,
+    private opts: GridOptions
+  ) {
+    const saved = Number(localStorage.getItem(SIZE_KEY));
+    this.sizeIdx =
+      Number.isInteger(saved) && saved >= 0 && saved < SIZES.length ? saved : 2;
+    this.countEl = el('span', {
+      class: 'og-count',
+      role: 'status',
+      'aria-live': 'polite',
+    });
+    const b = (
+      id: string,
+      name: IconName,
+      label: string,
+      fn: (e: MouseEvent) => void
+    ) => {
+      const btn = el(
+        'button',
+        { type: 'button', class: 'tb-btn', title: label, 'aria-label': label },
+        icon(name, 18)
+      );
+      btn.addEventListener('click', fn);
+      this.btns[id] = btn;
+      return btn;
+    };
+    this.head = el(
+      'div',
+      { class: 'og-head', role: 'toolbar', 'aria-label': 'Page actions' },
+      this.countEl,
+      el('span', { class: 'og-gap' }),
+      b('ccw', 'rotateCcw', 'Rotate counterclockwise', () =>
+        this.rotate(this.targets(), -90)
+      ),
+      b('cw', 'rotate', 'Rotate clockwise', () =>
+        this.rotate(this.targets(), 90)
+      ),
+      b('dup', 'copy', 'Duplicate', () => this.duplicate(this.targets())),
+      b('del', 'trash', 'Delete', () => this.remove(this.targets())),
+      el('span', { class: 'og-sep', 'aria-hidden': 'true' }),
+      b('insert', 'filePlus', 'Insert', (e) =>
+        this.insertMenu(e.currentTarget as HTMLElement)
+      ),
+      el('span', { class: 'og-sep', 'aria-hidden': 'true' }),
+      b('smaller', 'zoomOut', 'Smaller thumbnails', () => this.resize(-1)),
+      b('larger', 'zoomIn', 'Larger thumbnails', () => this.resize(1))
+    );
+    this.btns.insert.setAttribute('aria-haspopup', 'menu');
+    this.list = el('div', {
+      class: 'og-list',
+      role: 'listbox',
+      'aria-multiselectable': 'true',
+      'aria-label': 'Pages',
+    });
+    this.scroller = el('div', { class: 'og-scroll' }, this.list);
+    this.dropHint = el(
+      'div',
+      { class: 'og-drop', 'aria-hidden': 'true' },
+      el('span', {}, 'Drop to add at the end. Images become pages.')
+    );
+    this.dropLine = el('div', { class: 'og-line', 'aria-hidden': 'true' });
+    this.ghost = el('div', { class: 'og-ghost', 'aria-hidden': 'true' });
+    this.root = el(
+      'div',
+      { class: 'og' },
+      this.head,
+      this.scroller,
+      this.dropHint,
+      this.dropLine
+    );
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          const i = Number((en.target as HTMLElement).dataset.index);
+          if (!this.urls.has(i) && !this.queue.includes(i)) this.queue.push(i);
+        }
+        this.pump();
+      },
+      { root: this.scroller, rootMargin: '600px 0px' }
+    );
+    this.wire();
+    grids.add(this);
+    this.offs.push(
+      host.onDocChanged(() => this.rebuild()),
+      // (a document opened into the tab after it: its pages arrive later)
+      host.onPage(() => {
+        if (this.cells.length !== this.pageCount()) this.rebuild();
+      }),
+      opts.selection.on((pages) => this.adopt(pages))
+    );
+    this.sel = new Set(opts.selection.get());
+    this.rebuild();
+  }
+
+  /* State ----------------------------------------------------------- */
+
+  pageCount(): number {
+    return this.host.pageCount();
+  }
+
+  /** The selected pages, sorted */
+  selection(): number[] {
+    return [...this.sel].sort((a, b) => a - b);
+  }
+
+  setSelection(pages: number[], lead?: number) {
+    const total = this.pageCount();
+    this.sel = new Set(pages.filter((p) => p >= 0 && p < total));
+    if (lead !== undefined) this.lead = Math.max(0, Math.min(lead, total - 1));
+    this.paintSelection();
+    this.opts.selection.set(this.selection());
+    this.opts.onState?.();
+  }
+
+  /** Every page's label (the PDF's page labels), or null for none */
+  labels(): string[] | null {
+    return this.labelsCache;
+  }
+
+  /** Each page's size as shown (rotation applied), in points */
+  shownSizes(): { width: number; height: number }[] {
+    const rot = this.host.viewer.pageRotations(this.host.tabId);
+    return this.host
+      .pageSizes()
+      .map((s, i) =>
+        (rot[i] ?? 0) % 2 ? { width: s.height, height: s.width } : s
+      );
+  }
+
+  /** Page size's preview: these pages at the new size (null: none) */
+  setPreview(pages: number[] | null, w = 0, h = 0) {
+    this.preview =
+      pages && w > 0 && h > 0 ? { pages: new Set(pages), w, h } : null;
+    const sizes = this.shownSizes();
+    this.cells.forEach((c, i) => this.shape(c, i, sizes[i]));
+  }
+
+  /** The selection changed in Page thumbnails (or a linked field) */
+  private adopt(pages: number[]) {
+    const next = new Set(pages);
+    if (next.size === this.sel.size && pages.every((p) => this.sel.has(p)))
+      return;
+    this.sel = next;
+    if (pages.length) this.lead = pages[pages.length - 1];
+    this.paintSelection();
+    this.opts.onState?.();
+  }
+
+  /** The pages an action applies to: the selection, or the focused page */
+  private targets(): number[] {
+    if (this.sel.size) return this.selection();
+    return this.pageCount() ? [this.lead] : [];
+  }
+
+  /* Drawing --------------------------------------------------------- */
+
+  /** The document changed (opened, applied, Undo): every page again */
+  private rebuild() {
+    if (this.disposed) return;
+    this.generation++;
+    for (const u of this.urls.values()) URL.revokeObjectURL(u);
+    this.urls.clear();
+    this.queue = [];
+    this.observer.disconnect();
+    const total = this.pageCount();
+    const sizes = this.shownSizes();
+    this.sel = new Set([...this.sel].filter((p) => p < total));
+    this.lead = Math.max(0, Math.min(this.lead, total - 1));
+    this.cells = [];
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < total; i++) {
+      const c = this.cell(i, sizes[i]);
+      this.cells.push(c);
+      frag.append(c);
+    }
+    this.list.replaceChildren(frag);
+    this.list.style.setProperty('--og-w', `${SIZES[this.sizeIdx]}px`);
+    for (const c of this.cells) this.observer.observe(c);
+    this.paintSelection();
+    this.updateHead();
+    this.opts.onState?.();
+    void this.readLabels();
+  }
+
+  private cell(i: number, size?: { width: number; height: number }) {
+    const more = el(
+      'button',
+      {
+        type: 'button',
+        class: 'og-more',
+        tabindex: '-1',
+        title: 'Page actions',
+        'aria-label': `Page ${i + 1} actions`,
+        'aria-haspopup': 'menu',
+      },
+      icon('more', 16)
+    );
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.sel.has(i)) this.setSelection([i], i);
+      this.pageMenu(i, more);
+    });
+    const c = el(
+      'div',
+      {
+        class: 'og-cell',
+        role: 'option',
+        tabindex: i === this.lead ? '0' : '-1',
+        'aria-selected': 'false',
+        'aria-label': `Page ${i + 1}`,
+      },
+      el('div', { class: 'og-thumb' }, el('div', { class: 'og-paper' })),
+      more,
+      el(
+        'div',
+        { class: 'og-cap' },
+        el('span', { class: 'og-label' }, String(i + 1)),
+        el(
+          'span',
+          { class: 'og-size' },
+          size ? sizeLabel(size.width, size.height) : ''
+        )
+      )
+    );
+    c.dataset.index = String(i);
+    this.shape(c, i, size);
+    return c;
+  }
+
+  /** A thumbnail's box takes its page's shape (or the previewed size) */
+  private shape(
+    c: HTMLElement,
+    i: number,
+    size?: { width: number; height: number }
+  ) {
+    const thumb = c.querySelector<HTMLElement>('.og-paper');
+    if (!thumb || !size) return;
+    const p = this.preview?.pages.has(i) ? this.preview : null;
+    const w = p ? p.w : size.width;
+    const h = p ? p.h : size.height;
+    thumb.style.aspectRatio = `${w} / ${h}`;
+    c.classList.toggle('is-preview', !!p);
+    const sz = c.querySelector('.og-size');
+    if (sz) sz.textContent = sizeLabel(w, h);
+  }
+
+  /** Draws the waiting pages, two at a time */
+  private pump() {
+    while (this.drawing < 2 && this.queue.length) {
+      const i = this.queue.shift()!;
+      if (this.urls.has(i) || i >= this.cells.length) continue;
+      this.drawing++;
+      const gen = this.generation;
+      const size = this.host.pageSizes()[i];
+      const want = SIZES[SIZES.length - 1] * Math.min(2, devicePixelRatio || 1);
+      const scale = size
+        ? Math.min(2, want / Math.max(size.width, size.height))
+        : 0.3;
+      void this.host.viewer
+        .pageImage(this.host.tabId, i, scale)
+        .then((blob) => {
+          if (!blob || gen !== this.generation || this.disposed) return;
+          const url = URL.createObjectURL(blob);
+          this.urls.set(i, url);
+          const paper = this.cells[i]?.querySelector('.og-paper');
+          if (paper)
+            paper.replaceChildren(
+              el('img', { src: url, alt: '', draggable: 'false' })
+            );
+        })
+        .finally(() => {
+          this.drawing--;
+          if (!this.disposed) this.pump();
+        });
+    }
+  }
+
+  private async readLabels() {
+    const token = ++this.labelsToken;
+    let labels: string[] | null = null;
+    try {
+      const bytes = await this.host.exportDoc();
+      if (!bytes || token !== this.labelsToken || this.disposed) return;
+      labels = readPageLabels(await load(bytes));
+    } catch {
+      labels = null;
+    }
+    if (token !== this.labelsToken || this.disposed) return;
+    this.labelsCache = labels;
+    this.cells.forEach((c, i) => {
+      const label = labels?.[i];
+      const text = label && label !== String(i + 1) ? label : String(i + 1);
+      c.querySelector('.og-label')!.textContent = text;
+      c.setAttribute(
+        'aria-label',
+        text === String(i + 1)
+          ? `Page ${i + 1}`
+          : `Page ${i + 1}, labelled ${text}`
+      );
+    });
+    this.opts.onState?.();
+  }
+
+  private paintSelection() {
+    this.cells.forEach((c, i) => {
+      const on = this.sel.has(i);
+      c.classList.toggle('is-selected', on);
+      c.setAttribute('aria-selected', String(on));
+      c.classList.toggle('is-lead', i === this.lead);
+      c.tabIndex = i === this.lead ? 0 : -1;
+    });
+    this.updateHead();
+  }
+
+  private updateHead() {
+    const total = this.pageCount();
+    const n = this.sel.size;
+    this.countEl.textContent = n
+      ? `${n} of ${total} selected`
+      : plural(total, 'page');
+    const t = this.targets();
+    const all = t.length >= total;
+    this.btns.ccw.disabled = this.btns.cw.disabled = !t.length;
+    this.btns.dup.disabled = !t.length;
+    this.btns.del.disabled = !t.length || all;
+    this.btns.del.title = all ? 'A PDF needs at least one page' : 'Delete';
+    this.btns.smaller.disabled = this.sizeIdx === 0;
+    this.btns.larger.disabled = this.sizeIdx === SIZES.length - 1;
+  }
+
+  private resize(step: number) {
+    this.sizeIdx = Math.max(0, Math.min(SIZES.length - 1, this.sizeIdx + step));
+    localStorage.setItem(SIZE_KEY, String(this.sizeIdx));
+    this.list.style.setProperty('--og-w', `${SIZES[this.sizeIdx]}px`);
+    this.updateHead();
+  }
+
+  private focusLead() {
+    const c = this.cells[this.lead];
+    if (!c) return;
+    c.focus({ preventScroll: true });
+    c.scrollIntoView({ block: 'nearest' });
+  }
+
+  /* Changes --------------------------------------------------------- */
+
+  /**
+   * One change to the document, as one Undo step. `select` gives the pages
+   * to select afterwards; `page` the page the viewer stays on (1-based).
+   */
+  async change(
+    fn: (bytes: ArrayBuffer) => Promise<ArrayBuffer>,
+    done: string,
+    select?: number[],
+    page?: number,
+    failed = "Couldn't change the pages"
+  ): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = true;
+    this.root.classList.add('is-busy');
+    try {
+      const ok = await this.host.apply(fn, done, failed, page);
+      if (ok && !this.disposed && select) {
+        this.setSelection(select, select[select.length - 1] ?? this.lead);
+        this.focusLeadIfInside();
+      }
+      return ok;
+    } finally {
+      this.busy = false;
+      this.root.classList.remove('is-busy');
+    }
+  }
+
+  private focusLeadIfInside() {
+    if (this.root.contains(document.activeElement)) this.focusLead();
+  }
+
+  rotate(pages: number[], by: 90 | -90) {
+    if (!pages.length) return;
+    void this.change((b) => rotatePages(b, pages, by), '', pages, pages[0] + 1);
+  }
+
+  remove(pages: number[]) {
+    const total = this.pageCount();
+    if (!pages.length) return;
+    if (pages.length >= total) {
+      this.host.toast('A PDF needs at least one page');
+      return;
+    }
+    const first = pages[0];
+    void this.change(
+      (b) => deletePages(b, pages),
+      pages.length === 1
+        ? `Deleted page ${first + 1}`
+        : `Deleted ${pages.length} pages`,
+      [],
+      Math.min(first + 1, total - pages.length)
+    ).then((ok) => {
+      if (ok) {
+        this.lead = Math.min(first, this.pageCount() - 1);
+        this.paintSelection();
+        this.focusLeadIfInside();
+      }
+    });
+  }
+
+  duplicate(pages: number[]) {
+    if (!pages.length) return;
+    const at = pages[pages.length - 1] + 1;
+    void this.change(
+      (b) => duplicatePages(b, pages),
+      pages.length === 1
+        ? `Duplicated page ${pages[0] + 1}`
+        : `Duplicated ${pages.length} pages`,
+      pages.map((_, k) => at + k),
+      at + 1
+    );
+  }
+
+  /** Moves pages to just before page `before` (the count: the end) */
+  move(pages: number[], before: number) {
+    const at = before - pages.filter((p) => p < before).length;
+    if (pages.every((p, k) => p === at + k)) return;
+    void this.change(
+      (b) => movePages(b, pages, before),
+      '',
+      pages.map((_, k) => at + k),
+      at + 1
+    );
+  }
+
+  insertBlank(after: number) {
+    void this.change(
+      (b) => insertBlankPage(b, after),
+      '',
+      [after + 1],
+      after + 2
+    );
+  }
+
+  /** PDFs and images inserted before page `at` (the count: the end) */
+  async insertFiles(files: File[], at: number): Promise<void> {
+    const ok = files.filter((f) => isPdfFile(f) || isImageFile(f));
+    const others = files.filter((f) => !ok.includes(f));
+    if (others.length)
+      this.host.toast(
+        `Only PDFs and images can be added. Skipped: ${others.map((f) => f.name).join(', ')}.`
+      );
+    if (!ok.length) return;
+    const made = await filesToPdf(ok);
+    if (made.failed.length)
+      this.host.toast(`Couldn't add ${made.failed.join(', ')}.`);
+    if (!made.bytes || this.disposed) return;
+    const pdf = made.bytes;
+    const names = ok.length === 1 ? ok[0].name : plural(ok.length, 'file');
+    await this.change(
+      async (b) => (await insertPdfAt(b, at, pdf)).bytes,
+      `Added ${names}`,
+      Array.from({ length: made.count }, (_, k) => at + k),
+      at + 1,
+      `Couldn't add ${names}`
+    );
+  }
+
+  private pickFiles(accept: string, multiple: boolean): Promise<File[]> {
+    return new Promise((resolve) => {
+      const input = el('input', { type: 'file', accept, multiple });
+      input.addEventListener('change', () => resolve([...(input.files ?? [])]));
+      input.addEventListener('cancel', () => resolve([]));
+      input.click();
+    });
+  }
+
+  async insertFromFile(at: number) {
+    const files = await this.pickFiles('application/pdf,.pdf,image/*', true);
+    if (files.length) await this.insertFiles(files, at);
+  }
+
+  async replaceFromFile(page: number) {
+    const [file] = await this.pickFiles('application/pdf,.pdf', false);
+    if (!file) return;
+    let other: ArrayBuffer;
+    try {
+      other = await file.arrayBuffer();
+    } catch {
+      this.host.toast(`Couldn't add ${file.name}.`);
+      return;
+    }
+    await this.change(
+      (b) => replacePage(b, page, other),
+      `Replaced page ${page + 1}`,
+      [page],
+      page + 1,
+      "Couldn't replace the page"
+    );
+  }
+
+  /** From clipboard: a PDF or image the system clipboard holds */
+  async insertFromClipboard(at: number) {
+    let file: File | null = null;
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const type =
+          it.types.find((t) => t === 'application/pdf') ??
+          it.types.find((t) => t.startsWith('image/'));
+        if (!type) continue;
+        const blob = await it.getType(type);
+        const ext = type === 'application/pdf' ? 'pdf' : type.split('/')[1];
+        file = new File([blob], `Clipboard.${ext}`, { type });
+        break;
+      }
+    } catch (err) {
+      console.warn(err);
+    }
+    if (!file) {
+      this.host.toast('The clipboard has no PDF or image.');
+      return;
+    }
+    await this.insertFiles([file], at);
+  }
+
+  async copy(pages: number[], cut = false) {
+    if (!pages.length) return;
+    if (cut && pages.length >= this.pageCount()) {
+      this.host.toast('A PDF needs at least one page');
+      return;
+    }
+    try {
+      const bytes = await this.host.exportDoc();
+      if (!bytes) return;
+      clipboard = {
+        bytes: await extractPages(bytes, pages),
+        count: pages.length,
+      };
+    } catch (err) {
+      console.error(err);
+      this.host.toast("Couldn't copy the pages.");
+      return;
+    }
+    if (!cut) {
+      this.host.toast(
+        pages.length === 1 ? 'Copied 1 page' : `Copied ${pages.length} pages`
+      );
+      return;
+    }
+    const first = pages[0];
+    await this.change(
+      (b) => deletePages(b, pages),
+      pages.length === 1 ? 'Cut 1 page' : `Cut ${pages.length} pages`,
+      [],
+      Math.min(first + 1, this.pageCount() - pages.length)
+    );
+  }
+
+  /** Paste after `after` (-1: at the start) */
+  async paste(after: number) {
+    if (!clipboard) return;
+    const { bytes, count } = clipboard;
+    const at = after + 1;
+    await this.change(
+      async (b) => (await insertPdfAt(b, at, bytes)).bytes,
+      count === 1 ? 'Pasted 1 page' : `Pasted ${count} pages`,
+      Array.from({ length: count }, (_, k) => at + k),
+      at + 1,
+      "Couldn't paste the pages"
+    );
+  }
+
+  /** Extract ▸ As a PDF: straight to a new tab */
+  async extractToTab(pages: number[]) {
+    if (!pages.length) return;
+    try {
+      const bytes = await this.host.exportDoc();
+      if (!bytes) return;
+      const out = await extractPages(bytes, pages);
+      const base = this.host.docName().replace(/\.pdf$/i, '') || 'Document';
+      const what =
+        pages.length === 1 ? `page ${pages[0] + 1}` : `${pages.length} pages`;
+      await this.host.openNew(
+        new File([out], `${base} (${what}).pdf`, { type: 'application/pdf' }),
+        `Extracted ${what} to a new tab. It isn't saved yet`
+      );
+    } catch (err) {
+      console.error(err);
+      this.host.toast("Couldn't extract the pages.");
+    }
+  }
+
+  /** Where Blank page, Paste and From clipboard insert: after the last
+   *  clicked page, or at the end */
+  private anchorAfter(): number {
+    return this.sel.size ? this.lead : this.pageCount() - 1;
+  }
+
+  /* Menus ------------------------------------------------------------ */
+
+  private showMenu(anchor: HTMLElement, items: MenuItem[]) {
+    const list = el('div', { class: 'menu og-menu', role: 'menu' });
+    for (const it of items) {
+      if (it.divider) {
+        if (
+          list.lastElementChild &&
+          !list.lastElementChild.matches('.menu-div')
+        )
+          list.append(el('div', { class: 'menu-div' }));
+        continue;
+      }
+      const b = el(
+        'button',
+        {
+          type: 'button',
+          class: 'menu-item',
+          role: 'menuitem',
+          disabled: it.disabled,
+        },
+        el('span', { class: 'mi-icon' }, it.icon ? icon(it.icon, 16) : null),
+        el('span', { class: 'mi-label' }, it.label ?? ''),
+        it.key ? el('span', { class: 'mi-key' }, it.key) : null
+      );
+      b.addEventListener('click', () => {
+        this.host.closePopover();
+        it.onClick?.();
+      });
+      list.append(b);
+    }
+    if (list.lastElementChild?.matches('.menu-div'))
+      list.lastElementChild.remove();
+    const entries = () =>
+      [...list.querySelectorAll<HTMLButtonElement>('.menu-item')].filter(
+        (x) => !x.disabled
+      );
+    list.addEventListener('keydown', (e) => {
+      const all = entries();
+      const i = all.indexOf(document.activeElement as HTMLButtonElement);
+      const next =
+        e.key === 'ArrowDown'
+          ? all[(i + 1) % all.length]
+          : e.key === 'ArrowUp'
+            ? all[(i - 1 + all.length) % all.length]
+            : e.key === 'Home'
+              ? all[0]
+              : e.key === 'End'
+                ? all[all.length - 1]
+                : null;
+      if (next) {
+        e.preventDefault();
+        e.stopPropagation();
+        next.focus();
+      }
+    });
+    this.host.popover(anchor, list);
+    entries()[0]?.focus();
+  }
+
+  /** A menu at the pointer (right-click) */
+  private menuAt(x: number, y: number, items: MenuItem[]) {
+    const spot = el('div', { class: 'og-spot', 'aria-hidden': 'true' });
+    spot.style.left = `${x}px`;
+    spot.style.top = `${y}px`;
+    document.body.append(spot);
+    this.showMenu(spot, items);
+    setTimeout(() => spot.remove());
+  }
+
+  private insertMenu(anchor: HTMLElement) {
+    const after = this.anchorAfter();
+    this.showMenu(anchor, [
+      {
+        label: 'Blank page',
+        icon: 'filePlus',
+        onClick: () => this.insertBlank(after),
+      },
+      {
+        label: 'From a file…',
+        icon: 'folder',
+        onClick: () => void this.insertFromFile(this.pageCount()),
+      },
+      {
+        label: 'From clipboard',
+        icon: 'paperclip',
+        onClick: () => void this.insertFromClipboard(after + 1),
+      },
+    ]);
+  }
+
+  private pageItems(page: number): MenuItem[] {
+    const pages = this.sel.has(page) ? this.selection() : [page];
+    const total = this.pageCount();
+    const one = pages.length === 1;
+    const all = pages.length >= total;
+    const n = pages.length;
+    const items: MenuItem[] = [];
+    if (!coarse())
+      items.push(
+        {
+          label: 'Rotate counterclockwise',
+          icon: 'rotateCcw',
+          key: 'Shift+R',
+          onClick: () => this.rotate(pages, -90),
+        },
+        {
+          label: 'Rotate clockwise',
+          icon: 'rotate',
+          key: 'R',
+          onClick: () => this.rotate(pages, 90),
+        },
+        { divider: true },
+        {
+          label: 'Insert blank page after',
+          icon: 'filePlus',
+          disabled: !one,
+          onClick: () => this.insertBlank(page),
+        },
+        {
+          label: 'Insert pages from a file after…',
+          icon: 'folder',
+          disabled: !one,
+          onClick: () => void this.insertFromFile(page + 1),
+        },
+        {
+          label: 'Replace with a page from a file…',
+          icon: 'refresh',
+          disabled: !one,
+          onClick: () => void this.replaceFromFile(page),
+        },
+        { divider: true },
+        {
+          label: one ? 'Extract page' : `Extract ${n} pages`,
+          icon: 'fileOut',
+          onClick: () => void this.extractToTab(pages),
+        },
+        ...(this.opts.extractImages
+          ? [
+              {
+                label: 'Extract as images…',
+                icon: 'image' as IconName,
+                onClick: () => this.opts.extractImages!(pages),
+              },
+            ]
+          : []),
+        { divider: true }
+      );
+    items.push(
+      {
+        label: 'Cut',
+        key: 'Ctrl+X',
+        disabled: all,
+        onClick: () => void this.copy(pages, true),
+      },
+      {
+        label: 'Copy',
+        icon: 'copy',
+        key: 'Ctrl+C',
+        onClick: () => void this.copy(pages),
+      },
+      {
+        label: clipboard
+          ? `Paste ${plural(clipboard.count, 'page')} after`
+          : 'Paste after',
+        key: 'Ctrl+V',
+        disabled: !clipboard,
+        onClick: () => void this.paste(pages[pages.length - 1]),
+      },
+      {
+        label: 'Duplicate',
+        key: 'Ctrl+D',
+        onClick: () => this.duplicate(pages),
+      },
+      { divider: true },
+      {
+        label: 'Move up',
+        icon: 'chevronUp',
+        disabled: !one || page === 0,
+        onClick: () => this.move([page], page - 1),
+      },
+      {
+        label: 'Move down',
+        icon: 'chevronDown',
+        disabled: !one || page >= total - 1,
+        onClick: () => this.move([page], page + 2),
+      },
+      { divider: true },
+      {
+        label: one ? 'Delete page' : `Delete ${n} pages`,
+        icon: 'trash',
+        key: 'Delete',
+        disabled: all,
+        onClick: () => this.remove(pages),
+      }
+    );
+    return items;
+  }
+
+  private pageMenu(page: number, anchor: HTMLElement) {
+    this.showMenu(anchor, this.pageItems(page));
+  }
+
+  /* Pointer: select, drag, menus, drop files --------------------------- */
+
+  private indexOf(t: EventTarget | null): number {
+    const c = (t as Element | null)?.closest?.<HTMLElement>('.og-cell');
+    return c && this.list.contains(c) ? Number(c.dataset.index) : -1;
+  }
+
+  private click(i: number, e: MouseEvent) {
+    if (e.shiftKey) {
+      const from = this.anchor >= 0 ? this.anchor : this.lead;
+      const [a, b] = from < i ? [from, i] : [i, from];
+      const next =
+        e.ctrlKey || e.metaKey ? new Set(this.sel) : new Set<number>();
+      for (let k = a; k <= b; k++) next.add(k);
+      this.lead = i;
+      this.setSelection([...next]);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      const next = new Set(this.sel);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      this.anchor = i;
+      this.lead = i;
+      this.setSelection([...next]);
+      return;
+    }
+    this.anchor = i;
+    this.lead = i;
+    // (clicking the only selected page again deselects it; not the second
+    // click of a double-click, which opens it)
+    const now = performance.now();
+    const again = this.lastClick?.page === i && now - this.lastClick.at < 450;
+    this.lastClick = { page: i, at: now };
+    this.setSelection(
+      this.sel.size === 1 && this.sel.has(i) && !again ? [] : [i]
+    );
+  }
+
+  private lastClick: { page: number; at: number } | null = null;
+
+  private wire() {
+    const list = this.list;
+    this.scroller.addEventListener('click', (e) => {
+      if (e.target === this.scroller || e.target === list)
+        this.setSelection([]);
+    });
+    list.addEventListener('dblclick', (e) => {
+      const i = this.indexOf(e.target);
+      if (i >= 0) this.opts.openPage(i + 1);
+    });
+    list.addEventListener('contextmenu', (e) => {
+      const i = this.indexOf(e.target);
+      if (i < 0) return;
+      e.preventDefault();
+      if (!this.sel.has(i)) {
+        this.anchor = i;
+        this.lead = i;
+        this.setSelection([i]);
+      }
+      this.menuAt(e.clientX, e.clientY, this.pageItems(i));
+    });
+    list.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.target as Element).closest('.og-more')) return;
+      const i = this.indexOf(e.target);
+      if (i < 0) return;
+      this.press(e, i);
+    });
+    list.addEventListener('focusin', (e) => {
+      const i = this.indexOf(e.target);
+      if (i >= 0 && i !== this.lead) {
+        this.lead = i;
+        this.paintSelection();
+      }
+    });
+    // Files dropped on the grid are added at the end
+    const hasFiles = (e: DragEvent) =>
+      !!e.dataTransfer?.types.includes('Files');
+    this.root.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+      this.root.classList.add('is-over');
+      // (the shell's own "Drop to open" goes while the grid takes it)
+      document.body.classList.add('is-dropping-pages');
+    });
+    this.root.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget && this.root.contains(e.relatedTarget as Node))
+        return;
+      this.root.classList.remove('is-over');
+      document.body.classList.remove('is-dropping-pages');
+    });
+    this.root.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      // The shell would open them as documents: the grid has them instead
+      e.stopPropagation();
+      this.root.classList.remove('is-over');
+      endShellDrag();
+      const files = [...(e.dataTransfer?.files ?? [])];
+      void this.insertFiles(files, this.pageCount());
+    });
+  }
+
+  /** A press on a page: a click once it's let go, or a drag once it moves
+   *  8 px (a touch press drags after 250 ms held still) */
+  private press(start: PointerEvent, i: number) {
+    const touch = start.pointerType === 'touch';
+    let dragging = false;
+    let armed = !touch;
+    let pages: number[] = [];
+    let before = -1;
+    let raf = 0;
+    let lastX = start.clientX;
+    let lastY = start.clientY;
+    // (once a touch drag starts, the list doesn't scroll under it)
+    const noScroll = (e: TouchEvent) => {
+      if (dragging && e.cancelable) e.preventDefault();
+    };
+    if (touch)
+      document.addEventListener('touchmove', noScroll, { passive: false });
+    const hold = touch
+      ? setTimeout(() => {
+          armed = true;
+          begin();
+        }, 250)
+      : 0;
+    const begin = () => {
+      if (dragging) return;
+      dragging = true;
+      if (!this.sel.has(i)) {
+        this.anchor = i;
+        this.lead = i;
+        this.setSelection([i]);
+      }
+      pages = this.selection();
+      this.ghost.textContent =
+        pages.length > 1 ? `${pages.length} pages` : `Page ${i + 1}`;
+      document.body.append(this.ghost);
+      this.root.classList.add('is-dragging');
+      raf = requestAnimationFrame(scroll);
+      place(lastX, lastY);
+    };
+    const place = (x: number, y: number) => {
+      this.ghost.style.left = `${x + 12}px`;
+      this.ghost.style.top = `${y + 12}px`;
+      before = this.spotAt(x, y);
+      this.showLine(before);
+    };
+    const scroll = () => {
+      const r = this.scroller.getBoundingClientRect();
+      const edge = 48;
+      const v =
+        lastY < r.top + edge
+          ? -Math.ceil((r.top + edge - lastY) / 4)
+          : lastY > r.bottom - edge
+            ? Math.ceil((lastY - (r.bottom - edge)) / 4)
+            : 0;
+      if (v) {
+        this.scroller.scrollTop += v;
+        place(lastX, lastY);
+      }
+      raf = requestAnimationFrame(scroll);
+    };
+    const move = (e: PointerEvent) => {
+      lastX = e.clientX;
+      lastY = e.clientY;
+      const far =
+        Math.abs(e.clientX - start.clientX) +
+          Math.abs(e.clientY - start.clientY) >=
+        8;
+      if (!dragging) {
+        if (!far) return;
+        // (a touch that moves before the hold is a scroll)
+        if (!armed) return finish(false, true);
+        begin();
+      }
+      e.preventDefault();
+      place(e.clientX, e.clientY);
+    };
+    const finish = (drop: boolean, scrolled = false) => {
+      clearTimeout(hold);
+      document.removeEventListener('touchmove', noScroll);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('keydown', key, true);
+      cancelAnimationFrame(raf);
+      this.ghost.remove();
+      this.dropLine.classList.remove('is-on');
+      this.root.classList.remove('is-dragging');
+      if (!dragging) {
+        if (drop && !scrolled) this.click(i, start);
+        return;
+      }
+      if (drop && before >= 0) this.move(pages, before);
+    };
+    const up = () => finish(true);
+    const cancel = () => finish(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('keydown', key, true);
+  }
+
+  /** Before which page something let go at (x, y) would go */
+  private spotAt(x: number, y: number): number {
+    let best = -1;
+    let dist = Infinity;
+    this.cells.forEach((c, i) => {
+      const r = c.getBoundingClientRect();
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      const d = dy * 4 + dx;
+      if (d < dist) {
+        dist = d;
+        best = i;
+      }
+    });
+    if (best < 0) return -1;
+    const r = this.cells[best].getBoundingClientRect();
+    return x > r.left + r.width / 2 ? best + 1 : best;
+  }
+
+  /** The line that shows where pages would go (before page `before`) */
+  private showLine(before: number) {
+    const n = this.cells.length;
+    if (before < 0 || !n) {
+      this.dropLine.classList.remove('is-on');
+      return;
+    }
+    const after = before >= n;
+    const c = this.cells[after ? n - 1 : before];
+    const r = c.getBoundingClientRect();
+    const box = this.root.getBoundingClientRect();
+    const gap = 6;
+    this.dropLine.style.left = `${(after ? r.right + gap : r.left - gap) - box.left - 1}px`;
+    this.dropLine.style.top = `${r.top - box.top}px`;
+    this.dropLine.style.height = `${r.height}px`;
+    this.dropLine.classList.add('is-on');
+  }
+
+  /* Keyboard ---------------------------------------------------------- */
+
+  /** How many pages a row holds now */
+  private columns(): number {
+    const first = this.cells[0];
+    if (!first) return 1;
+    const top = first.offsetTop;
+    let n = 0;
+    for (const c of this.cells) {
+      if (c.offsetTop !== top) break;
+      n++;
+    }
+    return Math.max(1, n);
+  }
+
+  /** The window's key listener asks: is this key the grid's (done) */
+  ownsKey(e: KeyboardEvent): boolean {
+    if (this.disposed || !this.list.contains(document.activeElement))
+      return false;
+    if (isTyping(e.target) || document.querySelector('.dlg-backdrop'))
+      return false;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key;
+    const total = this.cells.length;
+    if (!total) return false;
+    if (this.moving) return this.moveKey(e);
+    const go = (to: number) => {
+      to = Math.max(0, Math.min(total - 1, to));
+      if (e.shiftKey) {
+        const from = this.anchor >= 0 ? this.anchor : this.lead;
+        const [a, b] = from < to ? [from, to] : [to, from];
+        this.lead = to;
+        this.setSelection(Array.from({ length: b - a + 1 }, (_, x) => a + x));
+      } else if (mod) {
+        // (Ctrl+arrows move the focus only)
+        this.lead = to;
+        this.paintSelection();
+      } else {
+        this.anchor = to;
+        this.lead = to;
+        this.setSelection([to]);
+      }
+      this.focusLead();
+      return true;
+    };
+    const cols = this.columns();
+    const rowStart = this.lead - (this.lead % cols);
+    if (mod && /^a$/i.test(k) && !e.shiftKey) {
+      this.setSelection([...Array(total).keys()]);
+      return true;
+    }
+    if (mod && !e.altKey) {
+      if (/^[xcvd]$/i.test(k)) {
+        const key = k.toLowerCase();
+        if (key === 'x') void this.copy(this.targets(), true);
+        else if (key === 'c') void this.copy(this.targets());
+        else if (key === 'v') void this.paste(this.anchorAfter());
+        else this.duplicate(this.targets());
+        return true;
+      }
+      if (k === 'Home') return go(0);
+      if (k === 'End') return go(total - 1);
+    }
+    if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) {
+      const c = this.cells[this.lead];
+      if (!this.sel.has(this.lead)) this.setSelection([this.lead]);
+      if (c)
+        this.pageMenu(this.lead, c.querySelector<HTMLElement>('.og-more') ?? c);
+      return true;
+    }
+    if (e.altKey) return false;
+    switch (k) {
+      case 'ArrowLeft':
+        return go(this.lead - 1);
+      case 'ArrowRight':
+        return go(this.lead + 1);
+      case 'ArrowUp':
+        return go(this.lead - cols);
+      case 'ArrowDown':
+        return go(this.lead + cols);
+      case 'Home':
+        return mod ? false : go(rowStart);
+      case 'End':
+        return mod ? false : go(Math.min(total - 1, rowStart + cols - 1));
+      case 'Delete':
+      case 'Backspace':
+        if (mod) return false;
+        this.remove(this.targets());
+        return true;
+      case 'Escape':
+        if (!this.sel.size) return false;
+        this.setSelection([]);
+        return true;
+      case 'Enter':
+        if (mod) return false;
+        this.opts.openPage(this.lead + 1);
+        return true;
+      case ' ':
+        if (mod) {
+          // Ctrl+Space adds or removes the focused page
+          const next = new Set(this.sel);
+          if (next.has(this.lead)) next.delete(this.lead);
+          else next.add(this.lead);
+          this.anchor = this.lead;
+          this.setSelection([...next]);
+          return true;
+        }
+        this.pickUp();
+        return true;
+    }
+    if (!mod && /^r$/i.test(k)) {
+      this.rotate(this.targets(), e.shiftKey ? -90 : 90);
+      return true;
+    }
+    return false;
+  }
+
+  /** Space: the focused page (or the selection it's in) is picked up */
+  private pickUp() {
+    if (!this.sel.has(this.lead)) {
+      this.anchor = this.lead;
+      this.setSelection([this.lead]);
+    }
+    const pages = this.selection();
+    const last = pages[pages.length - 1];
+    this.moving = { pages, before: last + 1 };
+    this.root.classList.add('is-moving');
+    this.showLine(this.moving.before);
+    this.countEl.textContent = `Moving ${plural(pages.length, 'page')}. Arrow keys to choose where, Space to drop, Esc to cancel`;
+  }
+
+  private moveKey(e: KeyboardEvent): boolean {
+    const m = this.moving!;
+    const total = this.cells.length;
+    const cols = this.columns();
+    const to = (b: number) => {
+      m.before = Math.max(0, Math.min(total, b));
+      this.showLine(m.before);
+      const c = this.cells[Math.min(m.before, total - 1)];
+      c?.scrollIntoView({ block: 'nearest' });
+      this.countEl.textContent =
+        m.before >= total
+          ? 'Drop at the end'
+          : `Drop before page ${m.before + 1}`;
+      return true;
+    };
+    switch (e.key) {
+      case 'ArrowLeft':
+        return to(m.before - 1);
+      case 'ArrowRight':
+        return to(m.before + 1);
+      case 'ArrowUp':
+        return to(m.before - cols);
+      case 'ArrowDown':
+        return to(m.before + cols);
+      case 'Home':
+        return to(0);
+      case 'End':
+        return to(total);
+      case ' ':
+      case 'Enter':
+        this.endMove();
+        this.move(m.pages, m.before);
+        return true;
+      case 'Escape':
+        this.endMove();
+        return true;
+      case 'Tab':
+        return false;
+    }
+    // Anything else is swallowed while moving
+    return true;
+  }
+
+  private endMove() {
+    this.moving = null;
+    this.root.classList.remove('is-moving');
+    this.dropLine.classList.remove('is-on');
+    this.updateHead();
+  }
+
+  dispose() {
+    this.disposed = true;
+    grids.delete(this);
+    for (const off of this.offs) off();
+    this.observer.disconnect();
+    for (const u of this.urls.values()) URL.revokeObjectURL(u);
+    this.urls.clear();
+    this.ghost.remove();
+    this.root.remove();
+  }
+}
+
+/** The shell's file drag ended in the grid: its "Drop to open" overlay
+ *  counts drags in and out, so it's told the drag left. (Its drop handler
+ *  isn't reached: the grid stops the drop, or the files would open as
+ *  documents. See custom-notes-organize.md, host request 3.) */
+function endShellDrag() {
+  document.body.classList.remove('is-dropping-pages');
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(new File([], 'x'));
+    for (let k = 0; k < 16; k++)
+      window.dispatchEvent(new DragEvent('dragleave', { dataTransfer: dt }));
+  } catch {
+    document.body.classList.remove('is-dragging');
+  }
+}
