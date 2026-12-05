@@ -1,8 +1,9 @@
 /**
  * A tour of Paperwing's main features, those new in 2.0 marked as such:
  * shown once after updating to 2.0, from Help ▸ What's new, and from the
- * welcome on a first launch (then without the "New in 2.0"s). Loaded only when it's shown (with its
- * styles, tour.css). The pictures are mockups of the app's own controls.
+ * welcome on a first launch (then without the "New in 2.0"s). Loaded
+ * only when it's shown (with its styles, tour.css). The pictures are
+ * mockups of the app's own controls.
  * Their animations are light (transforms, opacity, a few colours), run only
  * on the card shown, and stop with Reduce motion.
  */
