@@ -5576,9 +5576,10 @@ async function enhanceScanned(): Promise<void> {
 const TOUR_FOR = '2.0.';
 const hasTour = () => __PAPERWING_VERSION__.startsWith(TOUR_FOR);
 
-async function openTour() {
+async function openTour(welcome = false) {
   const tour = await import('./tour');
   tour.showTour({
+    welcome,
     readAloud: () => {
       const doc = activeDoc();
       if (!doc) return false;
@@ -5628,10 +5629,21 @@ function noteUpdated() {
   const now = __PAPERWING_VERSION__;
   if (seen === now) return;
   setPrefs({ seenVersion: now });
-  // Nothing to tell on a first launch, or going back to an older version.
-  // (1.2.3 and earlier didn't note their version: having run before is
-  // enough.)
-  if (seen ? !isNewer(now, seen) : !ranBefore) return;
+  // A first launch of 2.0: a welcome that offers the tour. (A toast, not
+  // the tour itself: someone opening a PDF with Paperwing for the first
+  // time wants the PDF.)
+  if (!seen && !ranBefore) {
+    if (hasTour())
+      toast(
+        'Welcome to Paperwing',
+        { label: 'Take the tour', onClick: () => void openTour(true) },
+        12000
+      );
+    return;
+  }
+  // Nothing to tell going back to an older version. (1.2.3 and earlier
+  // didn't note their version: having run before is enough.)
+  if (seen && !isNewer(now, seen)) return;
   // Updated into 2.0 from an older version: the tour, once (unless a
   // dialog is up already)
   if (

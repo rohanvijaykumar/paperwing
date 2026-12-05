@@ -1,13 +1,18 @@
 /**
  * What's new in 2.0: a short tour of cards, shown once after updating to
  * 2.0 and from Help ▸ What's new. Loaded only when it's shown (with its
- * styles, tour.css). Every animation moves only transforms, opacity and
- * small strokes, runs only on the card shown, and stops with Reduce motion.
+ * styles, tour.css). The pictures are mockups of the app's own controls.
+ * Their animations are light (transforms, opacity, a few colours), run only
+ * on the card shown, and stop with Reduce motion.
  */
 import './tour.css';
+import { isMac } from './desktop';
+import { icon, type IconName } from './icons';
 import { showModal } from './modal';
 
 export interface TourActions {
+  /** A first launch: the tour welcomes rather than says what changed */
+  welcome?: boolean;
   /** Reads the page shown aloud; false when no PDF is open */
   readAloud(): boolean;
   /** Opens Report a problem */
@@ -84,140 +89,465 @@ function helloArt(): HTMLElement {
   );
 }
 
+/* The pictures below show Paperwing's own controls, drawn at their real
+   size in a box (.tour-ui, 720 x 300) that's shrunk to fit the stage. Their
+   styles copy the app's (app.css, report.css), under tour- names so a
+   change there can't break the tour, and they're only pictures: hidden from
+   screen readers, and nothing in them can be clicked. */
+
+const ic = (name: IconName, size = 16) => icon(name, size);
+/** Icons the app has that this branch's icon set doesn't (lucide's) */
+const shareIc = () =>
+  svg(
+    '0 0 24 24',
+    'ic tour-ic',
+    `<path d="M12 2v13M16 6l-4-4-4 4M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+const mailIc = () =>
+  svg(
+    '0 0 24 24',
+    'ic tour-ic',
+    `<rect width="20" height="16" x="2" y="4" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`
+  );
+/** The mouse pointer that clicks through a picture */
+const pointer = (cls: string) =>
+  el(
+    'div',
+    { class: `tour-pointer ${cls}` },
+    svg(
+      '0 0 24 24',
+      'tour-pointer-ic',
+      `<path d="M5 3.5v15.2l4.1-3.9 2.6 6 2.7-1.2-2.6-5.9h5.7Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/>`
+    )
+  );
+const ui = (...children: Child[]) =>
+  el('div', { class: 'tour-ui' }, ...children);
+const wide = (cls: string, ...children: Child[]) =>
+  el('div', { class: `tour-art tour-wide ${cls}` }, ui(...children));
+
+const isLinux = !isMac && /Linux/.test(navigator.userAgent);
+
+/** One of the app's menu items with a line under its name */
+const menuItem = (i: number, iconEl: Node | null, name: string, hint: string) =>
+  el(
+    'div',
+    { class: 'tour-mi', style: `--m:${i}` },
+    el('span', { class: 'tour-mi-icon' }, iconEl),
+    el(
+      'span',
+      { class: 'tour-mi-label' },
+      el('span', {}, name),
+      el('span', { class: 'tour-mi-hint' }, hint)
+    )
+  );
+
 function readArt(): HTMLElement {
-  // A page whose words light up one after another while the speaker's
-  // waves pulse: 12 words, so the highlight keyframes work in twelfths
-  const widths = [34, 52, 26, 44, 30, 58, 40, 28, 50, 36, 46, 24];
-  const words = widths.map((w, i) =>
-    el('span', {
-      class: i === 5 ? 'tour-word is-lit' : 'tour-word',
-      style: `--i:${i};width:${w}px`,
-    })
-  );
-  const lines = [words.slice(0, 4), words.slice(4, 7), words.slice(7, 12)];
-  return el(
-    'div',
-    { class: 'tour-art tour-read' },
-    part(
-      'tour-page',
-      0,
-      el('div', { class: 'tour-page-head' }),
-      ...lines.map((l) => el('div', { class: 'tour-line' }, ...l))
-    ),
-    part(
-      'tour-speaker',
-      1,
-      svg(
-        '0 0 24 24',
-        'tour-speaker-ic',
-        `<path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor"/>`
-      ),
-      el('span', { class: 'tour-wave', style: '--w:0' }),
-      el('span', { class: 'tour-wave', style: '--w:1' }),
-      el('span', { class: 'tour-wave', style: '--w:2' })
-    )
-  );
-}
-
-function shareArt(): HTMLElement {
-  // The PDF in the middle; email, chat and copy pop up around it and
-  // little sparks run out to each along dotted paths
-  const paths = svg(
-    '0 0 360 200',
-    'tour-share-paths',
-    `<path d="M180 108 C 150 80, 110 70, 78 64"/>
-     <path d="M180 100 C 180 70, 180 50, 180 30"/>
-     <path d="M180 108 C 210 80, 250 70, 282 64"/>`
-  );
-  const chip = (i: number, cls: string, inner: string) =>
-    part(`tour-chip ${cls}`, i, svg('0 0 24 24', 'tour-chip-ic', inner));
-  // (at the picture's top left, so their paths start from its corner)
-  const sparks = [0, 1, 2].map((i) =>
-    el('span', { class: `tour-spark s${i}`, style: `--s:${i}` })
-  );
-  return el(
-    'div',
-    { class: 'tour-art tour-share' },
-    paths,
-    ...sparks,
-    part(
-      'tour-doc',
-      0,
-      el('span', { class: 'tour-doc-tag' }, 'PDF'),
-      el('span', { class: 'tour-doc-line' }),
-      el('span', { class: 'tour-doc-line' }),
-      el('span', { class: 'tour-doc-line short' })
-    ),
-    chip(
-      1,
-      'c-mail',
-      `<rect x="3" y="5.5" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8"/>`
-    ),
-    chip(
-      2,
-      'c-chat',
-      `<path d="M12 4c4.7 0 8.5 3.2 8.5 7.2s-3.8 7.2-8.5 7.2c-1 0-2-.2-2.9-.5L4.5 19.5l1.2-3.8C4.3 14.4 3.5 12.9 3.5 11.2 3.5 7.2 7.3 4 12 4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>`
-    ),
-    chip(
-      3,
-      'c-copy',
-      `<rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8"/>`
-    )
-  );
-}
-
-function reportArt(): HTMLElement {
-  // A report being written: the text types itself, a screenshot slides in,
-  // and a check draws as it's sent
-  return el(
-    'div',
-    { class: 'tour-art tour-report' },
-    part(
-      'tour-form',
-      0,
-      el('div', { class: 'tour-form-title' }),
-      el('div', { class: 'tour-type', style: '--t:0' }),
-      el('div', { class: 'tour-type', style: '--t:1' }),
-      el('div', { class: 'tour-type short', style: '--t:2' }),
+  // A page being read: the highlight moves word by word (24 words, so the
+  // keyframes work in 24ths) under the read-aloud controls
+  const read =
+    'Thank you for sending the signed lease. Everything is in order, and your keys will be ready at the front desk on Friday morning.';
+  const words = read
+    .split(' ')
+    .map((w, k) =>
       el(
-        'div',
-        { class: 'tour-shot' },
-        el('span', { class: 'tour-shot-bar' }),
-        el('span', { class: 'tour-shot-glow' })
-      ),
-      el('div', { class: 'tour-send' }, 'Send')
+        'span',
+        { class: k === 7 ? 'tour-rw is-lit' : 'tour-rw', style: `--w:${k}` },
+        w
+      )
+    );
+  const text: Child[] = [];
+  words.forEach((w, k) => text.push(w, k < words.length - 1 ? ' ' : ''));
+  const voice = isMac
+    ? 'Samantha'
+    : isLinux
+      ? 'English (America)'
+      : 'Microsoft Aria';
+  return wide(
+    'tour-read',
+    part(
+      'tour-paper tour-read-page',
+      0,
+      el('div', { class: 'tour-paper-title' }, 'Welcome to Maple Court'),
+      el('p', {}, 'Dear Maya,'),
+      el('p', {}, ...text),
+      el(
+        'p',
+        {},
+        'If you have any questions before you move in, call us or reply to this email. We look forward to meeting you.'
+      )
     ),
     part(
-      'tour-sent',
+      'tour-ra',
       1,
-      svg(
-        '0 0 48 48',
-        'tour-check',
-        `<circle cx="24" cy="24" r="20" pathLength="1"/><path d="m15 24.5 6 6 12-13" pathLength="1"/>`
+      el('span', { class: 'tour-ra-btn' }, ic('previous')),
+      el('span', { class: 'tour-ra-btn tour-ra-play' }, ic('pause')),
+      el('span', { class: 'tour-ra-btn' }, ic('next')),
+      el('span', { class: 'tour-ra-btn' }, ic('stop')),
+      el('span', { class: 'tour-ra-status' }, 'Reading page 1 of 3'),
+      el('span', { class: 'tour-ra-sep' }),
+      el(
+        'span',
+        { class: 'tour-select tour-ra-voice' },
+        el('span', {}, voice),
+        ic('chevronDown', 14)
+      ),
+      el(
+        'span',
+        { class: 'tour-select tour-ra-speed' },
+        el('span', {}, '1×'),
+        ic('chevronDown', 14)
+      ),
+      el('span', { class: 'tour-ra-btn' }, ic('volume')),
+      el(
+        'span',
+        { class: 'tour-ra-btn' },
+        el('span', { class: 'tour-ra-swatch' })
       )
     )
   );
 }
 
-function langArt(): HTMLElement {
-  // A line of Arabic being edited, its caret blinking, while words in other
-  // scripts float up around it
-  const words = ['हिन्दी', 'ไทย', '한국어', 'Tiếng Việt', 'עברית', 'தமிழ்'];
-  return el(
-    'div',
-    { class: 'tour-art tour-lang' },
+function shareArt(): HTMLElement {
+  // The bar above a PDF: the pointer clicks Share, its menu opens, and the
+  // pointer runs down the choices
+  const app = isMac
+    ? {
+        name: 'AirDrop, Messages and more…',
+        hint: 'Share with macOS: AirDrop, Mail, Messages, Notes',
+      }
+    : {
+        name: 'Share with an app…',
+        hint: 'Share with Windows: Outlook, WhatsApp, Phone Link, Nearby sharing',
+      };
+  const reveal = isMac
+    ? 'Show in Finder'
+    : isLinux
+      ? 'Show in folder'
+      : 'Show in File Explorer';
+  return wide(
+    'tour-share',
     part(
-      'tour-edit',
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb' },
+        el(
+          'div',
+          { class: 'tour-gb-tabs' },
+          el('span', { class: 'is-active' }, 'All tools'),
+          el('span', {}, 'Edit'),
+          el('span', {}, 'Convert'),
+          el('span', {}, 'E-Sign')
+        ),
+        el(
+          'div',
+          { class: 'tour-gb-actions' },
+          el(
+            'span',
+            { class: 'tour-gb-find' },
+            'Find text or tools',
+            ic('search')
+          ),
+          el('span', { class: 'tour-gb-sep' }),
+          el('span', { class: 'tour-tb-btn' }, ic('save')),
+          el('span', { class: 'tour-tb-btn' }, ic('print')),
+          el('span', { class: 'tour-gb-pill' }, shareIc(), 'Share')
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-canvas' },
+        el(
+          'div',
+          { class: 'tour-paper tour-share-page' },
+          el('div', { class: 'tour-paper-title' }, 'Lease agreement'),
+          el(
+            'p',
+            {},
+            'This agreement is made between Maple Court Properties and the tenant named below, for the apartment at 14 Maple Court.'
+          )
+        )
+      )
+    ),
+    el(
+      'div',
+      { class: 'tour-menu tour-share-menu' },
+      menuItem(
+        0,
+        mailIc(),
+        'Email as attachment',
+        'A new email with the PDF attached'
+      ),
+      menuItem(1, shareIc(), app.name, app.hint),
+      menuItem(
+        2,
+        ic('copy'),
+        'Copy the file',
+        `Paste it (${isMac ? '⌘V' : 'Ctrl+V'}) into an email, a chat or a folder`
+      ),
+      el('div', { class: 'tour-menu-div' }),
+      el(
+        'div',
+        { class: 'tour-mi tour-mi-plain', style: '--m:3' },
+        el('span', { class: 'tour-mi-icon' }, ic('folder')),
+        el('span', { class: 'tour-mi-label' }, reveal)
+      )
+    ),
+    pointer('tour-share-pointer')
+  );
+}
+
+function reportArt(): HTMLElement {
+  // Report a problem: the summary types itself, a screenshot is taken, Next
+  // is clicked, and the app says the report was sent
+  return wide(
+    'tour-report',
+    part(
+      'tour-dlg',
+      0,
+      el(
+        'div',
+        { class: 'tour-dlg-head' },
+        el('span', { class: 'tour-dlg-title' }, 'Report a problem'),
+        el('span', { class: 'tour-dlg-x' }, ic('close'))
+      ),
+      el('div', { class: 'tour-rp-label' }, 'Summary'),
+      el(
+        'div',
+        { class: 'tour-input' },
+        el(
+          'span',
+          { class: 'tour-typed' },
+          ...[...'Compress turns photos black'].map((c, k) =>
+            el('span', { style: `--c:${k}` }, c)
+          )
+        ),
+        el('span', { class: 'tour-caret' })
+      ),
+      el(
+        'div',
+        { class: 'tour-rp-label' },
+        'Screenshots and recording',
+        el('span', { class: 'tour-rp-optional' }, ' (optional)')
+      ),
+      el(
+        'div',
+        { class: 'tour-rp-buttons' },
+        el(
+          'span',
+          { class: 'tour-pill tour-rp-shot' },
+          ic('camera'),
+          'Take a screenshot'
+        ),
+        el('span', { class: 'tour-pill' }, ic('video'), 'Record the screen')
+      ),
+      // the screenshot: a page whose photo came out black
+      el(
+        'div',
+        { class: 'tour-thumb' },
+        el('span', { class: 'tour-thumb-bar' }),
+        el(
+          'span',
+          { class: 'tour-thumb-page' },
+          el('span', { class: 'tour-thumb-photo' }),
+          el('span', { class: 'tour-thumb-line' }),
+          el('span', { class: 'tour-thumb-line is-short' })
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-dlg-actions' },
+        el('span', { class: 'tour-quiet' }, 'Back'),
+        el('span', { class: 'tour-accent tour-rp-next' }, 'Next')
+      )
+    ),
+    el(
+      'div',
+      { class: 'tour-toast' },
+      el('span', {}, 'Your report was sent: issue #72'),
+      el('b', {}, 'Open')
+    )
+  );
+}
+
+function langArt(): HTMLElement {
+  // A text box in Edit a PDF typing one language after another: none comes
+  // first for long, and right-to-left ones fill in from the right
+  const langs: [string, string, string, 'ltr' | 'rtl'][] = [
+    ['Hindi', 'hi', 'नमस्ते, आपका स्वागत है', 'ltr'],
+    ['Japanese', 'ja', 'ようこそ、はじめまして', 'ltr'],
+    ['Arabic', 'ar', 'أهلاً وسهلاً بكم', 'rtl'],
+    ['Thai', 'th', 'ยินดีต้อนรับ สวัสดีครับ', 'ltr'],
+    ['Korean', 'ko', '환영합니다, 반갑습니다', 'ltr'],
+    ['Hebrew', 'he', 'ברוכים הבאים', 'rtl'],
+    ['Vietnamese', 'vi', 'Xin chào, rất vui được gặp', 'ltr'],
+    ['Tamil', 'ta', 'வணக்கம், நல்வரவு', 'ltr'],
+  ];
+  return wide(
+    'tour-lang',
+    part(
+      'tour-paper tour-lang-page',
+      0,
+      el(
+        'div',
+        { class: 'tour-tbox' },
+        ...langs.map(([, lang, text, dir], k) =>
+          el(
+            'span',
+            { class: `tour-say is-${dir}`, lang, dir, style: `--k:${k}` },
+            text
+          )
+        ),
+        el('span', { class: 'tour-tbox-h h1' }),
+        el('span', { class: 'tour-tbox-h h2' }),
+        el('span', { class: 'tour-tbox-h h3' }),
+        el('span', { class: 'tour-tbox-h h4' })
+      ),
+      el('span', { class: 'tour-gline' }),
+      el('span', { class: 'tour-gline' }),
+      el('span', { class: 'tour-gline is-short' })
+    ),
+    part(
+      'tour-lang-names',
+      1,
+      ...langs.map(([name], k) =>
+        el('span', { class: 'tour-lang-name', style: `--k:${k}` }, name)
+      )
+    )
+  );
+}
+
+function smoothArt(): HTMLElement {
+  // A PDF zooming in and out around its middle, the level changing in the
+  // right rail as it goes, and the scrollbar showing only while it moves
+  return wide(
+    'tour-smooth',
+    part(
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb' },
+        el(
+          'div',
+          { class: 'tour-gb-tabs' },
+          el('span', { class: 'is-active' }, 'All tools'),
+          el('span', {}, 'Edit'),
+          el('span', {}, 'Convert'),
+          el('span', {}, 'E-Sign')
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-body' },
+        el(
+          'div',
+          { class: 'tour-canvas' },
+          el(
+            'div',
+            { class: 'tour-paper tour-zoom-page' },
+            el('div', { class: 'tour-paper-title' }, 'Annual report'),
+            el(
+              'p',
+              {},
+              'Sales grew in every region this year, led by the new stores in the north. The full figures follow on page 4.'
+            )
+          ),
+          el('span', { class: 'tour-scroll' })
+        ),
+        el(
+          'div',
+          { class: 'tour-rail' },
+          el('span', { class: 'tour-rr-page' }, '1'),
+          el('span', { class: 'tour-rr-total' }, '4'),
+          el('span', { class: 'tour-rr-btn' }, ic('chevronUp')),
+          el('span', { class: 'tour-rr-btn' }, ic('chevronDown')),
+          el('span', { class: 'tour-rr-div' }),
+          el('span', { class: 'tour-rr-btn' }, ic('rotate')),
+          el('span', { class: 'tour-rr-btn tour-rr-in' }, ic('zoomIn')),
+          el(
+            'span',
+            { class: 'tour-rr-zoom' },
+            el('span', {}, '100%'),
+            el('span', {}, '150%'),
+            el('span', {}, '200%')
+          ),
+          el('span', { class: 'tour-rr-btn' }, ic('zoomOut'))
+        )
+      )
+    )
+  );
+}
+
+function moreArt(): HTMLElement {
+  // The scan's Reorder menu, a link showing where it goes, and a setting
+  // an organization manages
+  return wide(
+    'tour-more',
+    part(
+      'tour-reorder',
       0,
       el(
         'span',
-        { class: 'tour-edit-text', dir: 'rtl', lang: 'ar' },
-        'مرحبا بالعالم'
+        { class: 'tour-pill tour-reorder-btn' },
+        ic('reorder'),
+        'Reorder',
+        ic('chevronDown', 14)
       ),
-      el('span', { class: 'tour-caret' })
+      el(
+        'div',
+        { class: 'tour-menu' },
+        menuItem(
+          0,
+          null,
+          'Interleave',
+          'Fronts and backs scanned as two batches, both in the same order'
+        ),
+        menuItem(
+          1,
+          null,
+          'Deinterleave',
+          'Undoes Interleave: odd pages first, then even pages'
+        ),
+        menuItem(2, null, 'Reverse order', 'Last page first')
+      )
     ),
-    ...words.map((w, k) =>
-      el('span', { class: `tour-script w${k}`, style: `--k:${k}` }, w)
+    part(
+      'tour-paper tour-link-page',
+      1,
+      el(
+        'p',
+        {},
+        'Get the latest version at ',
+        el('span', { class: 'tour-a' }, 'paperwingapp.com'),
+        '.'
+      ),
+      el(
+        'div',
+        { class: 'tour-lk' },
+        el('span', { class: 'tour-lk-icon' }, ic('link')),
+        el(
+          'span',
+          { class: 'tour-lk-address' },
+          el('span', { class: 'tour-lk-site' }, 'paperwingapp.com'),
+          '/download'
+        ),
+        el('span', { class: 'tour-lk-sep' }),
+        el('span', { class: 'tour-lk-btn' }, ic('externalLink')),
+        el('span', { class: 'tour-lk-btn' }, ic('copy'))
+      )
+    ),
+    part(
+      'tour-pref',
+      2,
+      el(
+        'span',
+        { class: 'tour-pref-text' },
+        el('b', {}, 'Check for updates'),
+        el('small', {}, 'Managed by your organization.')
+      ),
+      el('span', { class: 'tour-check' })
     )
   );
 }
@@ -248,71 +578,6 @@ function linuxArt(): HTMLElement {
     part('tour-pkg p0', 1, 'AppImage'),
     part('tour-pkg p1', 2, '.deb'),
     part('tour-pkg p2', 3, '.rpm')
-  );
-}
-
-function smoothArt(): HTMLElement {
-  // A window settling into halves and quarters of the screen, and a
-  // magnifier over a page whose lines stay sharp
-  return el(
-    'div',
-    { class: 'tour-art tour-smooth' },
-    part(
-      'tour-screen',
-      0,
-      el('span', { class: 'tour-tile t1' }),
-      el('span', { class: 'tour-tile t2' }),
-      el('span', { class: 'tour-tile t3' }),
-      el('span', { class: 'tour-tile t4' })
-    ),
-    part(
-      'tour-zoom',
-      1,
-      el(
-        'div',
-        { class: 'tour-zoom-page' },
-        el('span', {}),
-        el('span', {}),
-        el('span', {}),
-        el('span', { class: 'short' })
-      )
-    )
-  );
-}
-
-function moreArt(): HTMLElement {
-  // Three small cards: pages put in order, a link showing where it goes,
-  // and settings an organization manages
-  return el(
-    'div',
-    { class: 'tour-art tour-more' },
-    part(
-      'tour-mini m0',
-      0,
-      el(
-        'div',
-        { class: 'tour-sheets' },
-        el('span', { class: 'tour-sheet', style: '--n:0' }, '1'),
-        el('span', { class: 'tour-sheet', style: '--n:1' }, '2'),
-        el('span', { class: 'tour-sheet', style: '--n:2' }, '3')
-      )
-    ),
-    part(
-      'tour-mini m1',
-      1,
-      el('span', { class: 'tour-link' }, 'paperwingapp.com'),
-      el('span', { class: 'tour-url' }, 'https://paperwingapp.com')
-    ),
-    part(
-      'tour-mini m2',
-      2,
-      svg(
-        '0 0 24 24',
-        'tour-shield',
-        `<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m8.8 12.2 2.3 2.3 4.3-4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
-      ),
-      el('span', { class: 'tour-toggle' })
-    )
   );
 }
 
@@ -418,6 +683,13 @@ const CARDS: Card[] = [
   },
 ];
 
+/** The first card, for someone who's just installed Paperwing */
+const WELCOME = {
+  kicker: 'Paperwing 2.0',
+  title: 'Welcome to Paperwing',
+  text: 'A quick look at a few things Paperwing does: it reads aloud, shares in a click, takes problem reports and edits in your language, on Windows, the Mac and Linux.',
+};
+
 /** A soft ring that pulses around a button for a moment, to point at it */
 function spotlight(target: HTMLElement): void {
   const r = target.getBoundingClientRect();
@@ -445,7 +717,13 @@ export function showTour(actions: TourActions): void {
   if (open) return;
   let step = 0;
 
-  const slides = CARDS.map((c, i) => {
+  const slides = CARDS.map((card, i) => {
+    // (welcoming someone new: "New" and "Better" mean nothing yet)
+    const c = !actions.welcome
+      ? card
+      : card.id === 'hello'
+        ? { ...card, ...WELCOME }
+        : { ...card, kicker: '' };
     const text = typeof c.text === 'function' ? c.text(actions) : c.text;
     const slide = el(
       'section',
@@ -454,7 +732,7 @@ export function showTour(actions: TourActions): void {
         'aria-roledescription': 'slide',
         'aria-label': `${i + 1} of ${CARDS.length}: ${c.title}`,
       },
-      el('p', { class: 'tour-kicker' }, c.kicker),
+      c.kicker && el('p', { class: 'tour-kicker' }, c.kicker),
       el('h2', { class: 'tour-title' }, c.title),
       el('p', { class: 'tour-text' }, text),
       c.action &&

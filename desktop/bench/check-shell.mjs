@@ -3,8 +3,9 @@
  *  - full screen: one page at a time on black (portrait, landscape and
  *    rotated pages), turned by keys, the wheel and a click; Esc leaves at
  *    the zoom it had, on the page it got to; read mode stays its own mode
- *  - What's new: offered once after an update (2.0.x opens its tour; also from 1.2.3, which
- *    didn't note its version), never on a first launch or going back
+ *  - What's new: offered once after an update (2.0.x opens its tour; also
+ *    from 1.2.3, which didn't note its version), never going back; a first
+ *    launch of 2.0.x only offers the tour, in a toast
  *  - shortcuts follow the keyboard layout (#29): the key marked H is H on
  *    Colemak, a Russian layout uses the US places, and characters typed
  *    with AltGr or an input method never trigger shortcuts
@@ -209,6 +210,16 @@ check(
   'a first launch notes the version and offers nothing',
   String(version)
 );
+// (the welcome's toast has gone by now: a fresh start shows it again)
+const fresh = async () => {
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith('paperwing:')) localStorage.removeItem(k);
+  });
+  await page.reload();
+  await sleep(2500);
+  return toasts();
+};
 const relaunch = async (prefs) => {
   await page.evaluate(
     (p) => localStorage.setItem('paperwing:prefs', JSON.stringify(p)),
@@ -307,6 +318,29 @@ check(
   'going back to an older version: nothing'
 );
 check((await seen()) === version, 'and the version is noted again');
+if (tourFor) {
+  const t = await fresh();
+  check(
+    /Welcome to Paperwing/.test(t) && !(await tourShown()),
+    'a first launch: a welcome that offers the tour, and no tour by itself',
+    t
+  );
+  const title = await page.evaluate(async () => {
+    [...document.querySelectorAll('.toast button')]
+      .find((b) => b.textContent === 'Take the tour')
+      ?.click();
+    await new Promise((r) => setTimeout(r, 800));
+    return document.querySelector('.tour-slide.is-on .tour-title')?.textContent;
+  });
+  check(
+    title === 'Welcome to Paperwing',
+    'Take the tour opens it, welcoming',
+    String(title)
+  );
+  await press('Escape', 'Escape');
+  await sleep(500);
+  await relaunch({ restoreSession: false, seenVersion: version });
+}
 
 // The window in full screen (#62): a Mac hides its window buttons there, so
 // the title bar stops keeping room for them, and keeps it again after
