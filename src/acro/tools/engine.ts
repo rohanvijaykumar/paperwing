@@ -128,11 +128,12 @@ export class ToolEngine {
    * options for each document.)
    */
   async perform(
+    files: File[],
     values: Record<string, unknown>,
     button: string,
     onProgress?: (p: Progress) => void
   ): Promise<EngineResult> {
-    await this.load(this.files);
+    await this.load(files);
     // (the page reads its file asynchronously: let it draw its options)
     await new Promise((r) => setTimeout(r, 300));
     const missing = await this.set(values);
@@ -228,10 +229,14 @@ export class ToolEngine {
             });
           maybeDone();
         } else if (d.type === 'acro:download' && d.blob instanceof Blob) {
-          result.files.push({ blob: d.blob, name: String(d.name || 'download') });
+          result.files.push({
+            blob: d.blob,
+            name: String(d.name || 'download'),
+          });
           maybeDone();
         } else if (d.type === 'acro:message') {
-          const kind = d.kind === 'success' || d.kind === 'error' ? d.kind : 'info';
+          const kind =
+            d.kind === 'success' || d.kind === 'error' ? d.kind : 'info';
           result.messages.push({
             title: String(d.title ?? ''),
             text: String(d.text ?? ''),

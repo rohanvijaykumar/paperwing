@@ -80,6 +80,10 @@ import {
   type ThemePref,
 } from '../reskin/theme';
 import { toolsOrigin } from '../reskin/origins';
+import { nativeSpec } from './tools/registry';
+import { bentoValues, type ToolSpec, type Values } from './tools/spec';
+import { DOC, toolPanel, type ToolPanel } from './tools/panel';
+import { ToolEngine } from './tools/engine';
 import { initTooltips } from '../reskin/tooltip';
 import {
   initReports,
@@ -589,6 +593,22 @@ interface FrameTool {
   dirty?: boolean;
 }
 
+/** A tool Paperwing draws itself (src/acro/tools/): its panel, with the
+ *  tool's BentoPDF page hidden behind it doing the work */
+interface NativeTool {
+  native: true;
+  tool: AppTool;
+  spec: ToolSpec;
+  el: HTMLElement;
+  owner: string;
+  panel: ToolPanel;
+  /** The hidden page, loaded when the tool opens */
+  engine: () => Promise<ToolEngine>;
+  /** A run going on */
+  running?: boolean;
+  dispose: () => void;
+}
+
 interface Tab {
   id: string;
   name: string;
@@ -606,7 +626,7 @@ interface Tab {
   panelOpen: boolean;
   /** container inside #left-panel */
   panelEl: HTMLElement;
-  panelTool?: FrameTool;
+  panelTool?: FrameTool | NativeTool;
   fullTool?: FrameTool;
   page: PageInfo;
   activeAnnot: string | null;
@@ -2380,9 +2400,10 @@ function createFrameTool(
 /** Longest a tool stays hidden waiting to say it's ready */
 const REVEAL_TIMEOUT_MS = 8000;
 
-function disposeFrameTool(ft?: FrameTool) {
+function disposeFrameTool(ft?: FrameTool | NativeTool) {
   if (!ft) return;
-  frameTools.delete(ft);
+  if ('native' in ft) ft.dispose();
+  else frameTools.delete(ft);
   ft.el.remove();
 }
 
@@ -2624,6 +2645,146 @@ function mountTool(tab: Tab, tool: AppTool, files: File[]) {
   renderDocChrome(tab);
 }
 
+/** Opens a native tool in the left panel (see NativeTool) */
+function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
+  disposeFrameTool(tab.panelTool);
+  let engine: Promise<ToolEngine> | null = null;
+  const getEngine = (): Promise<ToolEngine> => {
+    engine ??= ToolEngine.open(tool.href!, []);
+    // (a page that failed to load is tried again next time)
+    engine.catch(() => {
+      engine = null;
+    });
+    return engine;
+  };
+  const nt: NativeTool = {
+    native: true,
+    tool,
+    spec,
+    owner: tab.id,
+    el: h('div', { class: 'native-tool' }),
+    panel: toolPanel(
+      spec,
+      {
+        popover: (anchor, content) => void showPopover(anchor, content),
+        docName: () => tab.name,
+      },
+      (values) => void runNativeTool(tab, nt, values)
+    ),
+    engine: getEngine,
+    dispose: () => void engine?.then((e) => e.dispose()).catch(() => {}),
+  };
+  nt.el.append(nt.panel.el);
+  // Loaded now, so the first run doesn't wait for it
+  void getEngine().catch(() => {});
+  tab.panelTool = nt;
+  tab.panelOpen = true;
+  if (tab.blank) tab.name = tool.name;
+  renderTabs();
+  renderDocChrome(tab);
+}
+
+/** Pressing a native tool's button: the hidden page does the work on the
+ *  document as it is now, and the result goes where the tool says */
+async function runNativeTool(tab: Tab, nt: NativeTool, values: Values) {
+  if (nt.running) return;
+  if (tab.loading) return toast('The document is still loading…');
+  const { spec, tool } = nt;
+  const failed = `Couldn't ${spec.action.label.charAt(0).toLowerCase()}${spec.action.label.slice(1)}`;
+  nt.running = true;
+  nt.panel.busy(spec.action.busy);
+  const work = async (bytes: ArrayBuffer | null) => {
+    const engine = await nt.engine();
+    const file = bytes
+      ? new File([bytes], tab.name, { type: 'application/pdf' })
+      : null;
+    // The open document's row in a file list is the document as it is now
+    const withDoc = Object.fromEntries(
+      Object.entries(values).map(([k, v]) => [
+        k,
+        Array.isArray(v)
+          ? v.flatMap((x) => (x === DOC ? (file ? [file] : []) : [x]))
+          : v,
+      ])
+    );
+    const result = await engine.perform(
+      file ? [file] : [],
+      bentoValues(spec, withDoc),
+      spec.action.bento,
+      (p) => {
+        if (tab.panelTool === nt)
+          nt.panel.busy(p.text || spec.action.busy, p.percent);
+      }
+    );
+    return result;
+  };
+  try {
+    if (spec.result === 'apply') {
+      await changePages(
+        tab,
+        async (bytes) => {
+          const result = await work(bytes);
+          const out = result.files.find((f) =>
+            isPdf({ name: f.name, type: f.blob.type })
+          );
+          if (!out)
+            throw new Error(
+              result.messages.find((m) => m.kind === 'error')?.text ||
+                'the tool made nothing'
+            );
+          return out.blob.arrayBuffer();
+        },
+        tab.page.current || 1,
+        spec.done,
+        true,
+        failed
+      );
+    } else {
+      const bytes =
+        spec.input === 'none' || tab.blank
+          ? null
+          : await exportDoc(tab, `use ${tool.name} on`);
+      if (!bytes && spec.input !== 'none' && !tab.blank) return;
+      const result = await work(bytes);
+      if (!result.files.length) {
+        const said = result.messages.find((m) => m.text)?.text;
+        toast(said || spec.done);
+        return;
+      }
+      for (const f of result.files) {
+        const name = uniqueTabName(f.name);
+        if (spec.result === 'tab' && isPdf({ name, type: f.blob.type })) {
+          const opened = await openDocument(
+            new File([f.blob], name, { type: 'application/pdf' }),
+            {},
+            undefined,
+            undefined,
+            {}
+          );
+          if (opened)
+            savePrompt(
+              opened,
+              `${spec.done}: ${name} opened in a new tab. It isn't saved yet`
+            );
+          else saveBlob(f.blob, name);
+        } else {
+          saveBlob(f.blob, name);
+          toast(`Saved ${name}`);
+        }
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    errorToast(
+      `${failed}: ${(err as Error).message ?? err}`,
+      `${failed} (${tool.id}): ${(err as Error).message ?? err}`
+    );
+  } finally {
+    nt.running = false;
+    nt.panel.idle();
+  }
+}
+
 /** Run a tool in a tab. With a document open it works on that document;
  *  in an empty workspace it either starts empty or asks for a PDF first. */
 async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
@@ -2632,7 +2793,12 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   if (!tool.href && !tool.action) return;
 
   if (tab.blank) {
-    if (tool.href && startsEmpty(tool)) return mountTool(tab, tool, files);
+    if (tool.href && startsEmpty(tool)) {
+      const spec = nativeSpec(tool.id);
+      return spec
+        ? mountNativeTool(tab, tool, spec)
+        : mountTool(tab, tool, files);
+    }
     await pickThenRun(tab, tool);
     return;
   }
@@ -2642,6 +2808,13 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   }
   if (tool.action) return runViewerAction(tab, tool);
   if (tab.loading) return toast('The document is still loading…');
+
+  // Paperwing's own panel, the tool's page hidden behind it
+  const spec = nativeSpec(tool.id);
+  if (spec) {
+    if (tab.fullTool && !(await closeFullTool(tab))) return;
+    return mountNativeTool(tab, tool, spec);
+  }
 
   // Another full-page tool replaces the open one
   if (tool.full && !(await mayDiscardTool(tab))) return;
@@ -3458,7 +3631,9 @@ async function changePages(
   change: (bytes: ArrayBuffer) => Promise<ArrayBuffer>,
   page: number,
   done?: string,
-  keepSelection = false
+  keepSelection = false,
+  /** What a failure says ("Couldn't add page numbers") */
+  failed = "Couldn't change the pages"
 ): Promise<boolean> {
   if (tab.loading || tab.blank || tab.fullTool || tab.pageBusy) return false;
   tab.pageBusy = true;
@@ -3482,7 +3657,7 @@ async function changePages(
     toast(
       /encrypt/i.test(String(err))
         ? "Pages of a password-protected PDF can't be changed here. Remove its password first (Protect ▸ Remove password)."
-        : `Couldn't change the pages: ${(err as Error).message ?? err}`
+        : `${failed}: ${(err as Error).message ?? err}`
     );
     return false;
   } finally {
