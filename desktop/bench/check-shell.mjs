@@ -277,18 +277,45 @@ const titlebar = () =>
     ),
   }));
 const fsBefore = await titlebar();
-await page.evaluate(() => document.documentElement.requestFullscreen());
+// How long after asking the title bar changes: a Mac's full-screen animation
+// takes 0.7 to 1 s, and the title bar must change as it starts, not after
+await page.evaluate(() => {
+  window.__fsTimes = [];
+  new MutationObserver(() =>
+    window.__fsTimes.push({
+      at: performance.now(),
+      full: document.body.classList.contains('is-full-screen'),
+    })
+  ).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  window.__fsAsked = performance.now();
+  void document.documentElement.requestFullscreen();
+});
 let during = fsBefore;
 for (let i = 0; i < 40 && !during.full; i++) {
   await sleep(250);
   during = await titlebar();
 }
-await page.evaluate(() => document.exitFullscreen().catch(() => {}));
+await sleep(1500);
+const entered = await page.evaluate(() => {
+  const t = window.__fsTimes.find((x) => x.full);
+  return t ? Math.round(t.at - window.__fsAsked) : null;
+});
+await page.evaluate(() => {
+  window.__fsAsked = performance.now();
+  void document.exitFullscreen().catch(() => {});
+});
 let after = during;
 for (let i = 0; i < 40 && after.full; i++) {
   await sleep(250);
   after = await titlebar();
 }
+const left = await page.evaluate(() => {
+  const t = window.__fsTimes.find((x) => !x.full && x.at > window.__fsAsked);
+  return t ? Math.round(t.at - window.__fsAsked) : null;
+});
+console.log(
+  `  (title bar changed ${entered} ms into full screen, ${left} ms out)`
+);
 check(
   !fsBefore.full && during.full && !after.full,
   'the app is told when the window goes into and out of full screen',
@@ -299,6 +326,12 @@ if (mac)
     fsBefore.pad === 78 && during.pad === 6 && after.pad === 78,
     'Mac: no room kept for the hidden window buttons in full screen',
     JSON.stringify({ before: fsBefore, during, after })
+  );
+if (mac)
+  check(
+    entered != null && entered < 400 && left != null && left < 400,
+    'Mac: the title bar changes as the full-screen animation starts, not after it',
+    JSON.stringify({ entered, left })
   );
 
 await app.close();

@@ -314,6 +314,7 @@ export class Viewer {
       this.registry = await (this.container as any).registry;
       this.hookFormDrawing();
       this.addCopyText();
+      this.addReadAloud();
       skinViewerDialogs(this.host);
       requestAnimationFrame(() => skinViewerDialogs(this.host));
       performance.mark('pw:engine-ready');
@@ -661,6 +662,47 @@ export class Viewer {
     return !selected?.length && !!this.selectedMarkup(id);
   }
 
+  /** The text selected in the tab, first character to last (PDFium's
+   *  indexes in each page's text); null if none */
+  textSelection(tabId: string): {
+    from: { page: number; index: number };
+    to: { page: number; index: number };
+  } | null {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return null;
+    try {
+      const sel = this.cap('selection')
+        .forDocument(id)
+        ?.getState?.()?.selection;
+      if (!sel?.start || !sel?.end) return null;
+      const a = { page: sel.start.page, index: sel.start.index };
+      const b = { page: sel.end.page, index: sel.end.index };
+      const before =
+        a.page < b.page || (a.page === b.page && a.index <= b.index);
+      return before ? { from: a, to: b } : { from: b, to: a };
+    } catch {
+      return null;
+    }
+  }
+
+  /** A click in the pages that did something of its own: picked a comment
+   *  or link, made a selection, or used a drawing or comment tool */
+  clickTaken(tabId: string): boolean {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return false;
+    try {
+      const annotations = this.cap('annotation').forDocument(id);
+      if (annotations?.getActiveTool?.()) return true;
+      if (annotations?.getSelectedAnnotation?.()) return true;
+    } catch {
+      /* no annotation plugin */
+    }
+    return !!this.textSelection(tabId);
+  }
+
+  /** Called with the tab when "Read aloud" is chosen on selected text */
+  onReadSelection?: (tabId: string) => void;
+
   /** Copies the text the selected highlight marks; false if there's none */
   async copyMarkupText(tabId: string): Promise<boolean> {
     const id = this.docIds.get(tabId);
@@ -733,6 +775,45 @@ export class Viewer {
     return text?.trim() || null;
   }
 
+  /**
+   * A page's text with where each character sits (PDF points from the
+   * page's top left, unrotated; spaces and line ends PDFium adds have no
+   * size). `text[i]` is the character drawn in `boxes[i]`. Read aloud
+   * speaks the text and highlights words by these boxes.
+   */
+  async pageText(
+    tabId: string,
+    pageIndex: number
+  ): Promise<{
+    text: string;
+    boxes: { x: number; y: number; w: number; h: number }[];
+  } | null> {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return null;
+    const doc = this.cap('document-manager').getDocument(id);
+    const page = doc?.pages?.[pageIndex];
+    if (!page) return null;
+    const engine = (this.registry as any).getEngine();
+    const glyphs: {
+      origin: { x: number; y: number };
+      size: { width: number; height: number };
+      tightOrigin?: { x: number; y: number };
+      tightSize?: { width: number; height: number };
+    }[] = await engine.getPageGlyphs(doc, page).toPromise();
+    if (!glyphs.length) return { text: '', boxes: [] };
+    const [text = '']: string[] = await engine
+      .getTextSlices(doc, [
+        { pageIndex: page.index, charIndex: 0, charCount: glyphs.length },
+      ])
+      .toPromise();
+    const boxes = glyphs.map((g) => {
+      const o = g.tightOrigin ?? g.origin;
+      const z = g.tightSize ?? g.size;
+      return { x: o.x, y: o.y, w: z.width, h: z.height };
+    });
+    return { text, boxes };
+  }
+
   /** "Copy text" in a highlight's menu (Comment, Link, Style, Delete): the
    *  viewer has no way to copy a highlight's text (#38) */
   private addCopyText() {
@@ -769,6 +850,69 @@ export class Viewer {
             },
             ...menu.items,
           ],
+        },
+      },
+    });
+  }
+
+  /** "Read aloud" in the menu over selected text (next to Copy) */
+  private addReadAloud() {
+    const commands = this.cap('commands');
+    const ui = this.cap('ui');
+    if (!commands?.registerCommand || !ui?.mergeSchema) return;
+    // (Lucide's volume-2, as the app's own icons)
+    (this.container as any)?.registerIcon?.('paperwing-read-aloud', {
+      paths: [
+        {
+          d: 'M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z',
+          stroke: 'primary',
+          fill: 'none',
+        },
+        { d: 'M16 9a5 5 0 0 1 0 6', stroke: 'primary', fill: 'none' },
+        {
+          d: 'M19.364 18.364a9 9 0 0 0 0-12.728',
+          stroke: 'primary',
+          fill: 'none',
+        },
+      ],
+    });
+    commands.registerCommand({
+      id: 'paperwing:read-selection',
+      label: 'Read aloud',
+      icon: 'paperwing-read-aloud',
+      categories: ['selection', 'selection-read-aloud'],
+      action: ({ documentId }: { documentId: string }) => {
+        const tabId = this.tabFor(documentId);
+        if (tabId) this.onReadSelection?.(tabId);
+      },
+    });
+    const schema = ui.getSchema();
+    const menu = schema?.selectionMenus?.selection;
+    if (!menu) return;
+    const items = [...menu.items];
+    const copy = items.findIndex((it: any) => it.id === 'copy-selection');
+    items.splice(copy + 1, 0, {
+      type: 'command-button',
+      id: 'read-selection',
+      commandId: 'paperwing:read-selection',
+      variant: 'icon',
+      categories: ['selection', 'selection-read-aloud'],
+    });
+    ui.mergeSchema({
+      selectionMenus: {
+        ...schema.selectionMenus,
+        selection: {
+          ...menu,
+          ...(menu.visibilityDependsOn && {
+            visibilityDependsOn: {
+              ...menu.visibilityDependsOn,
+              itemIds: [
+                ...(menu.visibilityDependsOn.itemIds ?? []),
+                'read-selection',
+              ],
+            },
+          }),
+          items,
         },
       },
     });

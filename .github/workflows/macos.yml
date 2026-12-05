@@ -274,6 +274,21 @@ jobs:
         working-directory: desktop
         run: node bench/check-update.mjs
 
+      - name: Read aloud with the Mac's voices
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        env:
+          PW_SCREENS: ${{ runner.temp }}/read-aloud-screens
+        run: node bench/check-read-aloud.mjs
+
+      - name: Keep read aloud's screenshots (when a check failed)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: read-aloud-screens-macos
+          path: ${{ runner.temp }}/read-aloud-screens
+          if-no-files-found: ignore
+
       - name: Viewer, engine, signatures and results benches
         if: ${{ !cancelled() }}
         working-directory: desktop

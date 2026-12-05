@@ -1677,6 +1677,9 @@ kbd {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  /* (at left: 50% it would be no wider than half the window) */
+  width: max-content;
+  max-width: min(600px, calc(100vw - 32px));
   transform: translateX(-50%);
 }
 .toast {
@@ -1696,13 +1699,230 @@ kbd {
   opacity: 0;
 }
 .toast button {
+  flex-shrink: 0;
   color: var(--toast-link);
   font-weight: 700;
+  white-space: nowrap;
 }
 @keyframes toast-in {
   from {
     transform: translateY(8px);
     opacity: 0;
+  }
+}
+
+/* Read aloud's controls (read-aloud.ts): over the document, also in read
+   mode and full screen */
+.ra-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--float-shadow);
+  font-size: 13px;
+  transform: translateX(-50%);
+  animation: toast-in 0.18s ease-out;
+}
+body.is-reading-aloud #toasts {
+  bottom: 84px;
+}
+.ra-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--text);
+}
+.ra-btn:hover,
+.ra-btn.is-open {
+  background: var(--hover-soft);
+}
+.ra-play {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.ra-play:hover {
+  background: var(--accent);
+  filter: brightness(1.1);
+}
+.ra-status {
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ra-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+.ra-bar .pref-select {
+  flex: none;
+  height: 32px;
+}
+.ra-bar .ra-voice {
+  width: 200px;
+}
+.ra-bar .ra-speed {
+  width: 80px;
+  min-width: 0;
+}
+.ra-swatch {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgb(0 0 0 / 0.25);
+  border-radius: 50%;
+}
+.ra-swatch.is-custom {
+  background: conic-gradient(
+    #f87171,
+    #facc15,
+    #4ade80,
+    #60a5fa,
+    #c084fc,
+    #f87171
+  );
+}
+.ra-swatch.is-none {
+  background: linear-gradient(
+    135deg,
+    transparent 45%,
+    var(--text-2) 45% 55%,
+    transparent 55%
+  );
+}
+.ra-volume-pop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+}
+.ra-volume-slider {
+  width: 140px;
+  accent-color: var(--accent);
+}
+.ra-volume-pct {
+  min-width: 36px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* The app's colour picker (color-picker.ts) */
+.cp {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 220px;
+  padding: 4px;
+}
+.cp-sv {
+  position: relative;
+  height: 140px;
+  border-radius: 6px;
+  background:
+    linear-gradient(to top, #000, transparent),
+    linear-gradient(to right, #fff, var(--cp-hue, #f00));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+  cursor: crosshair;
+  touch-action: none;
+}
+.cp-hue {
+  position: relative;
+  flex: 1 1 auto;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(
+    to right,
+    #f00,
+    #ff0 17%,
+    #0f0 33%,
+    #0ff 50%,
+    #00f 67%,
+    #f0f 83%,
+    #f00
+  );
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+  cursor: pointer;
+  touch-action: none;
+}
+.cp-thumb {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.3),
+    0 1px 3px rgb(0 0 0 / 0.3);
+  transform: translate(-50%, -50%);
+  outline: none;
+}
+.cp-hue .cp-thumb {
+  top: 50%;
+}
+.cp-thumb:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 1px 3px rgb(0 0 0 / 0.3);
+}
+.cp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cp-pick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text);
+}
+.cp-pick:hover {
+  background: var(--hover-soft);
+}
+.cp-preview {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2);
+}
+.cp-hex-label {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.cp .cp-hex {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-transform: lowercase;
+}
+@media (max-width: 720px) {
+  .ra-status,
+  .ra-sep {
+    display: none;
   }
 }
 
