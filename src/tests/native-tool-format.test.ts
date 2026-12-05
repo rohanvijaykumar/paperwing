@@ -273,4 +273,31 @@ describe('panel', () => {
     expect(p.values().level).toBe('custom');
     p.el.remove();
   });
+
+  it('keeps following its controls however many times it is drawn again', () => {
+    // (Markdown to PDF's preset: setValues on each pick; the second
+    // redraw used to leave the tool reading the first one's values)
+    const p = toolPanel(compress, host, () => {});
+    document.body.append(p.el);
+    const pick = (value: string) => {
+      const level = p.el.querySelector<HTMLSelectElement>(
+        'select[id^="tp-compress-pdf-level-"]'
+      )!;
+      level.value = value;
+      level.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    for (const value of ['high', 'low', 'medium', 'high']) {
+      p.setValues({ level: value });
+      expect(p.values().level).toBe(value);
+      expect(document.body.contains(p.el)).toBe(true);
+    }
+    pick('low');
+    expect(p.values().level).toBe('low');
+    // Reset draws it again too
+    p.el.querySelector<HTMLButtonElement>('.tp-reset')!.click();
+    pick('high');
+    expect(p.values().level).toBe('high');
+    expect(document.querySelectorAll('.tp-body').length).toBe(1);
+    p.el.remove();
+  });
 });

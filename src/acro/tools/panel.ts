@@ -169,7 +169,11 @@ export function toolPanel(
   /** The extra buttons (spec.extra), by index */
   onExtra?: (index: number, values: Values) => void,
   /** Values to start from instead of the remembered ones */
-  initial?: Values
+  initial?: Values,
+  /** The panel this one is drawn again as (setValues, Reset): it takes
+   *  this one's methods, so the tool's handle keeps working however many
+   *  times it's drawn again */
+  into?: ToolPanel
 ): ToolPanel {
   const values = initial ? { ...initial } : remembered(spec);
   const rows = new Map<string, { field: Field; row: HTMLElement }>();
@@ -946,9 +950,9 @@ export function toolPanel(
   reset.addEventListener('click', () => {
     localStorage.removeItem(storeKey(spec.id));
     pageStores.delete(host);
-    const fresh = toolPanel(spec, host, onRun, onExtra);
-    panel.el.replaceWith(fresh.el);
-    Object.assign(panel, fresh);
+    const old = panel.el;
+    toolPanel(spec, host, onRun, onExtra, undefined, panel);
+    old.replaceWith(panel.el);
   });
   // What the tool gives back (its info): under its options
   const infoBox = el('div', { class: 'tp-info', 'aria-live': 'polite' });
@@ -1053,7 +1057,7 @@ export function toolPanel(
   );
   refresh();
 
-  const panel: ToolPanel = {
+  const methods: ToolPanel = {
     el: root,
     values: () => ({ ...values }),
     busy(text, percent) {
@@ -1085,10 +1089,11 @@ export function toolPanel(
     },
     setValues(v) {
       // Drawn again from these values, in place
-      const fresh = toolPanel(spec, host, onRun, onExtra, { ...values, ...v });
-      fresh.live(liveTexts);
-      panel.el.replaceWith(fresh.el);
-      Object.assign(panel, fresh);
+      const old = panel.el;
+      const texts = liveTexts;
+      toolPanel(spec, host, onRun, onExtra, { ...values, ...v }, panel);
+      panel.live(texts);
+      old.replaceWith(panel.el);
     },
     live(texts) {
       liveTexts = { ...liveTexts, ...texts };
@@ -1117,6 +1122,7 @@ export function toolPanel(
   };
   // (a live preview starts from these)
   host.onChange?.({ ...values });
+  const panel: ToolPanel = into ? Object.assign(into, methods) : methods;
   return panel;
 }
 
