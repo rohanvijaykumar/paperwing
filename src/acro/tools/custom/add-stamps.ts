@@ -10,9 +10,11 @@
  *   or uploaded while the app runs), Create stamp (add-stamps-dialog.ts)
  *   and Upload image;
  * - a stamp picked goes down where the page is clicked, at most 120 points
- *   on its longer side, as the extension places it; Select moves and
- *   resizes it, Delete removes it, and the right rail's Annotation style
- *   and Comments show it as any other comment.
+ *   on its longer side, as the extension places it. The tool takes the
+ *   clicks itself (page-overlay.ts) and adds the stamp with all its
+ *   picture's pixels (Viewer.addStamp), upright on a turned page. Select
+ *   moves and resizes it, Delete removes it, and the right rail's
+ *   Annotation style and Comments show it as any other comment.
  *
  * The 12 stamp pictures are the extension's own (its DEFAULT_STAMP data
  * URIs, saved as files in ./stamps).
@@ -23,6 +25,7 @@ import type { CustomTool, CustomToolHost, MountedTool } from '../custom';
 import { el } from '../dom';
 import { refreshQuickMode, setQuickMode, type QuickMode } from '../quick-modes';
 import { icon } from '../../icons';
+import { PageOverlay, type OverlayPage } from '../page-overlay';
 import { createStampDialog } from './add-stamps-dialog';
 import {
   stampSize,
@@ -72,14 +75,15 @@ const customStamps: Stamp[] = [];
 /** The picker's set last shown */
 let shownSet: 'default' | 'custom' = 'default';
 
-/** The viewer's Stamp annotation tool */
+/** The toolbar's Stamp button */
 const STAMP_TOOL = 'stamp';
 const TOOL_LABEL = 'Stamp';
 const IMAGE_ERROR = "Couldn't use this image. Try another one.";
 
-/** The tab whose stamp the viewer's Stamp tool holds (its defaults are
- *  shared by every document) */
-let owner: string | null = null;
+const OVERLAY_CSS = `
+.as-layer .as-ghost { position: absolute; pointer-events: none; opacity: 0.6;
+  transform-origin: center; max-width: none; user-select: none; }
+`;
 
 /** A picture file as a PNG for a stamp, scaled as the extension scales
  *  uploads */
@@ -107,47 +111,102 @@ async function pngFromFile(file: File): Promise<Stamp> {
   }
 }
 
-/** Each stamp's picture at the size it's placed (see Viewer.setStampImage:
- *  one pixel per point), made once */
-const placedCache = new Map<string, Promise<string>>();
+/** Each stamp's picture, loaded once */
+const pictures = new Map<string, Promise<HTMLImageElement>>();
 
-function placedPicture(stamp: Stamp): Promise<string> {
-  let made = placedCache.get(stamp.url);
+function picture(stamp: Stamp): Promise<HTMLImageElement> {
+  let made = pictures.get(stamp.url);
   if (!made) {
-    made = (async () => {
-      const size = stampSize(stamp.width, stamp.height);
-      const w = Math.max(1, Math.round(size.width));
-      const h = Math.max(1, Math.round(size.height));
-      if (w === stamp.width && h === stamp.height) return stamp.url;
-      const img = new Image();
-      img.src = stamp.url;
-      await img.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('no canvas');
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, w, h);
-      return canvas.toDataURL('image/png');
-    })();
-    made.catch(() => placedCache.delete(stamp.url));
-    placedCache.set(stamp.url, made);
+    const img = new Image();
+    img.src = stamp.url;
+    made = img.decode().then(() => img);
+    made.catch(() => pictures.delete(stamp.url));
+    pictures.set(stamp.url, made);
   }
   return made;
+}
+
+/** How far a page is turned on the screen (its /Rotate and the view's), in
+ *  degrees clockwise (as Fill & Sign finds it) */
+function screenTurn(layer: HTMLElement): number {
+  let m = new DOMMatrix();
+  let n: Node | null = layer;
+  while (n instanceof Element) {
+    const t = getComputedStyle(n).transform;
+    if (t && t !== 'none') m = new DOMMatrix(t).multiply(m);
+    n = n.parentNode;
+  }
+  const deg = (Math.atan2(m.b, m.a) * 180) / Math.PI;
+  return (((Math.round(deg / 90) * 90) % 360) + 360) % 360;
+}
+
+const sideways = (turn: number) => turn === 90 || turn === 270;
+
+/** A point on the screen as one on the page (PDF points from its top left,
+ *  the page unturned) */
+function toPage(page: OverlayPage, clientX: number, clientY: number) {
+  const r = page.layer.getBoundingClientRect();
+  const dx = clientX - (r.left + r.width / 2);
+  const dy = clientY - (r.top + r.height / 2);
+  const a = (screenTurn(page.layer) * Math.PI) / 180;
+  return {
+    x: (dx * Math.cos(a) + dy * Math.sin(a)) / page.scale + page.width / 2,
+    y: (-dx * Math.sin(a) + dy * Math.cos(a)) / page.scale + page.height / 2,
+  };
+}
+
+/** Where a stamp goes on the page for a click there: its placed size,
+ *  centred on the click and kept on the page (PDF points, unturned) */
+function stampRect(
+  page: OverlayPage,
+  at: { x: number; y: number },
+  stamp: Stamp,
+  turn: number
+) {
+  const s = stampSize(stamp.width, stamp.height);
+  const width = sideways(turn) ? s.height : s.width;
+  const height = sideways(turn) ? s.width : s.height;
+  const fit = (v: number, size: number, max: number) =>
+    Math.max(0, Math.min(v - size / 2, max - size));
+  return {
+    x: fit(at.x, width, page.width),
+    y: fit(at.y, height, page.height),
+    width,
+    height,
+  };
+}
+
+/** A stamp's picture, all its pixels, turned against the page so it's
+ *  upright on the screen */
+function stampPixels(img: HTMLImageElement, turn: number): ImageData {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = sideways(turn) ? h : w;
+  canvas.height = sideways(turn) ? w : h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('no canvas');
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((-turn * Math.PI) / 180);
+  ctx.drawImage(img, -w / 2, -h / 2);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
 class AddStamps {
   readonly el: HTMLElement;
   private fileInput: HTMLInputElement;
-  /** The stamp the Stamp tool puts down */
+  /** The stamp put down where the page is clicked */
   private current: Stamp | null = null;
-  /** The viewer's Stamp tool is picked in this tab */
-  private stampOn = false;
+  /** Clicks on the pages put the stamp down (Stamp is on in the toolbar) */
+  private placing = false;
   /** The toolbar's Stamp button was just pressed (see pick) */
   private stampPressed = false;
   private picker: HTMLElement | null = null;
   private closePicker: (() => void) | null = null;
+  private overlay: PageOverlay;
+  private wired = new WeakSet<HTMLElement>();
+  /** The stamp shown under the pointer while placing */
+  private ghost: HTMLImageElement | null = null;
   private offs: (() => void)[] = [];
   private disposed = false;
 
@@ -183,23 +242,18 @@ class AddStamps {
     host.viewer.setTool(host.tabId, null);
     setQuickMode(host.tabId, this.quickMode());
 
+    // Stamps are put down by clicking the pages, as Fill & Sign places
+    // what it adds (page-overlay.ts), not with the viewer's Stamp tool
+    this.overlay = new PageOverlay(host.viewer, host.tabId, {
+      className: 'as-layer',
+      css: OVERLAY_CSS,
+      draw: (page) => this.drawPage(page),
+    });
+
     this.offs.push(
+      // (a comment tool picked from elsewhere ends placing)
       host.viewer.onActiveTool((tabId, toolId) => {
-        if (tabId === host.tabId) {
-          this.stampOn = toolId === STAMP_TOOL;
-          refreshQuickMode(host.tabId);
-        } else if (toolId === STAMP_TOOL && owner === host.tabId) {
-          // Comment ▸ Stamp in another tab asks for its own picture: this
-          // tab's stamp is picked again from the toolbar
-          owner = null;
-          host.viewer.setStampImage(null);
-          host.viewer.setTool(host.tabId, null);
-        }
-      }),
-      // (a new version of the document starts with no tool picked)
-      host.onDocChanged(() => {
-        this.stampOn = false;
-        refreshQuickMode(host.tabId);
+        if (tabId === host.tabId && toolId) this.stopPlacing();
       })
     );
 
@@ -214,6 +268,25 @@ class AddStamps {
     document.addEventListener('click', onPress, true);
     this.offs.push(() => document.removeEventListener('click', onPress, true));
 
+    // Escape stops placing (before the app's own keys)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || !this.placing) return;
+      if (!host.viewer.isShowing(host.tabId) || this.picker?.isConnected)
+        return;
+      if (document.querySelector('.dlg-backdrop')) return;
+      const t = e.composedPath()[0] as HTMLElement | undefined;
+      if (
+        t &&
+        (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+      )
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.stopPlacing();
+    };
+    window.addEventListener('keydown', onKey, true);
+    this.offs.push(() => window.removeEventListener('keydown', onKey, true));
+
     // It opens on Stamp with its picker open
     requestAnimationFrame(() => {
       if (!this.disposed) this.openPicker();
@@ -227,7 +300,7 @@ class AddStamps {
       id: 'add-stamps',
       label: 'Add stamps',
       tools: [{ id: STAMP_TOOL, label: TOOL_LABEL, icon: 'stamp' }],
-      active: () => (this.stampOn ? STAMP_TOOL : null),
+      active: () => (this.placing ? STAMP_TOOL : null),
       pick: (id) => this.pick(id),
       close: () => this.host.close(),
     };
@@ -244,7 +317,108 @@ class AddStamps {
       return;
     }
     this.closePicker?.();
+    this.stopPlacing();
     this.host.viewer.setTool(this.host.tabId, null);
+  }
+
+  /* Placing on the pages ------------------------------------------------ */
+
+  private startPlacing() {
+    const { viewer, tabId } = this.host;
+    viewer.setTool(tabId, null);
+    if (viewer.mode(tabId) !== 'select') viewer.setMode(tabId, 'select');
+    this.placing = true;
+    this.overlay.setCapture(true);
+    refreshQuickMode(tabId);
+  }
+
+  private stopPlacing() {
+    if (!this.placing) return;
+    this.placing = false;
+    this.overlay.setCapture(false);
+    this.hideGhost();
+    refreshQuickMode(this.host.tabId);
+  }
+
+  private drawPage(page: OverlayPage) {
+    const layer = page.layer;
+    if (this.wired.has(layer)) return;
+    this.wired.add(layer);
+    layer.addEventListener('pointerdown', (e) => this.onPageDown(e, layer));
+    layer.addEventListener('pointermove', (e) => this.onPageHover(e, layer));
+    layer.addEventListener('pointerleave', () => this.hideGhost());
+  }
+
+  private pageOf(layer: HTMLElement): OverlayPage | undefined {
+    return this.overlay.pages().find((p) => p.layer === layer);
+  }
+
+  private onPageDown(e: PointerEvent, layer: HTMLElement) {
+    const stamp = this.current;
+    const page = this.pageOf(layer);
+    if (!this.placing || !stamp || !page || e.button !== 0) return;
+    e.preventDefault();
+    const turn = screenTurn(layer);
+    const at = toPage(page, e.clientX, e.clientY);
+    void this.place(stamp, page.index, stampRect(page, at, stamp, turn), turn);
+  }
+
+  /** The stamp under the pointer, where a click puts it */
+  private onPageHover(e: PointerEvent, layer: HTMLElement) {
+    const stamp = this.current;
+    const page = this.pageOf(layer);
+    if (!this.placing || !stamp || !page) return this.hideGhost();
+    const turn = screenTurn(layer);
+    const at = toPage(page, e.clientX, e.clientY);
+    const r = stampRect(page, at, stamp, turn);
+    const ghost =
+      this.ghost ??
+      el('img', { class: 'as-ghost', alt: '', draggable: 'false' });
+    this.ghost = ghost;
+    if (ghost.getAttribute('src') !== stamp.url) ghost.src = stamp.url;
+    if (ghost.parentElement !== layer) layer.append(ghost);
+    // (the picture upright on the screen: turned against the page)
+    const w = (sideways(turn) ? r.height : r.width) * page.scale;
+    const h = (sideways(turn) ? r.width : r.height) * page.scale;
+    const cx = (r.x + r.width / 2) * page.scale;
+    const cy = (r.y + r.height / 2) * page.scale;
+    Object.assign(ghost.style, {
+      width: `${w}px`,
+      height: `${h}px`,
+      left: `${cx - w / 2}px`,
+      top: `${cy - h / 2}px`,
+      transform: turn ? `rotate(${-turn}deg)` : '',
+    });
+  }
+
+  private hideGhost() {
+    this.ghost?.remove();
+  }
+
+  /** The stamp put into the document: a Stamp annotation (one undo step) */
+  private async place(
+    stamp: Stamp,
+    pageIndex: number,
+    rect: { x: number; y: number; width: number; height: number },
+    turn: number
+  ) {
+    let pixels: ImageData;
+    try {
+      pixels = stampPixels(await picture(stamp), turn);
+    } catch (err) {
+      console.warn('Add stamps: stamp picture', err);
+      this.host.toast(IMAGE_ERROR);
+      return;
+    }
+    if (this.disposed) return;
+    const placed = await this.host.viewer
+      .addStamp(this.host.tabId, pageIndex, pixels, rect)
+      .catch((err: unknown) => {
+        console.warn('Add stamps: placing', err);
+        return false;
+      });
+    if (!placed && !this.disposed)
+      this.host.toast("Couldn't add the stamp. Try again.");
   }
 
   private toolbarButton(): HTMLElement | null {
@@ -375,14 +549,12 @@ class AddStamps {
     )?.focus();
   }
 
-  /** A stamp picked: the Stamp tool puts it down where the page is clicked */
+  /** A stamp picked: clicks on the pages put it down */
   private async use(stamp: Stamp) {
     this.closePicker?.();
     if (this.disposed) return;
-    const { viewer, tabId } = this.host;
-    let placed: string;
     try {
-      placed = await placedPicture(stamp);
+      await picture(stamp);
     } catch (err) {
       console.warn('Add stamps: stamp picture', err);
       this.host.toast(IMAGE_ERROR);
@@ -390,12 +562,7 @@ class AddStamps {
     }
     if (this.disposed) return;
     this.current = stamp;
-    owner = tabId;
-    viewer.setStampImage(placed);
-    if (viewer.mode(tabId) !== 'select') viewer.setMode(tabId, 'select');
-    viewer.setTool(tabId, STAMP_TOOL);
-    this.stampOn = true;
-    refreshQuickMode(tabId);
+    this.startPlacing();
   }
 
   private async create() {
@@ -436,14 +603,12 @@ class AddStamps {
     this.closePicker?.();
     for (const off of this.offs) off();
     this.offs = [];
-    const { viewer, tabId } = this.host;
-    if (this.stampOn) viewer.setTool(tabId, null);
-    if (owner === tabId) {
-      owner = null;
-      viewer.setStampImage(null);
-    }
-    if (instances.get(tabId) === this) instances.delete(tabId);
-    setQuickMode(tabId, null);
+    this.placing = false;
+    this.ghost = null;
+    this.overlay.destroy();
+    if (instances.get(this.host.tabId) === this)
+      instances.delete(this.host.tabId);
+    setQuickMode(this.host.tabId, null);
   }
 }
 
