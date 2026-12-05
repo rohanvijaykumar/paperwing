@@ -65,7 +65,9 @@ const PANEL = 'compare';
 const COLUMN_W = 300;
 /** Narrowest the changed file's pane gets beside the viewer */
 const MIN_PANE_W = 220;
-const EXPORT_NAME = 'paperwing-compare-export.pdf';
+/** The export's name: "a vs b.pdf" */
+const exportName = (a: string, b: string) =>
+  `${a.replace(/\.pdf$/i, '')} vs ${b.replace(/\.pdf$/i, '')}.pdf`;
 const OCR_LANGUAGE = 'eng';
 
 /* Wording ----------------------------------------------------------------- */
@@ -1532,9 +1534,13 @@ class CompareSession {
       if (gen !== this.gen) return;
       this.panel.busy('Opening…');
       await this.host.openNew(
-        new File([bytes.slice().buffer as ArrayBuffer], EXPORT_NAME, {
-          type: 'application/pdf',
-        })
+        new File(
+          [bytes.slice().buffer as ArrayBuffer],
+          exportName(this.host.docName(), this.right.name),
+          {
+            type: 'application/pdf',
+          }
+        )
       );
     } catch (err) {
       console.error(err);

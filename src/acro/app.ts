@@ -3538,6 +3538,9 @@ async function runNativeTool(
     }
   };
   try {
+    // Protect PDF: the document opens again with the password just set
+    if (spec.id === 'protect-pdf' && typeof values.userPassword === 'string')
+      viewer.knowPassword(tab.id, values.userPassword);
     if (result === 'apply') {
       let more: EngineFile[] = [];
       const totalBefore = tab.page.total;
@@ -4126,6 +4129,14 @@ function renderDocChrome(tab: Tab) {
     .forEach((el) => (el.hidden = el.dataset.owner !== tab.id));
   syncFormLayer(tab);
   $('#doc-stage').classList.toggle('is-blank', tab.blank);
+  // The blank tab's card names the tool open in it
+  const openTool = tab.blank && tab.panelOpen ? tab.panelTool?.tool : null;
+  $('#doc-empty .de-title').textContent = openTool
+    ? openTool.name
+    : 'Pick a tool, or open a PDF to work on';
+  $('#doc-empty .de-sub').textContent = openTool
+    ? 'Its options are in the panel on the left. To use it on a PDF, open one or drop it anywhere.'
+    : 'Search every tool in the panel on the left, or drop files anywhere.';
   $('#view-doc').classList.toggle('is-workspace', tab.blank);
   for (const id of ['#save-btn', '#print-btn', '#download-btn']) {
     $<HTMLButtonElement>(id).disabled = tab.blank;

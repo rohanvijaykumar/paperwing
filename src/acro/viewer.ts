@@ -1202,11 +1202,20 @@ export class Viewer {
     return this.passwords.get(tabId);
   }
 
+  /** A password the document will open with (Protect PDF just set it):
+   *  tried before asking */
+  knowPassword(tabId: string, password: string): void {
+    this.passwords.set(tabId, password);
+  }
+
   private async askPassword(tabId: string, docId: string, wrong: boolean) {
     const o = this.opening.get(tabId);
     if (!o || o.prompting) return;
     o.prompting = true;
-    const password = await this.passwordPrompt!(tabId, wrong);
+    // The password it opened with before (an undo or redo of Protect PDF,
+    // or the one Protect PDF just set): tried once before asking
+    const known = wrong ? undefined : this.passwords.get(tabId);
+    const password = known ?? (await this.passwordPrompt!(tabId, wrong));
     o.prompting = false;
     if (this.opening.get(tabId) !== o) return;
     if (password === null || this.cancelled.has(tabId)) {

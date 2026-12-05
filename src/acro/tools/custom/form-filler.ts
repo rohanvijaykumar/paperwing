@@ -372,7 +372,8 @@ function formSummary(host: CustomToolHost, fields: FieldObjects): HTMLElement {
   const counts = new Map<string, number>();
   const pages = new Map<number, number>();
   for (const widgets of Object.values(fields)) {
-    const w = widgets[0];
+    // (the first entry can be the parent field, with no type)
+    const w = widgets.find((x) => x.type);
     if (!w?.type) continue;
     counts.set(w.type, (counts.get(w.type) ?? 0) + 1);
     for (const x of widgets)

@@ -35,8 +35,12 @@
 }
 .as-stamp {
   display: grid;
+  /* (a definite row: the image's max-height needs one to resolve) */
+  grid-template-rows: 100%;
   place-items: center;
+  overflow: hidden;
   height: 64px;
+  box-sizing: border-box;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
