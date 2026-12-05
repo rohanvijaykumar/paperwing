@@ -41,6 +41,62 @@ jobs:
       - name: Run tests
         run: npm run test:run
 
+  # Edit a PDF in 28 languages (src/tests/edit-languages.test.ts): PDFs made
+  # by Chrome with the Noto fonts must read back as written, and an edit must
+  # change only its own paragraph
+  languages:
+    runs-on: ubuntu-latest
+    env:
+      HUSKY: 0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fonts
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q fonts-noto-core fonts-noto-cjk
+          fc-cache -f
+
+      - name: Make the PDFs
+        run: CHROME=$(command -v google-chrome) node scripts/make-language-pdfs.mjs "$RUNNER_TEMP/langs"
+
+      - name: Edit them
+        run: |
+          mkdir -p "$RUNNER_TEMP/langs/edited"
+          # known: with the Noto fonts, an edit's text map loses Armenian ւ
+          # (in ու) and puts a space inside a Khmer word (the page looks right)
+          LANGUAGE_KNOWN=armenian:edit,khmer:edit \
+          LANGUAGE_PDFS="$RUNNER_TEMP/langs" LANGUAGE_PDFS_OUT="$RUNNER_TEMP/langs/edited" \
+            npx vitest run src/tests/edit-languages.test.ts
+
+      # to reproduce a failure elsewhere: the PDFs, the edited ones and the
+      # fonts they were made and edited with (LANGUAGE_FONTS=<folder>/fonts)
+      - name: Keep the PDFs and fonts
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/langs/fonts"
+          cp /usr/share/fonts/truetype/noto/*-Regular.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+            /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc "$RUNNER_TEMP/langs/fonts/" 2>/dev/null || true
+          fc-match -s sans-serif | head -20 > "$RUNNER_TEMP/langs/fonts/fc-match.txt"
+
+      - name: Upload them
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: language-pdfs
+          path: ${{ runner.temp }}/langs
+          retention-days: 7
+
   # The File Explorer thumbnail provider (desktop/native/win-thumbnails):
   # builds it and renders real PDFs through it the way Explorer does
   windows-thumbnails:
