@@ -1007,6 +1007,23 @@ body.is-dragging .drop-inner {
 .lp-head-tool .lp-title {
   flex: 1;
 }
+/* Export a PDF: the format picker, above the format's own options */
+.lp-export {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.lp-export-label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lp-export .pref-select {
+  width: 100%;
+}
 .lp-title {
   font-size: 15px;
   font-weight: 700;

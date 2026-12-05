@@ -12,7 +12,11 @@ import {
   convertTools,
   editTools,
   enableScanning,
+  EXPORT_FORMATS,
   getTool,
+  isExportTool,
+  lastExportFormat,
+  noteExportFormat,
   quickTools,
   recommendedTools,
   signTools,
@@ -3622,6 +3626,13 @@ async function runNativeTool(
 /** Run a tool in a tab. With a document open it works on that document;
  *  in an empty workspace it either starts empty or asks for a PDF first. */
 async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
+  // Export a PDF: the format used last (Word the first time), its panel
+  // led by the format picker (exportPicker)
+  if (tool.name === EXPORT_NAME) {
+    const last = getTool(lastExportFormat());
+    if (last && last.id !== tool.id) tool = { ...last, name: EXPORT_NAME };
+  }
+  noteExportFormat(tool.id);
   noteToolUsed(tool.id, tool.name);
   if (tool.paperwing) return runPaperwingTool(tool);
   if (!tool.href && !tool.action) return;
@@ -3773,6 +3784,50 @@ const PANEL_TITLES: Record<PanelKind, string> = {
   sign: 'E-Sign',
 };
 
+const EXPORT_NAME = 'Export a PDF';
+
+/** Export to: every export format, at the top of each export tool's panel.
+ *  A pick opens that format's tool in its place (keeping the name it was
+ *  opened under, Export a PDF or the format's own). */
+function exportPicker(tab: Tab, tool: AppTool): HTMLElement {
+  const id = `lp-export-${tab.id}`;
+  const select = h(
+    'select',
+    { class: 'pref-select', id },
+    ...EXPORT_FORMATS.map((g) =>
+      h(
+        'optgroup',
+        { label: g.group },
+        ...g.items
+          .filter(([x]) => getTool(x))
+          .map(([x, label]) => h('option', { value: x }, label))
+      )
+    )
+  ) as HTMLSelectElement;
+  select.value = tool.id;
+  select.addEventListener('change', async () => {
+    const next = getTool(select.value);
+    if (!next || next.id === tool.id) return;
+    if (!(await mayCloseCustomTool(tab))) {
+      select.value = tool.id;
+      return;
+    }
+    disposeFrameTool(tab.panelTool);
+    tab.panelTool = undefined;
+    noteExportFormat(next.id);
+    void openToolOnDoc(
+      tab,
+      tool.name === EXPORT_NAME ? { ...next, name: EXPORT_NAME } : next
+    );
+  });
+  return h(
+    'div',
+    { class: 'lp-export' },
+    h('label', { class: 'lp-export-label', for: id }, 'Export to'),
+    select
+  );
+}
+
 function renderLeftPanel(tab: Tab) {
   const el = tab.panelEl;
   $('#left-panel').classList.toggle('is-closed', !tab.panelOpen);
@@ -3809,10 +3864,13 @@ function renderLeftPanel(tab: Tab) {
         'tb-btn lp-close-small'
       )
     );
+    const picker = isExportTool(t.id) ? exportPicker(tab, t) : null;
     if (!el.contains(tab.panelTool.el)) {
-      el.replaceChildren(head, tab.panelTool.el);
+      el.replaceChildren(head, ...(picker ? [picker] : []), tab.panelTool.el);
     } else {
+      el.querySelector(':scope > .lp-export')?.remove();
       el.firstElementChild?.replaceWith(head);
+      if (picker) head.after(picker);
     }
     return;
   }
@@ -3885,16 +3943,6 @@ function toolRow(tab: Tab, tool: AppTool, redraw: () => void) {
       class: 'lp-tool',
       title: tool.desc,
       onClick: () => {
-        // "Export a PDF" lists every export format, like Acrobat
-        if (
-          tab.panel === 'all' &&
-          tool.id === 'pdf-to-word' &&
-          tool.name === 'Export a PDF' &&
-          !tab.blank
-        ) {
-          tab.panel = 'convert';
-          return renderDocChrome(tab);
-        }
         void openToolOnDoc(tab, tool);
       },
     },
