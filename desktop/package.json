@@ -1,7 +1,7 @@
 {
   "name": "paperwing",
   "productName": "Paperwing",
-  "version": "2.0.0-test.1204.3",
+  "version": "2.0.0-test.1205",
   "description": "A free, open-source PDF editor for Windows, macOS and Linux, built on BentoPDF.",
   "desktopName": "paperwing.desktop",
   "main": "main.cjs",
