@@ -653,7 +653,28 @@ interface NativeTool {
   preview: ToolPreviewer | null;
   /** A run going on */
   running?: boolean;
+  /** Its rerunOn fields as they were last run (spec.rerunOn) */
+  rerunKey?: string;
   dispose: () => void;
+}
+
+/** A spec's rerunOn fields' values, comparable (files by name, size and
+ *  date) */
+function rerunKeyOf(spec: ToolSpec, values: Values): string {
+  return (spec.rerunOn ?? [])
+    .map((k) => {
+      const v = values[k];
+      return Array.isArray(v)
+        ? v
+            .map((f) =>
+              f instanceof File
+                ? `${f.name}:${f.size}:${f.lastModified}`
+                : String(f)
+            )
+            .join('|')
+        : String(v);
+    })
+    .join('\u0000');
 }
 
 /** A tool Paperwing builds itself (tools/custom.ts) in the left panel */
@@ -3080,6 +3101,16 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
   );
   let liveTimer = 0;
   let liveDoc: { version: number; file: File } | null = null;
+  // Runs again when a rerunOn field changes, after the run going on
+  let rerunTimer = 0;
+  const scheduleRerun = (): void => {
+    clearTimeout(rerunTimer);
+    rerunTimer = window.setTimeout((): void => {
+      if (tab.panelTool !== nt || tab.blank) return;
+      if (nt.running) return scheduleRerun();
+      void runNativeTool(tab, nt, nt.panel.values());
+    }, 350);
+  };
   const refreshLive = async (): Promise<void> => {
     if (tab.panelTool !== nt) return;
     if (nt.running) {
@@ -3136,6 +3167,8 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
       })
       .catch(() => {});
   };
+  // (the panel reports its values while it's made, before `nt` exists)
+  const made: { nt?: NativeTool } = {};
   const nt: NativeTool = {
     native: true,
     tool,
@@ -3150,6 +3183,14 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
         onChange: (v) => {
           preview?.update(v);
           scheduleLive();
+          // (once it has run: the first run is runOnOpen's)
+          if (spec.rerunOn && made.nt?.rerunKey !== undefined) {
+            const key = rerunKeyOf(spec, v);
+            if (key !== made.nt.rerunKey) {
+              made.nt.rerunKey = key;
+              scheduleRerun();
+            }
+          }
         },
         pageCount: () => (tab.blank ? 0 : tab.page.total),
         currentPage: () => tab.page.current || 1,
@@ -3165,10 +3206,12 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
       offPerPage?.();
       offDoc();
       clearTimeout(liveTimer);
+      clearTimeout(rerunTimer);
       preview?.destroy();
       void engine?.then((e) => e.dispose()).catch(() => {});
     },
   };
+  made.nt = nt;
   // Per-page settings follow the page shown (watermark, "Apply to all
   // pages" off); a changed document gets its notes and limits again
   const offPerPage = spec.perPage
@@ -3259,8 +3302,10 @@ async function startNativeTool(tab: Tab, nt: NativeTool) {
     // (closed while its page loaded: nothing to say)
     if (tab.panelTool === nt && tabs.includes(tab)) console.error(err);
   }
-  if (spec.runOnOpen && tab.panelTool === nt && !tab.blank)
+  if (spec.runOnOpen && tab.panelTool === nt && !tab.blank) {
+    if (spec.rerunOn) nt.rerunKey = rerunKeyOf(spec, nt.panel.values());
     void runNativeTool(tab, nt, nt.panel.values());
+  }
 }
 
 /** A file a tool made, by what it is: PDFs and the files inside a ZIP of

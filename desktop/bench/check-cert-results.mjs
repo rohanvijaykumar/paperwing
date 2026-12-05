@@ -250,8 +250,27 @@ async function open(files, env = {}) {
     }, timeout);
   u.bar = async () => {
     if (await u.visible('#cert-bar')) return;
-    await u.clickText('.lp:not([hidden]) .lp-tool', 'Use a certificate');
-    await until(() => u.visible('#cert-bar'));
+    // (a tool left open in the panel: back to the tool list first)
+    await page.evaluate(() =>
+      document
+        .querySelector('#left-panel .lp-head-tool [aria-label="Back to tools"]')
+        ?.click()
+    );
+    await sleep(300);
+    const clicked = await u.clickText(
+      '.lp:not([hidden]) .lp-tool',
+      'Use a certificate'
+    );
+    if (!(await until(() => u.visible('#cert-bar'))))
+      console.log(
+        `     (no certificate bar: Use a certificate ${clicked ? 'clicked' : 'not found'}; panel: ${(
+          await page.evaluate(
+            () => document.querySelector('#left-panel')?.innerText ?? ''
+          )
+        )
+          .replace(/\s+/g, ' ')
+          .slice(0, 300)})`
+      );
   };
   /** Page `index`'s drawing layer, scrolled so fraction fy is mid-window */
   u.layer = async (index, fy) => {
@@ -482,11 +501,21 @@ async function open(files, env = {}) {
         };
       });
     const results = await until(read, 30000);
+    // What the page shows once it has checked again (Paperwing's panel runs
+    // the tool again when its trusted certificate or trust box changes)
+    const statuses = (r) => JSON.stringify(r?.cards.map((c) => c.status));
+    const readAgain = async (was) =>
+      (await until(async () => {
+        const r = await read();
+        return r && statuses(r) !== was ? r : null;
+      }, 20000)) ?? (await read().catch(() => null));
     if (trustFile) {
-      // Custom certificate: the organisation's root, chosen as trusted
-      await (await frame.$('#cert-input')).uploadFile(trustFile);
-      await sleep(3000);
-      results.withTrustFile = await read();
+      // Custom certificate: the organisation's root, chosen as trusted in
+      // the tool's panel
+      await (
+        await page.$('#left-panel .tp input[type=file]')
+      ).uploadFile(trustFile);
+      results.withTrustFile = await readAgain(statuses(results));
       if (shotName) {
         await frame.evaluate(() =>
           document.querySelector('#results-section')?.scrollIntoView()
@@ -495,19 +524,25 @@ async function open(files, env = {}) {
       }
     }
     if (systemTrust) {
-      // Trust root certificates in the Windows store / Keychain
-      await frame.evaluate(() =>
-        document
-          .querySelector('#custom-cert-section input[type=checkbox]')
-          ?.click()
-      );
-      await sleep(4000);
-      results.withSystemTrust = await read();
-      await frame.evaluate(() =>
-        document
-          .querySelector('#custom-cert-section input[type=checkbox]')
-          ?.click()
-      );
+      // Trust root certificates in the Windows store / Keychain: the box in
+      // the tool panel's More options
+      const trustBox = () =>
+        page.evaluate(() => {
+          const more = document.querySelector(
+            '#left-panel .tp .tp-more[aria-expanded="false"]'
+          );
+          more?.click();
+          const label = [
+            ...document.querySelectorAll('#left-panel .tp .tp-check'),
+          ].find((l) => /root certificates/i.test(l.textContent));
+          label?.querySelector('input[type=checkbox]')?.click();
+          return !!label;
+        });
+      const was = statuses(results);
+      await trustBox();
+      results.withSystemTrust = await readAgain(was);
+      await trustBox();
+      await sleep(1000);
     }
     if (shotName && SCREENS) {
       await frame.evaluate(() =>

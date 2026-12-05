@@ -224,6 +224,10 @@ export interface ToolSpec {
   status?: string;
   /** Runs as soon as it opens (a tool that only shows something) */
   runOnOpen?: boolean;
+  /** Fields whose change runs it again once it has run, as its page does
+   *  (Validate signatures checks again when the trusted certificate or
+   *  the system trust box changes) */
+  rerunOn?: string[];
   /** What it shows on the open document's pages while it's open, before
    *  it's applied (PLACEMENT "On page: live preview"); see preview.ts */
   preview?: ToolPreview;

@@ -11,6 +11,8 @@ import { defineTool } from '../spec';
 export default defineTool({
   id: 'validate-signature-pdf',
   runOnOpen: true,
+  // (BentoPDF checks again as soon as either changes)
+  rerunOn: ['certificate', 'systemTrust'],
   groups: [
     {
       fields: [
