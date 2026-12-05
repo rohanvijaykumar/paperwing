@@ -1,8 +1,8 @@
 /**
  * The floating toolbar while a tool that works on the page is open
- * (review/tool-audit/RULES.md): Select, the picked tool (while one is
- * picked) and Close. The tool's set itself is picked in its left panel;
- * `tools` names them so the toolbar can show the one picked.
+ * (review/tool-audit/RULES.md): Select, the tool's few most used (primary),
+ * the picked one if it isn't among them, and Close. The whole set is in the
+ * tool's left panel.
  *
  * A tool sets its mode on a tab while it's open (setQuickMode) and clears it
  * when it closes. app.ts draws the toolbar from it.
@@ -15,6 +15,9 @@ export interface QuickModeTool {
   icon: IconName;
   /** Shown in its tooltip, as "Text field (T)" */
   key?: string;
+  /** One of the tool's few most used (at most 4): always on the toolbar.
+   *  The rest are in the left panel (and on the toolbar while picked) */
+  primary?: boolean;
   /** Its options (a menu beside the button): the button gets the small
    *  arrow the main toolbar's buttons with options have */
   menu?: (anchor: HTMLElement) => void;

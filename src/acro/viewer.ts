@@ -311,6 +311,33 @@ export class Viewer {
 
   constructor(private host: HTMLElement) {}
 
+  /** The viewer's own words that read oddly beside Paperwing's: the style
+   *  panel's title ("Square Styles" -> "Rectangle style"), shape names */
+  private paperwingWords() {
+    try {
+      const en = (this.cap('i18n') as any).getLocaleInfo?.('en');
+      // Every word the viewer shows as Paperwing writes it: sentence case,
+      // British spelling ("Fill Color" -> "Fill colour")
+      if (en?.translations) paperwingWording(en.translations);
+      const words = en?.translations?.annotation;
+      if (!words) return;
+      Object.assign(words, {
+        style: 'Annotation style',
+        styles: '{type} style',
+        defaults: '{type} defaults',
+        square: 'Rectangle',
+        circle: 'Oval',
+        ink: 'Freehand',
+        inkHighlighter: 'Highlighter pen',
+        freeText: 'Text box',
+        insertText: 'Insert text',
+        replaceText: 'Replace text',
+      });
+    } catch {
+      /* (a viewer without them: its own words stay) */
+    }
+  }
+
   cap(name: string): Cap {
     return (this.registry as any).getPlugin(name).provides();
   }
@@ -338,6 +365,7 @@ export class Viewer {
         },
       } as any) as EmbedPdfContainer;
       this.registry = await (this.container as any).registry;
+      this.paperwingWords();
       this.hookFormDrawing();
       this.addCopyText();
       this.addReadAloud();
@@ -1676,19 +1704,319 @@ function skinViewerDialogs(host: HTMLElement) {
       color: #fff !important;
       font-weight: 700;
     }
+    /* (Cancel: Paperwing's outlined pill, as in every dialog) */
     .fixed.inset-0.z-50 button.border:not(.bg-accent) {
       height: 32px;
-      padding: 0 12px !important;
-      border: 0 !important;
+      padding: 0 16px !important;
+      border: 2px solid var(--text-2) !important;
       border-radius: 16px !important;
-      background: transparent !important;
-      color: var(--text-2, #4b4b4b) !important;
-      font-weight: 600;
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      font-weight: 700;
     }
     .fixed.inset-0.z-50 button.border:not(.bg-accent):hover {
-      background: var(--hover-soft, #f3f3f3) !important;
-      color: var(--text, #222) !important;
+      border-color: var(--text) !important;
+      background: var(--hover-soft) !important;
+    }
+
+    /* The viewer's other dialogs (New scale area, Calibrate, link, stamp…):
+       Paperwing's dialog, field and button look, as in app.css's .dlg */
+    [data-floating].fixed.inset-0 {
+      font-family: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif;
+      background: var(--backdrop, rgb(0 0 0 / 0.35)) !important;
+    }
+    [role='dialog'][aria-modal='true'] {
+      border: 0 !important;
+      border-radius: 10px !important;
+      background: var(--surface) !important;
+      box-shadow: 0 12px 40px rgb(0 0 0 / 0.25) !important;
+      color: var(--text);
+    }
+    [role='dialog'][aria-modal='true'] > .border-b {
+      border-bottom: 0 !important;
+      padding: 14px 20px 6px !important;
+    }
+    [role='dialog'][aria-modal='true'] > .border-t {
+      border-top: 0 !important;
+      padding: 4px 20px 20px !important;
+      gap: 8px !important;
+    }
+    [role='dialog'][aria-modal='true'] h2 {
+      margin: 0;
+      font-size: 18px !important;
+      font-weight: 700 !important;
+      color: var(--text) !important;
+    }
+    /* (labels in sentence case, as the panels have them) */
+    [role='dialog'][aria-modal='true'] .uppercase {
+      text-transform: none !important;
+      letter-spacing: 0 !important;
+      font-size: 13px !important;
+      font-weight: 600 !important;
+      color: var(--text) !important;
+    }
+    [role='dialog'][aria-modal='true'] :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+      height: 32px !important;
+      border: 1px solid var(--border-strong) !important;
+      border-radius: 4px !important;
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      font: inherit !important;
+      font-size: 14px !important;
+    }
+    [role='dialog'][aria-modal='true'] textarea {
+      height: auto !important;
+    }
+    [role='dialog'][aria-modal='true'] :is(input, select, textarea):focus {
+      outline: 2px solid var(--accent) !important;
+      outline-offset: -1px;
+      box-shadow: none !important;
+    }
+    [role='dialog'][aria-modal='true'] input[type='checkbox'],
+    [role='dialog'][aria-modal='true'] input[type='radio'] {
+      accent-color: var(--accent);
+    }
+    /* The main button: Paperwing's accent pill */
+    [role='dialog'][aria-modal='true'] button.bg-accent {
+      height: 34px !important;
+      padding: 0 18px !important;
+      border: 0 !important;
+      border-radius: 17px !important;
+      background: var(--accent) !important;
+      color: var(--on-accent, #fff) !important;
+      font-size: 14px !important;
+      font-weight: 700 !important;
+    }
+    [role='dialog'][aria-modal='true'] button.bg-accent:hover {
+      background: var(--accent-hover, var(--accent)) !important;
+    }
+    /* The others (Cancel, Calibrate…): Paperwing's outlined pill */
+    [role='dialog'][aria-modal='true'] button.border-border-default {
+      height: 32px !important;
+      padding: 0 16px !important;
+      border: 2px solid var(--text-2) !important;
+      border-radius: 16px !important;
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      font-size: 14px !important;
+      font-weight: 700 !important;
+    }
+    [role='dialog'][aria-modal='true'] button.border-border-default:hover {
+      border-color: var(--text) !important;
+      background: var(--hover-soft) !important;
+    }
+
+    /* Tooltips: Paperwing's (reskin/tooltip.ts's .pw-tip), not the
+       viewer's large pale bubble with an arrow */
+    [role='tooltip'].bg-tooltip-bg {
+      padding: 5px 9px !important;
+      border-radius: 4px !important;
+      background: light-dark(#323232, #ebebeb) !important;
+      color: light-dark(#fff, #1b1b1b) !important;
+      font: 500 12px/1.35 'Source Sans 3', 'Segoe UI', system-ui, sans-serif !important;
+      letter-spacing: 0.01em;
+      box-shadow: 0 2px 8px rgb(0 0 0 / 0.18) !important;
+    }
+    [role='tooltip'].bg-tooltip-bg > div {
+      display: none !important;
+    }
+
+    /* Dropdowns: Paperwing's (app.css's select.pref-select), with the list
+       drawn as the app's menus, not the system's */
+    select,
+    select::picker(select) {
+      appearance: base-select;
+    }
+    select {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 6px 0 10px !important;
+      border: 1px solid var(--border-strong) !important;
+      border-radius: 4px !important;
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      font: inherit;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    select:not(:disabled):hover {
+      border-color: var(--border-hover, var(--text-3)) !important;
+    }
+    select::picker-icon {
+      content: '';
+      flex: none;
+      width: 16px;
+      height: 16px;
+      margin-left: auto;
+      background: var(--text-2);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+        center / 16px no-repeat;
+      transition: rotate 0.15s;
+    }
+    select:open::picker-icon {
+      rotate: 180deg;
+    }
+    select::picker(select) {
+      max-height: min(360px, 60vh);
+      margin: 4px 0;
+      padding: 6px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-pop);
+    }
+    select option {
+      gap: 8px;
+      min-height: 32px;
+      padding: 4px 10px 4px 8px;
+      border-radius: 5px;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    select option:not(:disabled):hover {
+      background: var(--hover-soft);
+    }
+    select option:focus-visible {
+      outline: none;
+      background: var(--hover-soft);
+      box-shadow: inset 0 0 0 2px var(--accent);
+    }
+    select option:checked {
+      font-weight: 600;
+    }
+    select option::checkmark {
+      color: var(--accent);
+    }
+    select option:disabled {
+      color: var(--text-3);
+    }
+
+    /* Menus (right-click, "More"…): Paperwing's (app.css's .popover and
+       .menu-item), not a blue highlight on hover */
+    [role='menu'][data-floating] {
+      gap: 0 !important;
+      padding: 6px !important;
+      border: 0 !important;
+      border-radius: 8px !important;
+      background: var(--surface) !important;
+      box-shadow: var(--shadow-pop) !important;
+      font-family: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif;
+    }
+    [role='menu'][data-floating] [role='menuitem'] {
+      min-height: 32px;
+      padding: 4px 10px 4px 8px !important;
+      border-radius: 5px !important;
+      background: transparent !important;
+      color: var(--text) !important;
+      font-size: 14px !important;
+    }
+    [role='menu'][data-floating] [role='menuitem'] .text-sm {
+      font-size: 14px !important;
+    }
+    [role='menu'][data-floating] [role='menuitem'] svg {
+      color: var(--text-2);
+    }
+    [role='menu'][data-floating] [role='menuitem']:not(:disabled):hover,
+    [role='menu'][data-floating] [role='menuitem']:focus-visible {
+      outline: none !important;
+      background: var(--hover-soft) !important;
+      color: var(--text) !important;
+    }
+    [role='menu'][data-floating] [role='menuitem']:focus-visible {
+      box-shadow: inset 0 0 0 2px var(--accent) !important;
+    }
+    [role='menu'][data-floating] [role='menuitem']:disabled {
+      color: var(--text-3) !important;
+    }
+    /* The viewer's own pop-up lists and panels (Border style…): Paperwing's
+       popover, as its menus */
+    .bg-bg-elevated.shadow-lg:not([role='menu']) {
+      border: 0 !important;
+      border-radius: 8px !important;
+      background: var(--surface) !important;
+      box-shadow: var(--shadow-pop) !important;
+    }
+    .relative.inline-block > .absolute.bg-bg-elevated {
+      padding: 6px !important;
+    }
+    .relative.inline-block > .absolute.bg-bg-elevated > button {
+      border-radius: 5px !important;
+    }
+    .relative.inline-block > .absolute.bg-bg-elevated > button:hover,
+    .relative.inline-block > .absolute.bg-bg-elevated > button.bg-interactive-hover {
+      background: var(--hover-soft) !important;
+    }
+    /* (its button: a field, as Paperwing's) */
+    .relative.inline-block > button.bg-bg-input {
+      border-color: var(--border-strong) !important;
+      border-radius: 4px !important;
+      background: var(--surface) !important;
+    }
+    [role='menu'][data-floating] [role='separator'] {
+      margin: 4px 6px !important;
+      border-color: var(--border) !important;
     }
   `;
   root.append(style);
+  sentenceCaseWords(root);
+}
+
+/** The viewer's words (its i18n tree) as Paperwing writes them, in place */
+function paperwingWording(tree: Record<string, unknown>): void {
+  for (const [k, v] of Object.entries(tree)) {
+    if (v && typeof v === 'object') {
+      paperwingWording(v as Record<string, unknown>);
+      continue;
+    }
+    if (typeof v !== 'string') continue;
+    let t = v
+      .replace(/\bColor/g, 'Colour')
+      .replace(/\bcolor/g, 'colour')
+      .replace(/\bGray(scale)?\b/g, (_, x: string) => `Grey${x ?? ''}`)
+      .replace(/\bgray(scale)?\b/g, (_, x: string) => `grey${x ?? ''}`)
+      .replace(/\bCenter\b/g, 'Centre')
+      .replace(/\bcenter\b/g, 'centre');
+    // (a label in Title Case: two or more capitalised words, nothing that
+    // reads as a sentence)
+    if (/^(\S+ )+\S+$/.test(t) && !/[.!?:]$/.test(t)) t = toSentenceCase(t);
+    tree[k] = t;
+  }
+}
+
+/** "New Scale Area" -> "New scale area" (names in capitals stay: PDF) */
+function toSentenceCase(t: string): string {
+  return t
+    .split(' ')
+    .map((w, i) =>
+      i === 0 || /^[A-Z0-9]{2,}$/.test(w) || /[A-Z].*[A-Z]/.test(w.slice(1))
+        ? w
+        : w.toLowerCase()
+    )
+    .join(' ');
+}
+
+/** The viewer's dialog titles, tooltips and menu items in sentence case, as
+ *  Paperwing's own ("Copy Selection" -> "Copy selection") */
+function sentenceCaseWords(root: ShadowRoot) {
+  const fix = () => {
+    for (const h of root.querySelectorAll<HTMLElement>(
+      "[role='dialog'][aria-modal='true'] h2, [role='tooltip'], [role='menuitem'] > span"
+    )) {
+      // (only the element's own text: a tooltip's arrow is a child)
+      for (const n of h.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE) continue;
+        const t = n.nodeValue ?? '';
+        const out = toSentenceCase(t);
+        if (out !== t) n.nodeValue = out;
+      }
+    }
+  };
+  fix();
+  new MutationObserver(fix).observe(root, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
 }

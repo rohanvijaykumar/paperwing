@@ -107,6 +107,14 @@ const BLANK_SPEC = defineTool({
   ignore: {},
 });
 
+/** The field types always on the toolbar */
+const PRIMARY_TYPES = new Set<FieldType>([
+  'text',
+  'checkbox',
+  'dropdown',
+  'signature',
+]);
+
 /** While preparing: the hint, the grid, and Apply */
 const EDIT_SPEC = defineTool({
   id: 'form-creator',
@@ -449,6 +457,7 @@ class FormPrep {
   }
 
   private quickMode(): QuickMode {
+    // (the toolbar's few; all ten are in the left panel)
     return {
       id: 'form-creator',
       label: 'Prepare a form',
@@ -456,6 +465,7 @@ class FormPrep {
         id: t,
         label: TYPES[t].label,
         icon: TYPES[t].icon,
+        primary: PRIMARY_TYPES.has(t),
       })),
       active: () => this.pickedType,
       pick: (id) => this.pick(id as FieldType | null),
@@ -681,8 +691,8 @@ class FormPrep {
       'Clear all fields',
       "Remove all the fields you've added?",
       [
-        { label: 'Clear', value: true },
-        { label: 'Cancel', value: false, kind: 'quiet' },
+        { label: 'Cancel', value: false, kind: 'secondary' },
+        { label: 'Clear', value: true, kind: 'primary' },
       ],
       false
     );

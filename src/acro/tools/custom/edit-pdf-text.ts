@@ -565,8 +565,13 @@ class TextEditor {
       label: 'Edit text & images',
       tools: [
         { id: 'scope', label: scopeLabel(scope), icon: 'pencil' },
-        { id: 'addText', label: 'Add text', icon: 'text' },
-        { id: 'addImage', label: 'Add image', icon: 'imagePlus' },
+        { id: 'addText', label: 'Add text', icon: 'text', primary: true },
+        {
+          id: 'addImage',
+          label: 'Add image',
+          icon: 'imagePlus',
+          primary: true,
+        },
       ],
       active: () => (this.state?.tool === 'addText' ? 'addText' : null),
       pick: (id) => void this.pick(id),

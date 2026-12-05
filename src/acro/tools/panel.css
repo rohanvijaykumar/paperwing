@@ -31,11 +31,9 @@
 }
 .tp-group-title {
   margin: 14px 0 2px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .tp-field {
   display: flex;

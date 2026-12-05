@@ -297,6 +297,7 @@ class AddStamps {
           id: STAMP_TOOL,
           label: TOOL_LABEL,
           icon: 'stamp',
+          primary: true,
           menu: () => {
             if (!this.picker?.isConnected) this.openPicker();
           },

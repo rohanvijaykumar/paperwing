@@ -124,20 +124,7 @@
   gap: 12px;
   padding-top: 8px;
 }
-.es-reset {
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--text-3);
-  font: inherit;
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.es-reset:hover:not(:disabled) {
-  color: var(--text);
-}
+/* (Reset: app.css's .quiet-btn, as in every dialog) */
 .es-reset:disabled,
 .es-save:disabled {
   opacity: 0.5;

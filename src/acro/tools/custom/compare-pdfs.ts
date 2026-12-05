@@ -574,7 +574,7 @@ class CompareSession {
       const input = el('input', {
         type: 'password',
         id: pid,
-        class: 'pref-select tp-control tp-text',
+        class: 'dlg-input tp-control tp-text',
         autocomplete: 'off',
         spellcheck: 'false',
         'aria-invalid': locked.wrong ? 'true' : undefined,
@@ -582,12 +582,12 @@ class CompareSession {
       });
       const unlock = el(
         'button',
-        { type: 'button', class: 'pill-btn', disabled: locked.busy },
+        { type: 'button', class: 'accent-btn', disabled: locked.busy },
         locked.busy ? 'Unlocking…' : 'Unlock'
       );
       const cancel = el(
         'button',
-        { type: 'button', class: 'cmp-link-btn' },
+        { type: 'button', class: 'pill-btn' },
         'Cancel'
       );
       const go = (): void => void this.unlock(input.value);
@@ -612,7 +612,7 @@ class CompareSession {
             { class: 'cmp-error', id: `${pid}-err`, role: 'alert' },
             "That password isn't right."
           ),
-        el('div', { class: 'cmp-locked-actions' }, unlock, cancel)
+        el('div', { class: 'cmp-locked-actions' }, cancel, unlock)
       );
       queueMicrotask(() => input.focus());
     }

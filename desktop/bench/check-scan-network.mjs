@@ -108,7 +108,7 @@ check(
   d?.status
 );
 await choose(page, 'Paper size', 'Letter');
-await choose(page, 'Color mode', 'Grayscale');
+await choose(page, 'Colour mode', 'Greyscale');
 // (150 dpi: big pages through the network take a while on a busy machine)
 await choose(page, 'Resolution', '150 dpi');
 await press(page, 'Scan');
@@ -173,7 +173,7 @@ check(
   d?.scanner
 );
 await choose(page, 'Source', 'Document feeder');
-await choose(page, 'Color mode', 'Autodetect');
+await choose(page, 'Colour mode', 'Autodetect');
 await choose(page, 'Resolution', '75 dpi');
 await choose(page, 'Paper size', 'A4');
 await press(page, 'Scan');

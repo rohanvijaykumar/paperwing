@@ -451,11 +451,11 @@ describe('presets and what is remembered', () => {
   it("Acrobat's presets, My settings first", () => {
     expect(BUILTIN_PRESETS.map((p) => p.label)).toEqual([
       'My settings',
-      'Autodetect color mode',
+      'Autodetect colour mode',
       'Black and white document',
-      'Grayscale document',
-      'Color document',
-      'Color photograph',
+      'Greyscale document',
+      'Colour document',
+      'Colour photograph',
     ]);
   });
 
@@ -496,7 +496,7 @@ describe('presets and what is remembered', () => {
       settingsSummary(
         settings({ color: 'gray', source: 'feeder', sides: 'both' })
       )
-    ).toBe('Grayscale, Letter, 300 dpi, Both sides');
+    ).toBe('Greyscale, Letter, 300 dpi, Both sides');
     expect(settingsSummary(settings({ paper: 'preview' }))).toBe(
       'Autodetect, From preview, 300 dpi'
     );

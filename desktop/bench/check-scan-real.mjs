@@ -53,7 +53,7 @@ if (!real.length) {
 check(true, 'a real scanner is listed', real.join(', '));
 const sources = d.sources ?? ['Flatbed'];
 if (sources.includes('Flatbed')) await choose(page, 'Source', 'Flatbed');
-await choose(page, 'Color mode', 'Color');
+await choose(page, 'Colour mode', 'Colour');
 await deskewOff();
 
 /* Preview, and a box drawn on it ------------------------------------------- */
@@ -111,15 +111,15 @@ await choose(page, 'Paper size', papers.includes('Letter') ? 'Letter' : papers.f
 await choose(page, 'Resolution', (await dialog(page)).dpi.includes('100 dpi') ? '100 dpi' : (await dialog(page)).dpi[0]);
 const modes = (await dialog(page)).colors;
 for (const [k, mode] of modes.entries()) {
-  await choose(page, 'Color mode', mode);
+  await choose(page, 'Colour mode', mode);
   await pass(k ? 'Scan more pages' : 'Scan');
 }
 bytes = await L.complete(page, modes.length, 180000);
 const mf = await P.pdfFacts(bytes);
 const kinds = mf.map((f) => f.images[0]);
 const byMode = Object.fromEntries(modes.map((m, k) => [m, kinds[k]]));
-check(!byMode.Color || byMode.Color.colorSpace === 'DeviceRGB', 'Color: an RGB image', fmt(byMode.Color));
-check(!byMode.Grayscale || (byMode.Grayscale.colorSpace === 'DeviceGray' && byMode.Grayscale.bpc === 8), 'Grayscale: an 8-bit gray image', fmt(byMode.Grayscale));
+check(!byMode.Colour || byMode.Colour.colorSpace === 'DeviceRGB', 'Color: an RGB image', fmt(byMode.Colour));
+check(!byMode.Greyscale || (byMode.Greyscale.colorSpace === 'DeviceGray' && byMode.Greyscale.bpc === 8), 'Grayscale: an 8-bit gray image', fmt(byMode.Greyscale));
 check(
   !byMode['Black and white'] || (byMode['Black and white'].bpc === 1 && byMode['Black and white'].filter === 'CCITTFaxDecode'),
   'Black and white: 1-bit CCITT G4',
@@ -131,7 +131,7 @@ check(mf.every((f) => f.width === 612 && f.height === 792), 'every page Letter s
 await open();
 if (sources.includes('Flatbed')) await choose(page, 'Source', 'Flatbed');
 await deskewOff();
-await choose(page, 'Color mode', 'Grayscale');
+await choose(page, 'Colour mode', 'Greyscale');
 await choose(page, 'Paper size', 'Letter');
 const offered = (await dialog(page)).dpi.filter((x) => /^\d+ dpi$/.test(x)).map((x) => parseInt(x, 10));
 const dpis = [50, 100, 200, 75, 150, 300].filter((x) => offered.includes(x)).slice(0, 3);
@@ -146,7 +146,7 @@ check(dims.join() === dpis.map((x) => `${Math.round(8.5 * x)}×${Math.round(11 *
 await open();
 if (sources.includes('Flatbed')) await choose(page, 'Source', 'Flatbed');
 await deskewOff();
-await choose(page, 'Color mode', 'Grayscale');
+await choose(page, 'Colour mode', 'Greyscale');
 await choose(page, 'Resolution', `${dpis[0]} dpi`);
 const sizes = [
   ['Letter', 612, 792],
@@ -169,7 +169,7 @@ if (sources.includes('Document feeder')) {
   await open();
   await choose(page, 'Source', 'Document feeder');
   await choose(page, 'Pages', 'Front sides');
-  await choose(page, 'Color mode', 'Grayscale');
+  await choose(page, 'Colour mode', 'Greyscale');
   await choose(page, 'Resolution', `${dpis[0]} dpi`);
   await pass();
   d = await dialog(page);

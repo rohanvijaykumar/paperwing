@@ -235,7 +235,7 @@ await page.evaluate(() =>
 );
 await sleep(1500);
 // A tool's own verdict: plain message, no Report
-check(await openTool('Extract tables'), 'Extract tables opens');
+check(await openTool('Extract PDF tables'), 'Extract PDF tables opens');
 await run(180000);
 const verdict = await page.evaluate(() =>
   [...document.querySelectorAll('.toast')].map((t) => t.textContent.trim())

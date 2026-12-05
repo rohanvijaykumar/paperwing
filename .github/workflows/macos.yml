@@ -295,6 +295,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-small-window.mjs
 
+      - name: 'Native tools: parity (left panels, Rotate pages, plain words, presets, PyMuPDF warm)'
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-parity.mjs
+
       - name: Report a problem (screenshot, recording, sending, outbox, a stand-in relay)
         if: ${{ !cancelled() }}
         working-directory: desktop

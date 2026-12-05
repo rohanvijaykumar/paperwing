@@ -2347,7 +2347,7 @@ async function confirmOverwrite(tab: Tab): Promise<'save' | 'copy' | 'cancel'> {
     `A newer version of ${tab.name} is on disk`,
     'Another app saved this file after you opened it here. Saving now replaces that version with yours.',
     [
-      { label: 'Cancel', value: 'cancel', kind: 'quiet' },
+      { label: 'Cancel', value: 'cancel', kind: 'secondary' },
       { label: 'Save as a copy…', value: 'copy', kind: 'secondary' },
       { label: 'Replace it', value: 'save', kind: 'primary' },
     ],
@@ -4606,9 +4606,9 @@ function quickModeButtons(qm: QuickMode): HTMLElement[] {
       )
     );
   };
-  // A tool's set is picked in its left panel (review/tool-audit/RULES.md):
-  // the toolbar has Select, the picked tool and Close, for every tool
-  const shown = qm.tools.filter((t) => t.id === active);
+  // The tool's few most used, and the picked one (review/tool-audit/
+  // RULES.md): the whole set is in its left panel
+  const shown = qm.tools.filter((t) => t.primary || t.id === active);
   return [
     btn(null, 'Select', 'select'),
     ...shown.map((t) => {
@@ -5789,12 +5789,12 @@ async function mayDropSignatures(
         : `${tab.name} is digitally signed. The copy you save will have your changes, so its signatures will no longer be valid. The signed original stays as it is.`,
     doing === 'save'
       ? [
-          { label: 'Cancel', value: 'cancel', kind: 'quiet' },
+          { label: 'Cancel', value: 'cancel', kind: 'secondary' },
           { label: 'Save anyway', value: 'go', kind: 'secondary' },
           { label: 'Save as a copy…', value: 'copy', kind: 'primary' },
         ]
       : [
-          { label: 'Cancel', value: 'cancel', kind: 'quiet' },
+          { label: 'Cancel', value: 'cancel', kind: 'secondary' },
           {
             label: doing === 'sign' ? 'Sign anyway' : 'Save',
             value: 'go',
@@ -6341,7 +6341,7 @@ $('#clear-recent').addEventListener('click', async () => {
     'Clear recent files?',
     "They're removed from this list only, not from your computer. Starred files stay.",
     [
-      { label: 'Cancel', value: false, kind: 'quiet' },
+      { label: 'Cancel', value: false, kind: 'secondary' },
       { label: 'Clear', value: true, kind: 'primary' },
     ],
     false
@@ -7237,6 +7237,9 @@ function sentenceCase(text: string): string {
   );
 }
 
+/** The order of a dialog's buttons, left to right */
+const RANK = { quiet: 0, secondary: 1, primary: 2 } as const;
+
 function askDialog<T>(
   title: string,
   message: string,
@@ -7261,22 +7264,29 @@ function askDialog<T>(
     const actions = h(
       'div',
       { class: 'dlg-actions' },
-      ...buttons.map((b) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class:
-              b.kind === 'primary'
-                ? 'accent-btn'
-                : b.kind === 'quiet'
-                  ? 'quiet-btn'
-                  : 'pill-btn',
-            onClick: () => finish(b.value),
-          },
-          b.label
+      // Every dialog's buttons in one order (review/tool-audit/RULES.md):
+      // a quiet one (Don't save, Discard) on the left, then Cancel, then the
+      // main one on the right
+      ...[...buttons]
+        .sort(
+          (x, y) => RANK[x.kind ?? 'secondary'] - RANK[y.kind ?? 'secondary']
         )
-      )
+        .map((b) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class:
+                b.kind === 'primary'
+                  ? 'accent-btn'
+                  : b.kind === 'quiet'
+                    ? 'quiet-btn'
+                    : 'pill-btn',
+              onClick: () => finish(b.value),
+            },
+            b.label
+          )
+        )
     );
     backdrop.append(
       h(

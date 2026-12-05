@@ -211,7 +211,7 @@ check(
   JSON.stringify(d.sides)
 );
 check(
-  JSON.stringify(d.colors) === JSON.stringify(['Grayscale', 'Black and white']),
+  JSON.stringify(d.colors) === JSON.stringify(['Greyscale', 'Black and white']),
   'only its color modes (no Autodetect without color)',
   JSON.stringify(d.colors)
 );
@@ -260,12 +260,12 @@ check(d.previewTab, 'it can preview');
 await choose(page, 'Scanner', 'Paperwing Test Scanner');
 await L.waitReady(page);
 await choose(page, 'Source', 'Flatbed');
-await choose(page, 'Color mode', 'Black and white');
+await choose(page, 'Colour mode', 'Black and white');
 check(
   (await L.shows(page, ['Threshold']))['Threshold'],
   'Black and white shows the threshold'
 );
-await choose(page, 'Color mode', 'Grayscale');
+await choose(page, 'Colour mode', 'Greyscale');
 check(
   !(await L.shows(page, ['Threshold']))['Threshold'],
   'other modes hide it'
@@ -313,7 +313,7 @@ shown = await L.shows(page, [
   'Auto-rotate pages (finds upside-down text)',
   'Rotate all pages',
   'File size and quality',
-  'Color and grayscale compression',
+  'Colour and greyscale compression',
   'Compress after scanning (Compress a PDF)',
 ]);
 check(
@@ -332,7 +332,7 @@ await choose(page, 'Rotate all pages', '180°');
 await choose(page, 'Background removal', 'Medium');
 await L.tick(page, 'Despeckle (remove stray dots)', true);
 await L.setValue(page, 'File size and quality', 0.2);
-await choose(page, 'Color and grayscale compression', 'ZIP (lossless)');
+await choose(page, 'Colour and greyscale compression', 'ZIP (lossless)');
 await choose(page, 'Paper size', 'Letter');
 await press(page, 'Scan');
 await L.waitIdle(page);
@@ -349,7 +349,7 @@ check(
   d.colors &&
     (await page.evaluate(() => {
       const s = document.querySelector(
-        '.dlg-scan select[aria-label="Color mode"]'
+        '.dlg-scan select[aria-label="Colour mode"]'
       );
       return s.options[s.selectedIndex].textContent;
     })) === 'Black and white',
@@ -385,14 +385,14 @@ const presetItems = await until(page, () => {
   const items = [...document.querySelectorAll('.menu .menu-item')].map((m) =>
     m.textContent.trim()
   );
-  return items.includes('Grayscale document') && items;
+  return items.includes('Greyscale document') && items;
 });
 check(
   presetItems && presetItems[0] === 'Scan…',
   'the main menu lists Scan… and the presets',
   JSON.stringify(presetItems)
 );
-await click(page, '.menu .menu-item', 'Grayscale document');
+await click(page, '.menu .menu-item', 'Greyscale document');
 await until(
   page,
   () => document.querySelectorAll('.dlg-scan .sr-page').length > 0,
@@ -402,7 +402,7 @@ await until(
 await L.waitIdle(page);
 d = await dialog(page);
 check(
-  d?.thumbs >= 1 && d.preset === 'Grayscale document',
+  d?.thumbs >= 1 && d.preset === 'Greyscale document',
   'a preset from the menu scans straight away',
   `${d?.thumbs} ${d?.preset}`
 );
@@ -674,7 +674,7 @@ await choose(page, 'Scanner', 'Paperwing Test Scanner');
 await L.waitReady(page);
 await choose(page, 'Source', 'Flatbed');
 await choose(page, 'Paper size', 'Letter');
-await choose(page, 'Color mode', 'Grayscale');
+await choose(page, 'Colour mode', 'Greyscale');
 await L.tick(page, 'Recognize text (OCR)', true);
 check(
   (await L.shows(page, ['Language']))['Language'],
@@ -1192,7 +1192,7 @@ await L.waitReady(page);
 await choose(page, 'Source', 'Document feeder');
 await choose(page, 'Pages', 'Front sides');
 await choose(page, 'Paper size', 'Letter');
-await choose(page, 'Color mode', 'Grayscale');
+await choose(page, 'Colour mode', 'Greyscale');
 let rb = await reorderBtn();
 check(
   !!rb && !rb.shown,
@@ -1451,7 +1451,7 @@ const after = await dialog(page);
 check(
   after?.scanner === 'Paperwing Test Feeder' &&
     !!after.colors &&
-    !after.colors.includes('Color'),
+    !after.colors.includes('Colour'),
   "the slow scanner's late answer doesn't replace the chosen one's (the feeder's gray and B&W only)",
   JSON.stringify({ scanner: after?.scanner, colors: after?.colors })
 );

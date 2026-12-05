@@ -64,12 +64,12 @@ type Kind = WriteItem['kind'];
 type Item = WriteItem & { id: string };
 
 const TOOLS: (QuickModeTool & { id: Kind })[] = [
-  { id: 'text', label: 'Text', icon: 'text' },
-  { id: 'check', label: 'Check', icon: 'check' },
+  { id: 'text', label: 'Text', icon: 'text', primary: true },
+  { id: 'check', label: 'Check', icon: 'check', primary: true },
   { id: 'cross', label: 'Cross', icon: 'close' },
   { id: 'dot', label: 'Dot', icon: 'dot' },
-  { id: 'date', label: 'Date', icon: 'calendar' },
-  { id: 'signature', label: 'Signature', icon: 'sign' },
+  { id: 'date', label: 'Date', icon: 'calendar', primary: true },
+  { id: 'signature', label: 'Signature', icon: 'sign', primary: true },
   { id: 'initials', label: 'Initials', icon: 'initials' },
 ];
 
@@ -1880,8 +1880,8 @@ class FillSign {
       'Add what you placed?',
       "What you placed on the pages isn't in the document yet.",
       [
-        { label: 'Keep editing', value: 'keep', kind: 'quiet' },
-        { label: 'Discard', value: 'discard', kind: 'secondary' },
+        { label: 'Discard', value: 'discard', kind: 'quiet' },
+        { label: 'Keep editing', value: 'keep', kind: 'secondary' },
         { label: 'Add', value: 'add', kind: 'primary' },
       ],
       'keep'

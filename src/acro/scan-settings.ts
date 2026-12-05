@@ -192,7 +192,7 @@ export interface Preset {
 /** Acrobat's presets, and "My settings" (Acrobat's Default settings) */
 export const BUILTIN_PRESETS: Preset[] = [
   { id: 'mine', label: 'My settings', settings: {} },
-  { id: 'auto', label: 'Autodetect color mode', settings: { color: 'auto' } },
+  { id: 'auto', label: 'Autodetect colour mode', settings: { color: 'auto' } },
   {
     id: 'bw',
     label: 'Black and white document',
@@ -200,17 +200,17 @@ export const BUILTIN_PRESETS: Preset[] = [
   },
   {
     id: 'gray',
-    label: 'Grayscale document',
+    label: 'Greyscale document',
     settings: { color: 'gray', dpi: 300, background: 'low' },
   },
   {
     id: 'color',
-    label: 'Color document',
+    label: 'Colour document',
     settings: { color: 'color', dpi: 300, quality: 0.6 },
   },
   {
     id: 'photo',
-    label: 'Color photograph',
+    label: 'Colour photograph',
     settings: {
       color: 'color',
       dpi: 600,
@@ -366,8 +366,8 @@ export function chooseDevice(
 
 export const COLOR_LABELS: Record<ColorMode, string> = {
   auto: 'Autodetect',
-  color: 'Color',
-  gray: 'Grayscale',
+  color: 'Colour',
+  gray: 'Greyscale',
   bw: 'Black and white',
 };
 
@@ -846,7 +846,7 @@ export function scanName(d: Date): string {
   return `Scan ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.pdf`;
 }
 
-/** "Grayscale, Letter, 300 dpi, Both sides" */
+/** "Greyscale, Letter, 300 dpi, Both sides" */
 export function settingsSummary(s: ScanSettings): string {
   const paper =
     s.paper in PAPERS

@@ -569,7 +569,7 @@ export function showScanDialog(
     ]);
     const flip = check('Flip back sides (bound at the top)');
 
-    const color = select('Color mode');
+    const color = select('Colour mode');
     const threshold = slider('Threshold', 0, 255, 1);
     const dpi = select('Resolution');
     const customDpi = number('Custom resolution (dpi)', 25, 4800);
@@ -617,7 +617,7 @@ export function showScanDialog(
     ]);
 
     const quality = slider('File size and quality', 0, 1, 0.05);
-    const compression = select('Color and grayscale compression');
+    const compression = select('Colour and greyscale compression');
     fill(compression, [
       ['jpeg', 'JPEG (smaller)'],
       ['zip', 'ZIP (lossless)'],
@@ -747,7 +747,7 @@ export function showScanDialog(
     const imageGroup = group(
       'Image',
       null,
-      row('Color mode', color),
+      row('Colour mode', color),
       thresholdRow,
       row('Resolution', dpi),
       customDpiRow,
@@ -787,7 +787,7 @@ export function showScanDialog(
           el('small', {}, 'High quality')
         )
       ),
-      row('Color and grayscale', compression),
+      row('Colour and greyscale', compression),
       el(
         'p',
         { class: 'pd-hint' },
@@ -977,7 +977,7 @@ export function showScanDialog(
       b.addEventListener('click', onClick);
       return b;
     };
-    const cancelBtn = btn('quiet-btn', 'Cancel', () => void cancel());
+    const cancelBtn = btn('pill-btn', 'Cancel', () => void cancel());
     const previewBtn = btn('pill-btn', 'Preview', () => void preview());
     const scanBtn = btn('accent-btn', 'Scan', () => void scanPass('first'));
     const moreBtn = btn(
@@ -1444,7 +1444,10 @@ export function showScanDialog(
       moreBtn.disabled = reverseBtn.disabled = working || !ready;
       doneBtn.disabled = working || !included().length;
       if (busy === 'scan' || busy === 'preview') cancelBtn.textContent = 'Stop';
-      else if (!confirmDiscard) cancelBtn.textContent = 'Cancel';
+      else if (!confirmDiscard) {
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.className = 'pill-btn';
+      }
       review.lock(working);
       glass.setBusy(working);
       showReorder();
@@ -1476,12 +1479,16 @@ export function showScanDialog(
         [doneBtn, 'done'],
       ] as const)
         b.className = k === first ? 'accent-btn' : 'pill-btn';
+      // (the main choice on the right, as in every dialog)
+      const after = [reverseBtn, moreBtn, doneBtn].sort(
+        (a, b) =>
+          Number(a.className === 'accent-btn') -
+          Number(b.className === 'accent-btn')
+      );
       actions.replaceChildren(
         cancelBtn,
         ...(previewBtn.hidden ? [] : [previewBtn]),
-        reverseBtn,
-        moreBtn,
-        doneBtn
+        ...after
       );
       enable();
       if (focus)
@@ -2195,6 +2202,8 @@ export function showScanDialog(
       if (pages.length && !confirmDiscard) {
         confirmDiscard = true;
         cancelBtn.textContent = `Discard ${pages.length} page${pages.length === 1 ? '' : 's'}`;
+        // (throwing work away: the quiet button on the left)
+        cancelBtn.className = 'quiet-btn';
         status.textContent =
           'Select again to discard the scanned pages, or Scan is complete to keep them.';
         return;
@@ -2238,7 +2247,7 @@ export function showScanDialog(
       const err = el('p', { class: 'muted sd-status', role: 'status' });
       const cancelB = el(
         'button',
-        { type: 'button', class: 'quiet-btn' },
+        { type: 'button', class: 'pill-btn' },
         'Cancel'
       );
       const okB = el('button', { type: 'button', class: 'accent-btn' }, okText);

@@ -33,11 +33,9 @@
 }
 .ffp-count {
   margin: 0 0 6px;
-  color: var(--text-3);
-  font-size: 12px;
+  color: var(--text-2);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .ffp-list {
   max-height: 220px;

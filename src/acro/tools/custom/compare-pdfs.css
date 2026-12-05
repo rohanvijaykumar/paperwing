@@ -31,30 +31,16 @@
 .cmp-locked-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 .cmp-error {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
 }
-.cmp-link-btn {
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-.cmp-link-btn:hover {
-  color: var(--text);
-}
-.cmp-link-btn:focus-visible,
-.cmp-locked .pill-btn:focus-visible {
+.cmp-locked button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

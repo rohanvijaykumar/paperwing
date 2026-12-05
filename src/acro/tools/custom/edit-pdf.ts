@@ -41,6 +41,9 @@ interface Group {
   tools: Tool[];
 }
 
+/** The groups always on the toolbar (More and Measure: the left panel) */
+const PRIMARY_GROUPS = new Set(['markup', 'draw', 'text', 'comment']);
+
 const GROUPS: Group[] = [
   {
     id: 'markup',
@@ -359,6 +362,7 @@ class AnnotateDraw {
             id: g.id,
             label: g.label,
             icon: t.icon,
+            primary: PRIMARY_GROUPS.has(g.id),
             menu:
               g.tools.length > 1
                 ? (anchor: HTMLElement) => this.groupMenu(g, anchor)

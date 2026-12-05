@@ -111,7 +111,7 @@ class AttachmentsSession {
     this.saveAllBtn.addEventListener('click', () => void this.saveAll());
     this.removeAllBtn = el(
       'button',
-      { type: 'button', class: 'at-quiet' },
+      { type: 'button', class: 'quiet-btn at-quiet' },
       'Remove all'
     );
     this.removeAllBtn.addEventListener(
