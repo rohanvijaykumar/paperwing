@@ -332,6 +332,20 @@ export const VIEWER_PANELS_SKIN = `
     width: 16px !important;
     height: 16px !important;
   }
+  /* Editing a comment: Paperwing's fields, then its pills */
+  ${C} .rounded-lg.border.cursor-pointer :is(input[type='text'], textarea):not(form *) {
+    ${FIELD}
+    padding: 0 10px !important;
+  }
+  ${C} .rounded-lg.border.cursor-pointer textarea:not(form *) {
+    height: auto !important;
+    min-height: 64px;
+    padding: 6px 10px !important;
+    line-height: 1.4 !important;
+  }
+  ${C} .rounded-lg.border.cursor-pointer :is(input, textarea):not(form *):focus {
+    ${FOCUS}
+  }
   /* Editing a comment: its buttons as Paperwing's pills */
   ${C} .rounded-lg.border.cursor-pointer button:not([type='submit']):not(.p-1):is(.bg-accent, [class*='border']) {
     height: 28px;
