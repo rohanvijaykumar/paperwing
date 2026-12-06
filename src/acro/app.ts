@@ -8784,7 +8784,7 @@ function openPalette(anchor?: HTMLElement) {
         row(
           `Find “${input.value.trim()}” in document`,
           icon('search', 16),
-          () => viewer.command(doc.id, 'panel:toggle-search')
+          () => viewer.findText(doc.id, input.value.trim())
         )
       );
     }
@@ -8821,7 +8821,12 @@ function openPalette(anchor?: HTMLElement) {
     const items = [
       ...results.querySelectorAll<HTMLButtonElement>('.menu-item'),
     ];
-    if (e.key === 'Enter') items[0]?.click();
+    if (e.key === 'Enter') {
+      // (or the Enter goes on to Find text or tools, focused again as the
+      // popover closes, which opens it again)
+      e.preventDefault();
+      items[0]?.click();
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       items[0]?.focus();

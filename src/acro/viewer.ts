@@ -677,6 +677,20 @@ export class Viewer {
     return () => this.changeListeners.delete(fn);
   }
 
+  /** Opens the Find text panel (left open if it is) searching for this */
+  findText(tabId: string, text: string) {
+    const id = this.docIds.get(tabId);
+    if (!id) return;
+    const d = this.cap('ui').forDocument(id);
+    const sidebar = d.getSchema().sidebars?.['search-panel'];
+    if (!sidebar) return;
+    const { placement, slot } = sidebar.position;
+    if (d.getActiveSidebar(placement, slot) !== 'search-panel')
+      d.toggleSidebar(placement, slot, 'search-panel');
+    // (the panel's field shows the search's words)
+    this.cap('search').forDocument(id).searchAllPages(text);
+  }
+
   /** Move between search results in the find panel */
   searchStep(tabId: string, dir: 1 | -1) {
     const id = this.docIds.get(tabId);
