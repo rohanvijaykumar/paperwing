@@ -5997,7 +5997,8 @@ function updateRailPanels(tab: Tab) {
   const collapse = document.querySelector<HTMLElement>(
     '#right-rail .rr-collapse'
   );
-  if (collapse) collapse.hidden = !open;
+  // (kept in its place when off: see .rr-collapse.is-off)
+  if (collapse) collapse.classList.toggle('is-off', !open);
 }
 
 viewer.onZoom((tabId) => {
