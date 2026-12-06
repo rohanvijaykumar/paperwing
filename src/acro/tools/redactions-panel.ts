@@ -54,6 +54,14 @@ let cap: RedactionCap | null = null;
 /** Tabs where Redact a PDF was opened (the panel is available there) */
 const redacting = new Set<string>();
 const busy = new Set<string>();
+/** Set by app.ts: keeps the document as it is (the marks pending in it)
+    just before they're applied, for Undo */
+let beforeApply: ((tabId: string) => Promise<unknown>) | null = null;
+export function onBeforeRedactionApply(
+  fn: (tabId: string) => Promise<unknown>
+) {
+  beforeApply = fn;
+}
 
 function docIdOf(tabId: string): string | null {
   return viewer?.docIdOf(tabId) ?? null;
@@ -124,6 +132,7 @@ async function run(tabId: string, work: () => Promise<unknown> | void) {
   busy.add(tabId);
   refreshSidePanel(tabId, REDACTIONS_PANEL);
   try {
+    await beforeApply?.(tabId).catch(() => {});
     await work();
   } catch (err) {
     console.error('Redactions: failed', err);

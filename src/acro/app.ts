@@ -138,6 +138,7 @@ import { linkSpecPanel, type PageSelection } from './tools/page-select';
 import {
   forgetRedactionsPanel,
   installRedactionsPanel,
+  onBeforeRedactionApply,
   showRedactionsPanel,
 } from './tools/redactions-panel';
 import { ToolPreviewer } from './tools/preview';
@@ -2989,10 +2990,27 @@ function trackRedactionUndo() {
         viewer.exportBytes(tab.id).catch((): null => null)
       );
     };
-    // Now, in case the marks are applied at once, and again once the new
-    // mark is surely in the document (so Undo brings it back, pending)
-    take();
-    timers.set(tab, setTimeout(take, 250));
+    // Soon, in case the marks are applied at once (after this turn, so the
+    // viewer has sent the new mark to the document first), and again once
+    // it is surely in it (so Undo brings it back, pending)
+    timers.set(
+      tab,
+      setTimeout(() => {
+        take();
+        timers.set(tab, setTimeout(take, 250));
+      }, 0)
+    );
+  });
+  // Apply in Paperwing's Redactions panel: a fresh copy first. The marks
+  // went to the document when they were drawn, so this copy has them even
+  // if Apply comes before the copies above (a quick click, a slow computer)
+  onBeforeRedactionApply((tabId) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    if (!tab || tab.pageBusy) return Promise.resolve();
+    clearTimeout(timers.get(tab));
+    const bytes = viewer.exportBytes(tab.id).catch((): null => null);
+    redactionBefore.set(tab, bytes);
+    return bytes;
   });
   red.onRedactionEvent((e) => {
     if (e.type !== 'commit') return;
