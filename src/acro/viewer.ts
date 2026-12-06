@@ -585,6 +585,16 @@ export class Viewer {
     return root.querySelector('iframe[title="Print Document"]');
   }
 
+  /** The viewer's document in this tab */
+  docIdOf(tabId: string): string | undefined {
+    return this.docIds.get(tabId);
+  }
+
+  /** The tab showing this viewer document */
+  tabOf(docId: string): string | undefined {
+    return this.tabFor(docId);
+  }
+
   private tabFor(docId: string): string | undefined {
     for (const [tab, id] of this.docIds) if (id === docId) return tab;
     return undefined;
@@ -676,6 +686,18 @@ export class Viewer {
   }
 
   /** Undo or redo an edit made in the viewer; false if there was none */
+  /** Has the viewer an edit to undo (or redo) */
+  canStep(tabId: string, action: 'undo' | 'redo'): boolean {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return false;
+    try {
+      const h = this.cap('history').forDocument(id);
+      return action === 'undo' ? h.canUndo() : h.canRedo();
+    } catch {
+      return false;
+    }
+  }
+
   history(tabId: string, action: 'undo' | 'redo'): boolean {
     const id = this.docIds.get(tabId);
     if (!id) return false;

@@ -31,6 +31,8 @@
  *   page -> shell { type: 'pw-edit:zoom-by', factor }     Ctrl + wheel, pinch
  */
 
+import { isPinch, zoomFactor } from '../acro/wheel-zoom';
+
 interface EditorModule {
   setZoom(z: number): void;
   getZoom(): number;
@@ -144,17 +146,120 @@ export function initEditTextBridge(shell: string): void {
     true
   );
 
-  // Ctrl + wheel and pinch zoom Paperwing's view (which zooms the editor)
+  // Ctrl + wheel and pinch zoom Paperwing's view (which zooms the editor),
+  // as in the viewer (wheel-zoom.ts): a notch is one even step, eased; a
+  // pinch follows the fingers. The page scales at once (a CSS preview);
+  // when the wheel stops, Paperwing's zoom takes the total, the editor
+  // draws the page at it, and the point under the pointer stays put.
+  let ctrlHeld = false;
+  for (const type of ['keydown', 'keyup'])
+    window.addEventListener(
+      type,
+      (e) => {
+        if ((e as KeyboardEvent).key === 'Control')
+          ctrlHeld = type === 'keydown';
+      },
+      true
+    );
+  window.addEventListener('blur', () => (ctrlHeld = false));
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+  const Z_MIN = 0.2;
+  const Z_MAX = 6;
+  let wz: {
+    target: number;
+    shown: number;
+    fx: number;
+    fy: number;
+    left: number;
+    top: number;
+    timer: number;
+    frame: number;
+  } | null = null;
+  /** A zoom asked of Paperwing, until the editor draws at it */
+  let keep: {
+    fx: number;
+    fy: number;
+    left: number;
+    top: number;
+    timer: number;
+  } | null = null;
+  const unpreview = () => {
+    const wrap = $('pageWrap');
+    if (wrap) {
+      wrap.style.transform = '';
+      wrap.style.willChange = '';
+    }
+  };
+  const showPreview = () => {
+    const wrap = $('pageWrap');
+    if (wrap && wz) wrap.style.transform = `scale(${wz.shown})`;
+  };
+  const easeWheel = () => {
+    if (!wz) return;
+    wz.frame = 0;
+    const left = Math.log(wz.target / wz.shown);
+    wz.shown =
+      Math.abs(left) < 0.004 ? wz.target : wz.shown * Math.exp(left * 0.35);
+    showPreview();
+    if (wz.shown !== wz.target) wz.frame = requestAnimationFrame(easeWheel);
+  };
+  const commitWheel = () => {
+    const g = wz;
+    wz = null;
+    if (!g) return;
+    cancelAnimationFrame(g.frame);
+    if (Math.abs(g.target - 1) < 1e-3) return unpreview();
+    // (the preview stays until the editor has drawn the new zoom; if the
+    // zoom doesn't change, at its limit, it goes after a moment)
+    if (keep) clearTimeout(keep.timer);
+    keep = {
+      fx: g.fx,
+      fy: g.fy,
+      left: g.left,
+      top: g.top,
+      timer: window.setTimeout(() => {
+        keep = null;
+        unpreview();
+      }, 800),
+    };
+    toShell({ type: 'pw-edit:zoom-by', factor: g.target });
+  };
   window.addEventListener(
     'wheel',
     (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      toShell({
-        type: 'pw-edit:zoom-by',
-        factor: Math.max(0.5, Math.min(2, 1 - e.deltaY * 0.01)),
-      });
+      const wrap = $('pageWrap');
+      const stage = $('stage');
+      if (!wrap || !stage || keep) return;
+      const pinch = isPinch(e, ctrlHeld, MAC);
+      const factor = zoomFactor(e, pinch, MAC);
+      if (!wz) {
+        const r = wrap.getBoundingClientRect();
+        wz = {
+          target: 1,
+          shown: 1,
+          fx: e.clientX - r.left,
+          fy: e.clientY - r.top,
+          left: stage.scrollLeft,
+          top: stage.scrollTop,
+          timer: 0,
+          frame: 0,
+        };
+        wrap.style.transformOrigin = `${wz.fx}px ${wz.fy}px`;
+        wrap.style.willChange = 'transform';
+      }
+      const z = mod?.getZoom() ?? 1;
+      wz.target = Math.max(Z_MIN / z, Math.min(Z_MAX / z, wz.target * factor));
+      if (pinch) {
+        cancelAnimationFrame(wz.frame);
+        wz.frame = 0;
+        wz.shown = wz.target;
+        showPreview();
+      } else if (!wz.frame) wz.frame = requestAnimationFrame(easeWheel);
+      clearTimeout(wz.timer);
+      wz.timer = window.setTimeout(commitWheel, 180);
     },
     { capture: true, passive: false }
   );
@@ -293,6 +398,14 @@ export function initEditTextBridge(shell: string): void {
   // shell knows when one it sent is in
   let docMeta: object | null = null;
   let opens = 0;
+  // The editor's Edit / Add text buttons: Add text is moved out of #tools,
+  // beside Find (edit-pdf-text-page.ts); the dock's chips share data-tool
+  const toolButton = (tool: 'edit' | 'addText') =>
+    document.querySelector<HTMLElement>(`#tools [data-tool="${tool}"]`) ??
+    $('find')?.parentElement?.querySelector<HTMLElement>(
+      `:scope > [data-tool="${tool}"]`
+    ) ??
+    null;
   const state = () => {
     const meta = mod?.getDocDescription().meta ?? null;
     if (meta && meta !== docMeta) {
@@ -312,9 +425,9 @@ export function initEditTextBridge(shell: string): void {
       dirty: !!$('save')?.classList.contains('dirty'),
       editing: typing(),
       held,
-      tool:
-        document.querySelector<HTMLElement>('#tools [data-tool].on')?.dataset
-          .tool ?? 'edit',
+      tool: toolButton('addText')?.classList.contains('on')
+        ? 'addText'
+        : 'edit',
       scope: val('editScope') || 'all',
       info: ($('info')?.textContent ?? '').trim(),
       format: {
@@ -435,11 +548,7 @@ export function initEditTextBridge(shell: string): void {
         break;
       }
       case 'pw-edit:tool':
-        document
-          .querySelector<HTMLElement>(
-            `#tools [data-tool="${d.tool === 'addText' ? 'addText' : 'edit'}"]`
-          )
-          ?.click();
+        toolButton(d.tool === 'addText' ? 'addText' : 'edit')?.click();
         break;
       case 'pw-edit:scope': {
         const select = $<HTMLSelectElement>('editScope');
@@ -480,7 +589,22 @@ export function initEditTextBridge(shell: string): void {
         const z = Number(d.zoom);
         if (!(z > 0)) return;
         const m = await editor();
-        if (Math.abs(m.getZoom() - z) > 0.001) m.setZoom(z);
+        const was = m.getZoom();
+        if (Math.abs(was - z) > 0.001) m.setZoom(z);
+        // (after a wheel zoom: the preview goes as the page is drawn at the
+        // new zoom, the point under the pointer kept where it was)
+        if (keep) {
+          const k = keep;
+          keep = null;
+          clearTimeout(k.timer);
+          unpreview();
+          const stage = $('stage');
+          const applied = z / was;
+          if (stage && Number.isFinite(applied)) {
+            stage.scrollLeft = k.left + k.fx * (applied - 1);
+            stage.scrollTop = k.top + k.fy * (applied - 1);
+          }
+        }
         break;
       }
       case 'pw-edit:flush': {

@@ -42,6 +42,9 @@ export interface PaneOptions {
   onVisible(pair: number): void;
   /** Scrolled by the user (not by alignTo / scrollToRect) */
   onUserScroll(): void;
+  /** Ctrl (Cmd) + wheel over the pane: zooms both sides, as over the
+   *  original's pages */
+  onZoomWheel(e: WheelEvent): void;
 }
 
 /** Until the viewer's own spacing is known (setSpacing) */
@@ -109,6 +112,16 @@ export class ChangedPane {
         if (performance.now() > this.quietUntil) this.opts.onUserScroll();
       },
       { passive: true }
+    );
+    this.scroller.addEventListener(
+      'wheel',
+      (e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        // (not the window's own zoom)
+        e.preventDefault();
+        this.opts.onZoomWheel(e);
+      },
+      { passive: false }
     );
   }
 

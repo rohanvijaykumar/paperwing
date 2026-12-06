@@ -1,0 +1,29 @@
+/* Crop PDF (crop-pdf.ts): the box section in the left panel. The box on
+   the pages is styled in the overlay (the pages are in the viewer's shadow
+   root). Tokens only. */
+
+.crop-left {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.crop-how {
+  margin: 0 0 6px;
+}
+.crop-status {
+  margin: 0 0 8px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.crop-clear {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.crop-clear:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

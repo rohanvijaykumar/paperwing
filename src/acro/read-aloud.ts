@@ -859,25 +859,34 @@ export class ReadAloud {
       s.pos = a;
       this.mark(page, a);
       startedAt = performance.now();
-      if (!this.noWordEvents) return;
       // No words from this voice: a clock moves the highlight on
       let shown = 0;
       const rate = u.rate || 1;
-      this.wordClock = window.setInterval(() => {
-        if (gen !== s.gen || this.session !== s || s.paused) {
-          clearInterval(this.wordClock);
-          return;
-        }
-        const w = wordAtTime(
-          words,
-          (performance.now() - startedAt) / 1000,
-          this.cps * rate
-        );
-        if (!w || w.at === shown) return;
-        shown = w.at;
-        s.pos = a + w.at;
-        this.mark(page, s.pos, w.length);
-      }, 50);
+      const runClock = () => {
+        clearInterval(this.wordClock);
+        this.wordClock = window.setInterval(() => {
+          if (gen !== s.gen || this.session !== s || s.paused) {
+            clearInterval(this.wordClock);
+            return;
+          }
+          const w = wordAtTime(
+            words,
+            (performance.now() - startedAt) / 1000,
+            this.cps * rate
+          );
+          if (!w || w.at === shown) return;
+          shown = w.at;
+          s.pos = a + w.at;
+          this.mark(page, s.pos, w.length);
+        }, 50);
+      };
+      if (this.noWordEvents) runClock();
+      // A voice that does say its words can still skip a piece (Linux's,
+      // at times, right after a jump): the clock starts if none comes soon
+      else
+        window.setTimeout(() => {
+          if (!wordEvents && gen === s.gen && this.session === s) runClock();
+        }, 900);
     };
     u.onboundary = (e) => {
       started = true;
@@ -885,10 +894,8 @@ export class ReadAloud {
       if (gen !== s.gen || e.name !== 'word' || e.charIndex >= b - a) return;
       // The voice says which word: no clock needed
       wordEvents++;
-      if (this.noWordEvents) {
-        this.noWordEvents = false;
-        clearInterval(this.wordClock);
-      }
+      this.noWordEvents = false;
+      clearInterval(this.wordClock);
       s.pos = a + e.charIndex;
       this.mark(page, s.pos, e.charLength);
     };

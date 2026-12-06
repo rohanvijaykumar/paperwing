@@ -227,7 +227,10 @@ class TextEditor {
     );
     host.documentArea({ viewerControls: true }).append(this.wrap);
 
-    this.status = el('p', { class: 'tp-field tp-hint', role: 'status' });
+    this.status = el('p', {
+      class: 'tp-field tp-hint ept-status',
+      role: 'status',
+    });
     this.left = el('div', { class: 'ept-left' });
     this.el = el(
       'div',
@@ -615,6 +618,7 @@ class TextEditor {
     const scope = this.state?.scope ?? 'all';
     const on = new Set(scope === 'all' ? [] : scope.split(','));
     const adding = this.state?.tool === 'addText';
+    // (the tiles Annotate & draw picks its tools with)
     const btn = (
       label: string,
       name: IconName,
@@ -623,28 +627,27 @@ class TextEditor {
     ) => {
       const b = el(
         'button',
-        {
-          type: 'button',
-          class: `pill-btn tp-add${pressed ? ' is-on' : ''}`,
-        },
-        icon(name, 14),
-        label
+        { type: 'button', class: 'tp-tool-btn' },
+        icon(name, 16),
+        el('span', {}, label)
       );
       if (pressed !== undefined)
         b.setAttribute('aria-pressed', String(pressed));
       b.addEventListener('click', onClick);
       return b;
     };
+    // Text, Images, Shapes: all three ticked is everything; the last one
+    // ticked stays ticked (clicking must pick something)
     const check = (key: string, label: string) => {
       const box = el('input', { type: 'checkbox' });
-      box.checked = key === 'all' ? on.size === 0 : on.has(key);
+      box.checked = on.size === 0 || on.has(key);
       box.addEventListener('change', () => {
-        let next = new Set(on);
-        if (key === 'all') next = new Set();
-        else if (box.checked) next.add(key);
-        else next.delete(key);
+        const next = new Set(on.size === 0 ? SCOPES.map(([k]) => k) : on);
+        if (box.checked) next.add(key);
+        else if (next.size > 1) next.delete(key);
+        else box.checked = true;
         const value =
-          next.size === 0 || next.size === 3
+          next.size === 3
             ? 'all'
             : SCOPES.map(([k]) => k)
                 .filter((k) => next.has(k))
@@ -660,10 +663,16 @@ class TextEditor {
       el(
         'div',
         { class: 'tp-field' },
-        el('span', { class: 'tp-label' }, 'Add'),
+        el('span', { class: 'tp-label' }, 'Tools'),
         el(
           'div',
-          { class: 'ept-left-row' },
+          { class: 'tp-tool-grid' },
+          btn(
+            'Edit',
+            'select',
+            () => this.post({ type: 'pw-edit:tool', tool: 'edit' }),
+            !adding
+          ),
           btn(
             'Add text',
             'text',
@@ -681,32 +690,18 @@ class TextEditor {
           { class: 'tp-hint' },
           adding
             ? 'Click the page where the text goes, then type.'
-            : 'Add text, then click the page where it goes.'
+            : 'Add text: pick it, then click the page where it goes.'
         )
       ),
       el(
         'div',
         { class: 'tp-field', role: 'group', 'aria-label': 'What Edit changes' },
-        el('span', { class: 'tp-label' }, 'What clicking edits'),
-        check('all', 'Everything'),
+        el('span', { class: 'tp-label' }, 'Clicking picks'),
         ...SCOPES.map(([k, name]) => check(k, name)),
         el(
           'small',
           { class: 'tp-hint' },
-          'Leave out what you don\u2019t want to pick by accident (a background image under the text, say).'
-        )
-      ),
-      el(
-        'div',
-        { class: 'tp-field' },
-        el('span', { class: 'tp-label' }, 'Panels'),
-        el(
-          'div',
-          { class: 'ept-left-row' },
-          btn('Format', 'style', () => openSidePanel(this.host.tabId, FORMAT)),
-          btn('Find and replace', 'search', () =>
-            openSidePanel(this.host.tabId, FIND)
-          )
+          'Untick what you don\u2019t want to pick by accident, such as a background image under the text.'
         )
       ),
       el(
@@ -720,6 +715,7 @@ class TextEditor {
             'Click into a paragraph to type; the text reflows as you edit.',
             'Drag a selected item to move it; its handles resize it.',
             'The menu beside a selected item rotates, arranges, duplicates or deletes it.',
+            'Format and Find and replace are in the panel on the right.',
             'Each edit goes into the document when you finish it; Ctrl+Z undoes it.',
           ].map((t) => el('li', {}, t))
         )

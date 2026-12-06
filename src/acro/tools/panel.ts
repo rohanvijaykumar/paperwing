@@ -1237,6 +1237,14 @@ export function infoContent(
     if (opts.rows && /^(DIV|LI)$/.test(from.tagName)) {
       const parts = [...from.children];
       const [label, value] = parts;
+      // (a label for one of the page's controls, "Units: [list]": the
+      // panel has its own)
+      const control = 'select, input, button, textarea';
+      if (
+        parts.length === 2 &&
+        (value.matches(control) || value.querySelector(control))
+      )
+        return null;
       const text = (e: Element) => e.textContent?.trim() ?? '';
       // (not a section: a heading over a list or other blocks)
       if (
@@ -1252,7 +1260,14 @@ export function infoContent(
           'div',
           { class: 'tp-info-row' },
           el('span', {}, say(text(label))),
-          el('span', {}, say(text(value)))
+          // (a web address breaks after its slashes, not at its hyphens)
+          el(
+            'span',
+            {},
+            say(text(value)).replace(/(:\/\/[^\s)]*)/g, (url) =>
+              url.replace(/\//g, '/\u200b').replace(/-/g, '\u2011')
+            )
+          )
         );
     }
     const kids = [...from.childNodes].map(copy).filter((n): n is Node => !!n);

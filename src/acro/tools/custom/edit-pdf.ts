@@ -19,6 +19,7 @@ import type { CustomTool, CustomToolHost, MountedTool } from '../custom';
 import { refreshQuickMode, setQuickMode, type QuickMode } from '../quick-modes';
 import type { IconName } from '../../icons';
 import { el } from '../dom';
+import { showRedactionsPanel } from '../redactions-panel';
 import { icon } from '../../icons';
 import { menuList, quickButton } from './edit-menu';
 import { installRedactionTracking } from './edit-pdf-save';
@@ -421,8 +422,7 @@ class AnnotateDraw {
       this.active = t.id;
     }
     v.command(tabId, t.command);
-    if (t.id === 'redact' && v.activePanel(tabId)?.id !== 'redaction-panel')
-      v.toggleSidebar(tabId, 'redaction-panel');
+    if (t.id === 'redact') showRedactionsPanel(tabId);
     // (the button now shows this tool)
     setQuickMode(tabId, this.quickMode());
     this.syncLeft();
@@ -505,7 +505,8 @@ class AnnotateDraw {
         'button',
         { type: 'button', class: 'tp-tool-btn', 'aria-pressed': 'false' },
         icon(name, 16),
-        el('span', {}, label)
+        // (a soft hyphen lets the one long name break in a narrow panel)
+        el('span', {}, label.replace('Strikethrough', 'Strike\u00adthrough'))
       );
       b.dataset.tool = id;
       b.addEventListener('click', onClick);
