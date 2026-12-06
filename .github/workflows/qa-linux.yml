@@ -19,10 +19,8 @@ jobs:
     timeout-minutes: 240
     env:
       HUSKY: 0
-      BENCH_TMP: ${{ runner.temp }}/bench-tmp
       QA_DESKTOP: ${{ github.workspace }}/desktop
       QA_INPUTS: ${{ github.workspace }}/desktop/qa/inputs
-      QA_OUT: ${{ runner.temp }}/qa-out
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -38,9 +36,12 @@ jobs:
 
       - name: Install dependencies
         run: |
+          # (runner.temp can't be used in a job's env: set here)
+          echo "BENCH_TMP=$RUNNER_TEMP/bench-tmp" >> "$GITHUB_ENV"
+          echo "QA_OUT=$RUNNER_TEMP/qa-out" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/bench-tmp" "$RUNNER_TEMP/qa-out"
           npm ci
           npm ci --prefix desktop
-          mkdir -p "$BENCH_TMP" "$QA_OUT"
           sudo apt-get update
           sudo apt-get install -y xvfb xclip speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
           # (speech needs a sound server: a sink that plays into nothing)
@@ -83,7 +84,6 @@ jobs:
     timeout-minutes: 60
     env:
       HUSKY: 0
-      BENCH_TMP: ${{ runner.temp }}/bench-tmp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -95,9 +95,10 @@ jobs:
             desktop/package-lock.json
       - name: Install dependencies
         run: |
+          echo "BENCH_TMP=$RUNNER_TEMP/bench-tmp" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/bench-tmp"
           npm ci
           npm ci --prefix desktop
-          mkdir -p "$BENCH_TMP"
           sudo apt-get update
           sudo apt-get install -y xvfb speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
           node -e "console.log(require('./desktop/node_modules/electron'))"
