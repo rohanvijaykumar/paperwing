@@ -4543,6 +4543,10 @@ function useQuickTool(tab: Tab, groupId: string, toolId?: string) {
     viewer.setTool(tab.id, null);
   } else if (t.command) {
     if (viewer.mode(tab.id) !== 'select') viewer.setMode(tab.id, 'select');
+    // (a text box still being typed in, or a mark left selected, took the
+    // tool's first click: a note was placed with the second)
+    viewer.endTyping();
+    if (viewer.hasSelection(tab.id)) viewer.deselect(tab.id);
     runAnnotCommand(tab, groupId, t.command);
   }
   renderQuickbar(tab);
@@ -9108,6 +9112,18 @@ window.addEventListener(
         setAnnot(doc, 'select');
         return;
       }
+      // Typing in a text box on the page ends; then the box is let go
+      if (doc && !closePopover && viewer.endTyping()) {
+        e.preventDefault();
+        return;
+      }
+      if (
+        doc &&
+        !closePopover &&
+        !isEditable(deepTarget(e)) &&
+        viewer.hasSelection(doc.id)
+      )
+        viewer.deselect(doc.id);
     }
     if (document.querySelector('.dlg-backdrop')) return;
     if (presenting?.key(e)) {

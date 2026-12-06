@@ -882,6 +882,28 @@ export class Viewer {
     return !!this.textSelection(tabId);
   }
 
+  /** Ends typing in a text box on the page (what's typed is kept); true if
+   *  there was some */
+  endTyping(): boolean {
+    const a = this.shadow()?.activeElement as HTMLElement | null;
+    if (!a?.isContentEditable) return false;
+    a.blur();
+    return true;
+  }
+
+  /** Is a comment, drawing or other annotation selected */
+  hasSelection(tabId: string): boolean {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return false;
+    try {
+      return !!this.cap('annotation')
+        .forDocument(id)
+        ?.getSelectedAnnotation?.();
+    } catch {
+      return false;
+    }
+  }
+
   /** Called with the tab when "Read aloud" is chosen on selected text */
   onReadSelection?: (tabId: string) => void;
 
