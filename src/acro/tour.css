@@ -1423,56 +1423,400 @@
   border-right: 1px solid var(--border);
   background: var(--surface);
 }
-.tour-lp-search {
+/* (the tool's panel, as panel.css draws it) */
+.tour-tp {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  box-sizing: border-box;
-  margin: 0 4px 6px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  color: var(--text-3);
+  flex-direction: column;
+  padding: 0 16px 14px;
 }
-.tour-lp-section {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  box-sizing: border-box;
-  padding: 4px 10px 4px 6px;
-  font-size: 13px;
-  font-weight: 700;
-}
-.tour-lp-section .ic {
-  color: var(--text-3);
-}
-.tour-lp-section span:first-of-type {
-  flex: 1;
-}
-.tour-lp-count {
-  color: var(--text-3);
-  font-size: 12px;
-  font-weight: 600;
-}
-.tour-lp-tool {
+.tour-tp-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 34px;
-  box-sizing: border-box;
-  padding: 4px 10px;
-  border-radius: 6px;
+  height: 44px;
+  flex: none;
+  margin: 0 -16px 12px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
 }
-.tour-tools.is-on .tour-lp-tool {
-  animation: tour-hover 3.6s linear infinite;
-  animation-delay: calc(1s + var(--m) * 1.2s);
+.tour-tp-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tour-tp-value::after {
+  content: '30%';
+  color: var(--text-2);
+  font-weight: 400;
+}
+.tour-tp-field {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  flex: none;
+  box-sizing: border-box;
+  margin-bottom: 12px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+.tour-tp-slider {
+  position: relative;
+  height: 4px;
+  flex: none;
+  margin: 10px 2px 18px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.tour-tp-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.tour-tp-thumb {
+  position: absolute;
+  top: 50%;
+  left: 30%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.tour-tp-run {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  flex: none;
+  margin-top: auto;
+  border-radius: 18px;
+  color: var(--on-accent, #fff);
+  background: var(--accent);
+  font-weight: 700;
 }
 .tour-tools-page {
+  position: relative;
   flex: none;
-  width: 300px;
+  width: 330px;
   height: 300px;
+}
+/* the watermark, across the page */
+.tour-wm {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  translate: -50% -50%;
+  rotate: -30deg;
+  color: #c0392b;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  opacity: 0.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* (a 4.8s loop: the opacity is dragged up and back, the watermark with it) */
+.tour-tools.is-on .tour-tp-thumb {
+  animation: tour-wm-thumb 4.8s ease-in-out 1s infinite;
+}
+.tour-tools.is-on .tour-tp-fill {
+  animation: tour-wm-fill 4.8s ease-in-out 1s infinite;
+}
+.tour-tools.is-on .tour-wm {
+  animation: tour-wm 4.8s ease-in-out 1s infinite;
+}
+.tour-tools.is-on .tour-tp-value::after {
+  animation: tour-wm-value 4.8s steps(1) 1s infinite;
+}
+@keyframes tour-wm-thumb {
+  0%,
+  15%,
+  100% {
+    left: 30%;
+  }
+  45%,
+  70% {
+    left: 75%;
+  }
+}
+@keyframes tour-wm-fill {
+  0%,
+  15%,
+  100% {
+    width: 30%;
+  }
+  45%,
+  70% {
+    width: 75%;
+  }
+}
+@keyframes tour-wm {
+  0%,
+  15%,
+  100% {
+    opacity: 0.3;
+  }
+  45%,
+  70% {
+    opacity: 0.75;
+  }
+}
+@keyframes tour-wm-value {
+  0% {
+    content: '30%';
+  }
+  25% {
+    content: '50%';
+  }
+  40% {
+    content: '75%';
+  }
+  80% {
+    content: '50%';
+  }
+  92% {
+    content: '30%';
+  }
+}
+
+/* Undo: a right-click on Undo lists every step; three are taken back
+   (a 6s loop: the menu opens, the pointer goes down to the third step,
+   it's chosen, and the watermark, the oval and the menu go) */
+.tour-undo .tour-win {
+  left: 0;
+  top: 4px;
+  width: 720px;
+  height: 296px;
+}
+.tour-undo-save {
+  color: var(--surface);
+  background: var(--text);
+}
+.tour-undo-btn {
+  border-radius: 6px;
+}
+.tour-undo-page {
+  position: relative;
+  flex: none;
+  width: 420px;
+  height: 300px;
+}
+.tour-undo-oval {
+  position: absolute;
+  left: 22px;
+  top: 16px;
+  width: 210px;
+  height: 46px;
+  border: 2.5px solid #e5484d;
+  border-radius: 50%;
+}
+.tour-wm.tour-undo-wm {
+  font-size: 54px;
+}
+.tour-undo-menu {
+  left: 340px;
+  top: 52px;
+  width: 250px;
+  transform-origin: top left;
+}
+.tour-mi-key {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.tour-undo.is-on .tour-undo-menu {
+  animation: tour-undo-menu 6s ease-out 0.4s infinite both;
+}
+@keyframes tour-undo-menu {
+  0%,
+  12% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  16%,
+  70% {
+    opacity: 1;
+    transform: none;
+  }
+  74%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.tour-undo.is-on .tour-undo-mi[style*='--m:0'] {
+  animation: tour-undo-h0 6s linear 0.4s infinite;
+}
+.tour-undo.is-on .tour-undo-mi[style*='--m:1'] {
+  animation: tour-undo-h1 6s linear 0.4s infinite;
+}
+.tour-undo.is-on .tour-undo-mi[style*='--m:2'] {
+  animation: tour-undo-h2 6s linear 0.4s infinite;
+}
+@keyframes tour-undo-h0 {
+  0%,
+  28% {
+    background: transparent;
+  }
+  30%,
+  42% {
+    background: var(--hover-soft);
+  }
+  44%,
+  100% {
+    background: transparent;
+  }
+}
+@keyframes tour-undo-h1 {
+  0%,
+  42% {
+    background: transparent;
+  }
+  44%,
+  56% {
+    background: var(--hover-soft);
+  }
+  58%,
+  100% {
+    background: transparent;
+  }
+}
+@keyframes tour-undo-h2 {
+  0%,
+  56% {
+    background: transparent;
+  }
+  58%,
+  70% {
+    background: var(--hover-soft);
+  }
+  72%,
+  100% {
+    background: transparent;
+  }
+}
+.tour-undo.is-on .tour-undo-oval {
+  animation: tour-undo-gone 6s ease-out 0.4s infinite;
+}
+.tour-undo.is-on .tour-undo-wm {
+  animation: tour-undo-gone-wm 6s ease-out 0.4s infinite;
+}
+@keyframes tour-undo-gone {
+  0%,
+  68% {
+    opacity: 1;
+  }
+  72%,
+  94% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes tour-undo-gone-wm {
+  0%,
+  68% {
+    opacity: 0.3;
+  }
+  72%,
+  94% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0.3;
+  }
+}
+.tour-undo.is-on .tour-undo-btn {
+  animation: tour-undo-press 6s ease-in-out 0.4s infinite;
+}
+@keyframes tour-undo-press {
+  0%,
+  10% {
+    scale: 1;
+    background: transparent;
+  }
+  12% {
+    background: var(--hover);
+  }
+  13% {
+    scale: 0.9;
+  }
+  15%,
+  70% {
+    scale: 1;
+    background: var(--hover);
+  }
+  74%,
+  100% {
+    background: transparent;
+  }
+}
+/* the pointer: in to Undo, a right-click, down the steps to the third */
+.tour-undo-pointer {
+  translate: 470px 250px;
+  opacity: 0;
+}
+.tour-undo.is-on .tour-undo-pointer {
+  animation: tour-undo-ptr 6s ease-in-out 0.4s infinite;
+}
+@keyframes tour-undo-ptr {
+  0% {
+    opacity: 0;
+    translate: 470px 250px;
+  }
+  4% {
+    opacity: 1;
+  }
+  11% {
+    translate: 432px 36px;
+    scale: 1;
+  }
+  13% {
+    translate: 432px 36px;
+    scale: 0.85;
+  }
+  15%,
+  26% {
+    translate: 432px 36px;
+    scale: 1;
+  }
+  30%,
+  42% {
+    translate: 480px 72px;
+  }
+  44%,
+  56% {
+    translate: 480px 112px;
+  }
+  58%,
+  66% {
+    translate: 480px 152px;
+    scale: 1;
+  }
+  68% {
+    translate: 480px 152px;
+    scale: 0.85;
+  }
+  70%,
+  86% {
+    translate: 480px 152px;
+    scale: 1;
+    opacity: 1;
+  }
+  94%,
+  100% {
+    translate: 480px 152px;
+    opacity: 0;
+  }
 }
 
 /* Scan: the Reorder menu's Interleave puts fronts and backs in order
@@ -1869,8 +2213,16 @@
     box-shadow: 0 0 0 2px rgb(255 212 0 / 0.55);
   }
   .tour-share-menu .tour-mi:first-child,
-  .tour-reorder .tour-mi:first-child {
+  .tour-reorder .tour-mi:first-child,
+  .tour-undo-mi[style*='--m:2'] {
     background: var(--hover-soft);
+  }
+  .tour-undo-menu,
+  .tour-undo-pointer {
+    opacity: 1;
+  }
+  .tour-undo-pointer {
+    translate: 480px 152px;
   }
   .tour-say:first-child,
   .tour-lang-name:first-child {

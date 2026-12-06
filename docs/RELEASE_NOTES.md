@@ -1,4 +1,4 @@
-## Paperwing 2.0.0-test.1206.2
+## Paperwing 2.0.0-test.1206.3
 
 Paperwing comes to Linux, reads your PDFs aloud, shares them, and has a new look. Organizations can
 deploy it and manage it centrally, and zooming, scanning and small windows are better everywhere.
@@ -15,7 +15,11 @@ deploy it and manage it centrally, and zooming, scanning and small windows are b
   on the left, view and object settings on the right, the floating toolbar where it helps. Stamps,
   watermarks, page numbers and colour changes preview live on the page. Pages picked in the
   thumbnails fill a tool's page range. Combine, Organize, Compare, Edit text and Prepare a form
-  work right over the document. The engine underneath is unchanged.
+  work right over the document, and the side panels (Comments, Find text, Bookmarks, Annotation
+  style) match. The engine underneath is unchanged.
+- **Undo anything.** Undo and Redo beside Save (Ctrl+Z and ⇧+Ctrl+Z; ⌘ on the Mac) take back any
+  change: edits, markups, redactions, crops and tools applied to the pages. Right-click either one
+  to see every step and go back several at once.
 - **Read aloud.** Menu ▸ Read this page aloud (⇧+Ctrl+V) or Read aloud to the end (⇧+Ctrl+B; ⇧+⌘
   on the Mac) reads with your computer's voices, highlighting each word. Start from a word you click or text
   you select, skip to the previous or next paragraph, and choose the voice, speed, volume and

@@ -9,7 +9,7 @@
  */
 import './tour.css';
 import { isMac } from './desktop';
-import { groups, quickTools, recommendedTools } from './catalog';
+import { recommendedTools } from './catalog';
 import { icon, toolIcon, type IconName } from './icons';
 import { showModal } from './modal';
 
@@ -524,9 +524,8 @@ function signArt(): HTMLElement {
 }
 
 function toolsArt(): HTMLElement {
-  // All tools: the panel's search, its Popular tools (the app's own list,
-  // icons and colours) and the other sections with their counts
-  const popular = quickTools().slice(0, 3);
+  // A tool in Paperwing's own panel: Add watermark's options on the left,
+  // its watermark previewing live on the page as the opacity is dragged
   return wide(
     'tour-tools',
     part(
@@ -549,37 +548,28 @@ function toolsArt(): HTMLElement {
         { class: 'tour-body' },
         el(
           'div',
-          { class: 'tour-lp' },
+          { class: 'tour-lp tour-tp' },
           el(
             'div',
-            { class: 'tour-lp-search' },
-            ic('search'),
-            el('span', {}, 'Find a tool')
+            { class: 'tour-tp-head' },
+            ic('arrowLeft'),
+            el('b', {}, 'Add watermark')
+          ),
+          el('div', { class: 'tour-tp-label' }, 'Text'),
+          el('div', { class: 'tour-tp-field' }, 'CONFIDENTIAL'),
+          el(
+            'div',
+            { class: 'tour-tp-label' },
+            'Opacity',
+            el('span', { class: 'tour-tp-value' })
           ),
           el(
             'div',
-            { class: 'tour-lp-section' },
-            ic('chevronDown', 14),
-            el('span', {}, 'Popular'),
-            el('span', { class: 'tour-lp-count' }, String(quickTools().length))
+            { class: 'tour-tp-slider' },
+            el('span', { class: 'tour-tp-fill' }),
+            el('span', { class: 'tour-tp-thumb' })
           ),
-          ...popular.map((t, k) =>
-            el(
-              'div',
-              { class: 'tour-lp-tool', style: `--m:${k}` },
-              toolIcon(t.icon, t.color, 20),
-              el('span', {}, t.name)
-            )
-          ),
-          ...groups.map((g) =>
-            el(
-              'div',
-              { class: 'tour-lp-section' },
-              ic('chevronRight', 14),
-              el('span', {}, g.name),
-              el('span', { class: 'tour-lp-count' }, String(g.tools.length))
-            )
-          )
+          el('div', { class: 'tour-tp-run' }, 'Add watermark')
         ),
         el(
           'div',
@@ -592,11 +582,79 @@ function toolsArt(): HTMLElement {
               'p',
               {},
               'Sales grew in every region this quarter, led by the new stores in the north.'
-            )
+            ),
+            el('span', { class: 'tour-wm' }, 'CONFIDENTIAL')
           )
         )
       )
     )
+  );
+}
+
+function undoArt(): HTMLElement {
+  // Undo beside Save: a right-click lists every step, and the pointer goes
+  // back three at once
+  const step = (i: number, name: string, keys: string, redo = false) =>
+    el(
+      'div',
+      { class: 'tour-mi tour-mi-plain tour-undo-mi', style: `--m:${i}` },
+      el('span', { class: 'tour-mi-icon' }, ic(redo ? 'redo' : 'undo')),
+      el('span', { class: 'tour-mi-label' }, el('span', {}, name)),
+      keys && el('span', { class: 'tour-mi-key' }, keys)
+    );
+  return wide(
+    'tour-undo',
+    part(
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb' },
+        el(
+          'div',
+          { class: 'tour-gb-tabs' },
+          el('span', { class: 'is-active' }, 'All tools'),
+          el('span', {}, 'Edit'),
+          el('span', {}, 'Convert')
+        ),
+        el(
+          'div',
+          { class: 'tour-gb-actions' },
+          el('span', { class: 'tour-tb-btn tour-undo-btn' }, ic('undo')),
+          el('span', { class: 'tour-tb-btn' }, ic('redo')),
+          el('span', { class: 'tour-gb-sep' }),
+          el('span', { class: 'tour-tb-btn' }, ic('save')),
+          el('span', { class: 'tour-tb-btn' }, ic('print')),
+          el('span', { class: 'tour-gb-pill tour-undo-save' }, 'Save a copy')
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-canvas' },
+        el(
+          'div',
+          { class: 'tour-paper tour-undo-page' },
+          el('div', { class: 'tour-paper-title' }, 'Quarterly report'),
+          el(
+            'p',
+            {},
+            'Sales grew in every region this quarter, led by the new stores in the north.'
+          ),
+          el('span', { class: 'tour-undo-oval' }),
+          el('span', { class: 'tour-wm tour-undo-wm' }, 'DRAFT')
+        )
+      )
+    ),
+    part(
+      'tour-menu tour-undo-menu',
+      1,
+      step(0, 'Add watermark', ''),
+      step(1, 'Add oval', '2 steps'),
+      step(2, 'Rotate pages', '3 steps'),
+      el('div', { class: 'tour-menu-div' }),
+      step(3, 'Delete page', '', true)
+    ),
+    pointer('tour-undo-pointer')
   );
 }
 
@@ -706,7 +764,7 @@ const CARDS: Card[] = [
     id: 'hello',
     kicker: 'Paperwing 2.0',
     title: 'A new look, and a lot more',
-    text: 'A new icon, brighter colours on Home and a new About, and Paperwing now reads aloud, shares in a click and runs on Linux. Here’s a quick look at what it does.',
+    text: 'Every tool now opens in Paperwing’s own panels, any change can be undone, and Paperwing reads aloud, shares in a click and runs on Linux. Plus a new icon, brighter colours on Home and a new About. Here’s a quick look.',
     art: homeArt,
   },
   {
@@ -725,10 +783,18 @@ const CARDS: Card[] = [
   },
   {
     id: 'tools',
-    kicker: '',
-    title: 'Every tool, all free',
-    text: 'Combine, split, compress, convert to and from Word and Excel, redact, protect and compare: more than 100 tools in All tools, none of them behind a paywall.',
+    kicker: 'Better in 2.0',
+    title: 'Every tool, right by your page',
+    text: 'More than 100 free tools, from Combine and Compress to Redact and Compare, now open in Paperwing’s own panel beside your PDF. Watermarks, stamps and page numbers show on the page as you set them up.',
     art: toolsArt,
+  },
+  {
+    id: 'undo',
+    kicker: 'New in 2.0',
+    title: 'Undo anything',
+    text: (a) =>
+      `Undo and Redo beside Save take back any change: an edit, a markup, a tool applied to the pages. Right-click either one to see every step and go back several at once. Or press ${a.shortcut('undo')}.`,
+    art: undoArt,
   },
   {
     id: 'scan',
