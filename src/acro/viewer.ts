@@ -6,6 +6,7 @@
 import type { EmbedPdfContainer, PluginRegistry } from 'bentopdf-viewer';
 import { editorFontFallback } from '../js/config/editor-fonts.js';
 import { installWheelZoom } from './wheel-zoom';
+import { VIEWER_PANELS_SKIN } from './viewer-panels-skin';
 import { isMac } from './desktop';
 import notoSansUrl from './fonts/NotoSans-Regular.ttf?url';
 
@@ -1381,10 +1382,40 @@ export class Viewer {
     if (tab && d.getActiveSidebar(placement, slot) === sidebarId) {
       if (d.getSidebarTab?.(sidebarId) !== tab) {
         d.setSidebarTab(sidebarId, tab);
+        this.showSidebarTab(sidebar, tab);
+        // (a new tab isn't a new panel to the viewer: the rail is told)
+        this.sidebarListeners.forEach((fn) => fn(tabId));
         return;
       }
     }
     d.toggleSidebar(placement, slot, sidebarId, tab);
+    if (tab) this.showSidebarTab(sidebar, tab);
+  }
+
+  /**
+   * The panel's own tab strip keeps its own choice and starts on its first
+   * tab, whatever the viewer was told (Bookmarks opened on the
+   * thumbnails). The strip is hidden (viewer-panels-skin: the rail has a
+   * button for each), so the tab asked for is picked in it here.
+   */
+  private showSidebarTab(
+    sidebar: { content?: { tabs?: { id: string }[] } },
+    tab: string
+  ) {
+    const index = sidebar.content?.tabs?.findIndex((t) => t.id === tab) ?? -1;
+    if (index < 0) return;
+    let tries = 0;
+    const pick = () => {
+      const strip = this.shadow()?.querySelector('[role="tablist"]');
+      const button =
+        strip?.querySelectorAll<HTMLElement>('[role="tab"]')[index];
+      if (!button) {
+        if (++tries < 30) requestAnimationFrame(pick);
+        return;
+      }
+      if (!button.classList.contains('bg-accent')) button.click();
+    };
+    requestAnimationFrame(pick);
   }
 
   /** The open right-hand panel: its id and, for thumbnails/bookmarks, tab */
@@ -1981,7 +2012,49 @@ function skinViewerDialogs(host: HTMLElement) {
       border-color: var(--border) !important;
     }
   `;
+  // (and its side panels: Comments, Find text)
+  style.textContent += VIEWER_PANELS_SKIN;
   root.append(style);
+  // A field a dialog still needs (Insert link's URL): said under it in
+  // Paperwing's words and look, not in the system's bubble
+  root.addEventListener(
+    'invalid',
+    (e) => {
+      const field = e.target;
+      if (
+        !(
+          field instanceof HTMLInputElement ||
+          field instanceof HTMLTextAreaElement
+        )
+      )
+        return;
+      e.preventDefault();
+      const note =
+        field.parentElement?.querySelector<HTMLElement>(
+          ':scope > .pw-invalid'
+        ) ??
+        Object.assign(document.createElement('p'), { className: 'pw-invalid' });
+      note.setAttribute('role', 'alert');
+      note.textContent =
+        field.type === 'url' && field.validity.typeMismatch
+          ? 'Enter a full web address, like https://example.com'
+          : field.validity.valueMissing
+            ? 'This needs filling in'
+            : field.validationMessage;
+      field.after(note);
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+      field.addEventListener(
+        'input',
+        () => {
+          note.remove();
+          field.removeAttribute('aria-invalid');
+        },
+        { once: true }
+      );
+    },
+    true
+  );
   sentenceCaseWords(root);
 }
 
