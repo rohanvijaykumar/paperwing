@@ -10,7 +10,11 @@
  *  - pause keeps the word, going on starts from it; stop clears everything
  *  - "this page" stops at the end of the page; "to the end" goes on,
  *    passing over a page without text
- *  - a page without text (scanned) offers to recognize its text
+ *  - a page without text (scanned) offers to recognize its text; another
+ *    document then opened (its text recognized) is read, page for page
+ *  - a character the viewer leaves out of a page's text (a soft hyphen or
+ *    zero-width space, as Word writes them): the words after it are still
+ *    highlighted where they are (checked against the font's own widths)
  *  - the bar stays in read mode; another tab stops the reading
  *  - clicking a word reads on from it; selected text can be read on its
  *    own (the selection's own menu, ⇧⌃V) or from its start on (⇧⌃B)
@@ -33,6 +37,7 @@ const {
   StandardFonts,
   degrees,
   rgb,
+  PDFName,
 } = require('../../node_modules/pdf-lib');
 const { PNG } = require('../../node_modules/pngjs');
 
@@ -88,6 +93,41 @@ const FIRST = 'Paperwing reads this sentence aloud.';
   const p4 = doc.addPage([612, 792]);
   p4.drawText('The last page.', { x: 72, y: 700, size: 24, font });
   writeFileSync(file, await doc.save());
+}
+// 3: text, with a character the viewer leaves out of its text (the font
+// says the hyphen in "Hyphen-ated" is U+FEFF, as Word's PDFs can say of
+// soft hyphens and zero-width spaces)
+const recognized = join(dir, 'recognized.pdf');
+const SOFT = 'Hyphen­ated words stay lined up with their highlight.';
+const SOFT_AT = { x: 72, size: 20 };
+let softFont;
+{
+  const doc = await PDFDocument.create();
+  softFont = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage([612, 792]);
+  doc.addPage([612, 792]);
+  doc
+    .addPage([612, 792])
+    .drawText(SOFT, {
+      x: SOFT_AT.x,
+      y: 700,
+      size: SOFT_AT.size,
+      font: softFont,
+    });
+  await softFont.embed();
+  const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def /CMapType 2 def
+1 begincodespacerange <00> <FF> endcodespacerange
+1 beginbfchar <AD> <FEFF> endbfchar
+endcmap CMapName currentdict /CMap defineresource pop end end`;
+  doc.context
+    .lookup(softFont.ref)
+    .set(
+      PDFName.of('ToUnicode'),
+      doc.context.register(doc.context.stream(cmap))
+    );
+  writeFileSync(recognized, await doc.save());
 }
 
 // A small window, as on macOS build machines (where a turned page is wider
@@ -684,7 +724,12 @@ await colourMenu('Green');
 
 // Read previous / next paragraph (Acrobat's |< and >|)
 const paras = await page.evaluate(
-  async () => (await window.__acro.readAloud.texts.get(0))?.paragraphs ?? null
+  async () =>
+    (
+      await window.__acro.readAloud.texts.get(
+        `${window.__acro.viewer.current}:0`
+      )
+    )?.paragraphs ?? null
 );
 check(
   paras?.length === 3,
@@ -989,6 +1034,74 @@ check(
   'a page without text (scanned): offers to recognize its text',
   JSON.stringify(hint)
 );
+
+// Its text recognized, the document opens in another tab: that is read
+// (not what was found on the scanned one's page 3 before)
+const tabsBefore = await page.evaluate(() => window.__acro.viewer.current);
+await app.openFile(recognized);
+await until(() =>
+  page.evaluate((t) => window.__acro.viewer.current !== t, tabsBefore)
+);
+await sleep(1500);
+await page.evaluate(() =>
+  window.__acro.viewer.goToPage(window.__acro.viewer.current, 3)
+);
+await sleep(1200);
+await shortcut('v');
+const reading = await until(async () => {
+  const s = await state();
+  return s.active && s.word && s;
+});
+check(
+  reading?.active && reading.page === 3,
+  'then its recognized text, in another tab: read',
+  JSON.stringify(reading)
+);
+// Each word highlighted where the font puts it (pdf-lib's widths, not the
+// viewer's boxes), also past the character left out of the page's text
+const placed = new Map();
+await until(async () => {
+  const w = await page.evaluate(() => {
+    const ra = window.__acro.readAloud;
+    const v = window.__acro.viewer;
+    const d = v.shadow().querySelector('.pw-ra-word');
+    if (!ra.word || !d) return null;
+    const box = d.parentElement.parentElement.getBoundingClientRect();
+    const r = d.getBoundingClientRect();
+    const k = box.width / v.pageSizes(v.current)[ra.word.page].width;
+    return {
+      at: ra.word.at,
+      x0: (r.left - box.left) / k,
+      x1: (r.right - box.left) / k,
+    };
+  });
+  if (w) placed.set(w.at, w);
+  return [...placed.keys()].filter((at) => at > 12).length >= 3;
+}, 20000);
+const off = [...placed.values()].map((w) => {
+  const word = SOFT.slice(w.at).split(' ')[0];
+  const width = (t) => softFont.widthOfTextAtSize(t, SOFT_AT.size);
+  const x0 = SOFT_AT.x + width(SOFT.slice(0, w.at));
+  const x1 = x0 + width(word);
+  return {
+    word,
+    left: +(w.x0 - x0).toFixed(1),
+    right: +(w.x1 - x1).toFixed(1),
+  };
+});
+check(
+  off.filter((o) => o.word !== 'Hyphen­ated').length >= 3 &&
+    // (within 3pt: the glyphs' side bearings and the padding; a word a
+    // character off is 5pt or more)
+    off.every((o) => Math.abs(o.left) <= 3 && Math.abs(o.right) <= 3),
+  'words after a character left out of the text: highlighted where they are',
+  JSON.stringify(off)
+);
+await shortcut('e');
+await sleep(500);
+// (back to the first document)
+await page.evaluate(() => document.querySelector('#tabs .tab')?.click());
+await sleep(1200);
 
 // Selected text: its own menu reads just the selection
 await page.evaluate(() =>

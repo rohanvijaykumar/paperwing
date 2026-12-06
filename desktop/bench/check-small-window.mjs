@@ -11,6 +11,8 @@
  *    be put away and brought back as it was
  *  - under 480 wide, Create's choices open from the Menu
  *  - read aloud's bar, menus and Preferences fit the window
+ *  - many tabs: Menu and Home keep their size (the tabs scroll), their
+ *    highlights 4px apart, as the tabs are from Home
  *    (the bar only where a voice can speak; CI servers have no sound)
  * Sizes are real windows (from the remembered window size), not emulated.
  *   node bench/check-small-window.mjs
@@ -338,6 +340,49 @@ for (const [w, h] of [
   });
   check(prefs, `${label}: Preferences fits the window`);
   await page.keyboard.press('Escape');
+  await done();
+}
+
+// Many tabs: the title bar's buttons aren't squeezed
+{
+  const { page, done } = await start(1200, 700);
+  const before = await page.evaluate(
+    () => document.querySelector('#menu-btn').getBoundingClientRect().width
+  );
+  const m = await page.evaluate(() => {
+    const strip = document.querySelector('#tabs');
+    const tab = strip.querySelector('.tab');
+    // (copies of the open tab, as if a dozen documents were open)
+    for (let i = 0; i < 12; i++) strip.append(tab.cloneNode(true));
+    const r = (s) => document.querySelector(s).getBoundingClientRect();
+    const menu = r('#menu-btn');
+    const home = r('#home-btn');
+    const label = r('#menu-btn > span');
+    const icon = r('#menu-btn > svg');
+    return {
+      menu: menu.width,
+      home: home.width,
+      left: +(icon.left - menu.left).toFixed(1),
+      right: +(menu.right - label.right).toFixed(1),
+      apart: +(home.left - menu.right).toFixed(1),
+      tabs: +(r('#tabs').left - home.right).toFixed(1),
+      scrolls: strip.scrollWidth > strip.clientWidth,
+    };
+  });
+  check(
+    m.scrolls &&
+      Math.abs(m.menu - before) < 0.5 &&
+      m.home === 32 &&
+      m.left >= 6 &&
+      m.right >= 6,
+    'many tabs: Menu and Home keep their size (the tabs scroll instead)',
+    JSON.stringify({ before, ...m })
+  );
+  check(
+    m.apart === 4 && m.tabs === 4,
+    'Menu, Home and the tabs: 4px apart',
+    JSON.stringify(m)
+  );
   await done();
 }
 

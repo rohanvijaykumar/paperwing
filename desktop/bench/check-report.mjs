@@ -336,6 +336,19 @@ await page.waitForFunction(
   { timeout: 30000 }
 );
 check(true, 'the window says which issue it became');
+// (large enough to read at a glance)
+const sizes = await page.evaluate(() => {
+  const [head, issue] = document.querySelectorAll('.rp-result p');
+  const px = (e) => parseFloat(getComputedStyle(e).fontSize);
+  return { head: px(head.querySelector('b')), issue: px(issue) };
+});
+check(
+  sizes.head >= 18 && sizes.issue >= 15,
+  '"Sent. Thank you!" and the issue number: large',
+  JSON.stringify(sizes)
+);
+if (process.env.REPORT_SHOT)
+  await page.screenshot({ path: join(process.env.REPORT_SHOT, 'sent.png') });
 const sent = relay.reports[0];
 check(!!sent, 'the relay got the report');
 if (sent) {
