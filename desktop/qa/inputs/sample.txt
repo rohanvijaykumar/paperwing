@@ -1,0 +1,6 @@
+Sample text file
+
+This is the first paragraph of a plain text file.
+It has two lines.
+
+And a second paragraph.

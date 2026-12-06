@@ -1,0 +1,121 @@
+name: QA (Linux)
+
+# The full QA pass (desktop/qa/*.mjs: shell, markups and undo, pages,
+# light and dark, every tool) on Ubuntu, with real mouse and keyboard events
+# on a virtual display. Runs on its own branch only; screenshots and logs are
+# kept as the run's artifact.
+on:
+  push:
+    branches: ['qa/linux-2.0.0']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    name: QA on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      HUSKY: 0
+      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+      QA_DESKTOP: ${{ github.workspace }}/desktop
+      QA_INPUTS: ${{ github.workspace }}/desktop/qa/inputs
+      QA_OUT: ${{ github.workspace }}/../qa-out
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix desktop
+          mkdir -p "$BENCH_TMP" "$QA_OUT"
+          sudo apt-get update
+          sudo apt-get install -y xvfb xclip speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
+          # (speech needs a sound server: a sink that plays into nothing)
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+          node -e "console.log(require('./desktop/node_modules/electron'))"
+          sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 desktop/node_modules/electron/dist/chrome-sandbox
+
+      - name: Build the web app
+        working-directory: desktop
+        run: npm run build:web
+
+      - name: QA
+        working-directory: desktop/qa
+        env:
+          BENCH_DRAW_SLOW: '1'
+        run: |
+          failed=""
+          for s in qa-shell qa-annot qa-pages qa-look qa-tools; do
+            echo "::group::$s"
+            xvfb-run -a -s '-screen 0 1600x1000x24' node "$s.mjs" || failed="$failed $s"
+            echo "::endgroup::"
+          done
+          for f in "$QA_OUT"/*.log; do echo "== $f"; grep -E "^FAIL|^# " "$f" || true; done
+          [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
+
+      - name: Keep the screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: qa-linux
+          path: ${{ github.workspace }}/../qa-out
+          retention-days: 7
+
+  read-aloud:
+    name: Read aloud, four times (how often Linux's voices stall)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      HUSKY: 0
+      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix desktop
+          mkdir -p "$BENCH_TMP"
+          sudo apt-get update
+          sudo apt-get install -y xvfb speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
+          node -e "console.log(require('./desktop/node_modules/electron'))"
+          sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 desktop/node_modules/electron/dist/chrome-sandbox
+      - name: Build the web app
+        working-directory: desktop
+        run: npm run build:web
+      - name: Read aloud x4
+        working-directory: desktop
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+          for i in 1 2 3 4; do
+            echo "::group::run $i"
+            xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-read-aloud.mjs > "$BENCH_TMP/ra-$i.txt" 2>&1; echo "rc=$?"
+            grep -E "^FAIL" "$BENCH_TMP/ra-$i.txt" || echo "all passed"
+            echo "::endgroup::"
+          done
+          for i in 1 2 3 4; do echo "run $i: $(grep -c '^FAIL' "$BENCH_TMP/ra-$i.txt") failed"; done

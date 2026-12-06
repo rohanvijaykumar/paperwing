@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><genre>prose</genre><author><first-name>Sam</first-name><last-name>Ple</last-name></author><book-title>Sample book</book-title><lang>en</lang></title-info></description><body><section><title><p>Chapter one</p></title><p>It was a sample day.</p><p>The end.</p></section></body></FictionBook>
