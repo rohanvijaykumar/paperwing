@@ -528,6 +528,22 @@ export class Viewer {
       );
       this.cap('annotation').onStateChange?.(() => this.checkLinkSelection());
 
+      // A note placed with Add a comment: its words are written in the
+      // Comments panel, opened on it with its field ready, as the note's
+      // own Comment button does (typing went to the one-key shortcuts)
+      const noted = new Set<string>();
+      this.cap('annotation').onAnnotationEvent?.((e: any) => {
+        const a = e?.annotation;
+        if (e?.type !== 'create' || a?.type !== 1 || noted.has(a.id)) return;
+        const tool = this.cap('annotation')
+          .forDocument(e.documentId)
+          ?.getActiveTool?.()?.id;
+        if (tool !== 'textComment') return;
+        noted.add(a.id);
+        const tabId = this.tabFor(e.documentId);
+        if (tabId) this.openNoteComment(tabId);
+      });
+
       this.cap('annotation').onActiveToolChange((e: any) => {
         const tabId = this.tabFor(e.documentId);
         if (tabId)
@@ -675,6 +691,30 @@ export class Viewer {
   onChange(fn: (tabId: string) => void): Unsub {
     this.changeListeners.add(fn);
     return () => this.changeListeners.delete(fn);
+  }
+
+  /** The Comments panel, open, with the selected note's field focused */
+  private openNoteComment(tabId: string) {
+    const id = this.docIds.get(tabId);
+    if (!id) return;
+    const d = this.cap('ui').forDocument(id);
+    if (d.getActiveSidebar('right', 'main') !== 'comment-panel')
+      d.toggleSidebar('right', 'main', 'comment-panel');
+    let tries = 0;
+    const focus = () => {
+      const root = this.shadow();
+      const field = [
+        ...(root?.querySelectorAll<HTMLElement>(
+          'input[placeholder^="Add comment"], textarea[placeholder^="Add comment"]'
+        ) ?? []),
+      ].find((f) => f.getClientRects().length);
+      if (field) {
+        if (root?.activeElement !== field) field.focus();
+        return;
+      }
+      if (++tries < 40) requestAnimationFrame(focus);
+    };
+    requestAnimationFrame(focus);
   }
 
   /** Opens the Find text panel (left open if it is) searching for this */
