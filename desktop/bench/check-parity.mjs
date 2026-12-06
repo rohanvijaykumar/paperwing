@@ -202,19 +202,34 @@ const presetRuns = await page.evaluate(async () => {
     const p = document
       .querySelector('.mdt-sheet')
       ?.shadowRoot?.querySelector('.md-page');
-    return p
-      ? `tables=${p.querySelectorAll('table').length} links=${p.querySelectorAll('a').length} len=${p.innerHTML.length}`
-      : 'no page';
+    if (!p) return 'no page';
+    // Mermaid stamps the time into its diagrams' ids: leave them out
+    const html = p.innerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>');
+    return `tables=${p.querySelectorAll('table').length} links=${p.querySelectorAll('a').length} len=${html.length}`;
+  };
+  // The preview changes (up to 10 s: the first diagrams take a while), then
+  // settles: the same for 1.2 s
+  const settled = async (before) => {
+    for (let t = 0; t < 33 && sig() === before; t++) await s(300);
+    let last = sig();
+    let same = 0;
+    for (let t = 0; t < 50 && same < 4; t++) {
+      await s(300);
+      const now = sig();
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+    return last;
   };
   if (!sel()) return 'no presets';
   const seen = [];
   for (const v of ['commonmark', 'zero', 'commonmark', 'zero']) {
     const el = sel();
+    const before = sig();
     el.value = v;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    await s(1800);
-    seen.push(sig());
+    seen.push(await settled(before));
   }
   return seen;
 });
