@@ -369,6 +369,27 @@ class CompareSession {
       marks: (pair) => this.paneMarks(pair),
       onVisible: (pair) => this.ensure(pair),
       onUserScroll: () => this.onPaneScroll(),
+      onZoomWheel: (e) => {
+        // Passed on to the viewer, whose zoom the pane follows: the same
+        // even, eased steps as over the original's pages
+        const area = this.host.viewer.scrollArea();
+        if (!area) return;
+        const r = area.getBoundingClientRect();
+        area.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaX: e.deltaX,
+            deltaY: e.deltaY,
+            deltaMode: e.deltaMode,
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            clientX: r.left + r.width / 2,
+            clientY: Math.min(Math.max(e.clientY, r.top), r.bottom),
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          })
+        );
+      },
     });
     this.fileInput = el('input', {
       type: 'file',

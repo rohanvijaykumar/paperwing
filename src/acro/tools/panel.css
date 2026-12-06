@@ -643,10 +643,12 @@ select.pref-select optgroup option:checked {
 }
 .tp-info-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
+  column-gap: 8px;
 }
-/* (the label on one line; a long value wraps under itself, right-aligned) */
+/* (the label on one line; a value too long to sit beside it takes the
+   line under it, right-aligned) */
 .tp-info-row > span:first-child {
   flex: none;
   max-width: 55%;
@@ -659,7 +661,7 @@ select.pref-select optgroup option:checked {
   flex: 1 1 auto;
   min-width: 0;
   text-align: right;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* A row of small buttons, and a list of tips (custom tools' left panels) */
@@ -683,15 +685,15 @@ select.pref-select optgroup option:checked {
    shapes…), instead of a long floating toolbar */
 .tp-tool-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
 }
 .tp-tool-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-height: 34px;
-  padding: 6px 10px;
+  padding: 6px 9px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: transparent;
@@ -712,10 +714,10 @@ select.pref-select optgroup option:checked {
 .tp-tool-btn svg {
   flex: none;
 }
-/* (a long name never leaves its button) */
+/* (a long name wraps rather than leave its button or lose letters) */
 .tp-tool-btn > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+  hyphens: manual;
 }

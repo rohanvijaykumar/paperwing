@@ -226,6 +226,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-small-window.mjs
 
+      - name: Crop box, applied redactions undone, Undo and Redo buttons, shortcut search
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-crop-undo.mjs
+
       - name: Report a problem (screenshot, recording, sending, outbox, a stand-in relay)
         if: ${{ !cancelled() }}
         working-directory: desktop

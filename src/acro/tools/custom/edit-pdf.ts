@@ -505,7 +505,8 @@ class AnnotateDraw {
         'button',
         { type: 'button', class: 'tp-tool-btn', 'aria-pressed': 'false' },
         icon(name, 16),
-        el('span', {}, label)
+        // (a soft hyphen lets the one long name break in a narrow panel)
+        el('span', {}, label.replace('Strikethrough', 'Strike\u00adthrough'))
       );
       b.dataset.tool = id;
       b.addEventListener('click', onClick);

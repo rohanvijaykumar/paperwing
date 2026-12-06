@@ -2953,23 +2953,24 @@ function trackRedactionUndo() {
     const n = Object.values(pending).reduce((a, l) => a + l.length, 0);
     clearTimeout(timers.get(tab));
     if (!n) return;
-    // (once the mark is in the document)
-    timers.set(
-      tab,
-      setTimeout(() => {
-        if (!tabs.includes(tab) || tab.pageBusy) return;
-        redactionBefore.set(
-          tab,
-          viewer.exportBytes(tab.id).catch((): null => null)
-        );
-      }, 250)
-    );
+    const take = () => {
+      if (!tabs.includes(tab) || tab.pageBusy) return;
+      redactionBefore.set(
+        tab,
+        viewer.exportBytes(tab.id).catch((): null => null)
+      );
+    };
+    // Now, in case the marks are applied at once, and again once the new
+    // mark is surely in the document (so Undo brings it back, pending)
+    take();
+    timers.set(tab, setTimeout(take, 250));
   });
   red.onRedactionEvent((e) => {
     if (e.type !== 'commit') return;
     const tab = tabOf(e.documentId);
     const before = tab && redactionBefore.get(tab);
     if (!tab || !before) return;
+    clearTimeout(timers.get(tab));
     redactionBefore.delete(tab);
     void before.then((bytes) => {
       if (!bytes || !tabs.includes(tab)) return;
