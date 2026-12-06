@@ -3015,15 +3015,23 @@ function mountCustomTool(
     goToPage: (page) => viewer.goToPage(tab.id, page),
     pageSizes: () => viewer.pageSizes(tab.id),
     exportDoc: () => exportDoc(tab, `use ${tool.name} on`),
-    apply: (change, done, failed, page) =>
-      changePages(
+    apply: async (change, done, failed, page) => {
+      const ok = await changePages(
         tab,
         change,
         page ?? (tab.page.current || 1),
         done,
         true,
         failed
-      ),
+      );
+      // (no toast: the Undo button's list names the step by the tool)
+      const step = tab.pageUndo?.at(-1);
+      if (ok && !done?.trim() && step) {
+        pageNames.set(step, tool.name);
+        renderUndo();
+      }
+      return ok;
+    },
     openNew: async (file, message) => {
       const name = uniqueTabName(file.name);
       const opened = await openDocument(
@@ -3708,7 +3716,11 @@ async function runNativeTool(
             if (f.kind === 'pages') reset[f.key] = f.default;
           if (Object.keys(reset).length) nt.panel.setValues(reset);
         }
-        // (its toast is worded from the run: "Posterized 3 pages into 6")
+        // (its toast is worded from the run: "Posterized 3 pages into 6";
+        // the Undo button's list names the step the same way)
+        const step = tab.pageUndo?.at(-1);
+        if (step) pageNames.set(step, stepName(done || tool.name));
+        renderUndo();
         toast(done, {
           label: 'Undo',
           onClick: () => void stepPages(tab, 'undo'),
