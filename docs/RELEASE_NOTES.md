@@ -1,4 +1,4 @@
-## Paperwing 2.0.0-test.1204.3
+## Paperwing 2.0.0-test.1206.2
 
 Paperwing comes to Linux, reads your PDFs aloud, shares them, and has a new look. Organizations can
 deploy it and manage it centrally, and zooming, scanning and small windows are better everywhere.
@@ -11,6 +11,11 @@ deploy it and manage it centrally, and zooming, scanning and small windows are b
   SANE and network scanners, read aloud with the system's voices, printing, sharing and every tool.
   Thanks to [@MoamenElahmdy](https://github.com/MoamenElahmdy) for asking for it
   ([#66](https://github.com/rohanvijaykumar/paperwing/issues/66)).
+- **Every tool feels like Paperwing.** All 100+ tools now open in Paperwing's own panels: options
+  on the left, view and object settings on the right, the floating toolbar where it helps. Stamps,
+  watermarks, page numbers and colour changes preview live on the page. Pages picked in the
+  thumbnails fill a tool's page range. Combine, Organize, Compare, Edit text and Prepare a form
+  work right over the document. The engine underneath is unchanged.
 - **Read aloud.** Menu ▸ Read this page aloud (⇧+Ctrl+V) or Read aloud to the end (⇧+Ctrl+B; ⇧+⌘
   on the Mac) reads with your computer's voices, highlighting each word. Start from a word you click or text
   you select, skip to the previous or next paragraph, and choose the voice, speed, volume and
