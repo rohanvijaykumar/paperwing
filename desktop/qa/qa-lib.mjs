@@ -39,8 +39,11 @@ export const results = [];
 let group = '';
 export const errors = [];
 const BENIGN = /favicon|DevTools|Autofill|Electron Security Warning|ResizeObserver loop|net::ERR_FILE_NOT_FOUND.*\.map|Download the React DevTools/i;
+// LibreOffice's and Tesseract's own logging (the converters and OCR print it
+// to the console as they work: not errors)
+const ENGINE_LOG = /^(warn|info):[a-z0-9.]+:|\[LOK C\+\+\]|Estimating resolution as|Detected \d+ diacritics|Warning: Invalid resolution/i;
 page.on('console', (m) => {
-  if (m.type() === 'error' && !BENIGN.test(m.text())) errors.push(`[${group}] console: ${m.text().slice(0, 300)}`);
+  if (m.type() === 'error' && !BENIGN.test(m.text()) && !ENGINE_LOG.test(m.text())) errors.push(`[${group}] console: ${m.text().slice(0, 300)}`);
 });
 page.on('pageerror', (e) => errors.push(`[${group}] pageerror: ${(e.stack || e.message).slice(0, 500)}`));
 page.on('dialog', async (d) => {
@@ -71,6 +74,8 @@ export function noNewErrors(label = 'no errors') {
   errSeen = errors.length;
   check(!fresh.length, `${group}: ${label}`, fresh.slice(0, 4).join(' || '));
 }
+/** Errors a check expects (a tool refusing a wrong file): set aside */
+export function dropErrors() { errSeen = errors.length; }
 export async function finish() {
   noNewErrors('no errors at the end');
   const failed = results.filter((r) => !r.ok);

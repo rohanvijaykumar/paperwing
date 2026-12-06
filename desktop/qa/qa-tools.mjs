@@ -34,6 +34,7 @@ function inputsFor(name) {
     const f = SAMPLES[CONVERT[m[1].toLowerCase()]];
     return f ? [f] : null;
   }
+  if (/^Create a PDF$/i.test(name)) return [SAMPLES.jpg, SAMPLES.png].filter(Boolean);
   if (/^Images to PDF$/i.test(name)) return [SAMPLES.jpg, SAMPLES.png].filter(Boolean);
   if (/^Pages to PDF$/i.test(name)) return [SAMPLES.odt ?? SAMPLES.docx].filter(Boolean);
   if (/attachments/i.test(name)) return [SAMPLES.txt].filter(Boolean);
@@ -42,6 +43,7 @@ function inputsFor(name) {
 }
 // Tools whose work is done with the mouse on the page or in their own
 // window: opened, looked at and zoomed here; their own QA runs them
+const TYPED = /^(Split PDF|Extract pages|Delete pages|Protect a PDF|Protect PDF|Unlock PDF|Table of contents|Remove blank pages)$/;
 const HANDS_ON = /^(Use a certificate|Fill & Sign|Prepare a form|Fill a form|Annotate & draw|Edit text & images|Duplicate & organize|Layers|Compare files|Edit bookmarks|Validate signatures)$/;
 
 const saveDir = join(q.OUT, 'saves');
@@ -95,7 +97,7 @@ for (const name of tools) {
 
     // Zoom inside it
     const st = await stage(row.view);
-    const noDoc = (await q.docState()).pages === 0;
+    const noDoc = (await q.docState()).pages === 0 || (await ev(() => !!document.querySelector('#doc-stage.is-blank')));
     if (noDoc) note('opens on its own, with no document: nothing to zoom');
     if (st && !noDoc) {
       const z0 = (await q.docState()).zoom;
@@ -141,16 +143,23 @@ for (const name of tools) {
       const pre = await where('#left-panel button', { text: '^(Find|Detect|Analy[sz]e|Scan for|Preview)' });
       if (pre && !pre.disabled) { await q.page.mouse.click(pre.x, pre.y); for (let i = 0; i < 60 && (await where('#left-panel .tp-run'))?.disabled; i++) await sleep(500); note('pressed its first step first'); run = await where('#left-panel .tp-run'); }
     }
+    // Tools that need something typed (pages, a password) or a particular
+    // document: qa-tools2 gives them that and runs them
+    if (run.disabled && TYPED.test(name)) { row.result = 'asks for something typed or a particular document: run in qa-tools2'; note(row.result + ' | ' + (await panelText()).slice(0, 200)); continue; }
     if (run.disabled) { row.result = 'run button stays disabled'; check(false, 'can be run once given what it asks for', await panelText()); continue; }
 
+    const panel0 = await panelText();
     const r = await q.runTool();
+    const panel1 = await panelText();
     const after = await q.docState();
     const msgs = await messages();
     const tabs1 = await tabCount();
     const saved1 = saved();
     const changed = after.undo !== before.undo || after.pages !== before.pages || after.w !== before.w;
-    const out = [changed && `document changed (${before.pages}p → ${after.pages}p, undo: "${after.undo}")`, tabs1 > tabs0 && `${tabs1 - tabs0} new tab(s)`, saved1 > saved0 && `${saved1 - saved0} file(s) saved`, msgs.length && `says: ${msgs.join(' / ')}`].filter(Boolean);
+    const out = [changed && `document changed (${before.pages}p → ${after.pages}p, undo: "${after.undo}")`, tabs1 > tabs0 && `${tabs1 - tabs0} new tab(s)`, saved1 > saved0 && `${saved1 - saved0} file(s) saved`, msgs.length && `says: ${msgs.join(' / ')}`, panel1 !== panel0 && panel1.length > panel0.length + 40 && `the panel shows what it found (${panel1.length - panel0.length} more characters)`].filter(Boolean);
     row.result = `${r.state}${r.ms ? ` in ${(r.ms / 1000).toFixed(1)}s` : ''}: ${out.join('; ') || 'nothing visible'}`;
+    // JSON to PDF is given an ordinary JSON file: it must say so clearly
+    if (/^JSON to PDF$/.test(name)) { check(msgs.some((m) => /JSON/i.test(m)), 'an ordinary JSON file (not a PDF saved as JSON): says so', msgs.join(' / ')); q.dropErrors(); continue; }
     const failed = msgs.some((m) => /couldn.t|failed|error|went wrong|not supported/i.test(m)) || r.state === 'timeout' || r.state === 'dialogs';
     check(!failed && out.length > 0, 'runs, and something comes of it', row.result + (r.dialogs?.length ? ` | dialogs: ${r.dialogs.join(' / ')}` : ''));
     await q.shot('tool-' + name.replace(/\W+/g, '-') + '-done');

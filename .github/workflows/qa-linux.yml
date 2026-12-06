@@ -19,10 +19,10 @@ jobs:
     timeout-minutes: 240
     env:
       HUSKY: 0
-      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+      BENCH_TMP: ${{ runner.temp }}/bench-tmp
       QA_DESKTOP: ${{ github.workspace }}/desktop
       QA_INPUTS: ${{ github.workspace }}/desktop/qa/inputs
-      QA_OUT: ${{ github.workspace }}/../qa-out
+      QA_OUT: ${{ runner.temp }}/qa-out
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -61,7 +61,7 @@ jobs:
           BENCH_DRAW_SLOW: '1'
         run: |
           failed=""
-          for s in qa-shell qa-annot qa-pages qa-look qa-tools; do
+          for s in qa-shell qa-annot qa-pages qa-look qa-tools qa-tools2; do
             echo "::group::$s"
             xvfb-run -a -s '-screen 0 1600x1000x24' node "$s.mjs" || failed="$failed $s"
             echo "::endgroup::"
@@ -74,16 +74,16 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: qa-linux
-          path: ${{ github.workspace }}/../qa-out
+          path: ${{ runner.temp }}/qa-out
           retention-days: 7
 
   read-aloud:
-    name: Read aloud, four times (how often Linux's voices stall)
+    name: Read aloud, six times (how often Linux's voices stall)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       HUSKY: 0
-      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+      BENCH_TMP: ${{ runner.temp }}/bench-tmp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -106,16 +106,16 @@ jobs:
       - name: Build the web app
         working-directory: desktop
         run: npm run build:web
-      - name: Read aloud x4
+      - name: Read aloud x6
         working-directory: desktop
         run: |
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=silent
           pactl set-default-sink silent
-          for i in 1 2 3 4; do
+          for i in 1 2 3 4 5 6; do
             echo "::group::run $i"
-            xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-read-aloud.mjs > "$BENCH_TMP/ra-$i.txt" 2>&1; echo "rc=$?"
+            xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-read-aloud.mjs > "$BENCH_TMP/ra-$i.txt" 2>&1 && echo "rc=0" || echo "rc=$?"
             grep -E "^FAIL" "$BENCH_TMP/ra-$i.txt" || echo "all passed"
             echo "::endgroup::"
           done
-          for i in 1 2 3 4; do echo "run $i: $(grep -c '^FAIL' "$BENCH_TMP/ra-$i.txt") failed"; done
+          for i in 1 2 3 4 5 6; do echo "run $i: $(grep -c '^FAIL' "$BENCH_TMP/ra-$i.txt") failed"; done

@@ -201,9 +201,13 @@ q.noNewErrors();
 
 /* ---- Find text ------------------------------------------------------------------- */
 setGroup('Find text panel');
-if (fb) await q.page.mouse.click(fb.x, fb.y);
-await sleep(1200);
-const inp = await where('input', { shadow: true, within: '.border-l.flex.flex-col' });
+// (opened again just after it closed: wait for it, as a person would)
+let inp = null;
+for (let i = 0; i < 3 && !inp; i++) {
+  if (fb) await q.page.mouse.click(fb.x, fb.y);
+  for (let t = 0; t < 10 && !inp; t++) { await sleep(400); inp = await where('input', { shadow: true, within: '.border-l.flex.flex-col' }); }
+  if (!inp) note('Find text field not there after ' + (i + 1) + ' click(s)');
+}
 if (inp) {
   await q.page.mouse.click(inp.x, inp.y);
   await type('page');
