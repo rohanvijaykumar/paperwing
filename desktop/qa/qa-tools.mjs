@@ -62,7 +62,8 @@ const stage = (v) => ev((v) => {
   return null;
 }, v);
 const messages = () => ev(() => [...document.querySelectorAll('.toast, .dlg')].filter((t) => t.getClientRects().length).map((t) => t.innerText.replace(/\s+/g, ' ').trim().slice(0, 160)));
-const panelText = () => ev(() => (document.querySelector('#left-panel')?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 400));
+const panelAll = () => ev(() => (document.querySelector('#left-panel')?.innerText ?? '').replace(/\s+/g, ' '));
+const panelText = async () => (await panelAll()).slice(0, 400);
 const offBrand = () => ev(() => {
   const roots = [document.querySelector('#left-panel'), document.querySelector('#tool-full')].filter(Boolean);
   const bad = [];
@@ -98,8 +99,10 @@ for (const name of tools) {
     // Zoom inside it
     const st = await stage(row.view);
     const noDoc = (await q.docState()).pages === 0 || (await ev(() => !!document.querySelector('#doc-stage.is-blank')));
+    const emptyScan = await ev(() => !!document.querySelector('.scan-dialog, dialog[open]') && /Scanned pages show here/.test(document.body.innerText));
     if (noDoc) note('opens on its own, with no document: nothing to zoom');
-    if (st && !noDoc) {
+    if (emptyScan) note('the scanner window, no pages scanned yet: nothing to zoom (the scan benches cover it)');
+    if (st && !noDoc && !emptyScan) {
       const z0 = (await q.docState()).zoom;
       const l0 = await q.look(st.clip);
       await q.ctrlWheel(st.x, st.y, -120);
@@ -148,17 +151,18 @@ for (const name of tools) {
     if (run.disabled && TYPED.test(name)) { row.result = 'asks for something typed or a particular document: run in qa-tools2'; note(row.result + ' | ' + (await panelText()).slice(0, 200)); continue; }
     if (run.disabled) { row.result = 'run button stays disabled'; check(false, 'can be run once given what it asks for', await panelText()); continue; }
 
-    const panel0 = await panelText();
+    const panel0 = await panelAll();
     const r = await q.runTool();
-    const panel1 = await panelText();
+    const panel1 = await panelAll();
     const after = await q.docState();
     const msgs = await messages();
     const tabs1 = await tabCount();
     const saved1 = saved();
-    const changed = after.undo !== before.undo || after.pages !== before.pages || after.w !== before.w;
+    const changed = tabs1 === tabs0 && (after.undo !== before.undo || after.pages !== before.pages || after.w !== before.w);
     const out = [changed && `document changed (${before.pages}p → ${after.pages}p, undo: "${after.undo}")`, tabs1 > tabs0 && `${tabs1 - tabs0} new tab(s)`, saved1 > saved0 && `${saved1 - saved0} file(s) saved`, msgs.length && `says: ${msgs.join(' / ')}`, panel1 !== panel0 && panel1.length > panel0.length + 40 && `the panel shows what it found (${panel1.length - panel0.length} more characters)`].filter(Boolean);
     row.result = `${r.state}${r.ms ? ` in ${(r.ms / 1000).toFixed(1)}s` : ''}: ${out.join('; ') || 'nothing visible'}`;
     // JSON to PDF is given an ordinary JSON file: it must say so clearly
+    if (/^Extract attachments$/.test(name) && msgs.some((m) => /(no|not contain any) attachments/i.test(m))) { check(true, 'a PDF with no attachments: says so', msgs.join(' / ')); q.dropErrors(); continue; }
     if (/^JSON to PDF$/.test(name)) { check(msgs.some((m) => /JSON/i.test(m)), 'an ordinary JSON file (not a PDF saved as JSON): says so', msgs.join(' / ')); q.dropErrors(); continue; }
     const failed = msgs.some((m) => /couldn.t|failed|error|went wrong|not supported/i.test(m)) || r.state === 'timeout' || r.state === 'dialogs';
     check(!failed && out.length > 0, 'runs, and something comes of it', row.result + (r.dialogs?.length ? ` | dialogs: ${r.dialogs.join(' / ')}` : ''));
