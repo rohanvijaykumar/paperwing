@@ -3880,6 +3880,17 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   if (isCreateTool(tool)) {
     return void openToolOnDoc(newWorkspace(tool.name), tool, files);
   }
+  // Another tool takes the place of Use a certificate's bar (as in
+  // Acrobat; it stayed over the next tools, covering the page grid's
+  // buttons). Its own Add a timestamp and Validate signatures keep it.
+  if (
+    tab.certBar &&
+    tool.action !== 'certificate' &&
+    !/^(timestamp-pdf|validate-signature-pdf)$/.test(tool.id)
+  ) {
+    tab.certBar = false;
+    renderCertBar();
+  }
   if (tool.action) return runViewerAction(tab, tool);
   if (tab.loading) return toast('The document is still loading…');
 

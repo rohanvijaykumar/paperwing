@@ -989,6 +989,22 @@ export class PageGrid {
 
   private wire() {
     const list = this.list;
+    // Ctrl (⌘) + wheel, or a pinch, sizes the thumbnails as the zoom
+    // buttons do: a notch a step (finer wheels add up to one)
+    let wheel = 0;
+    this.scroller.addEventListener(
+      'wheel',
+      (e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        wheel += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
+        if (Math.abs(wheel) < 60) return;
+        this.resize(wheel < 0 ? 1 : -1);
+        wheel = 0;
+      },
+      { passive: false }
+    );
     this.scroller.addEventListener('click', (e) => {
       if (e.target === this.scroller || e.target === list)
         this.setSelection([]);

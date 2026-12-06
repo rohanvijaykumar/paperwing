@@ -307,7 +307,30 @@ export function toolPanel(
             ? !(values[f.key] as unknown[]).length
             : !String(values[f.key] ?? '').trim())
       );
-      const why = spec.blocked?.(c) ?? null;
+      // A page past the document's end ("2-32" in four pages): said here,
+      // not by the tool failing once run ("Delete 31 pages" then "Please
+      // select pages to delete")
+      const total = host.pageCount?.() ?? 0;
+      const pastEnd =
+        total > 0
+          ? fieldsOf(spec)
+              .filter(
+                (f) =>
+                  f.kind === 'pages' &&
+                  (!f.when || f.when(values)) &&
+                  String(values[f.key] ?? '').trim()
+              )
+              .map((f) => {
+                const page = (String(values[f.key]).match(/(?<!~)\d+/g) ?? [])
+                  .map(Number)
+                  .find((p) => p > total);
+                return page
+                  ? `${f.label}: page ${page} is past the end (${total} ${total === 1 ? 'page' : 'pages'})`
+                  : null;
+              })
+              .find(Boolean)
+          : null;
+      const why = spec.blocked?.(c) ?? pastEnd ?? null;
       if (blockedEl) {
         blockedEl.textContent = why ?? '';
         blockedEl.hidden = !why;
@@ -926,11 +949,10 @@ export function toolPanel(
   };
 
   const body = el('div', { class: 'tp-body' });
-  if (spec.blocked) {
-    blockedEl = el('p', { class: 'tp-note tp-blocked', role: 'status' });
-    blockedEl.hidden = true;
-    body.append(blockedEl);
-  }
+  // every panel: a page past the end is said here too, not only spec.blocked
+  blockedEl = el('p', { class: 'tp-note tp-blocked', role: 'status' });
+  blockedEl.hidden = true;
+  body.append(blockedEl);
   for (const g of spec.groups.filter((x) => !x.more)) body.append(drawGroup(g));
   const more = spec.groups.filter((x) => x.more);
   if (more.length) {

@@ -11,7 +11,7 @@ function countPages(range: string, total: number): number | null {
     if (!m) return null;
     const a = Number(m[1]);
     const b = !m[2] ? a : !m[3] || /end/i.test(m[3]) ? total : Number(m[3]);
-    if (!a || b < a) return null;
+    if (!a || b < a || (total > 0 && b > total)) return null;
     for (let i = a; i <= b; i++) pages.add(i);
   }
   return pages.size || null;

@@ -106,6 +106,11 @@ function tipText(t: Element): [string, string] {
     if (!t.hasAttribute('aria-label') && !(t.textContent || '').trim())
       t.setAttribute('aria-label', splitShortcut(title)[0]);
     t.removeAttribute('title');
+  } else if (title === '') {
+    // title cleared after it was moved aside ("Fill in Password first" once
+    // the password is in): the old text must not stay as the tooltip
+    if (t.getAttribute('data-tip') !== 'none') t.removeAttribute('data-tip');
+    t.removeAttribute('title');
   }
   const text = t.getAttribute('data-tip') || t.getAttribute('aria-label') || '';
   const [label, inText] = splitShortcut(text);
