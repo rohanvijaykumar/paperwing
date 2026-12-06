@@ -605,7 +605,11 @@ const SCANNERS = [
     make: 'Paperwing',
     model: 'Test Scanner',
     connection: 'usb',
-    drivers: { win32: ['twain', 'wia', 'escl'], darwin: ['ica', 'escl'] },
+    drivers: {
+      win32: ['twain', 'wia', 'escl'],
+      darwin: ['ica', 'escl'],
+      linux: ['sane', 'escl'],
+    },
     caps: fullCaps,
   },
   {
@@ -615,7 +619,7 @@ const SCANNERS = [
     make: 'Paperwing',
     model: 'Test Feeder',
     connection: 'usb',
-    drivers: { win32: ['twain32', 'wia1'], darwin: ['ica'] },
+    drivers: { win32: ['twain32', 'wia1'], darwin: ['ica'], linux: ['sane'] },
     caps: feederCaps,
   },
   {
@@ -625,7 +629,7 @@ const SCANNERS = [
     make: 'Paperwing',
     model: 'Network Scanner',
     connection: 'network',
-    drivers: { win32: ['escl'], darwin: ['escl'] },
+    drivers: { win32: ['escl'], darwin: ['escl'], linux: ['escl'] },
     caps: networkCaps,
   },
 ];
@@ -671,7 +675,8 @@ function createTestBackends({
   platform = process.platform,
   env = process.env,
 } = {}) {
-  const plat = platform === 'darwin' ? 'darwin' : 'win32';
+  const plat =
+    platform === 'darwin' || platform === 'linux' ? platform : 'win32';
   const [failCode, failAfterText] = String(
     env.PAPERWING_SCAN_TEST_ERROR ?? ''
   ).split('@');
@@ -945,6 +950,8 @@ function createTestBackends({
   if (plat === 'win32') {
     map.twain = map.wia = map.wia1 = backend(['twain', 'wia', 'wia1']);
     map.twain32 = backend(['twain32']);
+  } else if (plat === 'linux') {
+    map.sane = backend(['sane']);
   } else {
     map.ica = backend(['ica']);
   }
@@ -966,7 +973,7 @@ function createTestBackends({
         make: 'Paperwing',
         model: 'Added Scanner',
         connection: 'network',
-        drivers: { win32: ['escl'], darwin: ['escl'] },
+        drivers: { win32: ['escl'], darwin: ['escl'], linux: ['escl'] },
         caps: networkCaps,
       });
     const s = added.find((x) => x.id === id);

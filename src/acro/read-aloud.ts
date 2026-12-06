@@ -113,6 +113,36 @@ const START_TIMEOUT = 10000;
  *  spoken just after a cancel is sometimes dropped, with no event at all */
 const START_RETRY = 2500;
 const START_TRIES = 3;
+/** A voice's speed at rate 1, in characters a second, until it's measured
+ *  (espeak-ng and most voices are near 14) */
+const CHARS_PER_SECOND = 14;
+
+/** Where each word of a piece starts, and its length */
+export function wordStarts(text: string): { at: number; length: number }[] {
+  return [...text.matchAll(/\S+/g)].map((m) => ({
+    at: m.index ?? 0,
+    length: m[0].length,
+  }));
+}
+
+/**
+ * The word being spoken `seconds` into a piece, for voices that don't say
+ * (Linux: Chromium reports no words there): the words are taken to come
+ * at an even pace of `cps` characters a second.
+ */
+export function wordAtTime(
+  words: { at: number; length: number }[],
+  seconds: number,
+  cps: number
+): { at: number; length: number } | null {
+  const reached = seconds * cps;
+  let found: { at: number; length: number } | null = null;
+  for (const w of words) {
+    if (w.at > reached) break;
+    found = w;
+  }
+  return found;
+}
 
 /** Prefs as stored, with anything missing or broken put right */
 export function readAloudPrefs(): ReadAloudPrefs {
@@ -344,6 +374,61 @@ function loadVoices(): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
+/**
+ * Linux's espeak-ng lists every language about 70 times, once for each of
+ * its variants ("English (America)+Annie", "+Adam"…): the same voice a
+ * little deeper or breathier. One voice per language is kept: the plain
+ * one, or else its first variant. Voices without variants (Piper,
+ * RHVoice…) all stay.
+ */
+export function onePerLanguage<T extends { name: string; lang: string }>(
+  voices: T[]
+): T[] {
+  const base = (name: string) => name.split('+')[0].trim();
+  // (a plain voice's name may carry more, such as its engine: it counts
+  // if it starts with the variant's base name)
+  const plain = voices.filter((v) => !v.name.includes('+'));
+  const seen = new Set<string>();
+  return voices.filter((v) => {
+    if (!v.name.includes('+')) return true;
+    const b = base(v.name);
+    if (plain.some((p) => p.lang === v.lang && p.name.startsWith(b)))
+      return false;
+    const key = `${v.lang}|${b}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * The voice to use until the user picks one: the system's default voice,
+ * else one in the user's language (their region first: en-US before
+ * en-GB), else the first. On Linux Chromium flags the first voice it lists
+ * as the default, not speech-dispatcher's (with espeak-ng that's
+ * Afrikaans), so there the flag is ignored.
+ */
+export function defaultVoice<T extends { lang: string; default: boolean }>(
+  voices: T[],
+  language: string,
+  platform?: string
+): T | undefined {
+  const tag = (lang: string) => lang.replace('_', '-').toLowerCase();
+  const mine = tag(language);
+  return (
+    (platform === 'linux' ? undefined : voices.find((v) => v.default)) ??
+    voices.find((v) => tag(v.lang) === mine) ??
+    voices.find((v) => tag(v.lang).startsWith(mine.slice(0, 2))) ??
+    voices[0]
+  );
+}
+
+/** The user's language: the system's (the app's own is always English) */
+function userLanguage(): string {
+  const w = window as { paperwing?: { languages?: string[] } };
+  return w.paperwing?.languages?.[0] || navigator.language || 'en';
+}
+
 function languageName(lang: string): string {
   try {
     const names = new Intl.DisplayNames([navigator.language || 'en'], {
@@ -424,7 +509,10 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 export class ReadAloud {
   private session: Session | null = null;
-  private texts = new Map<number, Promise<PageText | null>>();
+  /** Each page's text, by tab and page ("tab:page"): kept while reading,
+   *  dropped when reading starts again (a page may have changed since:
+   *  its text recognized, the tab given another file) */
+  private texts = new Map<string, Promise<PageText | null>>();
   private voices: SpeechSynthesisVoice[] = [];
   /** Kept so the browser doesn't drop it (and its events) while speaking */
   private utterance: SpeechSynthesisUtterance | null = null;
@@ -436,8 +524,14 @@ export class ReadAloud {
   private playBtn: HTMLButtonElement | null = null;
   private offs: (() => void)[] = [];
   private watchdog = 0;
-  /** Moves the highlight on by time while a voice sends no word events */
-  private estimate = 0;
+  /** Voices that report no words (Linux): the highlight is moved through
+   *  the piece by a clock instead, at the voice's measured pace */
+  private noWordEvents =
+    (window as { paperwing?: { platform?: string } }).paperwing?.platform ===
+    'linux';
+  /** Characters a second at rate 1, measured on the pieces spoken */
+  private cps = CHARS_PER_SECOND;
+  private wordClock = 0;
   /** Tests turn the voice down (times the reader's volume) */
   volume = 1;
 
@@ -466,6 +560,7 @@ export class ReadAloud {
     selection?: { from: TextPoint; to: TextPoint } | null
   ): Promise<void> {
     this.stop();
+    this.texts.clear();
     const viewer = this.host.viewer;
     const info = viewer.pageInfo(tabId);
     if (!info) return;
@@ -473,7 +568,12 @@ export class ReadAloud {
       this.host.toast("Read aloud isn't available on this computer.");
       return;
     }
-    this.voices = await loadVoices();
+    const all = await loadVoices();
+    this.voices =
+      (window as { paperwing?: { platform?: string } }).paperwing?.platform ===
+      'linux'
+        ? onePerLanguage(all)
+        : all;
     if (!this.voices.length) {
       this.host.toast(
         'No voices are installed on this computer. Add one in your system’s speech settings, then try again.'
@@ -597,6 +697,7 @@ export class ReadAloud {
     s.paused = true;
     s.gen++;
     clearTimeout(this.watchdog);
+    clearInterval(this.wordClock);
     speechSynthesis.cancel();
     this.updateBar();
   }
@@ -621,7 +722,7 @@ export class ReadAloud {
     s.gen++;
     this.session = null;
     clearTimeout(this.watchdog);
-    clearInterval(this.estimate);
+    clearInterval(this.wordClock);
     speechSynthesis.cancel();
     this.utterance = null;
     this.word = null;
@@ -636,18 +737,21 @@ export class ReadAloud {
 
   /** The document changed (pages edited, another file in the tab) */
   documentChanged(tabId: string) {
+    for (const key of [...this.texts.keys()])
+      if (key.startsWith(`${tabId}:`)) this.texts.delete(key);
     if (this.session?.tabId !== tabId) return;
     this.stop();
   }
 
   private text(tabId: string, page: number): Promise<PageText | null> {
-    let t = this.texts.get(page);
+    const key = `${tabId}:${page}`;
+    let t = this.texts.get(key);
     if (!t) {
       t = this.host.viewer
         .pageText(tabId, page)
         .then((r) => (r ? prepareText(r.text, r.boxes) : null))
         .catch((): null => null);
-      this.texts.set(page, t);
+      this.texts.set(key, t);
     }
     return t;
   }
@@ -668,13 +772,11 @@ export class ReadAloud {
     const { voice } = readAloudPrefs();
     return (
       this.voices.find((v) => v.voiceURI === voice) ??
-      this.voices.find((v) => v.default) ??
-      this.voices.find((v) =>
-        v.lang
-          .toLowerCase()
-          .startsWith((navigator.language || 'en').slice(0, 2))
-      ) ??
-      this.voices[0]
+      defaultVoice(
+        this.voices,
+        userLanguage(),
+        (window as { paperwing?: { platform?: string } }).paperwing?.platform
+      )
     );
   }
 
@@ -691,7 +793,7 @@ export class ReadAloud {
     const s = this.session;
     if (!s) return;
     const gen = ++s.gen;
-    clearInterval(this.estimate);
+    clearInterval(this.wordClock);
     if (restart) {
       speechSynthesis.cancel();
       // (speaking straight after cancelling loses the new words on some
@@ -747,58 +849,70 @@ export class ReadAloud {
         if (started || gen !== s.gen || this.session !== s) return;
         void this.speakFrom(page, pos, true, false, tries + 1);
       }, START_RETRY);
-    // Some voices send no word events for a piece (Linux's, at times, right
-    // after a jump): the highlight then moves on by time, a word at a
-    // time, at about the voice's pace, until one comes
-    let words = false;
-    const estimateFrom = () => {
-      clearInterval(this.estimate);
-      const piece = t.spoken.slice(a, b);
-      const starts = [...piece.matchAll(/\S+/g)].map((m) => [
-        m.index ?? 0,
-        m[0].length,
-      ]);
-      let spoken = 0;
-      let last = performance.now();
-      this.estimate = window.setInterval(() => {
-        const now = performance.now();
-        const step = now - last;
-        last = now;
-        if (gen !== s.gen || this.session !== s || words) {
-          clearInterval(this.estimate);
-          return;
-        }
-        if (speechSynthesis.paused || !speechSynthesis.speaking) return;
-        spoken += step;
-        // (about 15 characters a second at normal speed)
-        const at = (spoken / 1000) * 15 * u.rate;
-        let next: number[] | undefined;
-        for (const w of starts) if (w[0] <= at) next = w;
-        if (!next || a + next[0] <= s.pos) return;
-        s.pos = a + next[0];
-        this.mark(page, s.pos, next[1]);
-      }, 120);
-    };
+    const words = wordStarts(t.spoken.slice(a, b));
+    let wordEvents = 0;
+    let startedAt = 0;
     u.onstart = () => {
       started = true;
       clearTimeout(this.watchdog);
       if (gen !== s.gen) return;
       s.pos = a;
       this.mark(page, a);
-      window.setTimeout(() => {
-        if (!words && gen === s.gen && this.session === s) estimateFrom();
-      }, 900);
+      startedAt = performance.now();
+      // No words from this voice: a clock moves the highlight on
+      let shown = 0;
+      const rate = u.rate || 1;
+      const runClock = () => {
+        clearInterval(this.wordClock);
+        this.wordClock = window.setInterval(() => {
+          if (gen !== s.gen || this.session !== s || s.paused) {
+            clearInterval(this.wordClock);
+            return;
+          }
+          const w = wordAtTime(
+            words,
+            (performance.now() - startedAt) / 1000,
+            this.cps * rate
+          );
+          if (!w || w.at === shown) return;
+          shown = w.at;
+          s.pos = a + w.at;
+          this.mark(page, s.pos, w.length);
+        }, 50);
+      };
+      if (this.noWordEvents) runClock();
+      // A voice that does say its words can still skip a piece (Linux's,
+      // at times, right after a jump): the clock starts if none comes soon
+      else
+        window.setTimeout(() => {
+          if (!wordEvents && gen === s.gen && this.session === s) runClock();
+        }, 900);
     };
     u.onboundary = (e) => {
       started = true;
-      words = true;
       // (macOS also reports the end of the text as a word)
       if (gen !== s.gen || e.name !== 'word' || e.charIndex >= b - a) return;
+      // The voice says which word: no clock needed
+      wordEvents++;
+      this.noWordEvents = false;
+      clearInterval(this.wordClock);
       s.pos = a + e.charIndex;
       this.mark(page, s.pos, e.charLength);
     };
     u.onend = () => {
-      if (gen === s.gen) void this.speakFrom(page, b);
+      if (gen !== s.gen) return;
+      clearInterval(this.wordClock);
+      // A piece of several words, and not one reported: from now on the
+      // clock moves the highlight. Its pace is learned from the pieces
+      // (a long enough one, so the pauses around it count little)
+      if (words.length > 1 && !wordEvents) this.noWordEvents = true;
+      const seconds = startedAt ? (performance.now() - startedAt) / 1000 : 0;
+      if (this.noWordEvents && seconds > 1.5 && b - a > 20) {
+        const measured = (b - a) / seconds / (u.rate || 1);
+        if (measured > 4 && measured < 60)
+          this.cps = this.cps * 0.5 + measured * 0.5;
+      }
+      void this.speakFrom(page, b);
     };
     u.onerror = (e) => {
       clearTimeout(this.watchdog);
@@ -1226,7 +1340,7 @@ export class ReadAloud {
 
   private fillVoices(select: HTMLSelectElement) {
     const current = this.voice();
-    const mine = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    const mine = userLanguage().slice(0, 2).toLowerCase();
     const groups = new Map<string, SpeechSynthesisVoice[]>();
     for (const v of this.voices) {
       const name = languageName(v.lang);

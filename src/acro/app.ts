@@ -7,6 +7,7 @@ import '@phosphor-icons/web/duotone';
 // (first: its Escape handler runs before the app's own)
 import './dropdowns';
 import { icon, toolIcon, type IconName } from './icons';
+import { linkPopover, linkTarget, plainAddress } from './links';
 import {
   allToolGroups,
   convertTools,
@@ -34,7 +35,8 @@ import {
 } from './viewer';
 import { Thumbnails, thumbUrl, loadPdfjs } from './thumbnails';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
-import { desktop, isMac, key, toFile } from './desktop';
+import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
+import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
   FormLayer,
@@ -315,7 +317,9 @@ function showPopover(
   content: HTMLElement,
   /** below-end: below, lined up with the anchor's right edge; above:
    *  over the anchor (a bar at the bottom of the window) */
-  placement: Placement = 'below'
+  placement: Placement = 'below',
+  /** Called once it closes, however it closes */
+  onClose?: () => void
 ) {
   closePopover?.();
   const pop = h('div', { class: 'popover' }, content);
@@ -380,6 +384,7 @@ function showPopover(
     window.removeEventListener('resize', onResize);
     if (closePopover === close) closePopover = null;
     if (hadFocus) anchor.focus();
+    onClose?.();
   };
   // Escape works at once, even pressed right after opening; outside clicks
   // count from the next tick, so the click that opened it doesn't close it
@@ -551,6 +556,27 @@ function updateReadyToast(version: string) {
   $('#toasts').append(el);
 }
 
+/** Once: this Linux system keeps the AppImage from using Chromium's
+ *  sandbox (see main.cjs), so Paperwing runs without it */
+function unsandboxedNotice() {
+  const KEY = 'paperwing-unsandboxed-notice';
+  try {
+    if (localStorage.getItem(KEY)) return;
+    localStorage.setItem(KEY, '1');
+  } catch {
+    return;
+  }
+  toast(
+    "This system doesn't let AppImages use Chromium's sandbox, a wall between the PDFs you open and the rest of your computer. Paperwing runs without it. The .deb and .rpm versions use it.",
+    {
+      label: 'Downloads',
+      onClick: () =>
+        window.open('https://paperwingapp.com/download', '_blank', 'noopener'),
+    },
+    20000
+  );
+}
+
 /** A newer version for a build that doesn't update itself (macOS, the
  *  portable build): stays until the user downloads it or puts it off */
 function updateAvailableToast(update: AvailableUpdate) {
@@ -626,7 +652,9 @@ function downloadUpdate(update: AvailableUpdate) {
   toast(
     /\.dmg$/i.test(update.download)
       ? `Downloading Paperwing ${update.version}. Open it and drag Paperwing to Applications, replacing the old one.`
-      : `Downloading Paperwing ${update.version}. Unzip it and copy your Paperwing Data folder into it.`
+      : /\.(deb|rpm)$/i.test(update.download)
+        ? `Downloading Paperwing ${update.version}. Open it to install it over this version.`
+        : `Downloading Paperwing ${update.version}. Unzip it and copy your Paperwing Data folder into it.`
   );
 }
 
@@ -1117,7 +1145,7 @@ function tabMenu(tab: Tab, e: MouseEvent) {
     items.push(
       { divider: true },
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         onClick: () => void desktop!.showInFolder!(tab.path!),
       },
       {
@@ -1635,6 +1663,7 @@ async function startDigitalSign(tab: Tab): Promise<void> {
   await flow.digitallySign({
     bridge: certs,
     mac: isMac,
+    linux: isLinux,
     docName: tab.name,
     box,
     getPdf: async () => {
@@ -4265,7 +4294,7 @@ function renderDocChrome(tab: Tab) {
     ? 'Its options are in the panel on the left. To use it on a PDF, open one or drop it anywhere.'
     : 'Search every tool in the panel on the left, or drop files anywhere.';
   $('#view-doc').classList.toggle('is-workspace', tab.blank);
-  for (const id of ['#save-btn', '#print-btn', '#download-btn']) {
+  for (const id of ['#save-btn', '#print-btn', '#share-btn', '#download-btn']) {
     $<HTMLButtonElement>(id).disabled = tab.blank;
   }
   renderUndo();
@@ -6291,6 +6320,215 @@ if (desktop) {
   $('#download-btn').title = 'Save a copy';
 }
 
+/* Share --------------------------------------------------------------- */
+
+/** Share works here: the desktop app, or a browser that shares files */
+const canShare =
+  !!desktop?.share ||
+  (!desktop &&
+    typeof navigator.canShare === 'function' &&
+    (() => {
+      try {
+        return navigator.canShare({
+          files: [new File([], 'a.pdf', { type: 'application/pdf' })],
+        });
+      } catch {
+        return false;
+      }
+    })());
+if (!canShare) $('#share-btn').hidden = true;
+let shareAbilities: ShareAbilities | null = null;
+/** A share is being got ready (a second click meanwhile does nothing) */
+let sharing = false;
+
+/** What's shared: the file on disk when the document is saved and
+ *  unchanged (with its name, its signatures intact), else a copy of it as
+ *  it is now, edits and form values included */
+async function shareSource(
+  tab: Tab
+): Promise<{ path: string } | { name: string; data: ArrayBuffer } | null> {
+  await settleForms([tab]);
+  if (tab.path && !isDirty(tab) && tab.diskHash) {
+    const bytes = await bytesOnDisk(tab);
+    if (bytes) {
+      const [was, now] = await Promise.all([tab.diskHash, fingerprint(bytes)]);
+      if (was && was === now) return { path: tab.path };
+    }
+  }
+  const data = await docBytesAsIs(tab, 'share');
+  return data ? { name: tab.name, data } : null;
+}
+
+/** The Share menu, under `anchor` */
+async function showShareMenu(anchor: HTMLElement): Promise<void> {
+  const t = activeDoc();
+  if (!t) return;
+  if (!desktop?.share) {
+    void webShare(t);
+    return;
+  }
+  shareAbilities ??= await desktop.share.abilities();
+  const can = shareAbilities ?? { sheet: false, copy: false, email: true };
+  const paste = isMac ? '⌘V' : 'Ctrl+V';
+  showMenu(
+    anchor,
+    [
+      {
+        label: 'Email as attachment',
+        icon: icon('mail', 16),
+        hint: 'A new email with the PDF attached',
+        onClick: () => void shareDoc(t, 'email', anchor),
+      },
+      ...(can.sheet
+        ? [
+            {
+              label: isMac
+                ? 'AirDrop, Messages and more…'
+                : 'Share with an app…',
+              icon: icon('share', 16),
+              hint: isMac
+                ? 'Share with macOS: AirDrop, Mail, Messages, Notes'
+                : 'Share with Windows: Outlook, WhatsApp, Phone Link, Nearby sharing',
+              onClick: (): void => void shareDoc(t, 'sheet', anchor),
+            },
+          ]
+        : []),
+      ...(can.copy
+        ? [
+            {
+              label: 'Copy the file',
+              icon: icon('copy', 16),
+              hint: `Paste it (${paste}) into an email, a chat or a folder`,
+              onClick: (): void => void shareDoc(t, 'copy', anchor),
+            },
+          ]
+        : []),
+      { divider: true },
+      {
+        label: revealLabel,
+        icon: icon('folder', 16),
+        disabled: !t.path,
+        onClick: () => void shareDoc(t, 'reveal', anchor),
+      },
+    ],
+    'below-end'
+  );
+}
+
+/** Shares the document (desktop app) */
+async function shareDoc(
+  tab: Tab,
+  action: ShareAction,
+  anchor: HTMLElement
+): Promise<void> {
+  if (!desktop?.share || sharing) return;
+  sharing = true;
+  try {
+    const source =
+      action === 'reveal'
+        ? tab.path
+          ? { path: tab.path }
+          : null
+        : await shareSource(tab);
+    if (!source) return;
+    const r = anchor.getBoundingClientRect();
+    const at = { x: r.left, y: r.bottom + 4 };
+    if (action === 'email')
+      toast(`Opening an email with ${tab.name} attached…`);
+    let res = await desktop.share.run(action, source, at);
+    // (a file Paperwing can't vouch for any more: its bytes instead)
+    if (
+      !res.ok &&
+      res.code === 'bad-request' &&
+      'path' in source &&
+      action !== 'reveal'
+    ) {
+      const data = await docBytesAsIs(tab, 'share');
+      if (data)
+        res = await desktop.share.run(action, { name: tab.name, data }, at);
+    }
+    shareFeedback(tab, action, res);
+  } catch (err) {
+    console.error(err);
+    shareFeedback(tab, action, { ok: false, code: 'failed' });
+  } finally {
+    sharing = false;
+  }
+}
+
+function shareFeedback(tab: Tab, action: ShareAction, res: ShareResult): void {
+  const paste = isMac ? '⌘V' : 'Ctrl+V';
+  if (res.ok) {
+    if (action === 'copy')
+      toast(
+        `${tab.name} is copied: paste it (${paste}) into an email, a chat or a folder`
+      );
+    else if (action === 'email' && res.via === 'mailto')
+      toast(
+        res.copied
+          ? `${tab.name} is copied: paste it (${paste}) into the email to attach it`
+          : `Attach ${tab.name} to the email (it couldn't be copied)`,
+        undefined,
+        9000
+      );
+    return;
+  }
+  const copyInstead = {
+    label: 'Copy the file',
+    onClick: () => {
+      const btn = $('#share-btn');
+      void shareDoc(tab, 'copy', btn.offsetParent ? btn : $('#menu-btn'));
+    },
+  };
+  switch (action) {
+    case 'email':
+      toast(`Couldn't open an email app for ${tab.name}`, copyInstead, 8000);
+      return;
+    case 'sheet':
+      toast(
+        isMac
+          ? `Couldn't open sharing for ${tab.name}`
+          : `Couldn't open Windows' sharing for ${tab.name}`,
+        copyInstead,
+        8000
+      );
+      return;
+    case 'copy':
+      toast(
+        res.code === 'clipboard-busy'
+          ? `Couldn't copy ${tab.name}: another app is using the clipboard. Try again`
+          : `Couldn't copy ${tab.name}`
+      );
+      return;
+    case 'reveal':
+      toast(`${tab.name} isn't on this computer any more`);
+      return;
+  }
+}
+
+/** In a browser: its own sharing, with the PDF as a file */
+async function webShare(tab: Tab): Promise<void> {
+  if (sharing) return;
+  sharing = true;
+  try {
+    const bytes = await docBytesAsIs(tab, 'share');
+    if (!bytes) return;
+    const name = /\.pdf$/i.test(tab.name) ? tab.name : `${tab.name}.pdf`;
+    const file = new File([bytes], name, { type: 'application/pdf' });
+    await navigator.share({ files: [file], title: tab.name });
+  } catch (err) {
+    if ((err as Error)?.name !== 'AbortError')
+      toast(`Couldn't share ${tab.name}`);
+  } finally {
+    sharing = false;
+  }
+}
+
+$('#share-btn').addEventListener(
+  'click',
+  (e) => void showShareMenu(e.currentTarget as HTMLElement)
+);
+
 /** Words people use for the same thing ("remove pages" finds Delete pages) */
 const SEARCH_ALIASES: Record<string, string[]> = {
   remove: ['delete'],
@@ -6427,7 +6665,7 @@ function recentMenu(entry: RecentFile, e: MouseEvent) {
   if (onDisk) {
     items.push(
       {
-        label: isMac ? 'Show in Finder' : 'Show in File Explorer',
+        label: revealLabel,
         onClick: () => void desktop!.showInFolder!(entry.path!),
       },
       {
@@ -6776,6 +7014,19 @@ $('#menu-btn').addEventListener('click', (e) => {
       disabled: !doc,
       onClick: () => void printActiveDoc(),
     },
+    ...(canShare
+      ? [
+          {
+            label: 'Share…',
+            icon: icon('share', 16),
+            disabled: !doc,
+            onClick: (): void => {
+              const btn = $('#share-btn');
+              void showShareMenu(btn.offsetParent ? btn : $('#menu-btn'));
+            },
+          },
+        ]
+      : []),
     {
       label: 'Document properties',
       shortcut: sc('properties'),
@@ -7735,6 +7986,95 @@ function passwordDialog(name: string, wrong: boolean): Promise<string | null> {
 viewer.onTextCopied = (tabId) => {
   if (tabId === activeId) toast('Copied the highlighted text');
 };
+
+// A link clicked on a page: a page in this document is shown at once; for
+// any other link, where it goes before anything opens (links.ts)
+viewer.onLinkClick((tabId, link) => {
+  const t = linkTarget(link.target);
+  if (t.kind === 'page') {
+    viewer.deselect(tabId);
+    viewer.goToPage(tabId, t.pageIndex + 1);
+    return;
+  }
+  if (t.kind === 'none') return;
+  // (an anchor over the link itself, which is inside the viewer)
+  const r =
+    link.anchor ??
+    (() => {
+      const v = $('#viewer-host').getBoundingClientRect();
+      return new DOMRect(
+        v.left + v.width / 2 - 100,
+        v.top + v.height / 3,
+        200,
+        0
+      );
+    })();
+  const anchor = h('div', { class: 'lk-anchor', 'aria-hidden': 'true' });
+  Object.assign(anchor.style, {
+    left: `${r.left}px`,
+    top: `${r.top}px`,
+    width: `${r.width}px`,
+    height: `${r.height}px`,
+  });
+  document.body.append(anchor);
+  const plain = t.kind === 'email' || t.kind === 'phone';
+  const text =
+    t.kind === 'other' ? t.text : plain ? plainAddress(t.url) : t.url;
+  const done = () => closePopover?.();
+  const pop = showPopover(
+    anchor,
+    linkPopover(
+      t,
+      {
+        open: () => {
+          done();
+          if (t.kind !== 'other') window.open(t.url, '_blank', 'noopener');
+        },
+        copy: () => {
+          done();
+          void navigator.clipboard.writeText(text);
+          toast(
+            t.kind === 'email'
+              ? 'Copied the email address'
+              : t.kind === 'phone'
+                ? 'Copied the number'
+                : 'Copied the link'
+          );
+        },
+        remove: () => {
+          // (while it's still selected: closing deselects it)
+          viewer.command(tabId, 'annotation:delete-selected');
+          done();
+        },
+      },
+      h,
+      icon
+    ),
+    // (above the link when there's no room under it)
+    r.bottom + 60 > innerHeight ? 'above' : 'below',
+    () => {
+      anchor.remove();
+      area?.removeEventListener('scroll', onScroll);
+      viewer.deselect(tabId);
+    }
+  );
+  pop.classList.add('lk-popover');
+  // Enter opens it; Escape closes it. (Again once the click is over: the
+  // viewer takes the focus as it handles the click)
+  const focusFirst = () =>
+    pop.isConnected && pop.querySelector<HTMLElement>('.lk-pop')?.focus();
+  focusFirst();
+  document.addEventListener('pointerup', () => setTimeout(focusFirst), {
+    once: true,
+    capture: true,
+  });
+  // (the link moves away from it as the page scrolls)
+  const area = viewer.scrollArea();
+  const onScroll = () => {
+    if (pop.isConnected) done();
+  };
+  area?.addEventListener('scroll', onScroll, { passive: true });
+});
 
 // Ctrl+C with a highlight (underline, strikethrough, squiggly) selected and
 // no text selected copies the text it marks (#38); a text selection is the
@@ -8884,6 +9224,8 @@ void desktop?.setTheme(getThemePref());
 // the right (Windows) or left (macOS) end of our title bar.
 if (desktop) {
   document.body.classList.add('is-desktop', isMac ? 'is-mac' : 'is-win');
+  if (isLinux) document.body.classList.add('is-linux');
+  if (desktop.unsandboxed) unsandboxedNotice();
   // (a Mac in full screen hides its window buttons: no room kept for them)
   desktop.onFullScreen?.((on) =>
     document.body.classList.toggle('is-full-screen', on)

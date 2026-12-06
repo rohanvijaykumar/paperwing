@@ -124,7 +124,11 @@ const items = await page.evaluate(() =>
 check(
   [
     'Open',
-    process.platform === 'darwin' ? 'Show in Finder' : 'Show in File Explorer',
+    process.platform === 'darwin'
+      ? 'Show in Finder'
+      : process.platform === 'linux'
+        ? 'Show in folder'
+        : 'Show in File Explorer',
     'Copy path',
     'Compress…',
     'Combine with other files…',

@@ -397,7 +397,7 @@ if (sent) {
     r.details.version
   );
   check(
-    /Windows|macOS/.test(r.details.system ?? ''),
+    /Windows|macOS|Linux|Ubuntu|Debian|Fedora/.test(r.details.system ?? ''),
     'the system is filled in',
     r.details.system
   );

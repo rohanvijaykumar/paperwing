@@ -21,6 +21,17 @@ const policies = (() => {
 
 contextBridge.exposeInMainWorld('paperwing', {
   platform: process.platform,
+  /** The system's languages, the user's first (navigator.language is the
+   *  app's own, English: the build carries only that one) */
+  languages: (() => {
+    try {
+      return ipcRenderer.sendSync('paperwing:languages');
+    } catch {
+      return [];
+    }
+  })(),
+  /** Linux AppImage started without Chromium's sandbox (see main.cjs) */
+  unsandboxed: process.argv.includes('--paperwing-unsandboxed'),
   policies: Object.freeze({ ...policies }),
   ready: () => ipcRenderer.invoke('paperwing:ready'),
   setTheme: (pref) => ipcRenderer.invoke('paperwing:set-theme', pref),
@@ -31,6 +42,11 @@ contextBridge.exposeInMainWorld('paperwing', {
   pathForFile: (file) => webUtils.getPathForFile(file),
   allowPath: (path) => ipcRenderer.invoke('paperwing:allow-path', path),
   showInFolder: (path) => ipcRenderer.invoke('paperwing:show-in-folder', path),
+  share: {
+    abilities: () => ipcRenderer.invoke('paperwing:share-abilities'),
+    run: (action, doc, at) =>
+      ipcRenderer.invoke('paperwing:share', action, doc, at),
+  },
   fileHash: (path) => ipcRenderer.invoke('paperwing:file-hash', path),
   watchFiles: (paths) => ipcRenderer.invoke('paperwing:watch-files', paths),
   onFileChanged: (callback) => {

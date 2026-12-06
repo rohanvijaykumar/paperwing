@@ -48,6 +48,8 @@ export interface BuildInfo {
   platform?: string;
   arch?: string;
   portable?: boolean;
+  /** Linux: 'AppImage', 'deb' or 'rpm' */
+  package?: string | null;
 }
 
 interface ReleaseAsset {
@@ -55,8 +57,10 @@ interface ReleaseAsset {
   browser_download_url: string;
 }
 
-/** The release file for this build: the DMG for the Mac's chip, or the
- *  portable zip. Null when there isn't one (the release page instead) */
+/** The release file for this build: the DMG for the Mac's chip, the
+ *  portable zip or the installer, or on Linux the same kind of package
+ *  (.deb, .rpm, else the AppImage) for the chip. Null when there isn't one
+ *  (the release page instead) */
 export function pickAsset(
   assets: ReleaseAsset[],
   build: BuildInfo
@@ -71,6 +75,21 @@ export function pickAsset(
     return build.portable
       ? find(/-Portable-.*-win-x64\.zip$/i)
       : find(/-Setup-.*-x64\.exe$/i);
+  if (build.platform === 'linux') {
+    // (each format names the chip its own way: amd64 .deb, x86_64 .rpm…)
+    const arm = build.arch === 'arm64';
+    if (build.package === 'deb')
+      return find(arm ? /-linux-arm64\.deb$/i : /-linux-(amd64|x64)\.deb$/i);
+    if (build.package === 'rpm')
+      return find(
+        arm ? /-linux-(aarch64|arm64)\.rpm$/i : /-linux-(x86_64|x64)\.rpm$/i
+      );
+    return find(
+      arm
+        ? /-linux-(arm64|aarch64)\.AppImage$/i
+        : /-linux-(x86_64|x64)\.AppImage$/i
+    );
+  }
   return null;
 }
 

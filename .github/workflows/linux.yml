@@ -1,0 +1,513 @@
+name: Linux
+
+# The desktop app on Linux: the unit tests, the desktop shell's own tests and
+# the bench checks (real Electron, real mouse and keyboard, on a virtual
+# display), then the packages: the AppImage and the .deb started as a user
+# would on a fresh Ubuntu, the .deb and .rpm installed on Debian, Ubuntu,
+# Fedora, RHEL and openSUSE, the AppImage on Arch, and the arm64 packages on
+# an arm64 machine. Changes that can't affect the app skip it.
+on:
+  # (while Linux is built on its branch; remove before merging)
+  push:
+    branches: ['feature/linux']
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'desktop/scripts/gen-*screenshots.mjs'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Tests, benches and packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      HUSKY: 0
+      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix desktop
+          mkdir -p "$BENCH_TMP"
+          sudo apt-get update
+          sudo apt-get install -y xvfb sane-utils xclip
+          # SANE's own test scanner (test:0), for scanning for real
+          sudo sed -i 's/^#\s*test$/test/' /etc/sane.d/dll.conf
+          grep -qx test /etc/sane.d/dll.conf || echo test | sudo tee -a /etc/sane.d/dll.conf
+          scanimage -L
+          # The development Electron (downloaded on first use: fetched now)
+          # and its sandbox helper, which must belong to root (an installed
+          # app's does; the AppImage is checked on its own below)
+          node -e "console.log(require('./desktop/node_modules/electron'))"
+          sudo chown root:root desktop/node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 desktop/node_modules/electron/dist/chrome-sandbox
+
+      - name: Unit tests
+        run: npm run test:run
+
+      - name: Desktop shell tests (scanning, network scanners, print, share, packaging)
+        if: ${{ !cancelled() }}
+        run: |
+          node --test desktop/tests/scan.test.mjs
+          node --test desktop/tests/escl.test.mjs
+          node --test desktop/tests/jpeg.test.mjs
+          node --test desktop/tests/print.test.mjs
+          node --test desktop/tests/share.test.mjs
+          node --test desktop/tests/sane.test.mjs
+          node --test desktop/tests/packaging.test.mjs
+
+      - name: Scanning for real (SANE's test scanner)
+        if: ${{ !cancelled() }}
+        env:
+          SANE_REAL: '1'
+        run: node --test desktop/tests/sane-real.test.mjs
+
+      - name: Build the web app
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: npm run build:web
+
+      - name: Bench checks
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        # (CI's Linux machines have no graphics card, as CI's Macs: how soon
+        # a zoomed page is sharp is shown, not counted. Windows CI counts it)
+        env:
+          BENCH_DRAW_SLOW: '1'
+        # Each one runs even if an earlier one fails; the step fails at the end
+        run: |
+          failed=""
+          for b in shell edition controls links qol wording forms copy-text \
+                   scrollbars small-window zoom viewer report share ui12 \
+                   policy open-running update; do
+            echo "::group::$b"
+            # (a bench from a branch not merged in yet)
+            [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }
+            xvfb-run -a -s '-screen 0 1600x1000x24' node "bench/check-$b.mjs" || failed="$failed $b"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+
+      - name: Branding (BentoPDF's name nowhere in what Paperwing shows)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-branding.mjs
+
+      - name: Viewer, engine, signatures and results benches
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          node bench/make-fixture.mjs "$BENCH_TMP/long.pdf" 60
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-view.mjs "$BENCH_TMP/long.pdf"
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-engine.mjs ../src/tests/fixtures/sample.pdf
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-signatures.mjs ../src/tests/fixtures/sample.pdf
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-results.mjs ../src/tests/fixtures/sample.pdf
+
+      # Scanning in the real app with the stand-in scanners (as SANE and
+      # network devices: scan-test.cjs), each bench run even if one fails
+      - name: 'Scanning: the dialog, settings, presets, what it makes, network scanners'
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          failed=""
+          for b in scan scan-more scan-output scan-network; do
+            echo "::group::$b"
+            xvfb-run -a -s '-screen 0 1600x1000x24' node "bench/check-$b.mjs" || failed="$failed $b"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+
+      # CUPS, as on a Linux desktop, with a printer that sends its jobs to
+      # 127.0.0.1:9100, where a small listener saves each one to a file
+      - name: Set up a virtual printer
+        if: ${{ !cancelled() }}
+        env:
+          PRINTED: ${{ runner.temp }}/printed
+        run: |
+          sudo apt-get install -y cups cups-client
+          sudo systemctl start cups
+          mkdir -p "$PRINTED"
+          cat > "$BENCH_TMP/printer.py" <<'EOF'
+          import os, socket, sys
+          out, n = sys.argv[1], 0
+          s = socket.socket()
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind(('127.0.0.1', 9100))
+          s.listen(5)
+          while True:
+              c, _ = s.accept()
+              n += 1
+              with open(os.path.join(out, f'job-{n}.out'), 'wb') as f:
+                  while b := c.recv(65536):
+                      f.write(b)
+              c.close()
+              print('job', n, flush=True)
+          EOF
+          nohup python3 -u "$BENCH_TMP/printer.py" "$PRINTED" > "$BENCH_TMP/printer.log" 2>&1 &
+          sleep 1
+          lpinfo -m | grep -i generic | head -5
+          model=$(lpinfo -m | grep -m1 'Generic PostScript Printer' | cut -d' ' -f1)
+          echo "model: $model"
+          sudo lpadmin -p PaperwingTest -E -v socket://127.0.0.1:9100 -m "$model"
+          sudo cupsenable PaperwingTest
+          sudo cupsaccept PaperwingTest
+          sudo lpadmin -d PaperwingTest
+          lpstat -p -d
+
+      - name: Print bench, with a real print
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        env:
+          PAPERWING_PRINT_TO: PaperwingTest
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-print.mjs
+
+      # Two jobs (the printer's paper, then Letter landscape), with pages in them
+      - name: What reached the printer
+        if: ${{ !cancelled() }}
+        env:
+          PRINTED: ${{ runner.temp }}/printed
+        run: |
+          for i in $(seq 1 60); do [ -z "$(lpstat -o PaperwingTest)" ] && break; sleep 2; done
+          lpstat -W completed -o PaperwingTest || true
+          cat "$BENCH_TMP/printer.log" || true
+          ls -l "$PRINTED"
+          jobs=$(ls "$PRINTED" | wc -l | tr -d ' ')
+          size=$(cat "$PRINTED"/* 2>/dev/null | wc -c | tr -d ' ')
+          pages=$(cat "$PRINTED"/* 2>/dev/null | grep -acE '^%%Page:|/Type ?/Page[^s]' || true)
+          echo "jobs: $jobs, $size bytes, $pages page(s)"
+          [ "$jobs" -ge 2 ] && [ "$size" -gt 1000 ] && [ "$pages" -ge 2 ]
+
+      - name: End-to-end tests
+        if: ${{ !cancelled() }}
+        run: |
+          npx vite preview --port 4173 --strictPort > "$BENCH_TMP/preview.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:4173/ > /dev/null && break; sleep 1; done
+          PAPERWING_URL=http://localhost:4173 xvfb-run -a npm run test:e2e --prefix desktop
+
+      # The system's voices through speech-dispatcher (espeak-ng). The
+      # runner has no sound card, and without a sound server speech hangs
+      # after its first word (spd-say too): a PulseAudio sink that plays
+      # into nothing stands in for the speakers
+      - name: Read aloud with Linux's voices
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          sudo apt-get install -y speech-dispatcher speech-dispatcher-espeak-ng pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silent
+          pactl set-default-sink silent
+          timeout 20 spd-say -w -l en 'testing' && echo 'speech-dispatcher speaks'
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-read-aloud.mjs
+
+      - name: Screenshots of the app on Linux
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' node bench/shot-linux.mjs "$RUNNER_TEMP/linux-screens"
+
+      # AppImage, .deb and .rpm, for x64 and arm64 (rpmbuild makes the .rpm)
+      - name: Build the Linux packages
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          sudo apt-get install -y rpm
+          npx electron-builder --linux --publish never
+          ls -la release/
+          # What each package says it needs, and what it is
+          for f in release/*.deb; do echo "== $f"; dpkg-deb --field "$f" Package Version Architecture Depends Recommends; done
+          for f in release/*.rpm; do echo "== $f"; rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$f"; rpm -qp --requires "$f" | grep -v '^rpmlib'; rpm -qp --recommends "$f"; done
+          # (the .deb and .rpm say which they are: the update notice
+          # downloads the same kind)
+          dpkg-deb --fsys-tarfile release/*-amd64.deb | tar -xO ./opt/Paperwing/resources/package-type | grep -qx deb
+          rpm2cpio release/*-x86_64.rpm | cpio -i --to-stdout ./opt/Paperwing/resources/package-type 2>/dev/null | grep -qx rpm
+          echo "package-type: ok"
+
+      # As on a fresh Ubuntu 24.04 desktop: no libfuse2, and unprivileged
+      # user namespaces restricted by AppArmor (the default since 24.04).
+      # There the AppImage's launcher turns the sandbox off (and the app says
+      # so once); where the system allows it, the sandbox stays on.
+      - name: Start the AppImage as a user would
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          ! ldconfig -p | grep -q 'libfuse.so.2' || echo "(note: libfuse2 is installed here)"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-linux-app.mjs --sandbox=off --shots="$RUNNER_TEMP/linux-screens" release/*-x86_64.AppImage
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-linux-app.mjs --sandbox=on release/*-x86_64.AppImage
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+
+      # Installed like any app on Ubuntu 24.04 (restricted user namespaces):
+      # its AppArmor profile lets Chromium's sandbox run; the menu entry
+      # opens PDFs; removing it takes the profile away too
+      - name: Install the .deb and start it
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          sudo apt-get install -y ./release/*-amd64.deb
+          test -f /etc/apparmor.d/paperwing && echo "AppArmor profile: installed"
+          sudo aa-status | grep -q paperwing && echo "AppArmor profile: loaded"
+          stat -c 'chrome-sandbox: %a %U' /opt/Paperwing/chrome-sandbox
+          grep -E '^(Name|Exec|MimeType|StartupWMClass|Categories)=' /usr/share/applications/paperwing.desktop
+          grep -q '^MimeType=.*application/pdf' /usr/share/applications/paperwing.desktop
+          grep -qx 'StartupWMClass=paperwing' /usr/share/applications/paperwing.desktop
+          command -v paperwing
+          sudo apt-get install -y desktop-file-utils
+          desktop-file-validate /usr/share/applications/paperwing.desktop && echo "desktop file: valid"
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-linux-app.mjs --sandbox=on --package=deb --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port}
+
+      # Every tool, in the installed app (its engines, workers and files as
+      # packaged, under its sandbox and AppArmor profile)
+      - name: Every tool in the installed .deb
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        env:
+          BENCH_APP: /opt/Paperwing/paperwing
+        run: |
+          xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-tools.mjs "$RUNNER_TEMP/tools-deb" | tee "$RUNNER_TEMP/tools-deb.txt"
+          node bench/tools-summary.mjs "$RUNNER_TEMP/tools-deb/report.json"
+          ! grep -q 'WORKSPACE CRASHED\|WORKSPACE RELOADED' "$RUNNER_TEMP/tools-deb.txt"
+
+      # Wayland (GNOME and KDE use it by default): the installed app on a
+      # Wayland compositor, with no X server at all
+      - name: The installed .deb on Wayland
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          sudo apt-get install -y weston
+          export XDG_RUNTIME_DIR=$(mktemp -d) && chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=wayland-pw --width=1600 --height=1000 > "$BENCH_TMP/weston.log" 2>&1 &
+          for i in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/wayland-pw" ] && break; sleep 0.2; done
+          ls -l "$XDG_RUNTIME_DIR" || true
+          # (as a Wayland session says it is one: XDG_SESSION_TYPE)
+          env -u DISPLAY WAYLAND_DISPLAY=wayland-pw XDG_SESSION_TYPE=wayland node bench/check-linux-app.mjs --sandbox=on --package=deb --wayland --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port} || { cat "$BENCH_TMP/weston.log"; exit 1; }
+
+      - name: Remove the .deb
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get remove -y paperwing
+          test ! -e /etc/apparmor.d/paperwing && echo "AppArmor profile: removed with the app"
+          ! command -v paperwing
+
+      - name: Keep the screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: paperwing-linux-check
+          path: |
+            ${{ runner.temp }}/linux-screens
+            ${{ runner.temp }}/tools-deb
+            ${{ runner.temp }}/printed
+          if-no-files-found: ignore
+
+      - name: Keep the packages (the other distributions and arm64 get them)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: paperwing-linux-packages
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.rpm
+          if-no-files-found: error
+          retention-days: 7
+
+  # Installed with each distribution's own package manager (which must find
+  # everything the package depends on), then started on a virtual display.
+  # (In a container, as root: Chromium's sandbox is off there; the jobs on
+  # real machines check it.)
+  distros:
+    needs: linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 12
+            image: debian:12
+            kind: deb
+          - name: Debian 13
+            image: debian:13
+            kind: deb
+          - name: Ubuntu 22.04
+            image: ubuntu:22.04
+            kind: deb
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04
+            kind: deb
+          - name: Fedora
+            image: fedora:latest
+            kind: rpm
+          - name: AlmaLinux 9 (RHEL)
+            image: almalinux:9
+            kind: rpm
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed
+            kind: zypper
+          - name: openSUSE Leap 15.6
+            image: opensuse/leap:15.6
+            kind: zypper
+          - name: Arch Linux (AppImage)
+            image: archlinux:latest
+            kind: appimage
+    name: ${{ matrix.name }}
+    env:
+      HUSKY: 0
+      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install the check's dependencies
+        run: |
+          npm ci --prefix desktop
+          mkdir -p "$BENCH_TMP"
+
+      - name: Get the packages
+        uses: actions/download-artifact@v8
+        with:
+          name: paperwing-linux-packages
+          path: packages
+
+      - name: Install Paperwing
+        run: |
+          docker run -d --name pw --network host -v "$PWD/packages:/packages:ro" ${{ matrix.image }} sleep infinity
+          case "${{ matrix.kind }}" in
+            deb)
+              docker exec -e DEBIAN_FRONTEND=noninteractive pw sh -c '
+                apt-get update -qq &&
+                apt-get install -y -qq --no-install-recommends xvfb xauth /packages/*-amd64.deb' ;;
+            rpm)
+              docker exec pw sh -c '
+                dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth /packages/*-x86_64.rpm' ;;
+            zypper)
+              docker exec pw sh -c '
+                zypper --non-interactive refresh &&
+                zypper --non-interactive install --allow-unsigned-rpm xvfb-run /packages/*-x86_64.rpm' ;;
+            appimage)
+              # (what a desktop has already: GTK, NSS, sound, X)
+              docker exec pw sh -c '
+                pacman -Syu --noconfirm --quiet gtk3 nss alsa-lib libxss libxtst xorg-server-xvfb xorg-xauth &&
+                cp /packages/*-x86_64.AppImage /opt/Paperwing.AppImage && chmod +x /opt/Paperwing.AppImage' ;;
+          esac
+          docker exec pw sh -c 'cat /etc/os-release | grep PRETTY_NAME'
+
+      - name: Start it
+        run: |
+          if [ "${{ matrix.kind }}" = appimage ]; then
+            # (no FUSE in a container: the AppImage unpacks itself instead)
+            app="/opt/Paperwing.AppImage --appimage-extract-and-run"; pkg=""
+          else
+            app="paperwing"; pkg="--package=${{ matrix.kind == 'zypper' && 'rpm' || matrix.kind }}"
+          fi
+          node desktop/bench/check-linux-app.mjs --sandbox=skip $pkg \
+            --shots="$RUNNER_TEMP/screens" -- \
+            docker exec -e PAPERWING_TRACE=1 -e XDG_CONFIG_HOME=/tmp/pw-config pw \
+            xvfb-run -a -s '-screen 0 1600x1000x24' $app --no-sandbox --remote-debugging-port={port}
+
+      - name: Remove Paperwing
+        if: ${{ matrix.kind != 'appimage' }}
+        run: |
+          case "${{ matrix.kind }}" in
+            deb) docker exec pw apt-get remove -y -qq paperwing ;;
+            rpm) docker exec pw dnf remove -y -q paperwing ;;
+            zypper) docker exec pw zypper --non-interactive remove paperwing ;;
+          esac
+          docker exec pw sh -c '! command -v paperwing && ! test -e /opt/Paperwing/paperwing' && echo "removed"
+
+      - name: Keep the screenshot
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: paperwing-linux-distro-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+
+      - name: Clean up
+        if: ${{ always() }}
+        run: docker rm -f pw || true
+
+  # The arm64 packages on an arm64 machine (Ubuntu 24.04, user namespaces
+  # restricted): the .deb with the sandbox on, the AppImage
+  arm64:
+    needs: linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      HUSKY: 0
+      BENCH_TMP: ${{ github.workspace }}/../bench-tmp
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install the check's dependencies
+        run: |
+          npm ci --prefix desktop
+          mkdir -p "$BENCH_TMP"
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+
+      - name: Get the packages
+        uses: actions/download-artifact@v8
+        with:
+          name: paperwing-linux-packages
+          path: packages
+
+      - name: The AppImage
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          xvfb-run -a -s '-screen 0 1600x1000x24' node desktop/bench/check-linux-app.mjs --sandbox=auto --shots="$RUNNER_TEMP/screens" packages/*-arm64.AppImage
+
+      - name: The .deb
+        run: |
+          sudo apt-get install -y ./packages/*-arm64.deb
+          xvfb-run -a -s '-screen 0 1600x1000x24' node desktop/bench/check-linux-app.mjs --sandbox=on --package=deb --shots="$RUNNER_TEMP/screens" -- paperwing --remote-debugging-port={port}
+          sudo apt-get remove -y paperwing
+
+      - name: Keep the screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: paperwing-linux-arm64
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore

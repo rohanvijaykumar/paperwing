@@ -28,6 +28,8 @@ import {
   Pen,
   Plus,
   Printer,
+  Share,
+  Mail,
   Redo2,
   RotateCw,
   Save,
@@ -244,6 +246,8 @@ const ICONS = {
   send: Send,
   externalLink: ExternalLink,
   copy: Copy,
+  share: Share,
+  mail: Mail,
   report: Megaphone,
   hide: EyeOff,
   // Bookmarks, Layers and Attachments panels (tools/custom/bookmark.ts…)

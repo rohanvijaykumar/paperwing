@@ -216,11 +216,19 @@ const speaks = await page.evaluate(
     new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance('Testing.');
       u.volume = 0;
-      const timer = setTimeout(() => resolve('never started'), 12000);
+      const timer = setTimeout(
+        () => resolve(started ? 'ok' : 'never started'),
+        12000
+      );
+      // (let it finish: cancelled the moment it started, CI's Mac VMs'
+      // speech service at times stopped answering after it)
+      let started = false;
       u.onstart = () => {
+        started = true;
+      };
+      u.onend = () => {
         clearTimeout(timer);
-        speechSynthesis.cancel();
-        resolve('ok');
+        resolve(started ? 'ok' : 'never started');
       };
       u.onerror = (e) => {
         clearTimeout(timer);
@@ -287,7 +295,10 @@ const near = (a, b, d = 4) =>
   Math.abs(a.y + a.h - (b.y + b.h)) <= d;
 /** Pixels under the highlight: some dark (the text), most tinted (paused
  *  meanwhile, so the highlight stays on one word) */
-const underHighlight = async () => {
+// ok: what the pixels should show. Until they do, they are looked at again
+// for a few seconds, still paused (a slow computer may not have drawn the
+// page there yet: CI's Mac virtual machines)
+const underHighlight = async (ok) => {
   await page.evaluate(() => window.__acro.readAloud.pause());
   // Until the highlight stays put (the page may still be moving there)
   let w = null;
@@ -312,39 +323,119 @@ const underHighlight = async () => {
     );
   }, w);
   if (!inView) console.log(`  (highlight not on screen: ${JSON.stringify(w)})`);
-  const result = w && inView ? await pixelsAt(w) : null;
+  let result = w && inView ? await pixelsAt(w) : null;
+  for (let i = 0; result && ok && !ok(result) && i < 15; i++) {
+    await sleep(300);
+    result = await pixelsAt(w);
+  }
   await page.evaluate(() => window.__acro.readAloud.resume());
   return result;
 };
+// (the whole window, then the highlight's part of it: on CI's Mac VMs a
+// screenshot of just that part came back blank where a turned page is
+// wider than the window, while the whole window showed it right)
 const pixelsAt = async (w) => {
-  const png = PNG.sync.read(
-    await page.screenshot({
-      clip: { x: w.x, y: w.y, width: w.w, height: w.h },
-      type: 'png',
-    })
-  );
+  const png = PNG.sync.read(await page.screenshot({ type: 'png' }));
+  const k = png.width / (await page.evaluate(() => innerWidth));
+  const x0 = Math.max(0, Math.round(w.x * k));
+  const y0 = Math.max(0, Math.round(w.y * k));
+  const x1 = Math.min(png.width, Math.round((w.x + w.w) * k));
+  const y1 = Math.min(png.height, Math.round((w.y + w.h) * k));
   let dark = 0;
   let tinted = 0;
-  const n = png.width * png.height;
-  for (let i = 0; i < n; i++) {
-    const [r, g, b] = png.data.subarray(i * 4, i * 4 + 3);
-    if (r + g + b < 200) dark++;
-    else if (Math.max(r, g, b) - Math.min(r, g, b) > 60) tinted++;
-  }
-  return { dark: dark / n, tinted: tinted / n };
+  let n = 0;
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = (y * png.width + x) * 4;
+      const [r, g, b] = png.data.subarray(i, i + 3);
+      n++;
+      if (r + g + b < 200) dark++;
+      else if (Math.max(r, g, b) - Math.min(r, g, b) > 60) tinted++;
+    }
+  return { dark: dark / (n || 1), tinted: tinted / (n || 1) };
 };
 
-// Read this page (⇧⌃V)
-await shortcut('v');
-const started = await until(async () => {
-  const s = await state();
-  return s.active && s.word && s;
+// Read this page (⇧⌃V). CI's Mac virtual machines' speech service at times
+// doesn't answer for a while (no events at all, from any voice; the app
+// tries again, then says the voice didn't start): then stopped and asked
+// again, as someone would, up to three times. A voice that never starts
+// still fails
+// What the app asks of the voice and what it answers, shown after the
+// checks that depend on it (CI's speech services are at times unwell)
+await page.evaluate(() => {
+  const log = (window.__raVoiceLog = []);
+  const t0 = performance.now();
+  const at = () => Math.round(performance.now() - t0);
+  const speak = speechSynthesis.speak.bind(speechSynthesis);
+  const cancel = speechSynthesis.cancel.bind(speechSynthesis);
+  speechSynthesis.cancel = () => {
+    log.push(`${at()} cancel`);
+    cancel();
+  };
+  speechSynthesis.speak = (u) => {
+    log.push(`${at()} speak "${u.text.slice(0, 20)}"`);
+    for (const ev of ['start', 'end', 'error', 'boundary'])
+      u.addEventListener(ev, (e) =>
+        log.push(`${at()} ${ev}${e.error ? `:${e.error}` : ''}`)
+      );
+    speak(u);
+  };
 });
+await sleep(1500);
+let started = null;
+for (let attempt = 1; attempt <= 3 && !started; attempt++) {
+  if (attempt > 1) {
+    console.log(
+      `note the voice didn't start (try ${attempt - 1}): stopped, asked again`
+    );
+    console.log(
+      '   voice:',
+      (await page.evaluate(() => window.__raVoiceLog.splice(0))).join(' | ')
+    );
+    await shortcut('e');
+    await sleep(5000);
+  }
+  await shortcut('v');
+  started = await until(async () => {
+    const s = await state();
+    return s.active && s.word && s;
+  });
+}
 check(
   !!started?.bar && /Reading page 1 of 4/.test(started.status ?? ''),
   '⇧+Ctrl+V reads this page: the control bar shows',
-  JSON.stringify(started?.status)
+  JSON.stringify(started ?? (await state()))
 );
+if (!started)
+  // (what the voice chosen does here: which events it sends, if any)
+  console.log(
+    'voice events:',
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const sel = document.querySelector('.ra-voice');
+          const voice = speechSynthesis
+            .getVoices()
+            .find((x) => x.voiceURI === sel?.value);
+          const seen = [];
+          const u = new SpeechSynthesisUtterance('One two three four five.');
+          if (voice) u.voice = voice;
+          u.volume = 0;
+          for (const ev of ['start', 'boundary', 'end', 'error'])
+            u.addEventListener(ev, (e) =>
+              seen.push(
+                `${ev}${e.name ? `:${e.name}` : ''}${e.error ? `:${e.error}` : ''}`
+              )
+            );
+          speechSynthesis.cancel();
+          speechSynthesis.speak(u);
+          setTimeout(
+            () => resolve({ voice: voice?.name, lang: voice?.lang, seen }),
+            8000
+          );
+        })
+    )
+  );
 const bar = await page.evaluate(() => ({
   voices: document.querySelectorAll('.ra-voice option').length,
   speeds: [...document.querySelectorAll('.ra-speed option')].map(
@@ -354,13 +445,30 @@ const bar = await page.evaluate(() => ({
     (b) => b.getAttribute('aria-label') ?? ''
   ),
 }));
+// (Linux: one voice per language, espeak-ng's variants left out)
+const expectedVoices =
+  process.platform === 'linux'
+    ? await page.evaluate(
+        () =>
+          new Set(
+            speechSynthesis
+              .getVoices()
+              .filter((v) => v.localService)
+              .map((v) => `${v.lang}|${v.name.split('+')[0].trim()}`)
+          ).size
+      )
+    : voices;
 check(
-  bar.voices === voices &&
+  (process.platform === 'linux'
+    ? bar.voices > 0 && bar.voices <= expectedVoices
+    : bar.voices === expectedVoices) &&
     bar.speeds.includes('1×') &&
     bar.buttons.includes('Pause reading') &&
     bar.buttons.includes('Stop reading') &&
     bar.buttons.includes('Highlight colour'),
-  'the bar: every voice on this computer, speeds, pause, stop, colour',
+  process.platform === 'linux'
+    ? 'the bar: one voice per language, speeds, pause, stop, colour'
+    : 'the bar: every voice on this computer, speeds, pause, stop, colour',
   JSON.stringify(bar)
 );
 const firstWord = await expected(0, 0, 'Paperwing'.length);
@@ -383,8 +491,14 @@ await until(async () => {
   if (s.at != null) seen.add(s.at);
   return seen.size >= 4;
 }, 15000);
+// (word by word: steps of a word, not only from sentence to sentence; on
+// Linux, whose voices report no words, the app's word clock moves it)
+const steps = [...seen]
+  .sort((x, y) => x - y)
+  .map((at, i, all) => (i ? at - all[i - 1] : 0))
+  .slice(1);
 check(
-  seen.size >= 4,
+  seen.size >= 4 && steps.filter((d) => d > 0 && d < 15).length >= 2,
   'the highlight moves from word to word',
   [...seen].join(',')
 );
@@ -493,6 +607,10 @@ check(
 );
 await press('Escape', 'Escape');
 await sleep(200);
+// Paused from here on: the colour checks don't need the voice, and a fast
+// one (espeak-ng at 2×) reaches the end of the page, closing the bar
+await page.evaluate(() => window.__acro.readAloud.pause());
+await sleep(300);
 
 // A custom colour, from the app's colour picker
 const colourMenu = async (name) => {
@@ -586,6 +704,12 @@ check(
 // Paused: the buttons move where it will go on from, and it stays paused.
 // Back to the start: previous restarts the paragraph being read (if past
 // its first sentence), then goes to the one before, and the one before that
+// (paused for the colours wherever the voice was: it reads on into the
+// third paragraph first, which a quick voice may not have reached)
+if (!((await state()).at > paras[2])) {
+  await page.evaluate(() => window.__acro.readAloud.resume());
+  await until(async () => (await state()).at > paras[2], 30000);
+}
 await page.evaluate(() => window.__acro.readAloud.pause());
 await sleep(300);
 const fromAt = (await state()).at;
@@ -644,11 +768,14 @@ await page.evaluate(() => {
       w.seen.push({ at, speaking: speechSynthesis.speaking });
   }, 10);
 });
+// (what the voice does from here, shown after the check)
+await page.evaluate(() => window.__raVoiceLog.splice(0));
 await page.click('.ra-prev');
+// (a while: CI's speech services can be slow to start again)
 await until(async () => {
   const s = await state();
-  return s.speaking && s.at > paras[2] && s.at < secondSentence;
-}, 6000);
+  return s.speaking && s.at > paras[2] && s.at <= secondSentence;
+}, 15000);
 const watched = await page.evaluate(() => {
   const w = window.__raWatch;
   clearInterval(w.timer);
@@ -665,7 +792,9 @@ const watched = await page.evaluate(() => {
     },
   };
 });
-// (the first step back lands on the paragraph's start, then reads on)
+// (the first step back lands on the paragraph's start, then reads on:
+// word by word, or on Linux, whose voices report no words, to the next
+// sentence)
 const back = watched.seen.findIndex(
   (at, i) => i > 0 && at < watched.seen[i - 1]
 );
@@ -675,9 +804,13 @@ check(
     watched.seen[back] === paras[2] &&
     watched.seen
       .slice(back + 1)
-      .some((at) => at > paras[2] && at < secondSentence),
+      .some((at) => at > paras[2] && at <= secondSentence),
   'reading, Read previous paragraph mid-paragraph: that paragraph again',
   JSON.stringify({ was: intoIt?.at, ...watched })
+);
+console.log(
+  '   voice:',
+  (await page.evaluate(() => window.__raVoiceLog.splice(0))).join(' | ')
 );
 // Next from the last paragraph of the page being read: reading ends
 await page.click('.ra-next');
@@ -701,7 +834,8 @@ await page.evaluate(() => {
 await page.click('.ra-next');
 const retried = await until(async () => {
   const s = await state();
-  return s.speaking && s.at > paras[1] && s.at < paras[2] && s;
+  // (at the paragraph's start or in it: Linux reports no words)
+  return s.speaking && s.at >= paras[1] && s.at < paras[2] && s;
 }, 9000);
 const dropped = await page.evaluate(() => {
   delete speechSynthesis.speak;
@@ -782,9 +916,9 @@ const onRotated = await until(async () => {
   const s = await state();
   return s.page === 2 && s.word && s;
 }, 8000);
-const rotatedPixels = await underHighlight();
-const rotatedOk =
-  !!onRotated && rotatedPixels?.dark > 0.08 && rotatedPixels?.tinted > 0.3;
+const wordShown = (p) => p.dark > 0.08 && p.tinted > 0.3;
+const rotatedPixels = await underHighlight(wordShown);
+const rotatedOk = !!onRotated && !!rotatedPixels && wordShown(rotatedPixels);
 check(
   rotatedOk,
   'a turned page: the highlight is on its words',

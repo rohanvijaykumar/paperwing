@@ -392,6 +392,17 @@ button:disabled {
 .is-win #win-controls {
   width: 138px;
 }
+/* Linux: the window buttons follow the desktop's setting, on the right or
+   the left; the title bar keeps clear of wherever they are */
+.is-linux #titlebar {
+  padding-left: max(6px, env(titlebar-area-x, 0px));
+}
+.is-linux #win-controls {
+  width: calc(
+    100vw - env(titlebar-area-x, 0px) -
+      env(titlebar-area-width, calc(100vw - 138px))
+  );
+}
 .is-mac #titlebar {
   padding-left: 78px;
 }
@@ -967,6 +978,41 @@ body.is-dragging .drop-inner {
 }
 .gb-actions .dark-pill {
   margin-left: 8px;
+}
+/* Share: a word and its icon on blue, as in Acrobat. (The same blue in
+   both themes: white text on dark mode's lighter accent would be too
+   faint) */
+.gb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 14px 0 12px;
+  border-radius: 16px;
+  background: #3b63fb;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.gb-pill > .ic {
+  width: 16px;
+  height: 16px;
+}
+.gb-pill:hover {
+  background: #274dea;
+}
+.gb-pill:active {
+  background: #1d3ecf;
+}
+.gb-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.gb-pill:disabled {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 #doc-body {
@@ -1567,7 +1613,11 @@ body:has(> .dlg-backdrop) > #popover-layer {
   padding-top: 6px;
   padding-bottom: 6px;
 }
+/* (its icon, if it has one, beside the name) */
 .menu-item.has-hint .mi-icon {
+  height: 20px;
+}
+.menu-item.has-hint .mi-icon:empty {
   display: none;
 }
 .mi-label:has(.mi-hint) {
@@ -3774,7 +3824,8 @@ body.is-dragging-page * {
   .gb-sep {
     margin: 0 2px;
   }
-  .gb-actions .dark-pill {
+  .gb-actions .dark-pill,
+  .gb-pill {
     display: inline-grid;
     place-items: center;
     width: 32px;
@@ -3819,6 +3870,7 @@ body.is-dragging-page * {
 @media (max-width: 480px) {
   #create-btn,
   #print-btn,
+  #share-btn,
   .gb-sep,
   .tab-star {
     display: none;

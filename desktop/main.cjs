@@ -9,6 +9,7 @@ const {
   app,
   BrowserWindow,
   Menu,
+  clipboard,
   dialog,
   ipcMain,
   nativeTheme,
@@ -21,7 +22,7 @@ const {
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const crypto = require('node:crypto');
@@ -35,6 +36,7 @@ const {
 const dns = require('node:dns/promises');
 const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
+const { createSharing, sharePath } = require('./share.cjs');
 const { readPolicies } = require('./policy.cjs');
 const { execFile } = require('node:child_process');
 
@@ -86,6 +88,12 @@ const ORIGIN = `${SCHEME}://${HOST}`;
  */
 const TOOLS_HOST = 'tools';
 const IS_MAC = process.platform === 'darwin';
+const IS_LINUX = process.platform === 'linux';
+
+// Read aloud on Linux: Chromium speaks through speech-dispatcher (the
+// system's voices: espeak-ng, Piper, RHVoice…) only when asked to
+if (process.platform === 'linux')
+  app.commandLine.appendSwitch('enable-speech-dispatcher');
 
 /* ------------------------------------------------------------------ */
 /* Portable mode: keep settings next to the executable                 */
@@ -143,6 +151,37 @@ const pathKey = (p) =>
   process.platform === 'win32'
     ? path.resolve(p).toLowerCase()
     : path.resolve(p);
+
+/** How this Linux build was installed: 'AppImage', 'deb' or 'rpm' (the
+ *  .deb and .rpm carry resources/package-type), else null */
+const linuxPackage = (() => {
+  if (process.platform !== 'linux' || !app.isPackaged) return null;
+  // (APPIMAGE alone isn't enough: programs an AppImage starts inherit it,
+  // and this copy runs from inside the AppImage's own folder only if it
+  // is the AppImage)
+  const appDir = process.env.APPDIR;
+  if (
+    process.env.APPIMAGE &&
+    appDir &&
+    process.execPath.startsWith(path.join(appDir, path.sep))
+  )
+    return 'AppImage';
+  try {
+    const type = fs
+      .readFileSync(path.join(process.resourcesPath, 'package-type'), 'utf8')
+      .trim();
+    return /^(deb|rpm)$/.test(type) ? type : null;
+  } catch {
+    return null;
+  }
+})();
+
+/** The AppImage was started without Chromium's sandbox: its launcher does
+ *  that only where the system won't let it run (Ubuntu 24.04 and later
+ *  block the user namespaces it needs for apps without an AppArmor profile;
+ *  the .deb brings one) */
+const linuxUnsandboxed =
+  linuxPackage === 'AppImage' && app.commandLine.hasSwitch('no-sandbox');
 
 const isPdfPath = (p) =>
   typeof p === 'string' && /\.pdf$/i.test(p) && fs.existsSync(p);
@@ -283,10 +322,37 @@ function clearRecent() {
 
 /** The PDFs named on a command line, relative to the folder it ran in */
 function pdfArgs(argv, cwd = process.cwd()) {
-  return argv
+  const links = [];
+  const files = argv
     .slice(app.isPackaged ? 1 : 2)
-    .map((p) => (typeof p === 'string' ? path.resolve(cwd, p) : p))
+    .map((p) => {
+      if (typeof p !== 'string') return p;
+      // (Linux file managers may pass file:// URLs: the .desktop file's %U)
+      if (/^file:\/\//i.test(p))
+        try {
+          return fileURLToPath(p);
+        } catch {
+          return null;
+        }
+      // Other links (a PDF on a network share, smb://…) can't be read
+      // here: the user is told, not left wondering
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(p)) {
+        if (/\.pdf$/i.test(p)) links.push(p);
+        return null;
+      }
+      return path.resolve(cwd, p);
+    })
     .filter(isPdfPath);
+  if (links.length)
+    void app
+      .whenReady()
+      .then(() =>
+        dialog.showErrorBox(
+          'Could not open file',
+          `${links.join('\n')}\n\nPaperwing opens files on this computer. Copy the file here first, or open it from the network folder once your file manager has connected to it.`
+        )
+      );
+  return files;
 }
 
 /** The startup is done and the first window was made */
@@ -851,30 +917,36 @@ function createWindow() {
     ...(IS_MAC
       ? { trafficLightPosition: { x: 14, y: 13 } }
       : { titleBarOverlay: { ...chromeColors(), height: TITLEBAR_HEIGHT } }),
-    // Packaged apps use the executable's icon
-    icon: app.isPackaged
-      ? undefined
-      : path.join(
-          __dirname,
-          'build',
-          process.platform === 'win32'
-            ? 'icon.ico'
-            : process.platform === 'linux'
-              ? 'icon-linux.png'
-              : 'icon.png'
-        ),
+    // Packaged apps use the executable's icon (Linux has none: there the
+    // window gets it, for desktops that don't match it to a .desktop file)
+    icon:
+      app.isPackaged && process.platform !== 'linux'
+        ? undefined
+        : path.join(
+            __dirname,
+            'build',
+            process.platform === 'win32'
+              ? 'icon.ico'
+              : process.platform === 'linux'
+                ? 'icon-linux.png'
+                : 'icon.png'
+          ),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
-      // The policies in force, for the page to follow (main.cjs enforces
-      // them too)
-      ...(Object.keys(policies).length
+      // Linux AppImage started without Chromium's sandbox (the page says
+      // so once: see linuxUnsandboxed), and the policies in force, for the
+      // page to follow (main.cjs enforces them too)
+      ...(linuxUnsandboxed || Object.keys(policies).length
         ? {
             additionalArguments: [
-              `--paperwing-policies=${encodeURIComponent(JSON.stringify(policies))}`,
+              ...(linuxUnsandboxed ? ['--paperwing-unsandboxed'] : []),
+              ...(Object.keys(policies).length
+                ? [`--paperwing-policies=${encodeURIComponent(JSON.stringify(policies))}`]
+                : []),
             ],
           }
         : {}),
@@ -927,7 +999,9 @@ function createWindow() {
 
   // Links to the web open in the default browser; nothing else may open windows
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    // Web pages in the browser; a PDF's email link in the mail app, and its
+    // phone link (tel:, sms:) in the app for calls or texts
+    if (/^(https?:\/\/|mailto:|tel:|sms:)/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   // The window only shows the workspace page, and only the workspace itself
@@ -1688,7 +1762,9 @@ function getReporting() {
           : 'Windows installer'
         : IS_MAC
           ? 'macOS .dmg'
-          : process.platform,
+          : linuxPackage
+            ? `Linux ${linuxPackage === 'AppImage' ? 'AppImage' : `.${linuxPackage}`}`
+            : process.platform,
     trace,
     relayUrl: reportUrlForTests || undefined,
   }));
@@ -1721,6 +1797,93 @@ reportHandle('save-files', (files) => getReporting().saveForGithub(files));
 reportHandle('last-crash', () => getReporting().takeLastCrash());
 
 /* ------------------------------------------------------------------ */
+/* Share                                                               */
+/* ------------------------------------------------------------------ */
+
+let sharing = null;
+function getSharing() {
+  sharing ??= createSharing({
+    helper: sharePath({
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+    }),
+    // Linux: email apps and others installed as snaps (Ubuntu's own
+    // Thunderbird) have a /tmp of their own and can't open files in the
+    // system's, nor in hidden folders, so the copies go in Downloads
+    tempDir: IS_LINUX ? app.getPath('downloads') : app.getPath('temp'),
+    logFile:
+      !app.isPackaged && process.env.PAPERWING_SHARE_DRY_RUN
+        ? path.join(app.getPath('userData'), 'share-log.jsonl')
+        : null,
+    shell,
+    clipboard,
+    mailApp: () =>
+      IS_MAC ? app.getApplicationInfoForProtocol('mailto:') : null,
+    shareMenu: IS_MAC
+      ? async (file, win, at) => {
+          const { ShareMenu } = require('electron');
+          new ShareMenu({ filePaths: [file] }).popup({
+            window: win,
+            x: Math.round(at?.x ?? 0),
+            y: Math.round(at?.y ?? 0),
+          });
+          return true;
+        }
+      : undefined,
+  });
+  return sharing;
+}
+
+// What the Share menu can offer here
+ipcMain.handle('paperwing:share-abilities', (e) =>
+  senderIsApp(e) ? getSharing().abilities() : null
+);
+
+/**
+ * Share ▸ email, sheet, copy or reveal. `doc` is the document's file on
+ * disk ({ path }, one opened or saved through Paperwing, unchanged) or its
+ * bytes as they are now ({ name, data }, shared as a copy). `at`: where
+ * the Share button is (the macOS share menu opens there)
+ */
+ipcMain.handle('paperwing:share', async (e, action, doc, at) => {
+  if (!senderIsApp(e) || !doc || typeof doc !== 'object')
+    return { ok: false, code: 'bad-request' };
+  const share = getSharing();
+  let file;
+  if (typeof doc.path === 'string') {
+    if (!knownPaths.has(pathKey(doc.path)) || !isPdfPath(doc.path))
+      return { ok: false, code: 'bad-request' };
+    file = doc.path;
+  } else if (action === 'reveal') {
+    return { ok: false, code: 'bad-request' };
+  } else if (
+    doc.data instanceof Uint8Array ||
+    doc.data instanceof ArrayBuffer
+  ) {
+    try {
+      file = await share.writeCopy(doc.name, doc.data);
+    } catch {
+      return { ok: false, code: 'no-copy' };
+    }
+  } else return { ok: false, code: 'bad-request' };
+  const name = path.basename(file);
+  const subject = name.replace(/\.pdf$/i, '');
+  const win = BrowserWindow.fromWebContents(e.sender);
+  switch (action) {
+    case 'email':
+      return { ...(await share.email(file, subject)), file };
+    case 'sheet':
+      return { ...(await share.sheet(file, name, win, at)), file };
+    case 'copy':
+      return { ...(await share.copy(file)), file };
+    case 'reveal':
+      return { ...(await share.reveal(file)), file };
+    default:
+      return { ok: false, code: 'bad-request' };
+  }
+});
+
+/* ------------------------------------------------------------------ */
 /* Updates                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1735,10 +1898,26 @@ reportHandle('last-crash', () => getReporting().takeLastCrash());
 // feed (bench/check-update.mjs); it never installs anything in that mode
 const updateTestFeed =
   !app.isPackaged && process.env.PAPERWING_UPDATE_TEST_FEED;
-// (an organization that turned update checks off deploys updates itself)
+/** Whether this AppImage can replace its own file (the new one is put in
+ *  its folder, then over it): one in a folder the user can't write to
+ *  (/opt, a read-only disk) downloads the new AppImage for them instead */
+function appImageWritable() {
+  try {
+    fs.accessSync(process.env.APPIMAGE, fs.constants.W_OK);
+    fs.accessSync(path.dirname(process.env.APPIMAGE), fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+// (an AppImage replaces its own file; APPIMAGE is where it is. The .deb
+// and .rpm builds download the new package for the user to open: installing
+// it needs an administrator, which is the system's software app's job. An
+// organization that turned update checks off deploys updates itself)
 const canAutoUpdate = () =>
   !policies.DisableUpdateChecks &&
   ((app.isPackaged && process.platform === 'win32' && !portableDir) ||
+    (linuxPackage === 'AppImage' && appImageWritable()) ||
     !!updateTestFeed);
 let updater = null;
 let updateReady = null;
@@ -1797,6 +1976,7 @@ ipcMain.handle('paperwing:update-check', async (e) => {
       platform: process.platform,
       arch: app.runningUnderARM64Translation ? 'arm64' : process.arch,
       portable: !!portableDir,
+      package: linuxPackage,
     };
   if (updateReady) {
     // Already downloaded: offer the restart again
@@ -1840,13 +2020,39 @@ ipcMain.handle('paperwing:update-download', async (e) => {
   }
 });
 
+// The system's languages (preload: window.paperwing.languages)
+ipcMain.on('paperwing:languages', (e) => {
+  try {
+    e.returnValue = app.getPreferredSystemLanguages();
+  } catch {
+    e.returnValue = [];
+  }
+});
+
 // "Restart now" (the page has dealt with unsaved documents first)
 ipcMain.handle('paperwing:update-install', (e) => {
   if (!senderIsApp(e) || !updater || !updateReady || updateTestFeed)
     return false;
   allowClose = true;
-  // Silent install, then start the new version
+  // Silent install, then start the new version. If it can't install (the
+  // AppImage's file can't be replaced, say), the app stays and says so
+  let failed = null;
+  const onError = (err) => (failed ??= err);
+  updater.once('error', onError);
   updater.quitAndInstall(true, true);
+  setTimeout(
+    () => {
+      updater.removeListener('error', onError);
+      allowClose = false;
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      void dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        message: 'The update could not be installed',
+        detail: `${failed ? `${failed.message ?? failed}\n\n` : ''}Download the new version from paperwingapp.com instead.`,
+      });
+    },
+    failed ? 0 : 15000
+  ).unref();
   return true;
 });
 
@@ -2039,6 +2245,9 @@ app.whenReady().then(async () => {
       return;
     }
     item.setSaveDialogOptions({
+      // (without a title, Electron puts the download's address there:
+      // blob:app://paperwing/…, as Linux's save dialog showed)
+      title: 'Save As',
       defaultPath: path.join(app.getPath('downloads'), item.getFilename()),
     });
   });

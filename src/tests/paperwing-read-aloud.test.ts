@@ -6,6 +6,10 @@ import {
   chunkAt,
   prepareText,
   readAloudPrefs,
+  onePerLanguage,
+  defaultVoice,
+  wordStarts,
+  wordAtTime,
   voiceName,
   paragraphAt,
   wordAt,
@@ -237,5 +241,106 @@ describe('read aloud', () => {
       expect(hsvToHex(hexToHsv(hex))).toBe(hex);
     expect(hexToHsv('#ff0000')).toEqual({ h: 0, s: 1, v: 1 });
     expect(hsvToHex({ h: 120, s: 1, v: 1 })).toBe('#00ff00');
+  });
+});
+
+describe('Linux voices (espeak-ng variants)', () => {
+  const v = (name: string, lang: string) => ({ name, lang });
+  it('keeps one voice per language: the plain one, or its first variant', () => {
+    const voices = [
+      v('English (America)', 'en-US'),
+      v('English (America)+Adam', 'en-US'),
+      v('English (America)+Annie', 'en-US'),
+      v('English (Great Britain)+Adam', 'en-GB'),
+      v('English (Great Britain)+Alex', 'en-GB'),
+      v('Afrikaans espeak-ng', 'af'),
+      v('Afrikaans+Adam', 'af'),
+      v('en_US-lessac-medium', 'en-US'),
+      v('en_US-amy-low', 'en-US'),
+      v('Hindi+Adam', 'hi'),
+    ];
+    expect(onePerLanguage(voices).map((x) => x.name)).toEqual([
+      'English (America)',
+      'English (Great Britain)+Adam',
+      'Afrikaans espeak-ng',
+      'en_US-lessac-medium',
+      'en_US-amy-low',
+      'Hindi+Adam',
+    ]);
+  });
+  it('leaves voices with no variants as they are (Windows, macOS)', () => {
+    const voices = [
+      v('Microsoft David - English (United States)', 'en-US'),
+      v('Microsoft Zira - English (United States)', 'en-US'),
+      v('Eddy (English (United States))', 'en-US'),
+    ];
+    expect(onePerLanguage(voices)).toEqual(voices);
+  });
+});
+
+describe('the voice before one is picked', () => {
+  const v = (name: string, lang: string, isDefault = false) => ({
+    name,
+    lang,
+    default: isDefault,
+  });
+  // Chromium on Linux lists espeak-ng's voices alphabetically and flags the
+  // first one, Afrikaans, as the default
+  const linux = [
+    v('Afrikaans espeak-ng', 'af', true),
+    v('English (Great Britain)', 'en-GB'),
+    v('English (America)', 'en-US'),
+    v('German', 'de'),
+  ];
+  it('Linux: one in the user’s language, their region first', () => {
+    expect(defaultVoice(linux, 'en-US', 'linux')?.name).toBe(
+      'English (America)'
+    );
+    expect(defaultVoice(linux, 'en-IN', 'linux')?.name).toBe(
+      'English (Great Britain)'
+    );
+    expect(defaultVoice(linux, 'de-DE', 'linux')?.name).toBe('German');
+  });
+  it('Linux: the first voice when none speaks the user’s language', () => {
+    expect(defaultVoice(linux, 'ja-JP', 'linux')?.name).toBe(
+      'Afrikaans espeak-ng'
+    );
+  });
+  it('Windows and macOS: the system’s default voice comes first', () => {
+    const voices = [
+      v('Microsoft David - English (United States)', 'en-US'),
+      v('Microsoft Hazel - English (United Kingdom)', 'en-GB', true),
+    ];
+    expect(defaultVoice(voices, 'en-US', 'win32')?.name).toBe(
+      'Microsoft Hazel - English (United Kingdom)'
+    );
+    expect(defaultVoice(linux, 'en-US', 'darwin')?.name).toBe(
+      'Afrikaans espeak-ng'
+    );
+  });
+  it('no default: the user’s language (underscores too)', () => {
+    const voices = [v('Amy', 'en_GB'), v('Lessac', 'en_US')];
+    expect(defaultVoice(voices, 'en-US', 'win32')?.name).toBe('Lessac');
+  });
+});
+
+describe('the word clock (voices that report no words: Linux)', () => {
+  const words = wordStarts('One two  three, four.');
+  it('finds where each word starts', () => {
+    expect(words).toEqual([
+      { at: 0, length: 3 },
+      { at: 4, length: 3 },
+      { at: 9, length: 6 },
+      { at: 16, length: 5 },
+    ]);
+  });
+  it('the word reached at an even pace', () => {
+    expect(wordAtTime(words, 0, 10)).toEqual({ at: 0, length: 3 });
+    expect(wordAtTime(words, 0.5, 10)).toEqual({ at: 4, length: 3 });
+    expect(wordAtTime(words, 1, 10)).toEqual({ at: 9, length: 6 });
+    expect(wordAtTime(words, 9, 10)).toEqual({ at: 16, length: 5 });
+  });
+  it('nothing in an empty piece', () => {
+    expect(wordAtTime(wordStarts('   '), 1, 10)).toBeNull();
   });
 });

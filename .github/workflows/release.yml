@@ -1,6 +1,6 @@
 name: Release desktop apps
 
-# Push a tag like v1.0.0 to build Windows and macOS apps and attach them to a
+# Push a tag like v1.0.0 to build Windows, macOS and Linux apps and attach them to a
 # draft GitHub Release. Review the draft, then click "Publish release".
 on:
   push:
@@ -27,6 +27,12 @@ jobs:
           - name: macOS
             os: macos-latest
             target: --mac
+          # The oldest supported Ubuntu: an AppImage runs on systems with the
+          # same or a newer glibc than the one it was built on. AppImage,
+          # .deb and .rpm, for x64 and arm64
+          - name: Linux
+            os: ubuntu-22.04
+            target: --linux
     runs-on: ${{ matrix.os }}
     env:
       HUSKY: 0
@@ -86,12 +92,25 @@ jobs:
         if: matrix.name == 'macOS'
         run: bash desktop/native/mac-certs/build.sh --test
 
+      # Share ▸ the share sheet, an email with the PDF attached, the PDF on
+      # the clipboard (built with the C# compiler in .NET Framework)
+      - name: Build the share helper (Windows)
+        if: matrix.name == 'Windows'
+        shell: powershell
+        run: desktop/native/win-share/build.ps1 -Test
+
+      # (rpmbuild makes the .rpm)
+      - name: Install the Linux packaging tools
+        if: matrix.name == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
       - name: Package desktop app
         working-directory: desktop
         env:
           PAPERWING_REQUIRE_THUMBNAILS: ${{ matrix.name == 'Windows' && '1' || '' }}
           PAPERWING_REQUIRE_CERTS: '1'
           PAPERWING_REQUIRE_SCANNER: '1'
+          PAPERWING_REQUIRE_SHARE: ${{ matrix.name == 'Windows' && '1' || '' }}
         run: npx electron-builder ${{ matrix.target }} --publish never
 
       - name: Upload artifacts
@@ -103,6 +122,9 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.zip
             desktop/release/*.dmg
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.rpm
             desktop/release/Paperwing-*.pkg
             desktop/release/latest*.yml
             desktop/release/*.blockmap

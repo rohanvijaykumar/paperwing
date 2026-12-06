@@ -3,6 +3,28 @@
  * runs in a normal browser, where the File System Access API is used instead.
  */
 
+/** Share ▸ email (attached), sheet (the system's sharing), copy (the
+ *  file on the clipboard), reveal (in File Explorer / Finder) */
+export type ShareAction = 'email' | 'sheet' | 'copy' | 'reveal';
+export interface ShareAbilities {
+  sheet: boolean;
+  copy: boolean;
+  email: boolean;
+}
+export interface ShareResult {
+  ok: boolean;
+  /** Why not: no-mail-app, no-share-sheet, no-helper, clipboard-busy… */
+  code?: string;
+  /** How the email went: mapi / app (attached), mailto (PDF copied, to
+   *  paste into it) */
+  via?: 'mapi' | 'app' | 'mailto';
+  cancelled?: boolean;
+  /** (mailto) the PDF was copied to paste */
+  copied?: boolean;
+  /** The file shared */
+  file?: string;
+}
+
 export interface DesktopFile {
   path: string;
   name: string;
@@ -326,6 +348,10 @@ export interface ReportBridge {
 
 export interface DesktopBridge {
   platform: string;
+  /** The system's languages, the user's first */
+  languages?: string[];
+  /** Linux AppImage started without Chromium's sandbox (see main.cjs) */
+  unsandboxed?: boolean;
   /** What an organization turned off (see policy.ts) */
   policies?: import('./policy').Policies;
   ready(): Promise<void>;
@@ -340,6 +366,15 @@ export interface DesktopBridge {
   allowPath?(path: string): Promise<boolean>;
   /** Show a file in File Explorer / Finder */
   showInFolder?(path: string): Promise<void>;
+  /** Share ▸ (desktop/share.cjs) */
+  share?: {
+    abilities(): Promise<ShareAbilities | null>;
+    run(
+      action: ShareAction,
+      doc: { path: string } | { name: string; data: ArrayBuffer | Uint8Array },
+      at?: { x: number; y: number }
+    ): Promise<ShareResult>;
+  };
   /** SHA-256 (hex) of an open file as it is on disk now; null if it's gone */
   fileHash?(path: string): Promise<string | null>;
   /** The open files to watch for changes made by other apps */
@@ -363,6 +398,8 @@ export interface DesktopBridge {
     platform?: string;
     arch?: string;
     portable?: boolean;
+    /** Linux: how it was installed ('AppImage', 'deb', 'rpm') */
+    package?: string | null;
     /** An organization manages updates (a policy): nothing was checked */
     managed?: boolean;
   }>;
@@ -476,6 +513,16 @@ export const desktop: DesktopBridge | undefined = (window as any).paperwing;
 export const isMac = desktop
   ? desktop.platform === 'darwin'
   : /Mac|iPhone|iPad/.test(navigator.platform);
+
+export const isLinux = desktop?.platform === 'linux';
+
+/** Showing a file where it is: in Finder, File Explorer or (Linux) the
+ *  file manager */
+export const revealLabel = isMac
+  ? 'Show in Finder'
+  : isLinux
+    ? 'Show in folder'
+    : 'Show in File Explorer';
 
 /** Shortcut label helpers: "Ctrl+S" on Windows, "⌘S" on macOS */
 export const key = (combo: string) =>

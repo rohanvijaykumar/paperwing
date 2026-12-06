@@ -6,6 +6,7 @@ right file for your computer, or from the
 
 - [Windows](#windows)
 - [macOS](#macos)
+- [Linux](#linux)
 - [Updating](#updating)
 - [Uninstalling](#uninstalling)
 
@@ -74,6 +75,63 @@ To open PDFs with Paperwing by default: select any PDF in Finder ▸ **File ▸ 
 
 ---
 
+## Linux
+
+64-bit Intel/AMD (x86_64) or ARM (arm64). Three versions with the same features:
+
+| Your system                               | Download                               |
+| ----------------------------------------- | -------------------------------------- |
+| Ubuntu, Debian, Linux Mint, Pop!\_OS…     | `Paperwing-<version>-linux-amd64.deb`  |
+| Fedora, RHEL, AlmaLinux, Rocky, openSUSE… | `Paperwing-<version>-linux-x86_64.rpm` |
+| Any other distribution, or no installing  | `Paperwing-linux-x86_64.AppImage`      |
+
+(On ARM: `…-linux-arm64.deb`, `…-linux-aarch64.rpm` or `Paperwing-linux-arm64.AppImage`.)
+
+### .deb or .rpm (recommended)
+
+Open the file with your software app, or in a terminal:
+
+```bash
+sudo apt install ./Paperwing-<version>-linux-amd64.deb      # Ubuntu, Debian, Mint…
+sudo dnf install ./Paperwing-<version>-linux-x86_64.rpm     # Fedora, RHEL
+sudo zypper install ./Paperwing-<version>-linux-x86_64.rpm  # openSUSE
+```
+
+Paperwing appears with your other apps and is offered for opening PDFs. These versions use
+Chromium's sandbox, a wall between the PDFs you open and the rest of your computer. They also
+bring, unless you opt out, what scanning (SANE) and read aloud (speech-dispatcher and the system's
+voices) need.
+
+### AppImage
+
+1. Download `Paperwing-linux-x86_64.AppImage`.
+2. Make it runnable: right-click ▸ **Properties** ▸ **Allow executing file as program**, or
+   `chmod +x Paperwing-linux-x86_64.AppImage`.
+3. Double-click it.
+
+It needs nothing installed (not even libfuse2). Keep it in a folder you can write to, such as
+`~/Applications`, so it can update itself. Some systems (Ubuntu 24.04 and later) don't let an
+AppImage use Chromium's sandbox; Paperwing then runs without it and says so once. The `.deb` and
+`.rpm` use it.
+
+### Scanning and read aloud
+
+- **Scanning** works with scanners SANE supports, and with network scanners that need no driver
+  (AirScan, eSCL). If yours isn't listed, install your distribution's `sane-utils` (Debian,
+  Ubuntu) or `sane-backends` (Fedora, openSUSE), and the driver from the scanner's maker if SANE
+  needs one.
+- **Read aloud** uses the system's voices through speech-dispatcher. If it offers no voices,
+  install `speech-dispatcher` and a voice such as `espeak-ng`.
+
+### If Paperwing doesn't start
+
+On Wayland, Paperwing runs as a Wayland app when your session says it's Wayland (as GNOME, KDE
+and most desktops do). On a setup without XWayland that doesn't say so, start it with
+`paperwing --ozone-platform=wayland` (the AppImage:
+`./Paperwing-linux-x86_64.AppImage --ozone-platform=wayland`).
+
+---
+
 ## Updating
 
 Paperwing checks this project's GitHub Releases every time it starts and every two hours while it's
@@ -90,6 +148,10 @@ open. You can turn this off in **Menu ▸ Preferences**, and check any time from
   Paperwing …**). Download fetches the file for your computer: the DMG for your Mac's chip, or the
   portable zip. Install it over the old one (macOS), or unzip it and copy your **Paperwing Data**
   folder into it (portable).
+- **Linux AppImage:** as on Windows: **Update**, then **Restart now** or **Later**. (An AppImage
+  in a folder you can't write to downloads the new one instead.)
+- **Linux .deb and .rpm:** Paperwing shows a notice; **Download** fetches the new package, which
+  you open with your software app or install as above.
 - **Coming from 1.0.x:** install 1.1 once by hand; updates are automatic from then on.
 
 ## Uninstalling
@@ -98,3 +160,5 @@ open. You can turn this off in **Menu ▸ Preferences**, and check any time from
 - **Windows portable:** delete the folder.
 - **macOS:** drag Paperwing from Applications to the Bin. Settings live in
   `~/Library/Application Support/Paperwing` if you want to remove them too.
+- **Linux:** `sudo apt remove paperwing`, `sudo dnf remove paperwing` or
+  `sudo zypper remove paperwing`, or delete the AppImage. Settings live in `~/.config/Paperwing`.

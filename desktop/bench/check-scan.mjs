@@ -103,13 +103,14 @@ let opts = await page.evaluate(() => {
   };
 });
 const win = process.platform === 'win32';
+// Each system's drivers, best first (scan.cjs DRIVER_ORDER)
+const DRIVERS = {
+  win32: ['Automatic (TWAIN)', 'TWAIN', 'WIA', 'Network (eSCL)'],
+  darwin: ['Automatic (Network (eSCL))', 'Network (eSCL)', 'Image Capture'],
+  linux: ['Automatic (SANE)', 'SANE', 'Network (eSCL)'],
+}[process.platform];
 check(
-  JSON.stringify(opts.drivers) ===
-    JSON.stringify(
-      win
-        ? ['Automatic (TWAIN)', 'TWAIN', 'WIA', 'Network (eSCL)']
-        : ['Automatic (Network (eSCL))', 'Network (eSCL)', 'Image Capture']
-    ),
+  JSON.stringify(opts.drivers) === JSON.stringify(DRIVERS),
   'Options ▸ Driver: automatic (the best) and each driver',
   JSON.stringify(opts.drivers)
 );
@@ -142,12 +143,7 @@ check(
   'through the network: how long to wait, no TWAIN settings',
   JSON.stringify(opts)
 );
-await choose(
-  page,
-  'Driver',
-  win ? 'Automatic (TWAIN)' : 'Automatic (Network (eSCL))',
-  '[aria-label="Scanner options"]'
-);
+await choose(page, 'Driver', DRIVERS[0], '[aria-label="Scanner options"]');
 await click(page, '[aria-label="Scanner options"] .accent-btn', 'OK');
 await L.waitReady(page);
 
