@@ -92,7 +92,7 @@ check(
   'Options: how long to wait for it',
   JSON.stringify(opts)
 );
-await click(page, '[aria-label="Scanner options"] .quiet-btn', 'Cancel');
+await click(page, '[aria-label="Scanner options"] .pill-btn', 'Cancel');
 
 check(
   (await L.shows(page, ['Sharpness'])).Sharpness,
