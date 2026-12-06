@@ -1583,6 +1583,71 @@ body:has(> .dlg-backdrop) > #popover-layer {
   background: var(--surface);
   box-shadow: var(--shadow-pop);
 }
+/* A link's popover (links.ts): one slim row, where it goes, then Open, Copy
+   and Remove. (The popover's own box, as every other one has) */
+.lk-anchor {
+  position: fixed;
+  pointer-events: none;
+}
+.popover.lk-popover {
+  min-width: 0;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 16px));
+  padding: 4px 4px 4px 10px;
+}
+.lk-pop {
+  outline: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+}
+.lk-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-right: 6px;
+  color: var(--text-2);
+}
+.lk-address {
+  min-width: 0;
+  max-width: 300px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.lk-site {
+  font-weight: 700;
+  color: var(--text);
+}
+.lk-note {
+  flex: none;
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.lk-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px 0 8px;
+  background: var(--border);
+}
+.lk-pop .icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  color: var(--text-2);
+}
+.lk-pop .icon-btn:hover {
+  background: var(--hover-soft);
+  color: var(--text);
+}
 .menu-item {
   display: flex;
   align-items: center;
