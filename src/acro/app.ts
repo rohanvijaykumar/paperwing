@@ -5044,6 +5044,10 @@ async function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
     try {
       if (viewer.history(tab.id, action)) {
         if (top?.kind === 'viewer') logOf(back).push(log.pop()!);
+        // (a text box brought back opens for typing, and Ctrl+Z then went
+        // to it: it's let go)
+        for (const ms of [0, 80, 250, 600])
+          setTimeout(() => viewer.endTyping(), ms);
         return true;
       }
     } finally {

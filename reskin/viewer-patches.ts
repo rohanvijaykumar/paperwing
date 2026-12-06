@@ -331,6 +331,21 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // A text box typed in stayed marked as being edited until the page was
+    // clicked, and that click only ended the editing: after Escape, or after
+    // picking another tool, the first click with that tool (a note, a
+    // shape…) did nothing. The click is now kept for ending the editing
+    // only while the box still has the typing cursor.
+    name: 'click after typing',
+    edits: [
+      [
+        'p&&c.some(e=>e.object.id===p)&&t.stopImmediatePropagation()',
+        'p&&c.some(e=>e.object.id===p)&&t.target?.getRootNode?.()?.activeElement?.isContentEditable&&t.stopImmediatePropagation()',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**
