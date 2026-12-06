@@ -6,6 +6,7 @@
 import type { EmbedPdfContainer, PluginRegistry } from 'bentopdf-viewer';
 import { editorFontFallback } from '../js/config/editor-fonts.js';
 import { installWheelZoom } from './wheel-zoom';
+import { ZoomReserve } from './zoom-reserve';
 import { VIEWER_PANELS_SKIN } from './viewer-panels-skin';
 import { isMac } from './desktop';
 import notoSansUrl from './fonts/NotoSans-Regular.ttf?url';
@@ -319,6 +320,13 @@ export class Viewer {
    *  the popover next to it */
   private pressedLink: { el: HTMLElement; at: number } | null = null;
   private selectedLink: string | null = null;
+  /** Sharp from the first moment of a zoom (zoom-reserve.ts) */
+  private reserve: ZoomReserve | null = null;
+  /** Each document's tiles, as the tiling plugin last reported them */
+  private tilesNow = new Map<
+    string,
+    Record<number, { srcScale: number; status: string; isFallback: boolean }[]>
+  >();
   /** Opened documents waiting for their first layout to get their zoom (and
    *  page): the view they were left at, or null for the preferred zoom */
   private pendingView = new Map<string, DocView | null>();
@@ -391,6 +399,7 @@ export class Viewer {
         () => this.wheelZoomState(),
         isMac
       );
+      this.installReserve();
       skinViewerDialogs(this.host);
       requestAnimationFrame(() => skinViewerDialogs(this.host));
       const root = this.shadow();
@@ -477,6 +486,7 @@ export class Viewer {
 
       // Any undoable edit (annotations, redactions...) marks the doc changed
       this.cap('history').onHistoryChange((e: any) => {
+        this.reserve?.reset();
         const tabId = this.tabFor(e.documentId);
         if (tabId) this.changeListeners.forEach((fn) => fn(tabId));
       });
@@ -919,11 +929,29 @@ export class Viewer {
       tightSize?: { width: number; height: number };
     }[] = await engine.getPageGlyphs(doc, page).toPromise();
     if (!glyphs.length) return { text: '', boxes: [] };
-    const [text = '']: string[] = await engine
+    let [text = '']: string[] = await engine
       .getTextSlices(doc, [
         { pageIndex: page.index, charIndex: 0, charCount: glyphs.length },
       ])
       .toPromise();
+    // The viewer leaves out soft hyphens, zero-width spaces and the like
+    // (Word puts them in its PDFs): the text is then shorter than its
+    // boxes, and every word after one would be highlighted a character
+    // early. Then each character is fetched on its own, and one left out
+    // is kept as a soft hyphen (not spoken, and not a space between words).
+    if (text.length !== glyphs.length) {
+      const parts: string[] = await engine
+        .getTextSlices(
+          doc,
+          glyphs.map((_, i) => ({
+            pageIndex: page.index,
+            charIndex: i,
+            charCount: 1,
+          }))
+        )
+        .toPromise();
+      text = parts.map((c) => (c ? c[0] : '­')).join('');
+    }
     const boxes = glyphs.map((g) => {
       const o = g.tightOrigin ?? g.origin;
       const z = g.tightSize ?? g.size;
@@ -1152,6 +1180,7 @@ export class Viewer {
   refreshPages(tabId: string, pageIndexes: number[]) {
     const id = this.docIds.get(tabId);
     if (!id || !this.registry || !pageIndexes.length) return;
+    this.reserve?.reset();
     (this.registry as any).store.dispatch({
       type: 'REFRESH_PAGES',
       payload: { documentId: id, pageIndexes: [...new Set(pageIndexes)] },
@@ -1401,6 +1430,7 @@ export class Viewer {
   command(tabId: string, commandId: string) {
     const id = this.docIds.get(tabId);
     if (!id) return;
+    if (commandId === 'zoom:in') this.reserve?.zoomingIn();
     this.cap('commands').execute(commandId, id);
   }
 
@@ -1478,6 +1508,67 @@ export class Viewer {
   }
 
   /** The shown document's zoom, and the zoom plugin's limits (wheel-zoom.ts) */
+  /** Draws ahead, while the view stands still, what a zoom will show
+   *  (zoom-reserve.ts) */
+  private installReserve() {
+    const reserve = new ZoomReserve({
+      root: () => this.shadow(),
+      area: () => this.scrollArea(),
+      state: () => {
+        const z = this.wheelZoomState();
+        const dm = this.cap('document-manager');
+        const id = dm.getActiveDocumentId?.();
+        const doc = id && dm.getDocument(id);
+        if (!z || !doc) return null;
+        const turn = Number(dm.getDocumentState?.(id)?.rotation ?? 0);
+        return {
+          docId: id,
+          zoom: z.level,
+          preview: z.preview ?? 1,
+          pages: (doc.pages ?? []).map((p: any) => ({
+            width: p.size.width,
+            height: p.size.height,
+            turned: (Number(p.rotation ?? 0) + turn) % 4 !== 0,
+          })),
+        };
+      },
+      render: (docId, page, rect, scale) =>
+        this.cap('render')
+          .forDocument(docId)
+          .renderPageRect({
+            pageIndex: page,
+            rect: {
+              origin: { x: rect.x, y: rect.y },
+              size: { width: rect.w, height: rect.h },
+            },
+            options: { scaleFactor: scale, dpr: devicePixelRatio || 1 },
+          }),
+      tiles: () => {
+        const id = this.cap('document-manager').getActiveDocumentId?.();
+        const pages = id ? this.tilesNow.get(id) : undefined;
+        if (!pages) return null;
+        let ready = true;
+        let scale = Infinity;
+        for (const tiles of Object.values(pages))
+          for (const t of tiles) {
+            if (t.isFallback) continue;
+            if (t.status !== 'ready') ready = false;
+            scale = Math.min(scale, t.srcScale);
+          }
+        return scale === Infinity ? null : { ready, scale };
+      },
+    });
+    reserve.install(this.host);
+    this.reserve = reserve;
+    this.cap('tiling').onTileRendering?.(
+      (e: { documentId: string; tiles: Record<number, any[]> }) => {
+        this.tilesNow.set(e.documentId, e.tiles);
+        reserve.moved();
+      }
+    );
+    this.onPagesMoved(() => reserve.moved());
+  }
+
   private wheelZoomState() {
     try {
       const dm = this.cap('document-manager');
@@ -1545,7 +1636,10 @@ export class Viewer {
   /** Zoom to a scale (1 = 100%) or a mode such as 'fit-page' */
   setZoom(tabId: string, level: number | string) {
     const id = this.docIds.get(tabId);
-    if (id) this.cap('zoom').forDocument(id).requestZoom(level);
+    if (!id) return;
+    if (typeof level === 'number' && level > (this.zoom(tabId) ?? Infinity))
+      this.reserve?.zoomingIn();
+    this.cap('zoom').forDocument(id).requestZoom(level);
   }
 
   /** A link on a page was clicked */
