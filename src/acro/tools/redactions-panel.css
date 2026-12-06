@@ -1,0 +1,128 @@
+/* Redact a PDF: the right Redactions panel (redactions-panel.ts).
+   Tokens only. */
+
+.rd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+.rd.is-busy {
+  cursor: progress;
+}
+.rd-hint,
+.rd-note {
+  margin: 0;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.rd-note {
+  font-size: 12px;
+}
+.rd-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 0 12px;
+  color: var(--text-3);
+}
+.rd-empty p {
+  margin: 0;
+  font-size: 14px;
+}
+.rd-count {
+  margin: 6px 0 0;
+  font-weight: 700;
+  color: var(--text);
+}
+.rd-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rd-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 2px;
+  border-radius: 4px;
+}
+.rd-row:hover {
+  background: var(--hover-soft);
+}
+.rd-row.is-selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.rd-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-align: left;
+  color: inherit;
+}
+.rd-item > svg {
+  flex: none;
+  color: var(--text-2);
+}
+.rd-item:hover {
+  background: var(--hover);
+}
+.rd-item-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.rd-item-page {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.rd-item-what {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rd-act {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-2);
+}
+.rd-act:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.rd-act:disabled,
+.rd-clear:disabled,
+.rd-apply:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.rd-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.rd-item:focus-visible,
+.rd-act:focus-visible,
+.rd-clear:focus-visible,
+.rd-apply:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

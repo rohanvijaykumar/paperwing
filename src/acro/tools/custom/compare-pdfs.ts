@@ -1401,18 +1401,24 @@ class CompareSession {
     }
   }
 
-  /** Side by side widened the panel: zoom out if the page no longer fits
-   *  (as the Form fields panel does) */
+  /** Side by side: both files' pages fit the width of their halves (the
+   *  Changed pane follows the viewer's zoom), with no side scrolling and
+   *  no wide margins. Only as it starts: zooming after is the user's. */
   private fitBeside() {
     if (this.view !== 'side-by-side' || !this.right) return;
     requestAnimationFrame(() => {
       const v = this.host.viewer;
       const zoom = v.zoom(this.tabId);
       const width = this.host.pageSizes()[this.host.currentPage() - 1]?.width;
-      const room =
-        (document.getElementById('viewer-host')?.clientWidth ?? 0) - 96;
-      if (zoom && width && room > 0 && width * zoom > room)
-        v.setZoom(this.tabId, room / width);
+      const host = document.getElementById('viewer-host')?.clientWidth ?? 0;
+      const pane =
+        document.querySelector<HTMLElement>('.cmp-pane-scroll')?.clientWidth ??
+        host;
+      // (a margin each side, and room for a vertical scroll bar)
+      const room = Math.min(host, pane) - 40;
+      if (!zoom || !width || room <= 0) return;
+      const fit = Math.min(room / width, 1.5);
+      if (Math.abs(fit - zoom) > 0.01) v.setZoom(this.tabId, fit);
     });
   }
 

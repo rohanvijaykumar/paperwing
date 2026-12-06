@@ -436,6 +436,8 @@ export class ReadAloud {
   private playBtn: HTMLButtonElement | null = null;
   private offs: (() => void)[] = [];
   private watchdog = 0;
+  /** Moves the highlight on by time while a voice sends no word events */
+  private estimate = 0;
   /** Tests turn the voice down (times the reader's volume) */
   volume = 1;
 
@@ -619,6 +621,7 @@ export class ReadAloud {
     s.gen++;
     this.session = null;
     clearTimeout(this.watchdog);
+    clearInterval(this.estimate);
     speechSynthesis.cancel();
     this.utterance = null;
     this.word = null;
@@ -688,6 +691,7 @@ export class ReadAloud {
     const s = this.session;
     if (!s) return;
     const gen = ++s.gen;
+    clearInterval(this.estimate);
     if (restart) {
       speechSynthesis.cancel();
       // (speaking straight after cancelling loses the new words on some
@@ -743,15 +747,51 @@ export class ReadAloud {
         if (started || gen !== s.gen || this.session !== s) return;
         void this.speakFrom(page, pos, true, false, tries + 1);
       }, START_RETRY);
+    // Some voices send no word events for a piece (Linux's, at times, right
+    // after a jump): the highlight then moves on by time, a word at a
+    // time, at about the voice's pace, until one comes
+    let words = false;
+    const estimateFrom = () => {
+      clearInterval(this.estimate);
+      const piece = t.spoken.slice(a, b);
+      const starts = [...piece.matchAll(/\S+/g)].map((m) => [
+        m.index ?? 0,
+        m[0].length,
+      ]);
+      let spoken = 0;
+      let last = performance.now();
+      this.estimate = window.setInterval(() => {
+        const now = performance.now();
+        const step = now - last;
+        last = now;
+        if (gen !== s.gen || this.session !== s || words) {
+          clearInterval(this.estimate);
+          return;
+        }
+        if (speechSynthesis.paused || !speechSynthesis.speaking) return;
+        spoken += step;
+        // (about 15 characters a second at normal speed)
+        const at = (spoken / 1000) * 15 * u.rate;
+        let next: number[] | undefined;
+        for (const w of starts) if (w[0] <= at) next = w;
+        if (!next || a + next[0] <= s.pos) return;
+        s.pos = a + next[0];
+        this.mark(page, s.pos, next[1]);
+      }, 120);
+    };
     u.onstart = () => {
       started = true;
       clearTimeout(this.watchdog);
       if (gen !== s.gen) return;
       s.pos = a;
       this.mark(page, a);
+      window.setTimeout(() => {
+        if (!words && gen === s.gen && this.session === s) estimateFrom();
+      }, 900);
     };
     u.onboundary = (e) => {
       started = true;
+      words = true;
       // (macOS also reports the end of the text as a word)
       if (gen !== s.gen || e.name !== 'word' || e.charIndex >= b - a) return;
       s.pos = a + e.charIndex;

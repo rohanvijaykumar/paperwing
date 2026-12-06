@@ -46,7 +46,8 @@
   --titlebar-h: 40px;
   --globalbar-h: 44px;
   --panel-w: 272px;
-  --panel-tool-w: 400px;
+  /* (a tool keeps the panel's width: its controls fit it) */
+  --panel-tool-w: var(--panel-w);
   --rail-w: 44px;
   --shadow-pop: 0 4px 16px rgb(0 0 0 / 0.14), 0 0 0 1px rgb(0 0 0 / 0.06);
   --border-hover: #b1b1b1;
@@ -362,9 +363,10 @@ button:disabled {
   gap: 4px;
   height: 26px;
   margin-left: 6px;
-  padding: 0 11px 0 8px;
+  padding: 0 10px 0 7px;
   border: 1px solid var(--border-strong);
-  border-radius: 13px;
+  /* (the user prefers it squared off, as the tabs beside it) */
+  border-radius: 6px;
   background: var(--surface);
   font-size: 13px;
   white-space: nowrap;
@@ -2323,6 +2325,24 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   margin-bottom: 12px;
   padding-bottom: 8px;
 }
+/* (the search stays at the top as the list scrolls) */
+.kbd-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 0 10px;
+  padding-bottom: 6px;
+  background: var(--surface);
+}
+.kbd-table[hidden],
+.kbd-table tr[hidden],
+.pref-group[hidden],
+.kbd-none[hidden] {
+  display: none;
+}
+.kbd-none {
+  margin: 12px 0;
+}
 .pref-group {
   margin: 14px 0 6px;
   color: var(--text-2);
@@ -2431,6 +2451,18 @@ select.pref-select::picker(select) {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-pop);
+  /* (a long list scrolls: a slim bar in the theme's colours, not the
+     system's grey one with arrows) */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  /* (it opens under the dropdown, lined up with its right edge, so a list
+     wider than the dropdown grows into the dialog, not past its side; it
+     flips to stay in the window) */
+  position-area: block-end span-inline-start;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
 }
 select.pref-select option {
   gap: 8px;
@@ -3701,7 +3733,6 @@ body.is-dragging-page * {
 @media (max-width: 1100px) {
   :root {
     --panel-w: clamp(232px, 28vw, 272px);
-    --panel-tool-w: clamp(320px, 38vw, 400px);
   }
 }
 

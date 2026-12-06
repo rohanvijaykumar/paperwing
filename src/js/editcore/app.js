@@ -8133,11 +8133,51 @@ function findStep(needle, dir) {
   }
 }
 
+// Paperwing: matches per page across the document ("2 of 7"), counted once
+// per search and again after any edit (the undo stacks change)
+const FIND_COUNT_MAX_PAGES = 300;
+function findCounts(needle, opts, key) {
+  const eng = P();
+  const pages = Math.max(1, eng.pageCount);
+  const c = state.findCounts;
+  if (
+    c &&
+    c.key === key &&
+    c.top === state.undo[state.undo.length - 1] &&
+    c.undo === state.undo.length &&
+    c.redo === state.redo.length
+  )
+    return c.per;
+  if (pages > FIND_COUNT_MAX_PAGES) return null;
+  const back = eng.pageIndex;
+  const per = [];
+  for (let idx = 0; idx < pages; idx++) {
+    if (idx !== eng.pageIndex) {
+      eng.loadPage(idx);
+      refreshModel();
+    }
+    per.push(pageMatches(needle, opts).length);
+  }
+  if (eng.pageIndex !== back) {
+    eng.loadPage(back);
+    refreshModel();
+  }
+  state.findCounts = {
+    key,
+    per,
+    top: state.undo[state.undo.length - 1],
+    undo: state.undo.length,
+    redo: state.redo.length,
+  };
+  return per;
+}
+
 function findStepScan(needle, dir) {
   const eng = P();
   const opts = findOptions();
   const key = needle + ' ' + JSON.stringify(opts);
   const pages = Math.max(1, eng.pageCount);
+  const per = findCounts(needle, opts, key);
   if (!state.find || state.find.key !== key)
     state.find = { key, page: eng.pageIndex, i: dir > 0 ? -1 : 0, total: 0 };
   for (let step = 0; step <= pages; step++) {
@@ -8167,6 +8207,9 @@ function findStepScan(needle, dir) {
         total: all.length,
         page: idx,
         text: para ? paraText(para).slice(hit.start, hit.end) : '',
+        // (in the whole document, when counted)
+        nth: per ? per.slice(0, idx).reduce((a, b) => a + b, 0) + i : null,
+        all: per ? per.reduce((a, b) => a + b, 0) : null,
       };
     }
     state.find = {
@@ -9869,9 +9912,11 @@ function wireUI() {
   });
   $('findDone').addEventListener('click', () => ($('findbar').hidden = true));
   const findReport = (r) => {
-    $('findStatus').textContent = r
-      ? `${r.i + 1} of ${r.total} on page ${r.page + 1}: ${r.text}`
-      : 'Not found';
+    $('findStatus').textContent = !r
+      ? 'Not found'
+      : r.all
+        ? `${r.nth + 1} of ${r.all}, on page ${r.page + 1}: ${r.text}`
+        : `${r.i + 1} of ${r.total} on page ${r.page + 1}: ${r.text}`;
   };
   const findGo = (dir) => {
     const n = $('findText').value;

@@ -133,6 +133,11 @@ import {
   prepareAnnotatedSave,
 } from './tools/custom/edit-pdf-save';
 import { linkSpecPanel, type PageSelection } from './tools/page-select';
+import {
+  forgetRedactionsPanel,
+  installRedactionsPanel,
+  showRedactionsPanel,
+} from './tools/redactions-panel';
 import { ToolPreviewer } from './tools/preview';
 import { engineSettingsSection } from './tools/engine-settings';
 
@@ -275,6 +280,15 @@ const isPdf = (f: { name: string; type?: string }) =>
 /* Popovers & toasts                                                   */
 /* ------------------------------------------------------------------ */
 
+/** A step Ctrl+Z takes back, in the order edits were made: the viewer's
+ *  own (comments, markup, redaction marks), a form field filled in, or a
+ *  version of the pages (applied redactions). Named for the Undo button's
+ *  tooltip and its list. */
+interface EditStep {
+  kind: 'viewer' | 'form' | 'pages';
+  name: string;
+}
+
 interface MenuItem {
   label?: string;
   shortcut?: string;
@@ -290,6 +304,9 @@ interface MenuItem {
 let menuHints = 0;
 
 let closePopover: (() => void) | null = null;
+/** The button whose open popover a press just closed: its click that
+ *  follows doesn't open it again (a menu button toggles its menu) */
+let closedBy: { anchor: HTMLElement; at: number } | null = null;
 
 type Placement = 'below' | 'below-end' | 'above' | 'right' | 'left';
 
@@ -301,8 +318,13 @@ function showPopover(
   placement: Placement = 'below'
 ) {
   closePopover?.();
-  const layer = $('#popover-layer');
   const pop = h('div', { class: 'popover' }, content);
+  if (closedBy?.anchor === anchor && performance.now() - closedBy.at < 600) {
+    closedBy = null;
+    return pop; // (not shown)
+  }
+  closedBy = null;
+  const layer = $('#popover-layer');
   layer.append(pop);
   const r = anchor.getBoundingClientRect();
   const pr = pop.getBoundingClientRect();
@@ -326,8 +348,11 @@ function showPopover(
   anchor.classList.add('is-open');
 
   const onDown = (e: Event) => {
-    if (!pop.contains(e.target as Node) && !anchor.contains(e.target as Node))
-      close();
+    if (pop.contains(e.target as Node)) return;
+    // (a press on its own button closes it; that button's click is let be)
+    if (anchor.contains(e.target as Node))
+      closedBy = { anchor, at: performance.now() };
+    close();
   };
   const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
   // The window resized: snapping it or Split View would leave the popover
@@ -758,8 +783,8 @@ interface Tab {
    *  (the viewer's own, or the form's) */
   formUndo?: FormChange[];
   formRedo?: FormChange[];
-  edits?: ('viewer' | 'form')[];
-  editsRedo?: ('viewer' | 'form')[];
+  edits?: EditStep[];
+  editsRedo?: EditStep[];
   /** The form fields panel is open */
   formOpen?: boolean;
   /** Its scripts couldn't be run (when they run: formSession.scripts) */
@@ -785,6 +810,7 @@ let activeId = 'home';
 let tabSeq = 0;
 
 const viewer = new Viewer($('#viewer-host'));
+installRedactionsPanel(viewer);
 /** Full screen shows one page at a time (present.ts) */
 let presenting: Presentation | null = null;
 /** Read aloud (#60): the computer's voices read the document */
@@ -1049,6 +1075,7 @@ function closeTab(id: string) {
   if (formLayer.current?.tabId === tab.id) formLayer.show(null);
   closeForm(tab);
   forgetSidePanel(tab.id);
+  forgetRedactionsPanel(tab.id);
   // (its tools' frames and their copies of the document go too)
   disposeFrameTool(tab.panelTool);
   disposeFrameTool(tab.fullTool);
@@ -1861,8 +1888,13 @@ function onFormChange(tab: Tab, change: FormChange) {
     } else if (change.origin === 'user') {
       tab.formUndo = [...(tab.formUndo ?? []), change].slice(-200);
       tab.formRedo = [];
-      tab.edits = [...(tab.edits ?? []), 'form' as const].slice(-400);
+      const field = change.name.split('.').pop() || change.name;
+      tab.edits = [
+        ...(tab.edits ?? []),
+        { kind: 'form' as const, name: `Fill in “${field}”` },
+      ].slice(-400);
       tab.editsRedo = [];
+      renderUndo();
     }
     const wasDirty = isDirty(tab);
     tab.version++;
@@ -2883,6 +2915,77 @@ async function mayCloseCustomTool(tab: Tab): Promise<boolean> {
   return pt.mounted.canClose();
 }
 
+/* Applied redactions as an Undo step. The viewer can't take a redaction
+   back once it's applied (the text under it is gone from the page), so the
+   document is kept as it is while marks are pending (they're in it), and
+   applying them makes that version a page step: Ctrl+Z shows it again,
+   the marks pending as they were. */
+const redactionBefore = new WeakMap<Tab, Promise<ArrayBuffer | null>>();
+let redactionUndoOn = false;
+function trackRedactionUndo() {
+  if (redactionUndoOn) return;
+  let red: {
+    onPendingChange(
+      fn: (e: {
+        documentId: string;
+        pending: Record<string, unknown[]>;
+      }) => void
+    ): () => void;
+    onRedactionEvent(
+      fn: (e: { type: string; documentId: string }) => void
+    ): () => void;
+  };
+  try {
+    red = viewer.cap('redaction') as unknown as typeof red;
+  } catch {
+    return;
+  }
+  if (!red?.onPendingChange || !red.onRedactionEvent) return;
+  redactionUndoOn = true;
+  const timers = new WeakMap<Tab, ReturnType<typeof setTimeout>>();
+  const tabOf = (docId: string) => {
+    const id = viewer.tabOf(docId);
+    return id ? tabs.find((t) => t.id === id) : undefined;
+  };
+  red.onPendingChange(({ documentId, pending }) => {
+    const tab = tabOf(documentId);
+    if (!tab) return;
+    const n = Object.values(pending).reduce((a, l) => a + l.length, 0);
+    clearTimeout(timers.get(tab));
+    if (!n) return;
+    // (once the mark is in the document)
+    timers.set(
+      tab,
+      setTimeout(() => {
+        if (!tabs.includes(tab) || tab.pageBusy) return;
+        redactionBefore.set(
+          tab,
+          viewer.exportBytes(tab.id).catch((): null => null)
+        );
+      }, 250)
+    );
+  });
+  red.onRedactionEvent((e) => {
+    if (e.type !== 'commit') return;
+    const tab = tabOf(e.documentId);
+    const before = tab && redactionBefore.get(tab);
+    if (!tab || !before) return;
+    redactionBefore.delete(tab);
+    void before.then((bytes) => {
+      if (!bytes || !tabs.includes(tab)) return;
+      tab.pageUndo = [...(tab.pageUndo ?? []), bytes].slice(-PAGE_UNDO_LIMIT);
+      tab.pageRedo = [];
+      pageNames.set(bytes, 'Apply redactions');
+      tab.edits = [
+        ...(tab.edits ?? []),
+        { kind: 'pages' as const, name: 'Apply redactions' },
+      ].slice(-400);
+      tab.editsRedo = [];
+      renderUndo();
+    });
+  });
+}
+
 /** Opens a tool Paperwing builds itself (tools/custom.ts) */
 function mountCustomTool(
   tab: Tab,
@@ -2894,6 +2997,7 @@ function mountCustomTool(
   if (def.id === 'edit-pdf') {
     annotatedTabs.add(tab.id);
     installRedactionTracking(viewer);
+    trackRedactionUndo();
   }
   const engines: Promise<ToolEngine>[] = [];
   const unsubs: (() => void)[] = [];
@@ -3836,8 +3940,10 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     viewer.toggleSidebar(tab.id, 'comment-panel');
     if (tab.activeAnnot !== 'comment') useQuickTool(tab, 'comment', 'note');
   } else if (tool.action === 'redact') {
+    installRedactionTracking(viewer);
+    trackRedactionUndo();
     viewer.command(tab.id, 'redaction:redact');
-    viewer.toggleSidebar(tab.id, 'redaction-panel');
+    showRedactionsPanel(tab.id);
   }
 }
 
@@ -4149,6 +4255,7 @@ function renderDocChrome(tab: Tab) {
   for (const id of ['#save-btn', '#print-btn', '#download-btn']) {
     $<HTMLButtonElement>(id).disabled = tab.blank;
   }
+  renderUndo();
   renderQuickbar(tab);
   renderRightRail(tab);
 }
@@ -4563,13 +4670,13 @@ function renderQuickbar(tab: Tab) {
           label: 'Undo',
           shortcut: shortcutLabel('undo'),
           icon: icon('undo', 16),
-          onClick: () => stepEdit(tab, 'undo'),
+          onClick: () => void stepEdit(tab, 'undo'),
         },
         {
           label: 'Redo',
           shortcut: shortcutLabel('redo'),
           icon: icon('redo', 16),
-          onClick: () => stepEdit(tab, 'redo'),
+          onClick: () => void stepEdit(tab, 'redo'),
         },
         {
           label: 'Delete selected',
@@ -4731,6 +4838,16 @@ function makeDraggable(el: HTMLElement, handle: HTMLElement) {
 /** Undo steps kept for page changes, per document */
 const PAGE_UNDO_LIMIT = 20;
 
+/** What each kept version of the pages undoes ("Rotated 2 pages"), by the
+ *  version kept */
+const pageNames = new WeakMap<ArrayBuffer, string>();
+
+/** A step's name from what its toast said ("Cropped 3 pages") */
+function stepName(done?: string): string {
+  const t = done?.trim().replace(/[.!]$/, '');
+  return t || 'Change to the pages';
+}
+
 /**
  * Changes a document's pages (see pages.ts): its current bytes, with any
  * annotations, go through `change` and the tab reopens on the result at
@@ -4761,6 +4878,8 @@ async function changePages(
     await showPageVersion(tab, after, page);
     tab.pageUndo = [...(tab.pageUndo ?? []), before].slice(-PAGE_UNDO_LIMIT);
     tab.pageRedo = [];
+    pageNames.set(before, stepName(done));
+    renderUndo();
     if (done)
       toast(done, {
         label: 'Undo',
@@ -4828,6 +4947,7 @@ async function stepPages(tab: Tab, action: 'undo' | 'redo') {
     // (taken off only once it's shown: a failure keeps the step)
     from.pop();
     if (current) {
+      pageNames.set(current, pageNames.get(target) ?? 'Change to the pages');
       const to = action === 'undo' ? 'pageRedo' : 'pageUndo';
       tab[to] = [...(tab[to] ?? []), current].slice(-PAGE_UNDO_LIMIT);
     }
@@ -4843,32 +4963,189 @@ async function stepPages(tab: Tab, action: 'undo' | 'redo') {
   }
 }
 
-/** Undo (or redo) the latest edit: the viewer's own (annotations…) and
- *  form changes in the order they were made, then page changes */
+/** Undo (or redo) the latest edit: the viewer's own (annotations…), form
+ *  changes and applied redactions in the order they were made, then page
+ *  changes. False: nothing was undone. */
 let viewerStepping = false;
-function stepEdit(tab: Tab, action: 'undo' | 'redo') {
-  const log = action === 'undo' ? (tab.edits ??= []) : (tab.editsRedo ??= []);
-  const other = action === 'undo' ? (tab.editsRedo ??= []) : (tab.edits ??= []);
-  if (log.at(-1) === 'form') {
-    log.pop();
-    // A change that can't be taken back (a radio button or an option
-    // can't be unchosen) is passed over: the edit before it goes back
-    void stepForm(tab, action).then((done) => {
-      if (done) other.push('form');
-      else stepEdit(tab, action);
-    });
-    return;
-  }
-  viewerStepping = true;
+async function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
+  const logOf = (a: 'undo' | 'redo') =>
+    a === 'undo' ? (tab.edits ??= []) : (tab.editsRedo ??= []);
+  const back = action === 'undo' ? 'redo' : 'undo';
+  const log = logOf(action);
+  const top = log.at(-1);
   try {
-    if (viewer.history(tab.id, action)) {
-      if (log.at(-1) === 'viewer') other.push(log.pop()!);
-      return;
+    // Applied redactions: the document as it was just before comes back
+    // (their marks pending again), in turn with the other edits
+    if (top?.kind === 'pages') {
+      log.pop();
+      const done = await stepPages(tab, action);
+      // (the document was replaced: its logs are new ones)
+      if (done) logOf(back).push(top);
+      else logOf(action).push(top);
+      return done;
     }
+    if (top?.kind === 'form') {
+      log.pop();
+      // A change that can't be taken back (a radio button or an option
+      // can't be unchosen) is passed over: the edit before it goes back
+      if (await stepForm(tab, action)) {
+        logOf(back).push(top);
+        return true;
+      }
+      return stepEdit(tab, action);
+    }
+    viewerStepping = true;
+    try {
+      if (viewer.history(tab.id, action)) {
+        if (top?.kind === 'viewer') logOf(back).push(log.pop()!);
+        return true;
+      }
+    } finally {
+      viewerStepping = false;
+    }
+    // (the viewer has nothing left to step: its names in the log go)
+    if (top?.kind === 'viewer') {
+      while (log.at(-1)?.kind === 'viewer') log.pop();
+      if (log.length) return stepEdit(tab, action);
+    }
+    return await stepPages(tab, action);
   } finally {
-    viewerStepping = false;
+    renderUndo();
   }
-  void stepPages(tab, action);
+}
+
+/** The steps Undo (or Redo) would take, latest first, by name */
+function undoSteps(tab: Tab, action: 'undo' | 'redo'): string[] {
+  const log = (action === 'undo' ? tab.edits : tab.editsRedo) ?? [];
+  const pages = (action === 'undo' ? tab.pageUndo : tab.pageRedo) ?? [];
+  const viewerCan = viewer.canStep(tab.id, action);
+  const out: string[] = [];
+  let inLog = 0;
+  for (const step of [...log].reverse()) {
+    if (step.kind === 'viewer' && !viewerCan) continue;
+    if (step.kind === 'pages') inLog++;
+    out.push(step.name);
+  }
+  // (a viewer edit the log missed)
+  if (viewerCan && !log.some((x) => x.kind === 'viewer'))
+    out.unshift('Edit comments and markup');
+  for (const b of [...pages].reverse().slice(inLog))
+    out.push(pageNames.get(b) ?? 'Change to the pages');
+  return out;
+}
+
+/** Undo (or redo) several steps: back to one picked from the list */
+let stepping = false;
+async function stepMany(tab: Tab, action: 'undo' | 'redo', n: number) {
+  if (stepping) return;
+  stepping = true;
+  try {
+    for (let i = 0; i < n; i++) if (!(await stepEdit(tab, action))) break;
+  } finally {
+    stepping = false;
+    renderUndo();
+  }
+}
+
+/** The Undo and Redo buttons beside Save: what they'd undo, in their
+ *  tooltips; available while the document is shown (a full-page tool has
+ *  its own) */
+function renderUndo() {
+  // (called as the window starts too, before everything here is set up)
+  try {
+    drawUndo();
+  } catch {
+    /* drawn with the document */
+  }
+}
+function drawUndo() {
+  const tab = activeTab();
+  const usable = !!tab && !tab.blank && !tab.loading && !tab.fullTool;
+  for (const action of ['undo', 'redo'] as const) {
+    const btn = document.getElementById(
+      `${action}-btn`
+    ) as HTMLButtonElement | null;
+    if (!btn) continue;
+    const steps = usable && tab ? undoSteps(tab, action) : [];
+    const word = action === 'undo' ? 'Undo' : 'Redo';
+    const key = formatCombo(
+      keysFor(SHORTCUTS.find((x) => x.id === action)!, isMac)[0],
+      isMac
+    );
+    // (tools with steps of their own, which Ctrl+Z takes back first:
+    // signatures placed before Done, Edit text's typing)
+    const toolOwn =
+      usable &&
+      /^(sign-pdf|edit-pdf-text)$/.test(tab?.panelTool?.tool.id ?? '');
+    btn.disabled = !usable || (!steps.length && !toolOwn);
+    const tip = steps.length
+      ? `${word}: ${steps[0]} (${key}). Right-click for every step`
+      : usable
+        ? `${word} (${key})`
+        : word;
+    // (the tooltip moves a title into data-tip once it has shown it)
+    btn.setAttribute(btn.hasAttribute('data-tip') ? 'data-tip' : 'title', tip);
+    btn.setAttribute(
+      'aria-label',
+      steps.length ? `${word}: ${steps[0]}` : word
+    );
+  }
+}
+
+/** The buttons do what the keys do, wherever focus is (a tool's own steps
+ *  first, as Ctrl+Z there) */
+function pressUndoKey(action: 'undo' | 'redo') {
+  document.body.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'z',
+      code: 'KeyZ',
+      ctrlKey: !isMac,
+      metaKey: isMac,
+      shiftKey: action === 'redo',
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    })
+  );
+  setTimeout(renderUndo, 50);
+}
+
+/** Right-click: every step, to go back (or forward) to any of them */
+function showUndoList(anchor: HTMLElement) {
+  const tab = activeTab();
+  if (!tab || tab.blank || tab.loading || tab.fullTool) return;
+  const undo = undoSteps(tab, 'undo').slice(0, 25);
+  const redo = undoSteps(tab, 'redo').slice(0, 25);
+  const items: MenuItem[] = [];
+  undo.forEach((name, i) =>
+    items.push({
+      label: name,
+      shortcut: i ? `${i + 1} steps` : undefined,
+      icon: icon('undo', 16),
+      onClick: () => void stepMany(tab, 'undo', i + 1),
+    })
+  );
+  if (undo.length && redo.length) items.push({ divider: true });
+  redo.forEach((name, i) =>
+    items.push({
+      label: name,
+      shortcut: i ? `${i + 1} steps` : undefined,
+      icon: icon('redo', 16),
+      onClick: () => void stepMany(tab, 'redo', i + 1),
+    })
+  );
+  if (!items.length)
+    items.push({ label: 'Nothing to undo or redo', disabled: true });
+  showMenu(anchor, items);
+}
+
+for (const action of ['undo', 'redo'] as const) {
+  const btn = document.getElementById(`${action}-btn`);
+  btn?.addEventListener('click', () => pressUndoKey(action));
+  btn?.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    showUndoList(btn);
+  });
 }
 
 /** Is this one of the viewer's page thumbnails: a box labelled with its
@@ -7168,30 +7445,89 @@ function showShortcuts() {
     groups.get(sc.group)!.push(sc);
   }
   const body = h('div', { class: 'dlg-body shortcuts' });
+  // Search: by what a shortcut does, its group, or its keys ("ctrl+z")
+  const search = h('input', {
+    type: 'search',
+    placeholder: 'Search shortcuts',
+    'aria-label': 'Search shortcuts',
+    spellcheck: 'false',
+    autocomplete: 'off',
+  }) as HTMLInputElement;
+  const none = h('p', { class: 'muted kbd-none', role: 'status' });
+  none.hidden = true;
+  body.append(
+    h('label', { class: 'lp-search kbd-search' }, icon('search', 16), search)
+  );
+  const sections: {
+    head: HTMLElement;
+    table: HTMLElement;
+    rows: { el: HTMLElement; text: string }[];
+  }[] = [];
   for (const [group, list] of groups) {
-    body.append(
-      h('div', { class: 'pref-group' }, group),
-      h(
-        'table',
-        { class: 'kbd-table' },
-        ...list.map((sc) =>
-          h(
-            'tr',
-            {},
-            h('td', {}, sc.label),
-            h(
-              'td',
-              {},
-              ...keysFor(sc, isMac).flatMap((k, i) => [
-                i ? ' ' : '',
-                h('kbd', {}, formatCombo(k, isMac)),
-              ])
-            )
-          )
-        )
-      )
-    );
+    const rows = list.map((sc) => {
+      const keys = keysFor(sc, isMac).map((k) => formatCombo(k, isMac));
+      const el = h(
+        'tr',
+        {},
+        h('td', {}, sc.label),
+        h('td', {}, ...keys.flatMap((k, i) => [i ? ' ' : '', h('kbd', {}, k)]))
+      );
+      const text = [group, sc.label, ...keys, ...keysFor(sc, isMac)]
+        .join(' ')
+        .toLowerCase();
+      return { el, text };
+    });
+    const head = h('div', { class: 'pref-group' }, group);
+    const table = h('table', { class: 'kbd-table' }, ...rows.map((r) => r.el));
+    sections.push({ head, table, rows });
+    body.append(head, table);
   }
+  body.append(none);
+  const filter = () => {
+    const words = search.value
+      .toLowerCase()
+      .replace(/\s*\+\s*/g, '+')
+      .split(/\s+/)
+      .filter(Boolean);
+    let shown = 0;
+    for (const sec of sections) {
+      let any = false;
+      for (const r of sec.rows) {
+        const hit = words.every(
+          (w) =>
+            r.text.includes(w) || r.text.replace(/\s*\+\s*/g, '+').includes(w)
+        );
+        r.el.hidden = !hit;
+        if (hit) any = true;
+        if (hit) shown++;
+      }
+      sec.head.hidden = !any;
+      sec.table.hidden = !any;
+    }
+    none.hidden = shown > 0;
+    none.textContent = shown
+      ? ''
+      : `No shortcuts match “${search.value.trim()}”.`;
+  };
+  search.addEventListener('input', filter);
+  // Escape clears the search first (before the dialog takes it to close)
+  const onEsc = (e: KeyboardEvent) => {
+    if (!search.isConnected) {
+      window.removeEventListener('keydown', onEsc, true);
+      return;
+    }
+    if (
+      e.key === 'Escape' &&
+      document.activeElement === search &&
+      search.value
+    ) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      search.value = '';
+      filter();
+    }
+  };
+  window.addEventListener('keydown', onEsc, true);
   if (!getPrefs().singleKey) {
     body.append(
       h(
@@ -7202,6 +7538,7 @@ function showShortcuts() {
     );
   }
   dialog('Keyboard shortcuts', body);
+  requestAnimationFrame(() => search.focus());
 }
 
 /* ------------------------------------------------------------------ */
@@ -7463,13 +7800,85 @@ async function closeTabs(list: Tab[]): Promise<boolean> {
   return true;
 }
 
+/* The viewer's edits by name ("Add highlight"), from its annotation events
+   just before each history change */
+const ANNOT_NAMES: Record<number, string> = {
+  1: 'note',
+  2: 'link',
+  3: 'text box',
+  4: 'line',
+  5: 'rectangle',
+  6: 'oval',
+  7: 'polygon',
+  8: 'polyline',
+  9: 'highlight',
+  10: 'underline',
+  11: 'squiggly underline',
+  12: 'strikethrough',
+  13: 'stamp',
+  14: 'insert text mark',
+  15: 'drawing',
+  17: 'attached file',
+  28: 'redaction mark',
+};
+let lastAnnot: { name: string; at: number } | null = null;
+let watchingAnnots = false;
+function watchAnnotNames() {
+  if (watchingAnnots) return;
+  let cap: {
+    onAnnotationEvent?(
+      fn: (e: { type: string; annotation?: { type?: number } }) => void
+    ): unknown;
+  };
+  try {
+    cap = viewer.cap('annotation') as unknown as typeof cap;
+  } catch {
+    return;
+  }
+  if (!cap?.onAnnotationEvent) return;
+  watchingAnnots = true;
+  cap.onAnnotationEvent((e) => {
+    const verb =
+      e.type === 'create'
+        ? 'Add'
+        : e.type === 'delete'
+          ? 'Delete'
+          : e.type === 'update'
+            ? 'Change'
+            : null;
+    if (!verb) return;
+    const what = ANNOT_NAMES[e.annotation?.type ?? -1] ?? 'comment';
+    lastAnnot = { name: `${verb} ${what}`, at: performance.now() };
+  });
+}
+{
+  // (once the viewer has started)
+  let tries = 0;
+  const t = setInterval(() => {
+    watchAnnotNames();
+    if (watchingAnnots || ++tries > 120) clearInterval(t);
+  }, 500);
+}
+function viewerStepName(): string {
+  watchAnnotNames();
+  const a = lastAnnot;
+  lastAnnot = null;
+  return a && performance.now() - a.at < 2000
+    ? a.name
+    : 'Edit comments and markup';
+}
+
 viewer.onChange((tabId) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
   if (!viewerStepping) {
-    tab.edits = [...(tab.edits ?? []), 'viewer' as const].slice(-400);
+    tab.edits = [
+      ...(tab.edits ?? []),
+      { kind: 'viewer' as const, name: viewerStepName() },
+    ].slice(-400);
     tab.editsRedo = [];
   }
+  renderUndo();
   const wasDirty = isDirty(tab);
   tab.version++;
   if (!wasDirty) renderTabs();
@@ -8165,9 +8574,9 @@ function runShortcut(id: string): boolean {
       else window.close();
       return true;
     case 'undo':
-      return onViewer((d) => stepEdit(d, 'undo'));
+      return onViewer((d) => void stepEdit(d, 'undo'));
     case 'redo':
-      return onViewer((d) => stepEdit(d, 'redo'));
+      return onViewer((d) => void stepEdit(d, 'redo'));
     case 'find':
     case 'findAdvanced':
       return cmd('panel:toggle-search');

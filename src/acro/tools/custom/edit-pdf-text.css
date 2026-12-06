@@ -162,3 +162,8 @@
 .ept-left-tips li + li {
   margin-top: 3px;
 }
+
+/* (no empty gap under the note while nothing is said) */
+.ept-status:empty {
+  display: none;
+}

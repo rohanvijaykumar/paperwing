@@ -245,7 +245,7 @@ export function renderFormat(
     );
     sys.addEventListener('click', () => host.click('#sysFonts'));
     root.append(
-      el('h3', { class: 'tp-group-title' }, 'Format'),
+      el('h3', { class: 'tp-group-title' }, 'Text'),
       field('Font', family),
       el('div', { class: 'ept-row' }, sys),
       field('Size', numberBox(host, 'fSize', f.size, 1, 400, 1))

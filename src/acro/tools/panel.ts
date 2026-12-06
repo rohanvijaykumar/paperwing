@@ -1237,6 +1237,10 @@ export function infoContent(
     if (opts.rows && /^(DIV|LI)$/.test(from.tagName)) {
       const parts = [...from.children];
       const [label, value] = parts;
+      // (a label for one of the page's controls, "Units: [list]": the
+      // panel has its own)
+      if (parts.length === 2 && value.querySelector('select, input, button'))
+        return null;
       const text = (e: Element) => e.textContent?.trim() ?? '';
       // (not a section: a heading over a list or other blocks)
       if (

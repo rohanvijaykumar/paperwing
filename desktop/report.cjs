@@ -176,9 +176,13 @@ function createReporting(o) {
         animation:b 1.2s ease-in-out infinite}
       @keyframes b{50%{opacity:.35}}
       #t{font-variant-numeric:tabular-nums;min-width:36px}
-      button{-webkit-app-region:no-drag;border:0;border-radius:999px;padding:6px 14px;
-        background:#fff;color:#111;font:inherit;font-weight:600;cursor:pointer}
-      button:hover{background:#e5e5ea}`;
+      button{-webkit-app-region:no-drag;box-sizing:border-box;display:inline-flex;
+        align-items:center;justify-content:center;height:28px;margin:0;padding:0 14px;
+        border:0;border-radius:999px;background:#fff;color:#111;font:inherit;
+        font-weight:600;line-height:1;cursor:pointer}
+      button:hover{background:#e5e5ea}
+      button:focus{outline:none}
+      button:focus-visible{outline:2px solid rgba(255,255,255,.7);outline-offset:2px}`;
     return `<!doctype html><meta charset="utf-8"><title>Recording</title>
       <style>${style}</style>
       <div class="pill" role="toolbar" aria-label="Screen recording">

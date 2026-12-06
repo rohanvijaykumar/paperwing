@@ -652,7 +652,18 @@ await until(async () => {
 const watched = await page.evaluate(() => {
   const w = window.__raWatch;
   clearInterval(w.timer);
-  return { clicked: w.clicked, seen: w.seen.map((x) => x.at) };
+  return {
+    clicked: w.clicked,
+    seen: w.seen.map((x) => x.at),
+    // (why it stalls, when it does: speaking, paused, status)
+    speaking: w.seen.map((x) => x.speaking),
+    now: {
+      speaking: speechSynthesis.speaking,
+      pending: speechSynthesis.pending,
+      paused: speechSynthesis.paused,
+      status: document.querySelector('.ra-status')?.textContent ?? null,
+    },
+  };
 });
 // (the first step back lands on the paragraph's start, then reads on)
 const back = watched.seen.findIndex(
