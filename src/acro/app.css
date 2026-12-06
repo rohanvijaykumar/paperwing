@@ -1118,6 +1118,11 @@ body.is-dragging .drop-inner {
 #viewer-host {
   position: absolute;
   inset: 0;
+  /* Its own layer: nothing in the viewer (its z-index 10–100 layers) can
+     come over the bars floating on the document (Use a certificate's
+     "Digitally sign" was under the viewer for a moment after the bar
+     opened, so a quick click missed it) */
+  z-index: 0;
 }
 #doc-stage.has-full-tool #viewer-host,
 #doc-stage.has-full-tool #quickbar {
