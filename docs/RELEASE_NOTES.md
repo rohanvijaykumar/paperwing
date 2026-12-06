@@ -1,87 +1,74 @@
-## Paperwing 1.3.1
+## Paperwing 2.0.0-test.1204.3
 
-Polish for 1.3: the scan dialog, dropdowns and the signing bar work and look the way the rest of
-the app does. If you're coming from 1.2, everything new in 1.3 is listed below too.
+Paperwing comes to Linux, reads your PDFs aloud, shares them, and has a new look. Organizations can
+deploy it and manage it centrally, and zooming, scanning and small windows are better everywhere.
 
-### Fixed in 1.3.1
+### New in 2.0
 
-- **Append to file ▸ Browse… opens the file picker** even with no document open (before, choosing
-  it did nothing). It's now a button beside the list of open and picked PDFs.
-- **Dropdowns look like Paperwing's menus**, in the dark theme too (they had a pale-blue
-  highlight), use the app's font, cut long choices with "…", and Escape closes just the list
-  instead of the whole dialog.
-- **Links in the scan dialog** (Add by IP address…, Options…, Save as preset…) look like links,
-  not buttons, and their focus rings are no longer cut off.
-- **The scan status** sits under the pages and preview, where it can always be read.
-- **Use a certificate's bar** shows its whole title, and its Validate signatures and Add a
-  timestamp open under those names. The "changed on disk" and "scripts" bars were also cut short
-  and are fixed too.
-- **The main menu's Create PDF from scanner** lists your own presets as well.
-- The command palette no longer lists Scan & OCR and Enhance scanned pages twice, and switching to
-  Import from a scanner app clears an old status message.
+- **Paperwing for Linux.** An AppImage that runs on any distribution and updates itself, and a
+  .deb (Ubuntu, Debian, Mint…) and .rpm (Fedora, RHEL, openSUSE…) that install like
+  any other app, for Intel/AMD and ARM. Everything works as on Windows and the Mac: scanning through
+  SANE and network scanners, read aloud with the system's voices, printing, sharing and every tool.
+  Thanks to [@MoamenElahmdy](https://github.com/MoamenElahmdy) for asking for it
+  ([#66](https://github.com/rohanvijaykumar/paperwing/issues/66)).
+- **Read aloud.** Menu ▸ Read this page aloud (⇧+Ctrl+V) or Read aloud to the end (⇧+Ctrl+B; ⇧+⌘
+  on the Mac) reads with your computer's voices, highlighting each word. Start from a word you click or text
+  you select, skip to the previous or next paragraph, and choose the voice, speed, volume and
+  highlight colour. Pages without text offer to recognize it first. Thanks to
+  [@Lehnemann](https://github.com/Lehnemann) for suggesting it
+  ([#60](https://github.com/rohanvijaykumar/paperwing/issues/60)).
+- **Share.** The Share button emails the PDF with your email app, sends it to another app (WhatsApp
+  included), copies it to paste somewhere else, or shows it in its folder.
+- **Report a problem** (Help menu) sends a description with an optional screenshot or screen
+  recording straight from the app, with no account needed, or opens it on GitHub if you prefer.
+  **My reports** keeps what you've sent.
+- **For organizations.** Install silently for every user (/S /allusers on Windows, a .pkg for
+  Mac MDMs, the .deb and .rpm on Linux), and turn off update checks or Report a problem with
+  Group Policy, Intune, a Mac configuration profile or /etc/paperwing/policies.json. About
+  Paperwing says when a setting is managed. See the
+  [deployment guide](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/ADMIN.md). Thanks
+  to [@popogomo](https://github.com/popogomo) for asking for it
+  ([#65](https://github.com/rohanvijaykumar/paperwing/issues/65)).
+- **Links show where they go.** Pointing at a link in a PDF shows its address before you open it;
+  email and phone links open your email or phone app.
 
-### New in 1.3
+### Better in 2.0
 
-- **Create a PDF from a scanner.** Create ▸ Scanner (also in All tools ▸ Scan & OCR, Insert pages ▸
-  From scanner, and the main menu's presets) opens a dialog like the print dialog. Every scanner is
-  listed once: WIA and TWAIN on Windows, Image Capture on the Mac, and network scanners that need no
-  driver (AirScan, eSCL, Mopria), found on their own or added by IP address. Preview on a flatbed
-  and drag the box to scan just the document; presets for documents and photos; both sides, paper
-  sizes, color mode, brightness and contrast, shown on the preview as you change them; clean-up
-  (deskew, auto-crop, background and blank-page removal, and more); a small file or high quality.
-  After each pass, rotate, reorder, rescan or delete pages, then scan more. The pages open as a new
-  document, are added to an open one or any PDF, or are saved as several files, with text
-  recognition (OCR) if you like. For scanners that only work with their own app (ScanSnap), Import
-  from a scanner app picks up what it saves. Thanks to [@Lehnemann](https://github.com/Lehnemann)
-  for suggesting it ([#35](https://github.com/rohanvijaykumar/paperwing/issues/35)).
-- **Enhance scanned pages** (All tools ▸ Scan & OCR) runs the same clean-up on a PDF that's
-  already scanned.
-- **Sign with a certificate installed on your computer.** All tools ▸ Use a certificate ▸
-  Digitally sign: drag a box on the page, choose a Digital ID from the Windows certificate store or
-  the macOS Keychain (smart cards and USB tokens included), choose how the signature looks, and
-  Sign. Your private key never leaves Windows, the Keychain or the card: the system signs, and asks
-  for your PIN itself. You can also use a .pfx or .p12 file or create a self-signed ID, lock the
-  document after signing, and add a timestamp. Thanks to u/dwbmb on Reddit for asking for it.
-- **Validate signatures** reads ECDSA signatures, shows a signature's timestamp, lists document
-  timestamps, and in the desktop app can trust the root certificates in the Windows certificate
-  store or the Keychain (off by default).
+- **Edit a PDF in your language.** Arabic, Hebrew, Persian, Urdu, Hindi and the other Indian
+  scripts, Thai, Lao, Khmer, Myanmar and Vietnamese now read and edit correctly: no lost or extra
+  spaces, letters stay joined with the fonts on your computer, right-to-left paragraphs keep their
+  right edge, and editing one paragraph leaves the rest untouched.
+- **A new look.** A new icon, the folded flag lifted off its red tile; a deeper, more vivid sweep
+  of colour on Home; and a new About Paperwing with "Folded airplane taking off" artwork. The
+  installers have the new artwork too.
+- **Zooming stays sharp.** The page is drawn sharp while you zoom with the mouse wheel, a trackpad
+  pinch, the keyboard or the zoom rail, it never jumps, and pages stay centred.
+- **Small windows.** Paperwing works in windows down to 360×280: a half or a quarter of the screen
+  with Snap layouts on Windows, Split View and tiling on the Mac. Toasts fit on one line when they
+  can.
+- **Scanning:** the scan dialog can interleave, deinterleave and reverse pages (for two-sided
+  documents scanned one side at a time) from a Reorder menu. Thanks to
+  [@Lehnemann](https://github.com/Lehnemann) for suggesting it
+  ([#58](https://github.com/rohanvijaykumar/paperwing/issues/58)).
+- **Scrollbars** look the same everywhere and show only while scrolling.
+- The title bar's Menu and Home buttons keep their size with many tabs open.
 
-### Better in 1.3
+### Fixed in 2.0
 
-- **A new look for Home and About.** Home has a soft, pearly sheen in the light theme and a deep,
-  iridescent glow in the dark one. About Paperwing shows a flowing ribbon of colour, with the
-  details on frosted glass.
-- **No more "upload" and "download".** The tools came from a website and said "Upload
-  certificate" or "Runs entirely in your browser", as if files went to a server. They never did:
-  the tools now say Choose a file and Save, on your computer, and the Download button is now
-  **Save a copy**. Thanks to u/dwbmb on Reddit for pointing it out.
-- **BentoPDF 2.8.11** ([release notes](https://github.com/alam00000/bentopdf/releases/tag/v2.8.11)):
-  measuring distances, perimeters and areas in Edit a PDF, a redesigned PDF Multi Tool that handles
-  very large documents, and Compress on a new engine, Hyper Compress.
-- **Electron 45.2.1**, the latest update of the framework Paperwing runs on.
-
-### Fixed in 1.3
-
-- **Highlighted text can be copied.** With a highlight selected, Ctrl+C (⌘C on macOS) copies the
-  text it marks, and its menu has Copy text; the same for underline, strikethrough and squiggly.
-  Thanks to u/WildAd9195 on Reddit for reporting it
-  ([#38](https://github.com/rohanvijaykumar/paperwing/issues/38)).
-- **Signatures stay valid.** Saving a document with no changes writes it exactly as it was, and
-  saving or signing a signed document you've changed asks first, offering to save a copy instead.
-- **Validate signatures** is right about documents signed by several people, changed after
-  signing, or timestamped, and says what each result means.
-- **Dialogs work with the keyboard and screen readers:** a dialog takes focus when it opens, Tab
-  stays inside it, and closing it returns focus to where you were. By
-  [@BronzeKnuckles](https://github.com/BronzeKnuckles)
-  ([#33](https://github.com/rohanvijaykumar/paperwing/pull/33)).
-- In a browser, a save that fails no longer marks the document saved. By
-  [@Rian199](https://github.com/Rian199)
-  ([#36](https://github.com/rohanvijaykumar/paperwing/pull/36)).
-- Form fields on rotated pages show in the right place, and signatures on rotated or cropped pages
-  land where the box was drawn.
+- **Scanning from a document feeder** reads every page whole: pages no longer come out cut short
+  or empty with some WIA scanners and some network scanners, an empty feeder says to check it, and
+  a page that can't be read is reported at once instead of making a broken PDF. Thanks to
+  [@Lehnemann](https://github.com/Lehnemann) for reporting it
+  ([#55](https://github.com/rohanvijaykumar/paperwing/issues/55)).
+- **Mac full screen:** the title bar no longer keeps room for the hidden window buttons, so the
+  menu sits at the edge. Thanks to [@ksubra22](https://github.com/ksubra22) for reporting it
+  ([#62](https://github.com/rohanvijaykumar/paperwing/issues/62)).
+- Mouse-wheel zoom moves in even, eased steps again.
 
 <!-- end of the notes shown in the app -->
 
 On Windows, Paperwing 1.1 and later update themselves: open Paperwing and choose **Help ▸ Check
-for updates** if it hasn't offered 1.3.1 yet. On macOS and the portable build, download it below
-and install it over the old version. Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).
+for updates** if it hasn't offered 2.0.0 yet. On macOS and the portable build, download it below
+and install it over the old version. On Linux, see
+[Installing Paperwing](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/INSTALL.md#linux).
+Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).
