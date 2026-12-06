@@ -5700,10 +5700,23 @@ $('#viewer-host').addEventListener(
   true
 );
 
-window.addEventListener('keydown', (e) => {
-  const tab = activeDoc();
-  if (e.key === 'Escape' && tab?.pageSel) setPageSelection(tab, null);
-});
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const tab = activeDoc();
+    // (Escape that closes a menu, say the pages' own right-click menu, or a
+    // dialog leaves the pages selected)
+    if (
+      e.key === 'Escape' &&
+      tab?.pageSel &&
+      !closePopover &&
+      !document.querySelector('dialog[open], .dlg')
+    )
+      setPageSelection(tab, null);
+  },
+  // (before the menu closes)
+  true
+);
 
 /* Dropping PDFs onto the thumbnails inserts their pages there */
 
