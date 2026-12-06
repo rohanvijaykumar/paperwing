@@ -15,6 +15,8 @@ permissions:
 jobs:
   qa:
     name: QA on Linux
+    # ("[ra-only]" in the commit message: only the read-aloud runs)
+    if: ${{ !contains(github.event.head_commit.message, '[ra-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
@@ -116,7 +118,7 @@ jobs:
           for i in 1 2 3 4 5 6; do
             echo "::group::run $i"
             xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-read-aloud.mjs > "$BENCH_TMP/ra-$i.txt" 2>&1 && echo "rc=0" || echo "rc=$?"
-            grep -E "^FAIL" "$BENCH_TMP/ra-$i.txt" || echo "all passed"
+            if grep -qE "^FAIL" "$BENCH_TMP/ra-$i.txt"; then tail -n 60 "$BENCH_TMP/ra-$i.txt"; else echo "all passed"; fi
             echo "::endgroup::"
           done
           for i in 1 2 3 4 5 6; do echo "run $i: $(grep -c '^FAIL' "$BENCH_TMP/ra-$i.txt") failed"; done
