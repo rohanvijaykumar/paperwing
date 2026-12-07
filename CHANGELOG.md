@@ -6,6 +6,132 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+## [2.0.0] — 2026-12-07
+
+### Added
+
+- **Paperwing for Linux** ([#66](https://github.com/rohanvijaykumar/paperwing/issues/66), asked for
+  and tested by [@MoamenElahmdy](https://github.com/MoamenElahmdy)): an AppImage that runs on any
+  distribution and updates itself (no libfuse2 needed; the static runtime), a `.deb` and an `.rpm`,
+  each for x64 and arm64. Scanning through SANE (and network scanners), read aloud with
+  speech-dispatcher's voices (one per language, starting in the user's), Share (the email app via
+  `xdg-email`, copy the file, show in folder), printing, signing with a Digital ID file, and every
+  tool. Icons from 16 to 512 px. Chromium's sandbox stays on wherever the system allows it (the
+  `.deb` installs an AppArmor profile; the AppImage turns it off only where user namespaces are
+  blocked, and says so once). The `.deb`/`.rpm` depend on the sound and GBM libraries, and the
+  `.rpm` brings a font. Checked in CI on Debian 12/13, Ubuntu 22.04/24.04, Fedora, AlmaLinux 9,
+  openSUSE Tumbleweed and Leap, Arch and an arm64 machine (`.github/workflows/linux.yml`,
+  `bench/check-linux-app.mjs`). On a Wayland-only desktop, see
+  [INSTALL.md](docs/INSTALL.md#linux).
+- **Native tools.** All 100+ tools open in Paperwing's own panels: the options on the left, view
+  and object settings on the right, and the floating toolbar where it helps. BentoPDF's tool page
+  runs hidden behind the panel as the engine, driven by a spec per tool (`src/acro/tools/`), so
+  BentoPDF updates still merge in. Live previews on the page for stamps, watermarks, page numbers,
+  headers and footers and colour changes; pages picked in the thumbnails fill a tool's page range;
+  Combine, Organize, Compare (the two sides line up), Edit text and Prepare a form work right over
+  the document; Add stamps has Paperwing's own picker, Create stamp and upload, placed at full
+  resolution; Export a PDF opens with a format picker; saved signatures and initials sit in Fill
+  and sign's left panel; every multi-file tool lists the open document. Native tools run about
+  twice as fast as the old tool pages.
+- **Undo anything.** Undo and Redo beside Save (Ctrl+Z, ⇧+Ctrl+Z; ⌘ on the Mac) take back edits,
+  markups, form entries, redactions (Apply all too), crops and tools applied to the pages, one step
+  at a time, in one timeline per tab that survives pages being rotated, added or removed.
+  Right-click Undo for the steps you can undo, Redo for the steps you can redo, named by what they
+  did, and go back several at once. Undo also works from a focused dropdown, list or checkbox.
+- **Read aloud** ([#60](https://github.com/rohanvijaykumar/paperwing/issues/60), suggested by
+  [@Lehnemann](https://github.com/Lehnemann)): Menu ▸ Read this page aloud (⇧+Ctrl+V) or Read aloud
+  to the end (⇧+Ctrl+B), pause (⇧+Ctrl+C) and stop (⇧+Ctrl+E), with the computer's own voices and
+  each word highlighted. Start from a clicked word or a selection (also from the selection menu),
+  skip to the previous or next paragraph, and choose the voice, speed, volume and highlight colour
+  (Paperwing's own colour picker). Pages without text offer to recognize it first. A voice that
+  doesn't start is reported; a piece macOS drops after a cancel is spoken again.
+- **Share**: the Share button emails the PDF with the email app (MAPI on Windows, then `mailto:`),
+  sends it to another app with the system's share sheet (WhatsApp included; Windows and macOS),
+  copies the file to paste somewhere else, or shows it in its folder.
+- **Report a problem** (Help menu): a description, with an optional screenshot or screen recording,
+  sent straight from the app to Paperwing's report service, which posts it as an issue here. No
+  account needed; an email address, if given, goes privately to the maintainer. **My reports**
+  keeps what you've sent and shows what became of each one ("Fixed in …"). Or open it on GitHub
+  instead.
+- **For organizations** ([#65](https://github.com/rohanvijaykumar/paperwing/issues/65), asked for
+  by [@popogomo](https://github.com/popogomo)): the Windows installer installs per-machine and
+  silently (`/S /allusers`), a Mac `.pkg` for MDMs, and policies that turn off update checks and
+  Report a problem, locked: `HKLM\SOFTWARE\Policies\Paperwing` with ADMX/ADML templates for Group
+  Policy and Intune, a configuration profile for `app.paperwing.desktop` (sample `.mobileconfig`),
+  and `/etc/paperwing/policies.json` on Linux. About Paperwing says when a setting is managed. See
+  [docs/ADMIN.md](docs/ADMIN.md).
+- **Links show where they go**: pointing at a link in a PDF shows its address in a small bar before
+  you open it; email and phone links offer Send email / Call / Send text and Copy.
+- **What's new tour**: animated cards of Paperwing's main features, with 2.0's changes marked.
+  After updating, a "Welcome" toast offers it (never a dialog on first launch); Help ▸ What's new
+  opens it any time, with All the changes for the full notes.
+- **Scan dialog ▸ Reorder** ([#58](https://github.com/rohanvijaykumar/paperwing/issues/58),
+  suggested by [@Lehnemann](https://github.com/Lehnemann)): interleave, deinterleave and reverse
+  the pages, for two-sided documents scanned one side at a time, as NAPS2 does.
+
+### Changed
+
+- **Edit a PDF in your language**: Arabic, Hebrew, Persian, Urdu, Hindi and the other Indian
+  scripts, Thai, Lao, Khmer, Myanmar and Vietnamese read and edit correctly: no lost or extra
+  spaces, letters joined with the fonts on your computer, right-to-left paragraphs keep their right
+  edge, and editing one paragraph leaves the rest untouched. The editing engine is now built from
+  BentoPDF's source with a patch (`.github/workflows/engine.yml`,
+  `vendor/bentopdf-pdfium/patches/`, listed in [UPSTREAM-PATCHES.md](docs/UPSTREAM-PATCHES.md)),
+  and a CI job edits PDFs in 33 languages.
+- **A new look**: a new icon (the folded flag, larger, lifted off its red tile), a deeper, more
+  vivid sweep of colour on Home whose sheen fades as the page scrolls, a search on Home with no box
+  until it's pointed at, and one look across toolbars, dialogs, menus, tooltips and the viewer's
+  panels (Comments, Bookmarks, Find text, Annotation style). The right rail has a button to show
+  or hide its panel.
+- **About Paperwing** in the What's new look: the "Folded airplane taking off" artwork with the
+  details right on drifting colours (no panel), smaller, darker in the dark theme, higher contrast.
+  The Windows installer and the Mac disk image use the same artwork (the picture runs the full
+  height of the disk image's window, with square corners).
+- **Zooming stays sharp**: pages are drawn sharp while you zoom with the mouse wheel, a trackpad
+  pinch, the keyboard or the zoom rail; zooming never jumps, pages stay centred, and a quick pinch
+  follows the fingers.
+- **Small windows**: Paperwing works down to 360×280, in every Snap layout on Windows and Split View
+  and tiling on the Mac (and the Mac menu bar has a Window menu). Toasts fit on one line when they
+  can, and their button never wraps.
+- **Selecting text follows the pointer**: past the end of a line it takes the line to its end,
+  between lines it picks the nearer one, below the text it goes to the end, and each end stops
+  between the characters you point at.
+- **Scrollbars** look the same everywhere and show only while scrolling.
+- Find text or tools: "Find … in document" searches the document for the words; tool search keeps
+  each tool's best match.
+- The title bar's Menu and Home buttons keep their size with many tabs open.
+- Export save dialogs are titled "Save As" (were the download's address).
+- Release packages come with build provenance attestations.
+
+### Fixed
+
+- **Scanning from a document feeder** ([#55](https://github.com/rohanvijaykumar/paperwing/issues/55),
+  reported and tested by [@Lehnemann](https://github.com/Lehnemann)): pages no longer come out cut
+  short or empty with some WIA and network scanners (JPEGs whose height comes at the end, in a DNL
+  marker, are fixed before delivery; WIA reads each page from its start), an empty feeder says to
+  check it, and a page that can't be read is reported at once instead of making a broken PDF.
+- **Mac full screen** ([#62](https://github.com/rohanvijaykumar/paperwing/issues/62), reported by
+  [@ksubra22](https://github.com/ksubra22)): no room kept for the hidden window buttons, and the
+  title bar moves as soon as the window does.
+- Mouse-wheel zoom moves in even, eased steps again, and its preview never passes the smallest zoom.
+- Add a comment: the note's words can be typed straight away. Escape ends typing in a text box, and
+  the first click after typing works.
+- Page thumbnails: Escape that closes their menu keeps the pages selected.
+- Validate signatures checks again when its trust choices change; signing a changed signed document
+  asks first, with nothing in the viewer covering the bar.
+- Going to a page past the end, Ctrl+wheel in the page grid, stale tooltips, and Page dimensions'
+  list of sizes.
+
+### Tests and build
+
+- Linux CI (`linux.yml`): every bench under a virtual display, scanning with SANE's test backend,
+  printing to a virtual printer, Wayland, and the packages on each distribution.
+- Viewer patches stop the build if one no longer fits, and `bench/check-viewer.mjs` checks the
+  viewer as Paperwing uses it; docs/BUILDING.md has a checklist for BentoPDF updates.
+- New benches: `check-read-aloud`, `check-share`, `check-links`, `check-scrollbars`,
+  `check-policy`, `check-crop-undo`, `check-small-window` and more; `check-forms` checks list boxes;
+  `packaging.test.mjs` checks every module the packaged app requires is packaged.
+
 ## [1.3.1] — 2026-11-08
 
 ### Fixed
@@ -466,7 +592,8 @@ First public release, built on BentoPDF 2.8.8.
 - Tool pages run on their own origin, isolated from the workspace and its file bridge (see [SECURITY.md](SECURITY.md))
 - Unit tests for the shell and an end-to-end UI test suite
 
-[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.0.0
 [1.3.1]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v1.3.1
 [1.3.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v1.3.0
 [1.2.4]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v1.2.4

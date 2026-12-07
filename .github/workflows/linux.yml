@@ -7,9 +7,6 @@ name: Linux
 # Fedora, RHEL and openSUSE, the AppImage on Arch, and the arm64 packages on
 # an arm64 machine. Changes that can't affect the app skip it.
 on:
-  # (while Linux is built on its branch; remove before merging)
-  push:
-    branches: ['feature/linux']
   pull_request:
     paths-ignore:
       - '**/*.md'

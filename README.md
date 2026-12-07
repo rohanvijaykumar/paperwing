@@ -8,13 +8,15 @@
   <b>The free, open-source desktop alternative to Adobe Acrobat.</b><br />
   Edit, sign, scan, convert, organize and protect PDFs in a workspace you already know.<br />
   No account. No subscription. No upsells. Your files never leave your computer.<br />
-  <sub>Windows · macOS</sub>
+  <sub>Windows · macOS · Linux</sub>
 </p>
 
 <p align="center">
   <a href="https://paperwingapp.com/#download"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for-Windows-D7193A?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTIgMy41bDguNS0xLjJ2OC4ySDJ6TTExLjUgMi4yTDIyIC44djkuN0gxMS41ek0yIDExLjVoOC41djguMkwyIDE4LjV6TTExLjUgMTEuNUgyMnY5LjdsLTEwLjUtMS40eiIvPjwvc3ZnPg==" height="40" /></a>
   &nbsp;
   <a href="https://paperwingapp.com/#download"><img alt="Download for macOS" src="https://img.shields.io/badge/Download_for-macOS-1d1d1f?style=for-the-badge&logo=apple&logoColor=white" height="40" /></a>
+  &nbsp;
+  <a href="https://paperwingapp.com/#download"><img alt="Download for Linux" src="https://img.shields.io/badge/Download_for-Linux-2b2b2b?style=for-the-badge&logo=linux&logoColor=white" height="40" /></a>
 </p>
 
 <p align="center">
@@ -104,8 +106,9 @@ Opens in about a second, scrolls at 60 fps, never loses your work, and updates i
 </table>
 
 > [!TIP]
-> **New in 1.3:** scanning, signing with the certificates on your computer, copying highlighted text,
-> and a fresh look for Home and About. 1.3.1 polishes the scan dialog and dropdowns.
+> **New in 2.0:** Paperwing for Linux, every tool in Paperwing's own panels, Undo for any change,
+> read aloud, Share, Report a problem, editing in Arabic, Hindi, Thai and more, settings for
+> organizations, and a new look.
 > [All release notes →](https://github.com/rohanvijaykumar/paperwing/releases)
 
 ---
@@ -212,6 +215,18 @@ results open in a new tab until you save.
 
 </details>
 
+## Read aloud, share, undo
+
+- **Read aloud** with your computer's own voices, each word highlighted: a page, to the end, or from
+  a word you click or text you select (<kbd>Shift</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd>). Choose the
+  voice, speed, volume and highlight colour.
+- **Share** emails the PDF with your email app, sends it to another app (WhatsApp included), copies
+  it to paste somewhere else, or shows it in its folder.
+- **Undo anything**: edits, markups, form entries, redactions, crops and tools applied to the pages,
+  one step at a time. Right-click Undo or Redo to go back several steps at once.
+- **Report a problem** from the Help menu, with a screenshot or a screen recording, no account
+  needed.
+
 ## A workspace you'll enjoy
 
 A Home with your recent and starred files, tabs that reopen where you left off, a command palette
@@ -224,7 +239,7 @@ that follow your system.
     <td width="50%"><img src="docs/screenshots/home-dark.png" alt="Home in the dark theme, with recommended tools and recent files" /></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/about.png" alt="About Paperwing with a flowing ribbon of colour and the details on frosted glass" /></td>
+    <td width="50%"><img src="docs/screenshots/about.png" alt="About Paperwing: the folded paper airplane taking off, beside the details on drifting colours" /></td>
     <td width="50%"><img src="docs/screenshots/full-screen.png" alt="Full screen: one page of the annual report on black" /></td>
   </tr>
   <tr>
@@ -244,8 +259,11 @@ that follow your system.
 - Batch tools run Compress, Flatten, PDF to Word and more on many files at once
 - Native file dialogs and a real Save back to the original file
 - PDF thumbnails in File Explorer (Windows), filled-in forms included
-- Updates itself on Windows (installer), when you choose **Update**
+- Updates itself on Windows (installer) and Linux (AppImage), when you choose **Update**
 - Portable mode on Windows: run it from a USB stick, settings stored beside it
+- Works in small windows (down to 360×280): Snap layouts, Split View and tiling
+- For organizations: silent per-machine installs, a Mac .pkg, and policies that turn off update
+  checks or Report a problem ([deployment guide](docs/ADMIN.md))
 
 </details>
 
@@ -263,6 +281,7 @@ that follow your system.
 | Sign with smart cards and Digital IDs | **Yes**            | Yes          |
 | Open source                           | **Yes (AGPL-3.0)** | No           |
 | Portable (no install) on Windows      | **Yes**            | No           |
+| Runs on Linux                         | **Yes**            | No           |
 | Acrobat-style workspace and shortcuts | **Yes**            | —            |
 
 <sub>¹ A few tools fetch their engine once on first use; see [Privacy](#privacy). Paperwing isn't
@@ -279,16 +298,23 @@ your computer, or from **[Releases](https://github.com/rohanvijaykumar/paperwing
 | **Windows**, portable    | `Paperwing-Portable-<version>-win-x64.zip` | Unzip and run `Paperwing.exe`; settings stay beside it |
 | **macOS**, Apple Silicon | `Paperwing-<version>-mac-arm64.dmg`        | M1, M2, M3, M4 and later                               |
 | **macOS**, Intel         | `Paperwing-<version>-mac-x64.dmg`          | Intel Macs                                             |
+| **Linux**, any distro    | `Paperwing-linux-x86_64.AppImage`          | Runs anywhere, updates itself                          |
+| **Linux**, Debian/Ubuntu | `Paperwing-<version>-linux-amd64.deb`      | Ubuntu, Debian, Mint…                                  |
+| **Linux**, Fedora/RHEL   | `Paperwing-<version>-linux-x86_64.rpm`     | Fedora, RHEL, openSUSE…                                |
+
+Linux on ARM: `Paperwing-linux-arm64.AppImage`, `…-linux-arm64.deb` or `…-linux-aarch64.rpm`.
+Organizations: the Windows installer installs silently for all users (`/S /allusers`), and each
+Mac `.dmg` has a `.pkg` beside it for MDMs; see the [deployment guide](docs/ADMIN.md).
 
 Paperwing isn't code-signed yet, so Windows and macOS warn the first time you open it.
-[Installation](docs/INSTALL.md) has the one-time steps.
+[Installation](docs/INSTALL.md) has the one-time steps, and how to install on Linux.
 
 ## FAQ
 
 <details>
 <summary><b>Is Paperwing the same as PaperWingPDF?</b></summary>
 
-No. Paperwing is this desktop app for Windows and macOS. PaperWingPDF (paperwingpdf.com) is a
+No. Paperwing is this desktop app for Windows, macOS and Linux. PaperWingPDF (paperwingpdf.com) is a
 separate set of browser-based PDF tools by a different developer; the two projects aren't connected.
 Paperwing is distributed only through [paperwingapp.com](https://paperwingapp.com) and this
 repository's [Releases](https://github.com/rohanvijaykumar/paperwing/releases).
@@ -299,7 +325,7 @@ repository's [Releases](https://github.com/rohanvijaykumar/paperwing/releases).
 <summary><b>Which scanners work?</b></summary>
 
 Almost all: anything with a WIA or TWAIN driver on Windows (64- and 32-bit), anything Image Capture
-sees on the Mac, and network scanners that speak AirScan / eSCL / Mopria, which need no driver at all
+sees on the Mac, anything SANE supports on Linux, and network scanners that speak AirScan / eSCL / Mopria, which need no driver at all
 (found automatically or added by IP address). For scanners that only work with their own app, such
 as ScanSnap, **Import from a scanner app** picks up what that app saves.
 
@@ -310,7 +336,8 @@ as ScanSnap, **Import from a scanner app** picks up what that app saves.
 
 Yes. Paperwing lists the Digital IDs in the Windows certificate store or the macOS Keychain,
 including the ones on smart cards and USB tokens, and the system signs with them, so the private key
-never leaves the card or store. You can also use a .pfx / .p12 file or create a self-signed ID.
+never leaves the card or store. You can also use a .pfx / .p12 file (on Linux, that's how you sign)
+or create a self-signed ID.
 
 </details>
 
@@ -411,18 +438,18 @@ app around it.
 <details>
 <summary><b>The layers</b></summary>
 
-| Layer           | What it does                                                                                                                                  | Code                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| **BentoPDF**    | All PDF work: the 100+ tools, plus the document viewer (EmbedPDF on PDFium), pdf-lib, PDF.js, qpdf, Tesseract OCR, LibreOffice and more       | `src/js`, `src/pages`, `public` |
-| **Workspace**   | The Acrobat-style interface: tabs, Home, the searchable tools sidebar, the viewer workspace, forms, printing, scanning, signing, shortcuts    | `app.html`, `src/acro/`         |
-| **Integration** | Restyles every BentoPDF tool page (light/dark, Acrobat look) and connects it to the workspace: passes the open file in and catches the result | `src/reskin/`, `reskin/`        |
-| **Desktop app** | Electron: serves the built app from disk, native dialogs, printing, scanners and certificate stores (native helpers), portable mode           | `desktop/`                      |
+| Layer           | What it does                                                                                                                               | Code                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| **BentoPDF**    | All PDF work: the 100+ tools, plus the document viewer (EmbedPDF on PDFium), pdf-lib, PDF.js, qpdf, Tesseract OCR, LibreOffice and more    | `src/js`, `src/pages`, `public` |
+| **Workspace**   | The Acrobat-style interface: tabs, Home, the searchable tools sidebar, the viewer workspace, forms, printing, scanning, signing, shortcuts | `app.html`, `src/acro/`         |
+| **Integration** | Runs each BentoPDF tool page hidden, as the engine behind Paperwing's own tool panels: passes the open file in and catches the result      | `src/reskin/`, `reskin/`        |
+| **Desktop app** | Electron on Windows, macOS and Linux: serves the app from disk, native dialogs, printing, scanners, certificate stores, sharing, policies  | `desktop/`                      |
 
-When you pick a tool, Paperwing loads that BentoPDF tool page beside the document and hands it your
-file; the result opens in a new tab or saves where you choose. Apart from two lines in
-`vite.config.ts` and a handful of security fixes (listed in
-[docs/UPSTREAM-PATCHES.md](docs/UPSTREAM-PATCHES.md)), BentoPDF's code is included unmodified, so new
-BentoPDF releases merge in directly.
+When you pick a tool, Paperwing shows its own panel for it and drives that BentoPDF tool page,
+hidden, with your file; the result opens in a new tab or saves where you choose. Apart from two
+lines in `vite.config.ts`, a handful of security fixes and the language fixes to Edit a PDF's engine
+(all listed in [docs/UPSTREAM-PATCHES.md](docs/UPSTREAM-PATCHES.md)), BentoPDF's code is included
+unmodified, so new BentoPDF releases merge in directly.
 
 </details>
 

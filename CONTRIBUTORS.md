@@ -28,7 +28,18 @@ People whose bug reports led to a fix, or whose suggestions became a feature.
   Explorer didn't open ([#30](https://github.com/rohanvijaykumar/paperwing/issues/30), 1.2.4);
   shortcuts didn't follow the keyboard layout
   ([#29](https://github.com/rohanvijaykumar/paperwing/issues/29), 1.2.4); suggested scanning
-  ([#35](https://github.com/rohanvijaykumar/paperwing/issues/35), 1.3.0)
+  ([#35](https://github.com/rohanvijaykumar/paperwing/issues/35), 1.3.0); scanning from a
+  document feeder cut pages short or came out empty
+  ([#55](https://github.com/rohanvijaykumar/paperwing/issues/55), 2.0.0), and tested the fix;
+  suggested the scan dialog's Reorder menu
+  ([#58](https://github.com/rohanvijaykumar/paperwing/issues/58), 2.0.0) and read aloud
+  ([#60](https://github.com/rohanvijaykumar/paperwing/issues/60), 2.0.0)
+- [@ksubra22](https://github.com/ksubra22): in Mac full screen the menu kept room for the hidden
+  window buttons ([#62](https://github.com/rohanvijaykumar/paperwing/issues/62), 2.0.0)
+- [@popogomo](https://github.com/popogomo): asked for central settings for organizations that
+  deploy Paperwing ([#65](https://github.com/rohanvijaykumar/paperwing/issues/65), 2.0.0)
+- [@MoamenElahmdy](https://github.com/MoamenElahmdy): asked for Paperwing on Linux, and tested it
+  ([#66](https://github.com/rohanvijaykumar/paperwing/issues/66), 2.0.0)
 - [@austinwilkerson](https://github.com/austinwilkerson): form fields couldn't be filled in
   ([#26](https://github.com/rohanvijaykumar/paperwing/issues/26), 1.2.4), and form scripts'
   messages didn't appear ([#27](https://github.com/rohanvijaykumar/paperwing/issues/27), 1.2.4)

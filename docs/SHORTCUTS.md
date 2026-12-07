@@ -72,6 +72,18 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 | Show/hide page thumbnails    | <kbd>F4</kbd>           | <kbd>F4</kbd>  |
 | Show/hide tools panel        | <kbd>Shift+F4</kbd>     | <kbd>⇧F4</kbd> |
 
+## Read aloud
+
+| Action                       | Windows and Linux       | macOS          |
+| ---------------------------- | ----------------------- | -------------- |
+| Read this page aloud         | <kbd>Shift+Ctrl+V</kbd> | <kbd>⇧⌘V</kbd> |
+| Read aloud to the end        | <kbd>Shift+Ctrl+B</kbd> | <kbd>⇧⌘B</kbd> |
+| Pause or go on reading aloud | <kbd>Shift+Ctrl+C</kbd> | <kbd>⇧⌘C</kbd> |
+| Stop reading aloud           | <kbd>Shift+Ctrl+E</kbd> | <kbd>⇧⌘E</kbd> |
+
+With a selection, Read this page aloud reads the selection, and Read aloud to the end reads from
+it. While reading, click a word to read on from there.
+
 ## Tools
 
 | Action                          | Windows            | macOS         |
