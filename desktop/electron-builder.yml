@@ -150,9 +150,11 @@ pkg:
 dmg:
   title: ${productName} ${version}
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
-  # The edition's artwork on the left, the icons on the right with an arrow
-  # between them (build/background.png and @2x, from the About picture).
-  # The icon positions match the picture's arrow
+  # The edition's artwork down the whole left edge (square corners), the
+  # icons on the right with an arrow between them (build/background.png and
+  # @2x, from the About picture). The window is the picture's size, title bar
+  # included, so Finder hides about the bottom 28 px: keep nothing that
+  # matters there. The icon positions match the picture's arrow
   background: build/background.png
   window:
     width: 540
