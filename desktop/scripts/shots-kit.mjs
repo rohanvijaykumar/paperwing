@@ -239,6 +239,6 @@ export function socialPreviewBody() {
       <div style="display: flex; flex-wrap: wrap; gap: 10px; width: 480px">${chips}</div>
     </div>
     <div style="position: absolute; left: 72px; bottom: 50px; color: #a9a3bd; font-size: 21px;
-      line-height: 1.5">Windows · macOS · Offline · No account<br>
+      line-height: 1.5">Windows · macOS · Linux · Offline · No account<br>
       <span style="color: #fff; font-weight: 600">paperwingapp.com</span></div>`;
 }

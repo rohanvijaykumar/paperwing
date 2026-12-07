@@ -442,40 +442,44 @@ const scenes = {
     await sleep(1500);
     await noToasts(page);
     await clickText(page, '#cert-bar button', 'Validate signatures');
-    let frame;
-    for (let i = 0; i < 100 && !frame; i++) {
-      frame = page
-        .frames()
-        .find((f) => f.url().includes('validate-signature-pdf'));
-      if (!frame) await sleep(200);
-    }
-    if (!frame) throw new Error('Validate signatures did not open');
-    await frame.waitForFunction(
-      (name) => document.body.innerText.includes(name),
-      { timeout: 30000 },
-      STANDIN_NAME
-    );
-    // Trust the root certificates in the system's store (the stand-in
-    // helper's: the made-up root), the results in view
-    await frame.evaluate(() => {
-      const trust = [
-        ...document.querySelectorAll('input[type="checkbox"]'),
-      ].find((i) =>
-        /Trust root certificates/.test(i.closest('label, div')?.textContent)
+    // Validate signatures opens in Paperwing's panel (native tools): it
+    // checks on opening, and its results show in the panel
+    const panelText = () =>
+      page.evaluate(
+        () => document.querySelector('#left-panel')?.innerText ?? ''
       );
-      if (trust && !trust.checked) trust.click();
-    });
-    await frame.waitForFunction(() => /1 valid/.test(document.body.innerText), {
-      timeout: 30000,
-    });
-    await frame.evaluate(() =>
-      [...document.querySelectorAll('h1, h2, h3, h4, p, div')]
-        .find((e) => e.textContent.trim() === 'Signature Validation Results')
-        ?.scrollIntoView({ block: 'start' })
+    const settled = (re) =>
+      page.waitForFunction(
+        (src) => {
+          const t = document.querySelector('#left-panel')?.innerText ?? '';
+          return !/Checking signatures…/.test(t) && new RegExp(src).test(t);
+        },
+        { timeout: 60000, polling: 250 },
+        re
+      );
+    await settled(STANDIN_NAME);
+    // Trust the root certificates in the system's store (the stand-in
+    // helper's: the made-up root): the box in the panel's More options,
+    // after which the panel checks again
+    await page.evaluate(() =>
+      document
+        .querySelector('#left-panel .tp .tp-more[aria-expanded="false"]')
+        ?.click()
     );
-    // (the tool's frame keeps its scrollbar otherwise)
-    await frame.addStyleTag({
-      content: '::-webkit-scrollbar { display: none; }',
+    await sleep(400);
+    const ticked = await page.evaluate(() => {
+      const label = [
+        ...document.querySelectorAll('#left-panel .tp .tp-check'),
+      ].find((l) => /root certificates/i.test(l.textContent));
+      const box = label?.querySelector('input[type=checkbox]');
+      if (box && !box.checked) box.click();
+      return !!box?.checked;
+    });
+    if (!ticked) throw new Error('No "Trust the root certificates" box');
+    await sleep(800);
+    await settled('1 valid|Valid').catch(async (e) => {
+      console.error((await panelText()).slice(0, 1500));
+      throw e;
     });
     await goToPage(page, 2);
     await sleep(800);
