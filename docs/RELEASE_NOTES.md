@@ -1,4 +1,4 @@
-## Paperwing 2.0.0-test.1206.6
+## Paperwing 2.0.0-test.1207.1
 
 Paperwing comes to Linux, reads your PDFs aloud, shares them, and has a new look. Organizations can
 deploy it and manage it centrally, and zooming, scanning and small windows are better everywhere.
@@ -18,8 +18,9 @@ deploy it and manage it centrally, and zooming, scanning and small windows are b
   work right over the document, and the side panels (Comments, Find text, Bookmarks, Annotation
   style) match. The engine underneath is unchanged.
 - **Undo anything.** Undo and Redo beside Save (Ctrl+Z and ⇧+Ctrl+Z; ⌘ on the Mac) take back any
-  change: edits, markups, redactions, crops and tools applied to the pages. Right-click either one
-  to see every step and go back several at once.
+  change: edits, markups, redactions, crops and tools applied to the pages, one step at a time and
+  across tools, even after pages are rotated, added or removed. Right-click Undo to see the steps
+  you can undo (Redo, the steps you can redo) and go back several at once.
 - **Read aloud.** Menu ▸ Read this page aloud (⇧+Ctrl+V) or Read aloud to the end (⇧+Ctrl+B; ⇧+⌘
   on the Mac) reads with your computer's voices, highlighting each word. Start from a word you click or text
   you select, skip to the previous or next paragraph, and choose the voice, speed, volume and
@@ -59,6 +60,9 @@ deploy it and manage it centrally, and zooming, scanning and small windows are b
   documents scanned one side at a time) from a Reorder menu. Thanks to
   [@Lehnemann](https://github.com/Lehnemann) for suggesting it
   ([#58](https://github.com/rohanvijaykumar/paperwing/issues/58)).
+- **Selecting text** follows the pointer: past the end of a line it takes the line to its end,
+  between lines it picks the nearer one, below the text it goes to the end, and each end stops
+  between the characters you point at, with the mouse or a trackpad.
 - **Scrollbars** look the same everywhere and show only while scrolling.
 - The title bar's Menu and Home buttons keep their size with many tabs open.
 
