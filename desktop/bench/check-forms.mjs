@@ -218,6 +218,19 @@ const look = await page.evaluate(() => {
     refDrawn: !!ref?.closest('section')?.querySelector('canvas[width]'),
     optionColor: option && getComputedStyle(option).color,
     pageImg: pageImg?.tagName,
+    // A list box shows its choices one under another, in the document's
+    // look (not drawn as the app's own dropdowns, which put them in a row)
+    listsStacked: ['languages', 'toppings'].map((n) => {
+      const s = f(n);
+      const o = s ? [...s.options].map((x) => x.getBoundingClientRect()) : [];
+      return (
+        !!s &&
+        s.size > 1 &&
+        getComputedStyle(s).appearance !== 'base-select' &&
+        o.length > 1 &&
+        o.every((r, i) => i === 0 || r.top >= o[i - 1].bottom - 1)
+      );
+    }),
   };
 });
 check(look.radioRound, 'radio buttons are round');
@@ -226,6 +239,10 @@ check(look.refDrawn, "a read-only field shows the document's drawing of it");
 check(
   look.optionColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(look.optionColor),
   `a dropdown's options show their text (${look.optionColor})`
+);
+check(
+  look.listsStacked.every(Boolean),
+  `list boxes show their choices one under another (${look.listsStacked})`
 );
 
 await watchDrawing();

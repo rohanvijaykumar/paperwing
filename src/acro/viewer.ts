@@ -2182,12 +2182,14 @@ function skinViewerDialogs(host: HTMLElement) {
     }
 
     /* Dropdowns: Paperwing's (app.css's select.pref-select), with the list
-       drawn as the app's menus, not the system's */
-    select,
-    select::picker(select) {
+       drawn as the app's menus, not the system's. Not the PDF's own form
+       fields (form-layer.ts): they keep the document's look, and a list
+       box drawn this way put all its choices on one line */
+    select:not(.pwf-layer select),
+    select:not(.pwf-layer select)::picker(select) {
       appearance: base-select;
     }
-    select {
+    select:not(.pwf-layer select) {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -2200,10 +2202,10 @@ function skinViewerDialogs(host: HTMLElement) {
       white-space: nowrap;
       cursor: pointer;
     }
-    select:not(:disabled):hover {
+    select:not(.pwf-layer select):not(:disabled):hover {
       border-color: var(--border-hover, var(--text-3)) !important;
     }
-    select::picker-icon {
+    select:not(.pwf-layer select)::picker-icon {
       content: '';
       flex: none;
       width: 16px;
@@ -2214,10 +2216,10 @@ function skinViewerDialogs(host: HTMLElement) {
         center / 16px no-repeat;
       transition: rotate 0.15s;
     }
-    select:open::picker-icon {
+    select:not(.pwf-layer select):open::picker-icon {
       rotate: 180deg;
     }
-    select::picker(select) {
+    select:not(.pwf-layer select)::picker(select) {
       max-height: min(360px, 60vh);
       margin: 4px 0;
       padding: 6px;
@@ -2227,7 +2229,7 @@ function skinViewerDialogs(host: HTMLElement) {
       color: var(--text);
       box-shadow: var(--shadow-pop);
     }
-    select option {
+    select:not(.pwf-layer select) option {
       gap: 8px;
       min-height: 32px;
       padding: 4px 10px 4px 8px;
@@ -2235,21 +2237,21 @@ function skinViewerDialogs(host: HTMLElement) {
       font-size: 14px;
       white-space: nowrap;
     }
-    select option:not(:disabled):hover {
+    select:not(.pwf-layer select) option:not(:disabled):hover {
       background: var(--hover-soft);
     }
-    select option:focus-visible {
+    select:not(.pwf-layer select) option:focus-visible {
       outline: none;
       background: var(--hover-soft);
       box-shadow: inset 0 0 0 2px var(--accent);
     }
-    select option:checked {
+    select:not(.pwf-layer select) option:checked {
       font-weight: 600;
     }
-    select option::checkmark {
+    select:not(.pwf-layer select) option::checkmark {
       color: var(--accent);
     }
-    select option:disabled {
+    select:not(.pwf-layer select) option:disabled {
       color: var(--text-3);
     }
 

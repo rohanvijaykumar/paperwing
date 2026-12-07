@@ -9344,6 +9344,24 @@ const isEditable = (el: HTMLElement | null) =>
     // (an option in a dropdown's open list: typing picks an option)
     !!el.closest?.('select, [contenteditable="true"]'));
 
+/** The element with focus, inside shadow roots too (the viewer's form
+ *  fields) */
+function deepFocus(el: Element | null): HTMLElement | null {
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el as HTMLElement | null;
+}
+
+/** A dropdown, list, checkbox or radio button (a PDF form's too): it has no
+ *  undo of its own, as a text box has for typing, so Undo and Redo there
+ *  are the document's */
+const noOwnUndo = (el: HTMLElement | null) =>
+  !!el &&
+  (!!el.closest?.('select') ||
+    (el.tagName === 'INPUT' &&
+      /^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(
+        (el as HTMLInputElement).type
+      )));
+
 /** Shared by the shell and by keys forwarded from tool frames */
 function handleKey(
   e: KeyInput,
@@ -9417,10 +9435,11 @@ window.addEventListener(
       return;
     }
     const target = deepTarget(e);
+    const undoKey = (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key);
     if (
       handleKey(
         e,
-        isEditable(target),
+        isEditable(target) && !(undoKey && noOwnUndo(target)),
         false,
         !!target?.closest?.('.tool-doc-area')
       )
@@ -9564,8 +9583,9 @@ if (desktop) {
         postToFrame(ft, { type: 'acro:edit', command });
         return;
       }
-      // Text fields get normal text undo
-      if (isEditable(focused)) {
+      // Text fields get normal text undo (a dropdown or checkbox has none:
+      // the document's)
+      if (isEditable(focused) && !noOwnUndo(deepFocus(focused))) {
         document.execCommand(command);
         return;
       }
