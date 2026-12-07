@@ -9,6 +9,10 @@ on:
 
 permissions:
   contents: write
+  # Build attestations: a signed record that each file was built here, from
+  # this repository (check one with: gh attestation verify <file> -R <repo>)
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -112,6 +116,18 @@ jobs:
           PAPERWING_REQUIRE_SCANNER: '1'
           PAPERWING_REQUIRE_SHARE: ${{ matrix.name == 'Windows' && '1' || '' }}
         run: npx electron-builder ${{ matrix.target }} --publish never
+
+      - name: Attest where the files came from
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            desktop/release/*.exe
+            desktop/release/*.zip
+            desktop/release/*.dmg
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.rpm
+            desktop/release/Paperwing-*.pkg
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
