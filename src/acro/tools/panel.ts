@@ -1292,7 +1292,24 @@ export function infoContent(
           )
         );
     }
-    const kids = [...from.childNodes].map(copy).filter((n): n is Node => !!n);
+    const kids: Node[] = [];
+    for (const child of from.childNodes) {
+      const c = copy(child);
+      if (!c) continue;
+      // Badges side by side ("Full Coverage" "Trusted") with nothing
+      // between them on the page: a separator, so they don't run together
+      const prev = child.previousSibling;
+      if (
+        child instanceof Element &&
+        child.tagName === 'SPAN' &&
+        prev instanceof Element &&
+        prev.tagName === 'SPAN' &&
+        prev.textContent?.trim() &&
+        child.textContent?.trim()
+      )
+        kids.push(document.createTextNode(' · '));
+      kids.push(c);
+    }
     if (!INFO_TAGS.has(from.tagName)) {
       const frag = document.createDocumentFragment();
       frag.append(...kids);
