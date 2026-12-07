@@ -2119,25 +2119,81 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   display: none;
 }
 
-/* About dialog: the edition's picture on the left (edition/), the details on
-   the right, over a faint wash of the theme's red and blue */
+/* About dialog, in What's new's look (tour.css): soft colours drifting over
+   a pale (or dark) stage, the edition's picture on the left (edition/) and
+   the details right on the stage beside it (no panel of their own). Colours
+   are in edition/edition.css */
 .dlg.dlg-about {
-  --about-pic-w: 300px;
+  --about-pic-w: 284px;
+  --about-ease-out: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --about-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  width: min(780px, calc(100vw - 32px));
-  min-height: min(400px, calc(100vh - 48px));
+  width: min(744px, calc(100vw - 32px));
+  min-height: min(380px, calc(100vh - 48px));
+  border: 0;
   border-radius: 20px;
   color: var(--about-title);
-  background: var(--about-bg);
+  background: var(--about-stage);
   box-shadow: var(--about-shadow);
+  animation: about-in 0.55s var(--about-ease-spring) both;
+}
+@keyframes about-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.95);
+  }
 }
 .about-art {
   position: absolute;
   inset: 0;
   z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
   pointer-events: none;
+}
+/* (the colours: large soft circles that drift slowly, each on its own beat) */
+.about-blob {
+  position: absolute;
+  width: 62%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  animation: about-drift 16s ease-in-out infinite alternate;
+}
+.about-blob.b1 {
+  left: 18%;
+  top: -34%;
+  background: radial-gradient(closest-side, var(--about-blob-1), transparent);
+}
+.about-blob.b2 {
+  left: 52%;
+  top: -20%;
+  background: radial-gradient(closest-side, var(--about-blob-2), transparent);
+  animation-duration: 19s;
+  animation-delay: -6s;
+}
+.about-blob.b3 {
+  right: -20%;
+  bottom: -30%;
+  background: radial-gradient(closest-side, var(--about-blob-3), transparent);
+  animation-duration: 22s;
+  animation-delay: -11s;
+}
+.about-blob.b4 {
+  left: 26%;
+  bottom: -46%;
+  background: radial-gradient(closest-side, var(--about-blob-4), transparent);
+  animation-duration: 25s;
+  animation-delay: -3s;
+}
+@keyframes about-drift {
+  50% {
+    transform: translate(6%, 8%) scale(1.08);
+  }
+  to {
+    transform: translate(-5%, 4%) scale(0.95);
+  }
 }
 /* The picture is raised off the box: layered shadows below it and a soft
    glassy sheen across its top */
@@ -2177,7 +2233,8 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   top: 0;
   right: 0;
   z-index: 3;
-  padding: 12px;
+  padding: 14px;
+  border: 0;
 }
 /* The big name is the title; keep this one for screen readers */
 .dlg-about .dlg-head h2 {
@@ -2187,24 +2244,31 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* (round glass, as What's new's close button) */
 .dlg-about .dlg-head button {
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   color: var(--about-close);
   background: var(--about-close-bg);
   backdrop-filter: blur(8px);
+  transition: background 0.15s;
 }
 .dlg-about .dlg-head button:hover {
   background: var(--about-close-bg-hover);
 }
+/* The details, right on the stage */
 .dlg-about > .dlg-body.about {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   align-items: flex-start;
   margin-left: calc(var(--about-pic-w) + 16px);
-  padding: 26px 32px 22px 34px;
-  font-size: 13px;
-  line-height: 1.5;
+  padding: 26px 38px 22px 34px;
+  font-size: 13.5px;
+  line-height: 1.55;
 }
 /* (centred when there's room; scrolls from the top when there isn't) */
 .about > :first-child {
@@ -2218,21 +2282,19 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   height: 40px;
   filter: drop-shadow(0 6px 16px rgb(215 25 58 / 0.35));
 }
+/* (the version above the name, as What's new's small coloured line) */
 .about-version {
-  margin-top: 14px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  color: var(--about-pill-text);
-  background: var(--about-pill-bg);
+  margin-top: 16px;
+  color: var(--about-kicker);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 /* (bold, like the app's other headings) */
 .about-name {
-  margin: 8px 0 12px;
-  font-size: 42px;
+  margin: 2px 0 10px;
+  font-size: 38px;
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.05;
   letter-spacing: -0.01em;
 }
 .about p {
@@ -2250,17 +2312,27 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   gap: 8px;
   margin: 6px 0 14px;
 }
+/* (pills, as What's new's buttons) */
 .about a.about-chip {
-  padding: 6px 13px;
-  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 15px;
+  border-radius: 16px;
   color: var(--about-chip-text);
   background: var(--about-chip-bg);
-  box-shadow: 0 0 0 1px var(--about-chip-ring);
+  font-size: 13.5px;
   font-weight: 600;
   text-decoration: none;
+  transition:
+    background 0.15s,
+    transform 0.15s;
 }
 .about a.about-chip:hover {
   background: var(--about-chip-bg-hover);
+}
+.about a.about-chip:active {
+  transform: scale(0.97);
 }
 .about p.about-legal {
   margin: 0;
@@ -2274,11 +2346,10 @@ body.is-dragging.is-dropping-pages #drop-overlay {
     padding-bottom: 20px;
   }
   .about-version {
-    margin-top: 14px;
+    margin-top: 12px;
   }
   .about-name {
-    margin: 8px 0 12px;
-    font-size: 36px;
+    font-size: 34px;
   }
 }
 /* Narrow windows: a slimmer picture and less space; in the narrowest only
@@ -2289,17 +2360,9 @@ body.is-dragging.is-dropping-pages #drop-overlay {
     min-height: 0;
   }
   .dlg-about > .dlg-body.about {
-    padding: 22px 24px 20px;
-  }
-  .about-logo {
-    width: 46px;
-    height: 46px;
-  }
-  .about-version {
-    margin-top: 14px;
+    padding: 24px 28px 20px 26px;
   }
   .about-name {
-    margin: 8px 0 12px;
     font-size: 34px;
   }
 }
@@ -2309,6 +2372,20 @@ body.is-dragging.is-dropping-pages #drop-overlay {
   }
   .dlg-about > .dlg-body.about {
     margin-left: 0;
+  }
+}
+/* Reduce motion: the colours rest and the box just appears */
+@media (prefers-reduced-motion: reduce) {
+  .dlg.dlg-about,
+  .about-blob {
+    animation: none;
+  }
+}
+/* Reduce transparency: the close button is solid */
+@media (prefers-reduced-transparency: reduce) {
+  .dlg-about .dlg-head button {
+    background: var(--about-close-bg-hover);
+    backdrop-filter: none;
   }
 }
 

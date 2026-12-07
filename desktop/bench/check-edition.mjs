@@ -4,7 +4,7 @@
  * - Home wears the edition's background; in dark the tool cards are the app's
  *   own cards (colour and shadow), whatever the edition
  * - About shows the edition's picture on the left (it loads), decorative for
- *   screen readers, blurred behind the details as frosted glass; all the
+ *   screen readers, the details beside it on drifting colours; all the
  *   credits and links are there; Escape still closes it
  * - text contrast is at least 4.5:1 (3:1 for large text), measured on the
  *   rendered pixels behind each line of text: About's whole panel, and on Home
@@ -278,7 +278,11 @@ for (const theme of ['light', 'dark']) {
       artHidden:
         art.getAttribute('aria-hidden') === 'true' &&
         imgs.every((i) => i.getAttribute('alt') === ''),
-      wash: getComputedStyle(dlg).backgroundImage,
+      blobs: [...art.querySelectorAll('.about-blob')].map(
+        (b) => getComputedStyle(b).backgroundImage
+      ),
+      glass: getComputedStyle(panel).backdropFilter,
+      paneBg: getComputedStyle(panel).backgroundColor,
       title: dlg.getAttribute('aria-label'),
       text: panel.textContent,
       links: [...panel.querySelectorAll('a')].map((a) => a.textContent),
@@ -293,10 +297,15 @@ for (const theme of ['light', 'dark']) {
     'the picture is on the left, the details on the right'
   );
   check(about.artHidden, 'the picture is decorative (aria-hidden, alt="")');
-  // the theme's red and blue, faintly, behind the details
+  // What's new's look: four soft colours drifting behind a frosted pane
   check(
-    (about.wash.match(/radial-gradient/g) || []).length === 2,
-    'the box has its red and blue wash'
+    about.blobs.length === 4 &&
+      about.blobs.every((b) => /radial-gradient/.test(b)),
+    `the box has its four drifting colours (${about.blobs.length})`
+  );
+  check(
+    about.glass === 'none' && /rgba\(0, 0, 0, 0\)|transparent/.test(about.paneBg),
+    `the details sit right on the colours, no panel (${about.glass}; ${about.paneBg})`
   );
   check(
     about.title === 'About Paperwing',

@@ -23,14 +23,15 @@ Windows installer and uninstaller, the Mac install window).
 
 1. **Picture:** portrait WebP, about 760 × 1045 px (3:4 or a little taller),
    quality about 85, at most about 150 KB (2.0's is 58 KB). The dialog shows
-   it 300 px wide at its full height, without its top 12% (`object-view-box` in
+   it 284 px wide at its full height, without its top 12% (`object-view-box` in
    app.css), then cropped to fill, centred, and as a banner across the top in narrow windows. Keep the
    subject in the middle, and use no text and no logos. One picture serves both
    themes, so it should read on white and on near-black. Give its title in
    `index.ts` (`ABOUT_ART_TITLE`); About credits it.
-2. **`--about-bg`:** the box's background (2.0: a faint red and blue wash
-   over `#ffffff` and `#0a080c`).
-3. **Text:** every text (`--about-title`, `--about-text*`, `--about-pill-*`,
+2. **`--about-stage`, `--about-blob-*`:** the box's soft background and the
+   four colours drifting over it, behind the details (2.0: the same as
+   What's new, tour.css).
+3. **Text:** every text (`--about-title`, `--about-text*`, `--about-kicker`,
    `--about-link`, `--about-chip-*`) must reach 4.5:1 against what is behind it.
 4. **Home:** `--home-bg` and `--home-sheen` (page and sheen), plus the light
    theme's cards (`--home-card-*`). In dark, keep the card tokens pointing at the
@@ -38,6 +39,6 @@ Windows installer and uninstaller, the Mac install window).
    `var(--border-strong)`), so the cards stay as they are everywhere else.
 5. **Check:** run `node desktop/bench/check-edition.mjs` (after
    `npm run build:web`). It opens Home and About in light and dark and checks
-   that the picture loads on the left, that the box has its wash, that the
+   that the picture loads on the left, that the box has its drifting colours, with no panel behind the details, that the
    dark cards are the app's own, and that the text contrast is at least 4.5:1,
    measured on the rendered pixels. It saves screenshots for review.

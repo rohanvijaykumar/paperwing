@@ -7542,11 +7542,12 @@ function showAbout() {
       { class: 'about-chip', href, target: '_blank', rel: 'noopener' },
       text
     );
-  // The edition's artwork (edition/), on the left. Decorative, so hidden
-  // from screen readers
+  // The edition's artwork (edition/), on the left, over soft colours that
+  // drift (as in What's new). Decorative, so hidden from screen readers
   const art = h(
     'div',
     { class: 'about-art', 'aria-hidden': 'true' },
+    ...[1, 2, 3, 4].map((n) => h('div', { class: `about-blob b${n}` })),
     h(
       'div',
       { class: 'about-frame' },
