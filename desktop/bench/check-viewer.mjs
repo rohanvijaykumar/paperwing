@@ -12,6 +12,11 @@
  *     font faces: fonts a PDF doesn't embed are drawn in a matching face
  *       (Times in Liberation Serif, Arial in Liberation Sans, Courier in
  *       Liberation Mono, Calibri in Carlito)
+ *     text selection follows the pointer: a drag's ends fall between
+ *       characters (whichever side of a character's middle), past a line's
+ *       end it takes the line to its end, below all the text to the end;
+ *       back where it started it selects nothing; once let go, moving the
+ *       pointer changes nothing
  * Zoom has its own check (check-zoom.mjs). docs/BUILDING.md, "Updating
  * BentoPDF".
  *   node bench/check-viewer.mjs
@@ -422,6 +427,156 @@ const tmp = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-viewer-'));
       `font faces: ${what}`,
       short.join(', ') || 'no fonts fetched'
     );
+  await app.close();
+}
+
+// --- text selection follows the pointer: three lines of text, dragged ---
+{
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const pg = doc.addPage([500, 300]);
+  const lines = [
+    'Quarterly revenue grew across every region',
+    'while costs held steady through the year',
+    'and the outlook for next year is bright',
+  ];
+  lines.forEach((t, k) =>
+    pg.drawText(t, { x: 40, y: 240 - k * 30, size: 16, font })
+  );
+  const file = join(tmp, 'selection.pdf');
+  writeFileSync(file, await doc.save());
+
+  const app = await launch({ args: [file] });
+  const p = app.page;
+  p.on('dialog', (d) => d.dismiss().catch(() => {}));
+  await opened(p);
+  const box = async () =>
+    p.evaluate(() => {
+      const v = window.__acro.viewer;
+      const r = window.__acro.pageBox(v.current, 0).getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    });
+  let b = await box();
+  // (the page's text boxes load once the pointer is over it)
+  await p.mouse.move(b.x + b.w / 2, b.y + b.h / 2);
+  await p.waitForFunction(
+    () => {
+      const v = window.__acro.viewer;
+      const pl = v.registry.getPlugin('selection');
+      return !!pl.getDocumentState(v.docIds.get(v.current)).geometry[0];
+    },
+    { timeout: 15000 }
+  );
+  b = await box();
+  const glyphs = await p.evaluate(() => {
+    const v = window.__acro.viewer;
+    const pl = v.registry.getPlugin('selection');
+    const g = pl.getDocumentState(v.docIds.get(v.current)).geometry[0];
+    const out = [];
+    for (const r of g.runs)
+      r.glyphs.forEach((x, k) =>
+        out.push({
+          i: r.charStart + k,
+          x: x.x,
+          y: x.y,
+          w: x.width,
+          h: x.height,
+          f: x.flags,
+        })
+      );
+    return out;
+  });
+  const sc = b.w / 500;
+  const real = glyphs.filter((g) => g.f !== 2 && g.w > 0 && g.h > 0);
+  // the first line's characters, left to right
+  const top = Math.min(...real.map((g) => g.y));
+  const line1 = real
+    .filter((g) => Math.abs(g.y - top) < g.h / 2)
+    .sort((a, c) => a.x - c.x);
+  const at = (g, fx) => [
+    b.x + (g.x + g.w * fx) * sc,
+    b.y + (g.y + g.h / 2) * sc,
+  ];
+  const sel = () =>
+    p.evaluate(() => {
+      const v = window.__acro.viewer;
+      const pl = v.registry.getPlugin('selection');
+      const s = pl.getDocumentState(v.docIds.get(v.current)).selection;
+      return s ? [s.start.index, s.end.index] : null;
+    });
+  const drag = async (from, ...to) => {
+    await p.mouse.move(...from);
+    await p.mouse.down();
+    for (const pt of to) await p.mouse.move(...pt, { steps: 8 });
+    await p.mouse.up();
+    await sleep(300);
+  };
+  const clear = async () => {
+    await p.mouse.click(b.x + 4, b.y + 4);
+    await p.keyboard.press('Escape');
+    await sleep(200);
+  };
+  const s0 = line1[2];
+  const e0 = line1[14];
+  const last = line1[line1.length - 1];
+  const maxI = Math.max(...real.map((g) => g.i));
+  const cases = [
+    [
+      'from the left half of one to the right half of another: both',
+      [at(s0, 0.25), at(e0, 0.75)],
+      [s0.i, e0.i],
+    ],
+    [
+      'from the right half of the first: it is left out',
+      [at(s0, 0.75), at(e0, 0.75)],
+      [s0.i + 1, e0.i],
+    ],
+    [
+      'to the left half of the last: it is left out',
+      [at(s0, 0.25), at(e0, 0.25)],
+      [s0.i, e0.i - 1],
+    ],
+    [
+      'backwards: the same characters',
+      [at(e0, 0.75), at(s0, 0.25)],
+      [s0.i, e0.i],
+    ],
+    [
+      'past the end of the line: to its end',
+      [at(s0, 0.25), [b.x + (last.x + last.w + 40) * sc, at(last, 0)[1]]],
+      [s0.i, last.i],
+    ],
+    [
+      'below all the text: to its end',
+      [at(s0, 0.25), [b.x + 250 * sc, b.y + 280 * sc]],
+      [s0.i, maxI],
+    ],
+    [
+      'back where it started: nothing',
+      [at(s0, 0.25), at(e0, 0.75), at(s0, 0.3)],
+      null,
+    ],
+  ];
+  for (const [what, pts, want] of cases) {
+    await drag(...pts);
+    const got = await sel();
+    check(
+      JSON.stringify(got) === JSON.stringify(want),
+      `text selection: ${what}`,
+      `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`
+    );
+    await clear();
+  }
+  await drag(at(s0, 0.25), at(e0, 0.75));
+  await p.mouse.move(b.x + 250 * sc, b.y + 280 * sc, { steps: 6 });
+  await p.mouse.move(...at(line1[1], 0.5), { steps: 6 });
+  await sleep(200);
+  const after = await sel();
+  check(
+    JSON.stringify(after) === JSON.stringify([s0.i, e0.i]),
+    'text selection: moving the pointer after letting go changes nothing',
+    JSON.stringify(after)
+  );
   await app.close();
 }
 

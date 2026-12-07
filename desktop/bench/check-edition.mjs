@@ -288,10 +288,7 @@ for (const theme of ['light', 'dark']) {
       links: [...panel.querySelectorAll('a')].map((a) => a.textContent),
     };
   });
-  check(
-    about.loaded,
-    `About's picture is loaded (${about.size})`
-  );
+  check(about.loaded, `About's picture is loaded (${about.size})`);
   check(
     !about.wide || (about.picLeft && about.textRight),
     'the picture is on the left, the details on the right'
@@ -304,7 +301,8 @@ for (const theme of ['light', 'dark']) {
     `the box has its four drifting colours (${about.blobs.length})`
   );
   check(
-    about.glass === 'none' && /rgba\(0, 0, 0, 0\)|transparent/.test(about.paneBg),
+    about.glass === 'none' &&
+      /rgba\(0, 0, 0, 0\)|transparent/.test(about.paneBg),
     `the details sit right on the colours, no panel (${about.glass}; ${about.paneBg})`
   );
   check(

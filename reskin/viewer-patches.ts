@@ -346,6 +346,86 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Selecting text was hit and miss. While dragging, the end only moved
+    // when the pointer was on (or very near) a character: past the end of a
+    // line, between lines or paragraphs, in the margin or below the text it
+    // stayed wherever it last touched, often mid-word. And both ends took
+    // whole characters: touching the edge of one selected it, and pressing
+    // on the right half of one still selected it. Now, while dragging, the
+    // end goes to the nearest character on the nearest line (past a line's
+    // end: the end of that line; below or above all the text: its end or
+    // start), and the ends fall between characters, on whichever side of
+    // the middle of one the pointer is, as a text cursor does. A drag can
+    // also start just beside a line (in the margin next to it). Clicks,
+    // double and triple clicks, and the cursor shape are as before. (The end
+    // moves only while the button is held: a release the page missed doesn't
+    // leave it following the pointer.)
+    name: 'text selection follows the pointer',
+    edits: [
+      [
+        'function Cl(e,t,n=1.5){',
+        // m: 0 a press (near text only), 1 a drag (anywhere on the page)
+        'function __pwGlyph(e,i){for(const r of e.runs)if(i>=r.charStart&&i<r.charStart+r.glyphs.length)return r.glyphs[i-r.charStart];return null}' +
+          'function __pwHit(e,t,n,m){let b=-1,bs=1/0,bg=null,bdx=0,bdy=0,top=1/0,bot=-1/0,fi=-1,li=-1;' +
+          'for(const r of e.runs)for(let k=0;k<r.glyphs.length;k++){const g=r.glyphs[k];if(2===g.flags||!(g.width>0)||!(g.height>0))continue;' +
+          'const dx=t.x<g.x?g.x-t.x:t.x>g.x+g.width?t.x-g.x-g.width:0,dy=t.y<g.y?g.y-t.y:t.y>g.y+g.height?t.y-g.y-g.height:0,' +
+          's=8*dy+dx+.01*Math.abs(t.y-g.y-g.height/2)+.001*Math.abs(t.x-g.x-g.width/2);' +
+          'if(s<bs){bs=s;b=r.charStart+k;bg=g;bdx=dx;bdy=dy}if(g.y<top)top=g.y;if(g.y+g.height>bot)bot=g.y+g.height;if(fi<0)fi=r.charStart+k;li=r.charStart+k}' +
+          'if(b<0)return{i:-1,a:!1};' +
+          'if(m){if(t.y>bot)return{i:li,a:!0};if(t.y<top)return{i:fi,a:!1}}' +
+          'else if(bdy>.6*bg.height||bdx>2.5*bg.height){const i=Cl(e,t,n);if(-1===i)return{i:-1,a:!1};const g=__pwGlyph(e,i);return{i,a:!!g&&t.x>g.x+g.width/2}}' +
+          'return{i:b,a:t.x>bg.x+bg.width/2}}' +
+          'function __pwUpd(e,c,a,l,v){if(v&&0===v.buttons)return;const D=__pwHit(c,a,0,1);-1!==D.i&&e.onUpdate(D.i,l,D.a)}' +
+          'function Cl(e,t,n=1.5){',
+        1,
+      ],
+      [
+        'let o=null,i=null,r=!1,a=0;function s(){var t;o=null,i=null,r=!1,null==(t=e.setHasTextAnchor)||t.call(e,!1)}',
+        'let o=null,i=null,r=!1,a=0,__pwA=!1;function s(){var t;o=null,i=null,r=!1,null==(t=e.setHasTextAnchor)||t.call(e,!1)}',
+        1,
+      ],
+      [
+        'const m=Cl(h,t,n);-1!==m&&(o=m,i=t,r=!1,',
+        'const __pwM=__pwHit(h,t,n,0),m=__pwM.i;-1!==m&&(o=m,__pwA=__pwM.a,i=t,r=!1,',
+        1,
+      ],
+      [
+        'return void(Math.sqrt(n*n+s*s)>=t&&(r=!0,e.onBegin(o,l),-1!==d&&e.onUpdate(d,l)))}e.isSelecting()&&-1!==d&&e.onUpdate(d,l)}',
+        'return void(Math.sqrt(n*n+s*s)>=t&&(r=!0,e.onBegin(o,l,__pwA),__pwUpd(e,c,a,l)))}e.isSelecting()&&__pwUpd(e,c,a,l,s)}',
+        1,
+      ],
+      [
+        'onBegin:(e,t)=>this.beginSelection(n,o,e,t),onUpdate:(e,t)=>this.updateSelection(n,o,e,t)',
+        'onBegin:(e,t,a)=>this.beginSelection(n,o,e,t,a),onUpdate:(e,t,a)=>this.updateSelection(n,o,e,t,a)',
+        1,
+      ],
+      [
+        // (the pointer's buttons reach the handlers, for that)
+        'd={clientX:e.clientX,clientY:e.clientY,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey,metaKey:e.metaKey,target:e.target,',
+        'd={clientX:e.clientX,clientY:e.clientY,buttons:e.buttons,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,altKey:e.altKey,metaKey:e.metaKey,target:e.target,',
+        1,
+      ],
+      [
+        'beginSelection(e,t,n,o){this.selecting.set(e,!0),this.anchor.set(e,{page:t,index:n})',
+        'beginSelection(e,t,n,o,a){this.selecting.set(e,!0),this.anchor.set(e,{page:t,index:n,pwAfter:a})',
+        1,
+      ],
+      // (the ends as text-cursor positions A and B: the characters between
+      // them; none when they meet. Callers that don't say which side, as
+      // before)
+      [
+        'updateSelection(e,t,n,o){if(!this.selecting.get(e)||!this.anchor.get(e))return;const i=this.anchor.get(e),r=t>i.page||t===i.page&&n>=i.index,a={start:r?i:{page:t,index:n},end:r?{page:t,index:n}:i};',
+        'updateSelection(e,t,n,o,pa){if(!this.selecting.get(e)||!this.anchor.get(e))return;const i=this.anchor.get(e);let a;' +
+          'if(void 0!==pa&&void 0!==i.pwAfter){const A=i.index+(i.pwAfter?1:0),B=n+(pa?1:0),f=t>i.page||t===i.page&&B>=A;' +
+          'if(t===i.page&&A===B){this.dispatch(pl(e,null)),this.dispatch(vl(e,{})),this.dispatch(yl(e,{})),this.selChange$.emit(e,null),this.notifyAllPages(e);return}' +
+          'const g=this.getDocumentState(e).geometry,L=p=>{const q=g[p],u=q&&q.runs[q.runs.length-1];return u?u.charStart+u.glyphs.length-1:1/0},C=(p,x)=>({page:p,index:Math.max(0,Math.min(x,L(p)))});' +
+          'a=f?{start:C(i.page,A),end:C(t,B-1)}:{start:C(t,B),end:C(i.page,A-1)}}' +
+          'else{const r=t>i.page||t===i.page&&n>=i.index;a={start:r?i:{page:t,index:n},end:r?{page:t,index:n}:i}}',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**
