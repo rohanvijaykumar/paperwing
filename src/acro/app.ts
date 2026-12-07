@@ -123,6 +123,7 @@ import {
   closeSidePanel,
   forgetSidePanel,
   onSidePanelsChange,
+  openSidePanel,
   openSidePanelId,
   sidePanel,
   sidePanels,
@@ -138,7 +139,6 @@ import { linkSpecPanel, type PageSelection } from './tools/page-select';
 import {
   forgetRedactionsPanel,
   installRedactionsPanel,
-  onBeforeRedactionApply,
   showRedactionsPanel,
 } from './tools/redactions-panel';
 import { ToolPreviewer } from './tools/preview';
@@ -283,13 +283,26 @@ const isPdf = (f: { name: string; type?: string }) =>
 /* Popovers & toasts                                                   */
 /* ------------------------------------------------------------------ */
 
-/** A step Ctrl+Z takes back, in the order edits were made: the viewer's
- *  own (comments, markup, redaction marks), a form field filled in, or a
- *  version of the pages (applied redactions). Named for the Undo button's
- *  tooltip and its list. */
+/** A step Ctrl+Z takes back, in the order edits were made. Named for the
+ *  Undo button's tooltip and its list.
+ *  - viewer: the viewer's own (comments, markups, redaction marks), which it
+ *    undoes itself
+ *  - form: a form field filled in
+ *  - doc: one version of the document for another (a page change, applied
+ *    redactions, or viewer and form steps made before one of those) */
 interface EditStep {
-  kind: 'viewer' | 'form' | 'pages';
+  kind: 'viewer' | 'form' | 'doc';
   name: string;
+  /** viewer, form: the document just after this step, copied soon after
+   *  it (keepUndoCopy). If the document is replaced, it lets this step
+   *  become a version of its own (freezeLiveSteps) */
+  snap?: ArrayBuffer;
+  /** doc: the document before and after it */
+  before?: ArrayBuffer;
+  after?: ArrayBuffer;
+  /** doc: the pages are the same in both (where the document was scrolled
+   *  to stays) */
+  samePages?: boolean;
 }
 
 interface MenuItem {
@@ -787,9 +800,16 @@ interface Tab {
   /** Workspace running a tool on several files at once: each result opens
    *  in a tab of its own and the tool stays */
   batch?: boolean;
-  /** Earlier and undone versions of the pages (thumbnails panel changes) */
-  pageUndo?: ArrayBuffer[];
-  pageRedo?: ArrayBuffer[];
+  /** The document as last opened or replaced (by a page change, Undo…):
+   *  where the first live step in `edits` starts from */
+  base?: Blob | ArrayBuffer;
+  /** The viewer still holds steps from before redactions were applied:
+   *  only those in `edits` may be undone by it */
+  viewerStale?: boolean;
+  /** Redactions are being applied (their own history changes aren't steps) */
+  committing?: number;
+  /** Undo and redo, one at a time */
+  undoQueue?: Promise<unknown>;
   /** A page change is being applied */
   pageBusy?: boolean;
   /** Pages selected in the thumbnails (0-based), when more than one */
@@ -808,8 +828,8 @@ interface Tab {
   /** Its form as the open document holds it, filled in on the page and in
    *  the panel (form-layer.ts) */
   formSession?: FormSession;
-  /** Form changes to undo and redo, and the order of the undoable edits
-   *  (the viewer's own, or the form's) */
+  /** Form changes to undo and redo, and every undoable step in order
+   *  (EditStep) */
   formUndo?: FormChange[];
   formRedo?: FormChange[];
   edits?: EditStep[];
@@ -824,6 +844,9 @@ interface Tab {
   scriptDismissed?: boolean;
   /** Use a certificate's bar is showing (desktop app) */
   certBar?: boolean;
+  /** The panel last open beside the document (the rail's Show panel opens
+   *  it again): the viewer's own, a tool's, or Form fields */
+  lastPanel?: { viewer?: { id: string; tab?: string }; side?: string; form?: true };
   /** Saving or signing this signed document with changes was allowed (its
    *  signatures no longer valid): not asked again */
   signaturesDropped?: boolean;
@@ -1324,6 +1347,7 @@ async function openDocument(
     performance.mark('pw:open-start');
     const view = unsaved ? undefined : await lastView(source, recentId);
     await viewer.open(id, await file.arrayBuffer(), view);
+    tab.base = file;
     performance.mark('pw:doc-opened');
   } catch (err) {
     if (tabs.includes(tab)) {
@@ -1465,8 +1489,7 @@ async function refreshIfChanged(tab: Tab, file: File): Promise<void> {
   tab.page = viewer.pageInfo(tab.id) ?? tab.page;
   // What's shown is what's on disk: nothing to save, nothing to undo
   tab.savedVersion = tab.version;
-  tab.pageUndo = [];
-  tab.pageRedo = [];
+  resetUndo(tab, file);
   setPageSelection(tab, null);
   cancelRecoveryCopy(tab);
   if (tab.recoveryId) {
@@ -1710,8 +1733,7 @@ async function showSignedVersion(
   tab.diskHash = fingerprint(bytes);
   tab.diskChanged = tab.diskDismissed = undefined;
   tab.savedVersion = tab.version;
-  tab.pageUndo = [];
-  tab.pageRedo = [];
+  resetUndo(tab, bytes.slice().buffer);
   cancelRecoveryCopy(tab);
   if (tab.recoveryId) {
     void desktop?.recovery?.delete(tab.recoveryId);
@@ -1915,21 +1937,22 @@ function onFormChange(tab: Tab, change: FormChange) {
     ) {
       // Still typing in the same field: one change, undone at once
       last.after = change.after;
+      staleUndoCopy(tab);
     } else if (change.origin === 'user') {
       tab.formUndo = [...(tab.formUndo ?? []), change].slice(-200);
       tab.formRedo = [];
       const field = change.name.split('.').pop() || change.name;
-      tab.edits = [
-        ...(tab.edits ?? []),
-        { kind: 'form' as const, name: `Fill in “${field}”` },
-      ].slice(-400);
-      tab.editsRedo = [];
+      pushStep(tab, { kind: 'form', name: `Fill in “${field}”` });
       renderUndo();
+    } else {
+      // (the document's scripts, or undo: what follows from the step)
+      staleUndoCopy(tab);
     }
     const wasDirty = isDirty(tab);
     tab.version++;
     if (!wasDirty) renderTabs();
     scheduleRecoveryCopy(tab);
+    scheduleUndoCopy(tab);
   }
   if (activeId === tab.id) renderFormPanel();
 }
@@ -2513,7 +2536,10 @@ async function writeRecoveryCopy(tab: Tab) {
   if (!recovery || !tabs.includes(tab) || !isDirty(tab)) return;
   // Busy: try again shortly
   if (tab.loading || tab.pageBusy) return scheduleRecoveryCopy(tab);
-  const bytes = await viewer.exportBytes(tab.id).catch((): null => null);
+  const bytes =
+    (lastUndoCopy.get(tab)?.version === tab.version
+      ? lastUndoCopy.get(tab)!.bytes
+      : null) ?? (await viewer.exportBytes(tab.id).catch((): null => null));
   if (!bytes || !tabs.includes(tab) || !isDirty(tab)) return;
   const id = (tab.recoveryId ??= crypto.randomUUID());
   // A file from disk comes back beside the original, not over it
@@ -2946,93 +2972,49 @@ async function mayCloseCustomTool(tab: Tab): Promise<boolean> {
 }
 
 /* Applied redactions as an Undo step. The viewer can't take a redaction
-   back once it's applied (the text under it is gone from the page), so the
-   document is kept as it is while marks are pending (they're in it), and
-   applying them makes that version a page step: Ctrl+Z shows it again,
-   the marks pending as they were. */
-const redactionBefore = new WeakMap<Tab, Promise<ArrayBuffer | null>>();
-let redactionUndoOn = false;
-function trackRedactionUndo() {
-  if (redactionUndoOn) return;
-  let red: {
-    onPendingChange(
-      fn: (e: {
-        documentId: string;
-        pending: Record<string, unknown[]>;
-      }) => void
-    ): () => void;
-    onRedactionEvent(
-      fn: (e: { type: string; documentId: string }) => void
-    ): () => void;
-  };
-  try {
-    red = viewer.cap('redaction') as unknown as typeof red;
-  } catch {
-    return;
-  }
-  if (!red?.onPendingChange || !red.onRedactionEvent) return;
-  redactionUndoOn = true;
-  const timers = new WeakMap<Tab, ReturnType<typeof setTimeout>>();
-  const tabOf = (docId: string) => {
-    const id = viewer.tabOf(docId);
-    return id ? tabs.find((t) => t.id === id) : undefined;
-  };
-  red.onPendingChange(({ documentId, pending }) => {
-    const tab = tabOf(documentId);
-    if (!tab) return;
-    const n = Object.values(pending).reduce((a, l) => a + l.length, 0);
-    clearTimeout(timers.get(tab));
-    if (!n) return;
-    const take = () => {
-      if (!tabs.includes(tab) || tab.pageBusy) return;
-      redactionBefore.set(
-        tab,
-        viewer.exportBytes(tab.id).catch((): null => null)
-      );
-    };
-    // Soon, in case the marks are applied at once (after this turn, so the
-    // viewer has sent the new mark to the document first), and again once
-    // it is surely in it (so Undo brings it back, pending)
-    timers.set(
-      tab,
-      setTimeout(() => {
-        take();
-        timers.set(tab, setTimeout(take, 250));
-      }, 0)
-    );
-  });
-  // Apply in Paperwing's Redactions panel: a fresh copy first. The marks
-  // went to the document when they were drawn, so this copy has them even
-  // if Apply comes before the copies above (a quick click, a slow computer)
-  onBeforeRedactionApply((tabId) => {
-    const tab = tabs.find((t) => t.id === tabId);
-    if (!tab || tab.pageBusy) return Promise.resolve();
-    clearTimeout(timers.get(tab));
-    const bytes = viewer.exportBytes(tab.id).catch((): null => null);
-    redactionBefore.set(tab, bytes);
-    return bytes;
-  });
-  red.onRedactionEvent((e) => {
-    if (e.type !== 'commit') return;
-    const tab = tabOf(e.documentId);
-    const before = tab && redactionBefore.get(tab);
-    if (!tab || !before) return;
-    clearTimeout(timers.get(tab));
-    redactionBefore.delete(tab);
-    void before.then((bytes) => {
-      if (!bytes || !tabs.includes(tab)) return;
-      tab.pageUndo = [...(tab.pageUndo ?? []), bytes].slice(-PAGE_UNDO_LIMIT);
-      tab.pageRedo = [];
-      pageNames.set(bytes, 'Apply redactions');
-      tab.edits = [
-        ...(tab.edits ?? []),
-        { kind: 'pages' as const, name: 'Apply redactions' },
-      ].slice(-400);
-      tab.editsRedo = [];
+   back once it's applied (the text under it is gone from the page, and it
+   drops the marks' own steps), so the viewer hands over the document as it
+   was just before (viewer.onRedactionApply), from wherever they're applied:
+   the mark's own menu or the Redactions panel. Applying them is a document
+   step: Ctrl+Z shows that version again, the marks pending as they were. */
+viewer.onRedactionApply = (tabId, beforeP, applied, all) => {
+  const tab = tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+  tab.committing = (tab.committing ?? 0) + 1;
+  void (async () => {
+    let ok = false;
+    try {
+      await applied;
+      ok = true;
+    } catch {
+      /* not applied: nothing to undo */
+    }
+    // (the viewer's own history changes for it come just after)
+    await new Promise((r) => setTimeout(r, 50));
+    tab.committing = Math.max(0, (tab.committing ?? 1) - 1);
+    if (!ok || !tabs.includes(tab)) return;
+    const before = await beforeP;
+    const after = await viewer.exportBytes(tab.id).catch((): null => null);
+    if (!before || !after || !tabs.includes(tab)) return;
+    await queueUndo(tab, async () => {
+      // The steps before it become versions (the viewer dropped some of
+      // them), so only steps after it are the viewer's to undo
+      await freezeLiveSteps(tab, before);
+      tab.formUndo = [];
+      tab.formRedo = [];
+      pushStep(tab, {
+        kind: 'doc',
+        name: all ? 'Apply redactions' : 'Apply redaction',
+        before,
+        after,
+        samePages: true,
+      });
+      tab.base = after;
+      tab.viewerStale = true;
       renderUndo();
     });
-  });
-}
+  })();
+};
 
 /** Opens a tool Paperwing builds itself (tools/custom.ts) */
 function mountCustomTool(
@@ -3045,7 +3027,6 @@ function mountCustomTool(
   if (def.id === 'edit-pdf') {
     annotatedTabs.add(tab.id);
     installRedactionTracking(viewer);
-    trackRedactionUndo();
   }
   const engines: Promise<ToolEngine>[] = [];
   const unsubs: (() => void)[] = [];
@@ -3072,9 +3053,9 @@ function mountCustomTool(
         failed
       );
       // (no toast: the Undo button's list names the step by the tool)
-      const step = tab.pageUndo?.at(-1);
-      if (ok && !done?.trim() && step) {
-        pageNames.set(step, tool.name);
+      const step = tab.edits?.at(-1);
+      if (ok && !done?.trim() && step?.kind === 'doc') {
+        step.name = tool.name;
         renderUndo();
       }
       return ok;
@@ -3765,12 +3746,12 @@ async function runNativeTool(
         }
         // (its toast is worded from the run: "Posterized 3 pages into 6";
         // the Undo button's list names the step the same way)
-        const step = tab.pageUndo?.at(-1);
-        if (step) pageNames.set(step, stepName(done || tool.name));
+        const step = tab.edits?.at(-1);
+        if (step?.kind === 'doc') step.name = stepName(done || tool.name);
         renderUndo();
         toast(done, {
           label: 'Undo',
-          onClick: () => void stepPages(tab, 'undo'),
+          onClick: () => step && undoTo(tab, step),
         });
       }
       if (more.length) {
@@ -4012,7 +3993,6 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     if (tab.activeAnnot !== 'comment') useQuickTool(tab, 'comment', 'note');
   } else if (tool.action === 'redact') {
     installRedactionTracking(viewer);
-    trackRedactionUndo();
     viewer.command(tab.id, 'redaction:redact');
     showRedactionsPanel(tab.id);
   }
@@ -4910,13 +4890,6 @@ function makeDraggable(el: HTMLElement, handle: HTMLElement) {
 
 /* Page thumbnails: right-click for page actions, drag to reorder ------ */
 
-/** Undo steps kept for page changes, per document */
-const PAGE_UNDO_LIMIT = 20;
-
-/** What each kept version of the pages undoes ("Rotated 2 pages"), by the
- *  version kept */
-const pageNames = new WeakMap<ArrayBuffer, string>();
-
 /** A step's name from what its toast said ("Cropped 3 pages") */
 function stepName(done?: string): string {
   const t = done?.trim().replace(/[.!]$/, '');
@@ -4947,18 +4920,21 @@ async function changePages(
       ? await docBytesAsIs(tab, 'change')
       : await viewer.exportBytes(tab.id);
     if (!before) throw new Error('the document is still loading');
-    const after = await change(before);
+    // (a copy: a tool may hand the buffer on to a worker)
+    const after = await change(before.slice(0));
     // Pages that moved or went away: the selection no longer fits them
     if (!keepSelection) setPageSelection(tab, null);
+    // The viewer's steps go with the document it holds: they become
+    // versions, so Undo still takes them back one by one afterwards
+    await freezeLiveSteps(tab, before);
     await showPageVersion(tab, after, page);
-    tab.pageUndo = [...(tab.pageUndo ?? []), before].slice(-PAGE_UNDO_LIMIT);
-    tab.pageRedo = [];
-    pageNames.set(before, stepName(done));
+    const step: EditStep = { kind: 'doc', name: stepName(done), before, after };
+    pushStep(tab, step);
     renderUndo();
     if (done)
       toast(done, {
         label: 'Undo',
-        onClick: () => void stepPages(tab, 'undo'),
+        onClick: () => undoTo(tab, step),
       });
     return true;
   } catch (err) {
@@ -4985,20 +4961,24 @@ async function showPageVersion(
 ) {
   const panel = viewer.activePanel(tab.id);
   const zoom = viewer.zoom(tab.id) ?? undefined;
-  // (a copy: the viewer may take the buffer)
+  // (copies: the viewer may take the buffer, and Undo keeps this one)
   const shown = bytes.slice(0);
   // The fields on the page are the old version's: they go until the new
   // version's are read (inspectDoc)
   closeForm(tab);
   readAloud.documentChanged(tab.id);
-  await viewer.replace(tab.id, bytes, { page, zoom: zoom ?? 1, scroll });
+  await viewer.replace(tab.id, bytes.slice(0), {
+    page,
+    zoom: zoom ?? 1,
+    scroll,
+  });
   if (!tabs.includes(tab)) return;
-  // A new document underneath: the viewer's and the form's undo start over
-  // (the page versions hold what was filled in)
+  // A new document underneath: the viewer's and the form's own undo start
+  // over (their steps were made versions: freezeLiveSteps)
   tab.formUndo = [];
   tab.formRedo = [];
-  tab.edits = [];
-  tab.editsRedo = [];
+  tab.base = bytes;
+  tab.viewerStale = false;
   void inspectDoc(tab, shown);
   if (panel) viewer.toggleSidebar(tab.id, panel.id, panel.tab);
   tab.page = viewer.pageInfo(tab.id) ?? tab.page;
@@ -5009,56 +4989,258 @@ async function showPageVersion(
   for (const fn of [...(docChangedFns.get(tab.id) ?? [])]) fn();
 }
 
-/** Ctrl+Z / Ctrl+Shift+Z for page changes (after the viewer's own edits) */
-async function stepPages(tab: Tab, action: 'undo' | 'redo') {
-  const from = action === 'undo' ? tab.pageUndo : tab.pageRedo;
-  if (!from?.length || tab.pageBusy) return false;
+/* Undo and redo ---------------------------------------------------------
+   One list of steps per document (tab.edits; tab.editsRedo for redo), in
+   the order they were made, whatever made them: a comment or markup (the
+   viewer undoes those itself), a form field, a page change, applied
+   redactions.
+
+   The viewer's own undo only lasts as long as the document it holds: a
+   page change, applied redactions or undoing one of them gives it another
+   document. So a copy of the document is kept soon after each of its steps
+   (keepUndoCopy), and just before the document is replaced those steps
+   become versions of their own (freezeLiveSteps): Undo then takes them
+   back one at a time as before, by showing the version before each. */
+
+/** How long after an edit its copy is taken: edits in quicker succession
+ *  share one (undone together once they're versions) */
+const UNDO_COPY_DELAY_MS = 600;
+/** Copies kept after the viewer's and the form's steps (the latest ones) */
+const UNDO_COPY_LIMIT = 30;
+/** Memory for all the versions kept for one document; past it, the oldest
+ *  steps go */
+const UNDO_MEMORY = 768 * 2 ** 20;
+/** No copies after each edit for documents bigger than this (each would
+ *  take long to make): their edits before a page change are undone
+ *  together */
+const UNDO_COPY_MAX_DOC = 160 * 2 ** 20;
+/** Steps kept by name */
+const UNDO_STEP_LIMIT = 400;
+
+const undoCopyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** The latest copy, with the version it's of (a recovery copy reuses it) */
+const lastUndoCopy = new WeakMap<Tab, { version: number; bytes: ArrayBuffer }>();
+
+/** The document's size, from where its undo starts */
+function baseSize(tab: Tab): number {
+  const b = tab.base;
+  return b instanceof Blob ? b.size : (b?.byteLength ?? 0);
+}
+
+/** A new step: Redo's list is over */
+function pushStep(tab: Tab, step: EditStep) {
+  (tab.edits ??= []).push(step);
+  tab.editsRedo = [];
+  trimUndo(tab);
+}
+
+/** Nothing to undo: the document is as `base` (opened, read again from
+ *  disk, signed) */
+function resetUndo(tab: Tab, base?: Blob | ArrayBuffer) {
+  tab.edits = [];
+  tab.editsRedo = [];
+  tab.formUndo = [];
+  tab.formRedo = [];
+  tab.base = base;
+  tab.viewerStale = false;
+  clearTimeout(undoCopyTimers.get(tab.id));
+  lastUndoCopy.delete(tab);
+  renderUndo();
+}
+
+/** The document changed with no step of its own (a form's scripts, typing
+ *  on in the same field): the latest step's copy is out of date */
+function staleUndoCopy(tab: Tab) {
+  const top = tab.edits?.at(-1);
+  if (top && top.kind !== 'doc') top.snap = undefined;
+}
+
+function scheduleUndoCopy(tab: Tab) {
+  clearTimeout(undoCopyTimers.get(tab.id));
+  undoCopyTimers.set(
+    tab.id,
+    setTimeout(() => void keepUndoCopy(tab), UNDO_COPY_DELAY_MS)
+  );
+}
+
+/** Copies the document as it is now: it's what the latest step left */
+async function keepUndoCopy(tab: Tab) {
+  undoCopyTimers.delete(tab.id);
+  const step = tab.edits?.at(-1);
+  if (!tabs.includes(tab) || !step || step.kind === 'doc' || step.snap) return;
+  if (baseSize(tab) > UNDO_COPY_MAX_DOC) return;
+  // Busy: a little later
+  if (tab.loading || tab.pageBusy || tab.committing)
+    return scheduleUndoCopy(tab);
+  const version = tab.version;
+  const bytes = await viewer.exportBytes(tab.id).catch((): null => null);
+  // Changed meanwhile: the copy isn't of this step (the next one is taken)
+  if (!bytes || tab.version !== version || tab.edits?.at(-1) !== step) return;
+  step.snap = bytes;
+  lastUndoCopy.set(tab, { version, bytes });
+  trimUndo(tab);
+}
+
+/** Keeps the versions within UNDO_COPY_LIMIT and UNDO_MEMORY */
+function trimUndo(tab: Tab) {
+  const log = (tab.edits ??= []);
+  const redo = (tab.editsRedo ??= []);
+  const size = () => {
+    const seen = new Set<ArrayBuffer>();
+    let n = 0;
+    for (const st of [...log, ...redo])
+      for (const b of [st.snap, st.before, st.after])
+        if (b && !seen.has(b)) {
+          seen.add(b);
+          n += b.byteLength;
+        }
+    return n;
+  };
+  // (a step without its copy is undone with the next one, once versions)
+  let copies = 0;
+  for (let i = log.length - 1; i >= 0; i--)
+    if (log[i].snap && ++copies > UNDO_COPY_LIMIT) log[i].snap = undefined;
+  if (size() > UNDO_MEMORY) {
+    for (let i = 0; i < log.length - 1 && size() > UNDO_MEMORY; i++)
+      log[i].snap = undefined;
+    // The oldest versions, then the furthest redo steps
+    while (size() > UNDO_MEMORY && log.length > 1 && log[0].kind === 'doc')
+      log.shift();
+    while (size() > UNDO_MEMORY && redo.length) redo.shift();
+  }
+  if (log.length > UNDO_STEP_LIMIT) log.splice(0, log.length - UNDO_STEP_LIMIT);
+}
+
+/** Its name, for several steps undone at once */
+function groupName(names: string[]): string {
+  return names.length === 1
+    ? names[0]
+    : `${names.at(-1)} + ${names.length - 1} more`;
+}
+
+/**
+ * The document is about to be replaced: the steps the viewer (or the form)
+ * would undo itself become versions of the document. `current` is the
+ * document as it is now, if the caller has it. The undo list's live steps
+ * run from `base`; Redo's (undone in the viewer) from `current`.
+ */
+async function freezeLiveSteps(tab: Tab, current?: ArrayBuffer | null) {
+  const log = (tab.edits ??= []);
+  const redo = (tab.editsRedo ??= []);
+  let i = log.length;
+  while (i > 0 && log[i - 1].kind !== 'doc') i--;
+  const live = log.slice(i);
+  let r = redo.length;
+  while (r > 0 && redo[r - 1].kind !== 'doc') r--;
+  // (the next to redo first)
+  const liveRedo = redo.slice(r).reverse();
+  if (!live.length && !liveRedo.length) return;
+  current ??= await viewer.exportBytes(tab.id).catch((): null => null);
+  const base =
+    tab.base instanceof Blob ? (tab.base = await tab.base.arrayBuffer()) : tab.base;
+  log.splice(i);
+  redo.splice(r);
+  // Nothing to compare with: these steps can't be taken back on their own
+  if (!current) return;
+  if (base) {
+    let prev = base;
+    let names: string[] = [];
+    live.forEach((st, k) => {
+      names.push(st.name);
+      const last = k === live.length - 1;
+      if (!last && !st.snap) return;
+      const next = last ? current! : st.snap!;
+      log.push({
+        kind: 'doc',
+        name: groupName(names),
+        before: prev,
+        after: next,
+        samePages: true,
+      });
+      prev = next;
+      names = [];
+    });
+  }
+  // Redo: from the document now, to each step's copy (steps undone before
+  // their copy was taken can't be redone)
+  let prev = current;
+  let names: string[] = [];
+  const frozen: EditStep[] = [];
+  for (const st of liveRedo) {
+    names.push(st.name);
+    if (!st.snap) continue;
+    frozen.push({
+      kind: 'doc',
+      name: groupName(names),
+      before: prev,
+      after: st.snap,
+      samePages: true,
+    });
+    prev = st.snap;
+    names = [];
+  }
+  redo.push(...frozen.reverse());
+  trimUndo(tab);
+}
+
+/** Runs undo work for a document after any already under way */
+function queueUndo<T>(tab: Tab, work: () => Promise<T>): Promise<T> {
+  const run = (tab.undoQueue ?? Promise.resolve()).then(work);
+  tab.undoQueue = run.catch((): undefined => undefined);
+  return run;
+}
+
+/** Undo (or redo) a document step: the version before (after) it shows */
+async function applyDocStep(
+  tab: Tab,
+  step: EditStep,
+  action: 'undo' | 'redo'
+): Promise<boolean> {
+  if (tab.loading || tab.pageBusy) return false;
   tab.pageBusy = true;
   try {
-    const current = await viewer.exportBytes(tab.id);
-    const target = from.at(-1)!;
-    setPageSelection(tab, null);
-    await showPageVersion(tab, target, tab.page.current || 1);
+    // Steps undone in the viewer, waiting in Redo's list, go with it too
+    await freezeLiveSteps(tab);
+    const from = action === 'undo' ? tab.edits! : tab.editsRedo!;
+    const to = action === 'undo' ? 'editsRedo' : 'edits';
+    // (freezing touches only the viewer's and the form's steps)
+    if (from.at(-1) !== step) return false;
+    const bytes = action === 'undo' ? step.before : step.after;
+    if (!bytes) return false;
+    const scroll = step.samePages ? viewer.scrollPos(tab.id) : undefined;
+    if (!step.samePages) setPageSelection(tab, null);
+    await showPageVersion(tab, bytes, tab.page.current || 1, scroll);
     // (taken off only once it's shown: a failure keeps the step)
     from.pop();
-    if (current) {
-      pageNames.set(current, pageNames.get(target) ?? 'Change to the pages');
-      const to = action === 'undo' ? 'pageRedo' : 'pageUndo';
-      tab[to] = [...(tab[to] ?? []), current].slice(-PAGE_UNDO_LIMIT);
-    }
+    (tab[to] ??= []).push(step);
     return true;
   } catch (err) {
     console.error(err);
-    toast(
-      `Couldn't ${action} the page change: ${(err as Error).message ?? err}`
-    );
+    toast(`Couldn't ${action} “${step.name}”: ${(err as Error).message ?? err}`);
     return false;
   } finally {
     tab.pageBusy = false;
   }
 }
 
-/** Undo (or redo) the latest edit: the viewer's own (annotations…), form
- *  changes and applied redactions in the order they were made, then page
- *  changes. False: nothing was undone. */
+/** Undo (or redo) the latest step, whatever made it. False: nothing was
+ *  undone. One at a time: presses that come quicker wait their turn. */
 let viewerStepping = false;
-async function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
+function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
+  return queueUndo(tab, () => stepEditNow(tab, action));
+}
+async function stepEditNow(
+  tab: Tab,
+  action: 'undo' | 'redo'
+): Promise<boolean> {
+  if (!tabs.includes(tab)) return false;
   const logOf = (a: 'undo' | 'redo') =>
     a === 'undo' ? (tab.edits ??= []) : (tab.editsRedo ??= []);
   const back = action === 'undo' ? 'redo' : 'undo';
   const log = logOf(action);
   const top = log.at(-1);
   try {
-    // Applied redactions: the document as it was just before comes back
-    // (their marks pending again), in turn with the other edits
-    if (top?.kind === 'pages') {
-      log.pop();
-      const done = await stepPages(tab, action);
-      // (the document was replaced: its logs are new ones)
-      if (done) logOf(back).push(top);
-      else logOf(action).push(top);
-      return done;
-    }
+    if (top?.kind === 'doc') return await applyDocStep(tab, top, action);
     if (top?.kind === 'form') {
       log.pop();
       // A change that can't be taken back (a radio button or an option
@@ -5067,27 +5249,32 @@ async function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
         logOf(back).push(top);
         return true;
       }
-      return stepEdit(tab, action);
+      return stepEditNow(tab, action);
     }
-    viewerStepping = true;
-    try {
-      if (viewer.history(tab.id, action)) {
-        if (top?.kind === 'viewer') logOf(back).push(log.pop()!);
-        // (a text box brought back opens for typing, and Ctrl+Z then went
-        // to it: it's let go)
-        for (const ms of [0, 80, 250, 600])
-          setTimeout(() => viewer.endTyping(), ms);
-        return true;
+    // The viewer's own step (or, with nothing in the list, one it made
+    // that the list missed: not once it holds steps from before applied
+    // redactions, which aren't its to undo)
+    if (top || !tab.viewerStale) {
+      viewerStepping = true;
+      try {
+        if (viewer.history(tab.id, action)) {
+          if (top?.kind === 'viewer') logOf(back).push(log.pop()!);
+          // (a text box brought back opens for typing, and Ctrl+Z then went
+          // to it: it's let go)
+          for (const ms of [0, 80, 250, 600])
+            setTimeout(() => viewer.endTyping(), ms);
+          return true;
+        }
+      } finally {
+        viewerStepping = false;
       }
-    } finally {
-      viewerStepping = false;
     }
-    // (the viewer has nothing left to step: its names in the log go)
+    // (the viewer has nothing left to step: its names in the list go)
     if (top?.kind === 'viewer') {
       while (log.at(-1)?.kind === 'viewer') log.pop();
-      if (log.length) return stepEdit(tab, action);
+      if (log.length) return stepEditNow(tab, action);
     }
-    return await stepPages(tab, action);
+    return false;
   } finally {
     renderUndo();
   }
@@ -5096,20 +5283,15 @@ async function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
 /** The steps Undo (or Redo) would take, latest first, by name */
 function undoSteps(tab: Tab, action: 'undo' | 'redo'): string[] {
   const log = (action === 'undo' ? tab.edits : tab.editsRedo) ?? [];
-  const pages = (action === 'undo' ? tab.pageUndo : tab.pageRedo) ?? [];
   const viewerCan = viewer.canStep(tab.id, action);
   const out: string[] = [];
-  let inLog = 0;
   for (const step of [...log].reverse()) {
     if (step.kind === 'viewer' && !viewerCan) continue;
-    if (step.kind === 'pages') inLog++;
     out.push(step.name);
   }
-  // (a viewer edit the log missed)
-  if (viewerCan && !log.some((x) => x.kind === 'viewer'))
+  // (a viewer edit the list missed)
+  if (viewerCan && !tab.viewerStale && !log.some((x) => x.kind === 'viewer'))
     out.unshift('Edit comments and markup');
-  for (const b of [...pages].reverse().slice(inLog))
-    out.push(pageNames.get(b) ?? 'Change to the pages');
   return out;
 }
 
@@ -5124,6 +5306,12 @@ async function stepMany(tab: Tab, action: 'undo' | 'redo', n: number) {
     stepping = false;
     renderUndo();
   }
+}
+
+/** Undo back to this step (a toast's Undo): it, and anything done since */
+function undoTo(tab: Tab, step: EditStep) {
+  const i = tab.edits?.indexOf(step) ?? -1;
+  if (i >= 0) void stepMany(tab, 'undo', tab.edits!.length - i);
 }
 
 /** The Undo and Redo buttons beside Save: what they'd undo, in their
@@ -5189,32 +5377,23 @@ function pressUndoKey(action: 'undo' | 'redo') {
   setTimeout(renderUndo, 50);
 }
 
-/** Right-click: every step, to go back (or forward) to any of them */
-function showUndoList(anchor: HTMLElement) {
+/** Right-click on Undo: every step Undo can take back, latest first, to go
+ *  back to any of them; on Redo, every step it can bring back */
+function showUndoList(anchor: HTMLElement, action: 'undo' | 'redo') {
   const tab = activeTab();
   if (!tab || tab.blank || tab.loading || tab.fullTool) return;
-  const undo = undoSteps(tab, 'undo').slice(0, 25);
-  const redo = undoSteps(tab, 'redo').slice(0, 25);
-  const items: MenuItem[] = [];
-  undo.forEach((name, i) =>
-    items.push({
-      label: name,
-      shortcut: i ? `${i + 1} steps` : undefined,
-      icon: icon('undo', 16),
-      onClick: () => void stepMany(tab, 'undo', i + 1),
-    })
-  );
-  if (undo.length && redo.length) items.push({ divider: true });
-  redo.forEach((name, i) =>
-    items.push({
-      label: name,
-      shortcut: i ? `${i + 1} steps` : undefined,
-      icon: icon('redo', 16),
-      onClick: () => void stepMany(tab, 'redo', i + 1),
-    })
-  );
+  const steps = undoSteps(tab, action).slice(0, 25);
+  const items: MenuItem[] = steps.map((name, i) => ({
+    label: name,
+    shortcut: i ? `${i + 1} steps` : undefined,
+    icon: icon(action, 16),
+    onClick: () => void stepMany(tab, action, i + 1),
+  }));
   if (!items.length)
-    items.push({ label: 'Nothing to undo or redo', disabled: true });
+    items.push({
+      label: action === 'undo' ? 'Nothing to undo' : 'Nothing to redo',
+      disabled: true,
+    });
   showMenu(anchor, items);
 }
 
@@ -5223,7 +5402,7 @@ for (const action of ['undo', 'redo'] as const) {
   btn?.addEventListener('click', () => pressUndoKey(action));
   btn?.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    showUndoList(btn);
+    showUndoList(btn, action);
   });
 }
 
@@ -5866,7 +6045,7 @@ function renderRightRail(tab: Tab) {
     iconBtn(
       'panelClose',
       'Hide panel',
-      () => viewer.closePanel(tab.id),
+      () => toggleRightPanel(tab),
       'rr-btn rr-collapse'
     ),
     viewerBtn(
@@ -5999,8 +6178,50 @@ const zoomLabel = (tab: Tab) => {
   return z ? `${Math.round(z * 100)}%` : '–';
 };
 
+/** Is a tool's own view over the pages (Edit text, an XFA form,
+ *  Organize): the viewer's panels would open under it */
+function pagesCovered(tab: Tab): boolean {
+  return !!document.querySelector(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
+  );
+}
+
+/** The panel beside the document that's open now, if any */
+function rightPanelOpen(tab: Tab): boolean {
+  return (
+    !!viewer.activePanel(tab.id) || !!openSidePanelId(tab.id) || !!tab.formOpen
+  );
+}
+
+/** What Show panel would open: the panel last open, if it can be now (the
+ *  page thumbnails otherwise) */
+function panelToShow(
+  tab: Tab
+): NonNullable<Tab['lastPanel']> | null {
+  const last = tab.lastPanel;
+  if (last?.side && sidePanel(last.side)?.available(tab.id)) return last;
+  if (last?.form && tab.form) return last;
+  if (pagesCovered(tab)) return null;
+  return last?.viewer
+    ? last
+    : { viewer: { id: 'sidebar-panel', tab: 'thumbnails' } };
+}
+
+/** The rail's top button: hides the open panel, or shows the last one */
+function toggleRightPanel(tab: Tab) {
+  if (viewer.activePanel(tab.id)) return viewer.closePanel(tab.id);
+  if (openSidePanelId(tab.id)) return closeSidePanel(tab.id);
+  if (tab.formOpen) return toggleFormPanel(tab, false);
+  const show = panelToShow(tab);
+  if (show?.side) openSidePanel(tab.id, show.side);
+  else if (show?.form) toggleFormPanel(tab, true);
+  else if (show?.viewer)
+    viewer.toggleSidebar(tab.id, show.viewer.id, show.viewer.tab);
+}
+
 /** Highlight the rail button of the open panel (pressing it again closes
- *  the panel), and show "Hide panel" while one is open */
+ *  the panel), and set the top button: Hide panel while one is open, Show
+ *  panel when none is */
 function updateRailPanels(tab: Tab) {
   const open = viewer.activePanel(tab.id);
   const keyOf = open && (open.tab ? `${open.id}:${open.tab}` : open.id);
@@ -6012,11 +6233,29 @@ function updateRailPanels(tab: Tab) {
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-pressed', String(on));
     });
+  // The panel open now is the one Show panel brings back
+  const side = openSidePanelId(tab.id);
+  if (open) tab.lastPanel = { viewer: { id: open.id, tab: open.tab } };
+  else if (side) tab.lastPanel = { side };
+  else if (tab.formOpen) tab.lastPanel = { form: true };
   const collapse = document.querySelector<HTMLElement>(
     '#right-rail .rr-collapse'
   );
-  // (kept in its place when off: see .rr-collapse.is-off)
-  if (collapse) collapse.classList.toggle('is-off', !open);
+  if (!collapse) return;
+  const shown = rightPanelOpen(tab);
+  const label = shown ? 'Hide panel' : 'Show panel';
+  // (kept in its place when off, as when there's no panel to show: the
+  // buttons under it mustn't move. See .rr-collapse.is-off)
+  collapse.classList.toggle('is-off', !shown && !panelToShow(tab));
+  if (collapse.getAttribute('aria-label') !== label) {
+    collapse.setAttribute('aria-label', label);
+    // (the tooltip moves a title into data-tip once it has shown it)
+    collapse.setAttribute(
+      collapse.hasAttribute('data-tip') ? 'data-tip' : 'title',
+      label
+    );
+    collapse.replaceChildren(icon(shown ? 'panelClose' : 'panelOpen'));
+  }
 }
 
 viewer.onZoom((tabId) => {
@@ -8275,18 +8514,16 @@ function viewerStepName(): string {
 viewer.onChange((tabId) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
-  if (!viewerStepping) {
-    tab.edits = [
-      ...(tab.edits ?? []),
-      { kind: 'viewer' as const, name: viewerStepName() },
-    ].slice(-400);
-    tab.editsRedo = [];
-  }
+  // (applying redactions changes the viewer's history too: one step for it
+  // all, see viewer.onRedactionApply)
+  if (!viewerStepping && !tab.committing)
+    pushStep(tab, { kind: 'viewer', name: viewerStepName() });
   renderUndo();
   const wasDirty = isDirty(tab);
   tab.version++;
   if (!wasDirty) renderTabs();
   scheduleRecoveryCopy(tab);
+  scheduleUndoCopy(tab);
 });
 
 // Closing the app window with unsaved work
@@ -9368,6 +9605,15 @@ declare const __PAPERWING_REPO__: string;
 (window as any).__acro = {
   viewer,
   readAloud,
+  /** The undo and redo lists of a tab, by kind and name (tests check them) */
+  undoState: (tabId: string) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    const list = (l?: EditStep[]) =>
+      (l ?? []).map((s) => `${s.kind}:${s.name}${s.snap ? '*' : ''}`);
+    return tab
+      ? { undo: list(tab.edits), redo: list(tab.editsRedo), stale: !!tab.viewerStale }
+      : null;
+  },
   /** A page's box on the screen (tests measure against it) */
   pageBox: (tabId: string, index: number) => {
     const root = viewer.shadow();

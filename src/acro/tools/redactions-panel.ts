@@ -6,8 +6,7 @@
  *
  * The marks themselves are the viewer's (its redaction plugin): marking,
  * applying and removing go through it. Applying can be undone (Ctrl+Z):
- * app.ts keeps the document as it was while the marks were pending
- * (trackRedactionUndo).
+ * the viewer tells app.ts as it applies them (viewer.onRedactionApply).
  */
 import './redactions-panel.css';
 import type { Viewer } from '../viewer';
@@ -54,14 +53,6 @@ let cap: RedactionCap | null = null;
 /** Tabs where Redact a PDF was opened (the panel is available there) */
 const redacting = new Set<string>();
 const busy = new Set<string>();
-/** Set by app.ts: keeps the document as it is (the marks pending in it)
-    just before they're applied, for Undo */
-let beforeApply: ((tabId: string) => Promise<unknown>) | null = null;
-export function onBeforeRedactionApply(
-  fn: (tabId: string) => Promise<unknown>
-) {
-  beforeApply = fn;
-}
 
 function docIdOf(tabId: string): string | null {
   return viewer?.docIdOf(tabId) ?? null;
@@ -132,7 +123,6 @@ async function run(tabId: string, work: () => Promise<unknown> | void) {
   busy.add(tabId);
   refreshSidePanel(tabId, REDACTIONS_PANEL);
   try {
-    await beforeApply?.(tabId).catch(() => {});
     await work();
   } catch (err) {
     console.error('Redactions: failed', err);

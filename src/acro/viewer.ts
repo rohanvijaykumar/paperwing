@@ -484,6 +484,9 @@ export class Viewer {
         if (e?.documentId) this.stripChrome(e.documentId);
       });
 
+      // Applying redactions: the document as it was just before, for Undo
+      this.hookRedactionApply();
+
       // Any undoable edit (annotations, redactions...) marks the doc changed
       this.cap('history').onHistoryChange((e: any) => {
         this.reserve?.reset();
@@ -740,7 +743,56 @@ export class Viewer {
     else s.previousResult();
   }
 
-  /** Undo or redo an edit made in the viewer; false if there was none */
+  /** Called as redactions are applied (one mark, or all of them, from
+   *  anywhere: the mark's own menu, the Redactions panel): the document as
+   *  it was just before, and the applying itself (rejects if it failed) */
+  onRedactionApply?: (
+    tabId: string,
+    before: Promise<ArrayBuffer | null>,
+    applied: Promise<unknown>,
+    all: boolean
+  ) => void;
+
+  private hookRedactionApply() {
+    const plugin = (this.registry as any)?.getPlugin?.('redaction');
+    if (!plugin) return;
+    // (commitPendingOne(page, id, documentId), commitAllPending(documentId))
+    for (const [method, docArg] of [
+      ['commitPendingOne', 2],
+      ['commitAllPending', 0],
+    ] as const) {
+      const original = plugin[method]?.bind(plugin);
+      if (!original) continue;
+      plugin[method] = (...args: any[]) => {
+        const docId: string | undefined =
+          args[docArg] ?? plugin.getActiveDocumentId?.();
+        const tabId = docId ? this.tabFor(docId) : null;
+        let before: Promise<ArrayBuffer | null> = Promise.resolve(null);
+        if (tabId && docId) {
+          // Asked of the engine before the redaction is: it works through
+          // its tasks in order, so this is the document as it was
+          before = this.cap('export')
+            .forDocument(docId)
+            .saveAsCopy()
+            .toPromise()
+            .then((b: ArrayBuffer) =>
+              this.exportFilter ? this.exportFilter(tabId, b) : b
+            )
+            .catch((): null => null);
+        }
+        const task = original(...args);
+        if (tabId)
+          this.onRedactionApply?.(
+            tabId,
+            before,
+            task?.toPromise ? task.toPromise() : Promise.resolve(task),
+            method === 'commitAllPending'
+          );
+        return task;
+      };
+    }
+  }
+
   /** Has the viewer an edit to undo (or redo) */
   canStep(tabId: string, action: 'undo' | 'redo'): boolean {
     const id = this.docIds.get(tabId);

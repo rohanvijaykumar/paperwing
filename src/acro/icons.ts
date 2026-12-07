@@ -48,6 +48,7 @@ import {
   Settings,
   Pin,
   PanelRightClose,
+  PanelRightOpen,
   Hand,
   ScanSearch,
   Stamp,
@@ -196,6 +197,7 @@ const ICONS = {
   settings: Settings,
   pin: Pin,
   panelClose: PanelRightClose,
+  panelOpen: PanelRightOpen,
   // Quick toolbar groups
   hand: Hand,
   marqueeZoom: ScanSearch,
