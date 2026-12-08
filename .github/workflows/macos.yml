@@ -254,6 +254,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-ui12.mjs
 
+      - name: Organize pages zooms with the viewer's zoom (#74)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-organize-zoom.mjs
+
       - name: Home and About look (edition)
         if: ${{ !cancelled() }}
         working-directory: desktop

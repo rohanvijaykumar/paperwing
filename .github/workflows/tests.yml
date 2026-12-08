@@ -221,6 +221,11 @@ jobs:
           node bench/check-zoom.mjs
           BENCH_CPU_SLOW=6 node bench/check-zoom.mjs
 
+      - name: Organize pages zooms with the viewer's zoom (#74)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-organize-zoom.mjs
+
       - name: Small windows (snapped, down to 360×280)
         if: ${{ !cancelled() }}
         working-directory: desktop
