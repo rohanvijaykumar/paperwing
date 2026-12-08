@@ -303,9 +303,8 @@ await page.evaluate(() =>
     ?.click()
 );
 await sleep(300);
-await page.keyboard.down(MOD);
-await page.keyboard.press('a');
-await page.keyboard.up(MOD);
+// (the text picked whole: a synthesized ⌘A isn't Select All on macOS)
+await page.evaluate(() => document.activeElement?.select?.());
 await type('Please check clause 4');
 s = await state();
 check(
