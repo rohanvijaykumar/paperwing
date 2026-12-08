@@ -1,9 +1,11 @@
 /**
  * Organize pages' page grid zooms with the viewer's zoom controls (#74):
  *   node bench/check-organize-zoom.mjs
- * - the rail keeps Zoom in, the zoom level and Zoom out over the grid (its
- *   page controls go: they'd move the hidden document's pages); the grid
- *   has no zoom buttons of its own
+ * - the rail keeps all its controls over the grid, and they work it: Zoom
+ *   in / out and the level, the page number, Previous / Next pages,
+ *   Rotate (the selected pages); the grid has no zoom buttons of its own
+ * - the viewer's panels (Comments, Bookmarks…) open beside the grid, and
+ *   a page picked in them shows in the grid
  * - Zoom in goes on to large pages (two a row and fewer on a 1080p
  *   window), the level shows on the rail
  * - the thumbnails are drawn as sharp as they're shown, also after zooming in
@@ -60,6 +62,10 @@ const state = () =>
       zoomIn: shown('#right-rail [aria-label="Zoom in"]'),
       zoomOut: shown('#right-rail [aria-label="Zoom out"]'),
       pageInput: shown('#right-rail .rr-page'),
+      pageValue: document.querySelector('#right-rail .rr-page')?.value ?? '',
+      panelBtns: [...document.querySelectorAll('#right-rail [data-panel]')]
+        .filter((b) => b.offsetParent)
+        .map((b) => b.getAttribute('aria-label')),
       label: document.querySelector('#right-rail .rr-zoom')?.textContent ?? '',
       gridButtons: [...document.querySelectorAll('.og-head button')].map((b) =>
         b.getAttribute('aria-label')
@@ -97,7 +103,12 @@ await until(page, () => document.querySelector('.og-cell .og-paper img'));
 await sleep(800);
 let s = await state();
 check(s.zoomIn && s.zoomOut, 'rail keeps Zoom in and Zoom out over the grid');
-check(!s.pageInput, "rail's page controls hidden over the grid");
+check(s.pageInput, "rail's page controls kept over the grid");
+check(
+  s.panelBtns.includes('Comments') && s.panelBtns.includes('Bookmarks'),
+  "rail's panel buttons kept over the grid",
+  s.panelBtns.join(', ')
+);
 check(
   s.label === '20%',
   'rail shows the grid’s zoom level (20% at first)',
@@ -108,6 +119,177 @@ check(
   'grid has no zoom buttons of its own',
   s.gridButtons.join(', ')
 );
+
+/* The rail's page controls work the grid ------------------------------ */
+// (the first page more than half in view)
+const topPage = () =>
+  page.evaluate(() => {
+    const top = document
+      .querySelector('.og-scroll')
+      .getBoundingClientRect().top;
+    const c = [...document.querySelectorAll('.og-cell')].find((c) => {
+      const r = c.getBoundingClientRect();
+      return r.top + r.height / 2 >= top;
+    });
+    return c ? Number(c.dataset.index) + 1 : 0;
+  });
+const total = await page.evaluate(
+  () => document.querySelectorAll('.og-cell').length
+);
+// (zoomed in to 195%: a page a row, so they don't all fit)
+for (let i = 0; i < 9; i++) {
+  await clickRail('Zoom in');
+  await sleep(250);
+}
+await sleep(400);
+await page.evaluate((n) => {
+  const input = document.querySelector('#right-rail .rr-page');
+  input.focus();
+  input.value = String(n);
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+  );
+}, total);
+await sleep(500);
+const atLast = await topPage();
+check(
+  atLast > 1,
+  'page number + Enter: the grid shows that page',
+  `typed ${total}, grid at ${atLast}`
+);
+await page.evaluate(() => document.querySelector('.og-scroll').scrollTo(0, 0));
+await sleep(300);
+await clickRail('Next pages');
+await sleep(400);
+const afterNext = await topPage();
+s = await state();
+check(
+  afterNext > 1 && s.pageValue === String(afterNext),
+  'Next pages: the next row, its first page on the rail',
+  `grid at ${afterNext}, rail says ${s.pageValue}`
+);
+await clickRail('Previous pages');
+await sleep(400);
+check((await topPage()) === 1, 'Previous pages: back to the first row');
+// Rotate: the selected page turns (then Undo)
+const rot = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    return v.pageRotations(v.current)[0] ?? 0;
+  });
+const rot0 = await rot();
+await page.evaluate(() => document.querySelector('.og-cell .og-paper').click());
+await sleep(200);
+await clickRail('Rotate pages clockwise');
+await until(
+  page,
+  (r) => {
+    const v = window.__acro.viewer;
+    return (v.pageRotations(v.current)[0] ?? 0) !== r;
+  },
+  rot0,
+  8000
+);
+const rot1 = await rot();
+check(
+  rot1 === (rot0 + 1) % 4,
+  'Rotate: the selected page turns',
+  `${rot0} → ${rot1}`
+);
+await page.keyboard.down(MOD);
+await page.keyboard.press('z');
+await page.keyboard.up(MOD);
+await until(
+  page,
+  (r) => {
+    const v = window.__acro.viewer;
+    return (v.pageRotations(v.current)[0] ?? 0) === r;
+  },
+  rot0,
+  8000
+);
+await page.evaluate(() => document.querySelector('.og-scroll').click());
+
+/* The viewer's panels open beside the grid ---------------------------- */
+await page.evaluate(() =>
+  document
+    .querySelector('#right-rail [data-panel="sidebar-panel:outline"]')
+    .click()
+);
+const beside = await until(
+  page,
+  () => {
+    const a = document.querySelector('.tool-doc-area.og-area');
+    return a && parseFloat(a.style.right) > 100;
+  },
+  undefined,
+  5000
+);
+check(
+  beside,
+  'Bookmarks: the panel opens beside the grid, not under it',
+  await page.evaluate(
+    () => document.querySelector('.tool-doc-area.og-area')?.style.right
+  )
+);
+// (a page picked in a panel: the viewer goes there, and so does the grid)
+// (the viewer zoomed in, so the sample's last page can be its page)
+await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  v.setZoom(v.current, 2);
+});
+await sleep(800);
+await page.evaluate((n) => {
+  const v = window.__acro.viewer;
+  v.goToPage(v.current, n);
+}, total);
+await sleep(800);
+const shownLast = await page.evaluate((n) => {
+  const c = document.querySelectorAll('.og-cell')[n - 1];
+  const r = c.getBoundingClientRect();
+  const box = document.querySelector('.og-scroll').getBoundingClientRect();
+  return r.top >= box.top - 1 && r.top < box.bottom - 40;
+}, total);
+check(
+  shownLast,
+  'a page picked in a panel shows in the grid',
+  await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const box = document.querySelector('.og-scroll').getBoundingClientRect();
+    return JSON.stringify({
+      info: v.pageInfo(v.current),
+      rail: document.querySelector('#right-rail .rr-page').value,
+      tops: [...document.querySelectorAll('.og-cell')].map((c) =>
+        Math.round(c.getBoundingClientRect().top - box.top)
+      ),
+      h: Math.round(box.height),
+    });
+  })
+);
+await page.evaluate(() =>
+  document
+    .querySelector('#right-rail [data-panel="sidebar-panel:outline"]')
+    .click()
+);
+await until(
+  page,
+  () => !document.querySelector('.tool-doc-area.og-area')?.style.right,
+  undefined,
+  4000
+);
+check(
+  await page.evaluate(
+    () => !document.querySelector('.tool-doc-area.og-area').style.right
+  ),
+  'panel closed: the grid takes the room again'
+);
+// (back to 20%, at the top, for the zoom checks)
+await page.evaluate(() => document.querySelector('.og-scroll').scrollTo(0, 0));
+for (let i = 0; i < 9; i++) {
+  await clickRail('Zoom out');
+  await sleep(250);
+}
+await sleep(500);
 
 /* Zoom in all the way -------------------------------------------------- */
 const levels = [s.label];
@@ -312,7 +494,7 @@ await page.evaluate(() =>
 await sleep(500);
 s = await state();
 check(
-  s.label === kept && !s.pageInput,
+  s.label === kept && s.pageInput,
   'Page grid again: its zoom is kept',
   s.label
 );

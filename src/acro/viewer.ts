@@ -1619,6 +1619,24 @@ export class Viewer {
     return { id: panel, tab: d.getSidebarTab?.(panel) ?? undefined };
   }
 
+  /** How far the open right-hand panel reaches in from the viewer's right
+   *  edge, in CSS pixels (0: none open) */
+  panelInset(): number {
+    const root = this.shadow();
+    const host = root?.host as HTMLElement | undefined;
+    if (!root || !host) return 0;
+    const edge = host.getBoundingClientRect().right;
+    let inset = 0;
+    root
+      .querySelectorAll<HTMLElement>('.border-l.flex.flex-col')
+      .forEach((p) => {
+        const r = p.getBoundingClientRect();
+        if (r.width > 40 && r.height > 100 && r.right >= edge - 2)
+          inset = Math.max(inset, edge - r.left);
+      });
+    return Math.round(inset);
+  }
+
   /** Close the right-hand panel */
   closePanel(tabId: string) {
     const id = this.docIds.get(tabId);

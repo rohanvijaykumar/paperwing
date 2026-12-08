@@ -15,10 +15,11 @@
  *   or the clipboard, replace a page, extract, move up / down;
  * - ⋯ button and right-click menu; double-click opens the page;
  * - PDFs and images dropped on the grid are added at the end;
- * - Smaller / Larger thumbnails (remembered); each page's label and size.
+ * - zoomed with the viewer's zoom controls (remembered), paged with the
+ *   rail's page controls; each page's label and size.
  * Every change goes through host.apply: one Ctrl+Z step, unsaved changes.
  */
-import type { CustomToolHost } from '../custom';
+import type { CustomToolHost, ViewPages } from '../custom';
 import { el } from '../dom';
 import { icon, type IconName } from '../../icons';
 import {
@@ -191,6 +192,11 @@ export class PageGrid {
   /** A typical page's width at 100%, in CSS pixels (the grid's zoom scales it) */
   private pageW = 612 * PX_PER_PT;
   readonly gridZoom: GridZoom;
+  /** The grid's pages, for the rail's page controls */
+  readonly gridPages: ViewPages;
+  private topSeen = -1;
+  private topFrame = 0;
+  private topFns = new Set<() => void>();
   /** A zoom gliding to `glideTo` (a wheel notch, Zoom in / out) */
   private glideFrame = 0;
   private glideTo = 0;
@@ -227,6 +233,21 @@ export class PageGrid {
       },
       step: (dir) =>
         this.glide(stepZoom(this.glideFrame ? this.glideTo : this.zoom, dir)),
+    };
+    this.gridPages = {
+      current: () => this.topPage() + 1,
+      goTo: (page) => this.showAtTop(page - 1),
+      reveal: (page) => {
+        if (this.cells[page - 1] && !this.shows(page - 1))
+          this.showAtTop(page - 1);
+      },
+      shows: (page) => this.shows(page - 1),
+      step: (dir) => this.stepRow(dir),
+      rotate: () => this.rotate(this.targets(), 90),
+      onChange: (fn) => {
+        this.topFns.add(fn);
+        return () => this.topFns.delete(fn);
+      },
     };
     this.countEl = el('span', {
       class: 'og-count',
@@ -274,6 +295,9 @@ export class PageGrid {
       'aria-label': 'Pages',
     });
     this.scroller = el('div', { class: 'og-scroll' }, this.list);
+    this.scroller.addEventListener('scroll', () => this.noteTop(), {
+      passive: true,
+    });
     this.dropHint = el(
       'div',
       { class: 'og-drop', 'aria-hidden': 'true' },
@@ -672,6 +696,83 @@ export class PageGrid {
   private stopGlide() {
     cancelAnimationFrame(this.glideFrame);
     this.glideFrame = 0;
+  }
+
+  /* The rail's page controls ---------------------------------------- */
+
+  /** The first page shown: the first more than half in view (0-based) */
+  private topPage(): number {
+    const top = this.scroller.getBoundingClientRect().top;
+    // (the cells go row by row: their middles only go down)
+    let lo = 0;
+    let hi = this.cells.length - 1;
+    if (hi < 0) return 0;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const r = this.cells[mid].getBoundingClientRect();
+      if (r.top + r.height / 2 >= top) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+
+  /** A page is in view: all of it, or (taller than the view) half the view */
+  private shows(i: number): boolean {
+    const c = this.cells[i];
+    if (!c) return false;
+    const r = c.getBoundingClientRect();
+    const box = this.scroller.getBoundingClientRect();
+    const seen = Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
+    const whole = r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    return whole || seen >= box.height / 2;
+  }
+
+  /** Scrolls a page's row to the top; it's the page actions apply to */
+  private showAtTop(i: number) {
+    const c = this.cells[Math.max(0, Math.min(i, this.cells.length - 1))];
+    if (!c) return;
+    this.lead = Number(c.dataset.index);
+    const box = this.scroller.getBoundingClientRect();
+    this.scroller.scrollTop += c.getBoundingClientRect().top - box.top - 8;
+  }
+
+  /** The next row of pages, or the previous (this row's start first, when
+   *  it's partly scrolled away) */
+  private stepRow(dir: 1 | -1) {
+    const cur = this.topPage();
+    const c = this.cells[cur];
+    if (!c) return;
+    const rowTop = c.offsetTop;
+    let start = cur;
+    while (start > 0 && this.cells[start - 1].offsetTop === rowTop) start--;
+    if (dir > 0) {
+      let next = cur;
+      while (next < this.cells.length && this.cells[next].offsetTop === rowTop)
+        next++;
+      this.showAtTop(Math.min(next, this.cells.length - 1));
+      return;
+    }
+    const box = this.scroller.getBoundingClientRect();
+    if (c.getBoundingClientRect().top < box.top + 4)
+      return this.showAtTop(start);
+    if (start === 0) return this.showAtTop(0);
+    const prevTop = this.cells[start - 1].offsetTop;
+    let prev = start - 1;
+    while (prev > 0 && this.cells[prev - 1].offsetTop === prevTop) prev--;
+    this.showAtTop(prev);
+  }
+
+  /** Tells the rail when the first page shown changes (once a frame) */
+  private noteTop() {
+    if (this.topFrame || !this.topFns.size) return;
+    this.topFrame = requestAnimationFrame(() => {
+      this.topFrame = 0;
+      if (this.disposed) return;
+      const top = this.topPage();
+      if (top === this.topSeen) return;
+      this.topSeen = top;
+      for (const fn of [...this.topFns]) fn();
+    });
   }
 
   private focusLead() {
@@ -1594,6 +1695,8 @@ export class PageGrid {
     this.observer.disconnect();
     this.stopGlide();
     cancelAnimationFrame(this.railFrame);
+    cancelAnimationFrame(this.topFrame);
+    this.topFns.clear();
     clearTimeout(this.settleTimer);
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();

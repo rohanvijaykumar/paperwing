@@ -264,9 +264,12 @@ export class GridView {
 
   constructor(
     private host: CustomToolHost,
-    grid: PageGrid
+    private grid: PageGrid
   ) {
-    this.area = host.documentArea({ zoom: grid.gridZoom });
+    this.area = host.documentArea({
+      zoom: grid.gridZoom,
+      pages: grid.gridPages,
+    });
     this.area.classList.add('og-area');
     this.area.append(grid.root);
     this.toggle = segmented<'grid' | 'doc'>(
@@ -281,6 +284,9 @@ export class GridView {
   }
 
   show(v: 'grid' | 'doc') {
+    // (Document view opens where the grid was)
+    if (v === 'doc' && !this.area.classList.contains('og-area-off'))
+      this.host.goToPage(this.grid.gridPages.current());
     this.toggle.set(v);
     this.area.classList.toggle('og-area-off', v === 'doc');
     // (the rail's zoom works the grid, or the document again)

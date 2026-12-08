@@ -113,20 +113,46 @@ import {
   type CustomTool,
   type CustomToolHost,
   type MountedTool,
+  type ViewPages,
   type ViewZoom,
 } from './tools/custom';
 
-/** A tool view's own zoom (Organize's page grid), by its document area */
-const viewZooms = new WeakMap<HTMLElement, ViewZoom>();
+/** A tool view's own zoom and pages (Organize's page grid), by its
+ *  document area */
+const toolViews = new WeakMap<
+  HTMLElement,
+  { zoom?: ViewZoom; pages?: ViewPages }
+>();
 
-/** The zoom of the tool view over this tab's pages, while it shows */
-function toolViewZoom(tab: Tab): ViewZoom | undefined {
+/** The tool view over this tab's pages, while it shows */
+function shownToolView(tab: Tab) {
   const area = document.querySelector<HTMLElement>(
     `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
   );
   return area && !area.classList.contains('og-area-off')
-    ? viewZooms.get(area)
+    ? toolViews.get(area)
     : undefined;
+}
+
+/** The zoom of the tool view over this tab's pages, while it shows */
+const toolViewZoom = (tab: Tab) => shownToolView(tab)?.zoom;
+
+/** The pages of the tool view over this tab's pages, while it shows */
+const toolViewPages = (tab: Tab) => shownToolView(tab)?.pages;
+
+/** A tool view that shows the pages its own way leaves room for the
+ *  viewer's panel beside it (the panel opens in the viewer, under it) */
+function fitToolViewToPanel(tab: Tab, tries = 12) {
+  const area = document.querySelector<HTMLElement>(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
+  );
+  if (!area || !toolViews.get(area)?.pages) return;
+  const open = !!viewer.activePanel(tab.id);
+  const inset = open ? viewer.panelInset() : 0;
+  area.style.right = inset ? `${inset}px` : '';
+  // (the panel draws a frame or two after it's opened)
+  if (open && !inset && tries > 0)
+    requestAnimationFrame(() => fitToolViewToPanel(tab, tries - 1));
 }
 
 /** The zoom level the rail shows: the tool view's, or the viewer's */
@@ -3191,13 +3217,37 @@ function mountCustomTool(
         'data-tool': tool.id,
         'data-viewer-controls': opts?.viewerControls ? '' : undefined,
       });
-      if (opts?.zoom) viewZooms.set(area, opts.zoom);
+      if (opts?.zoom || opts?.pages)
+        toolViews.set(area, { zoom: opts.zoom, pages: opts.pages });
+      // (the rail's page number follows the view as it scrolls, and the
+      // document's view goes along once it stops: a page then picked in
+      // the viewer's panels is a change of page, which the view follows)
+      const pages = opts?.pages;
+      let follow = 0;
+      if (pages)
+        unsubs.push(
+          pages.onChange(() => {
+            if (activeId !== tab.id || !toolViewPages(tab)) return;
+            const input = $<HTMLInputElement>('#right-rail .rr-page');
+            if (input && document.activeElement !== input)
+              input.value = String(pages.current());
+            clearTimeout(follow);
+            follow = window.setTimeout(() => {
+              if (disposed || !toolViewPages(tab)) return;
+              if (!pages.shows(tab.page.current || 1))
+                viewer.goToPage(tab.id, pages.current());
+            }, 250);
+          }),
+          () => clearTimeout(follow)
+        );
       area.hidden = activeId !== tab.id;
       const stage = $('#doc-stage');
       stage.append(area);
-      // (the rail drops the viewer's panels, which would open under it)
+      // (the rail drops the viewer's panels, which would open under it;
+      // a view that shows the pages its own way has them beside it)
       if (activeId === tab.id) {
-        viewer.closePanel(tab.id);
+        if (!opts?.pages) viewer.closePanel(tab.id);
+        else fitToolViewToPanel(tab);
         renderRightRail(tab);
         renderQuickbar(tab);
       }
@@ -6065,7 +6115,8 @@ function renderRightRail(tab: Tab) {
   const covered = !!document.querySelector(
     `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
   );
-  const viewerBtn = (b: HTMLElement) => (covered ? false : b);
+  const pagesView = toolViewPages(tab);
+  const viewerBtn = (b: HTMLElement) => (covered && !pagesView ? false : b);
   /** A rail button, or the tool panel's that takes its place (Edit
    *  bookmarks' own Bookmarks, Fill & Sign's Annotation style) */
   const slot = (
@@ -6138,14 +6189,19 @@ function renderRightRail(tab: Tab) {
   );
   const pageInput = h('input', {
     class: 'rr-page',
-    value: String(tab.page.current || 1),
+    value: String(pagesView?.current() ?? (tab.page.current || 1)),
     'aria-label': 'Page number',
     inputmode: 'numeric',
   });
   pageInput.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const n = parseInt(pageInput.value, 10);
-    if (n >= 1 && n <= tab.page.total) viewer.goToPage(tab.id, n);
+    if (n >= 1 && n <= tab.page.total) {
+      // (over a tool's view of the pages: that page there, and the
+      // document's view goes along)
+      pagesView?.goTo(n);
+      viewer.goToPage(tab.id, n);
+    }
     pageInput.blur();
   });
   const zoomBtn = h(
@@ -6167,21 +6223,31 @@ function renderRightRail(tab: Tab) {
     h('div', { class: 'rr-total' }, String(tab.page.total || '–')),
     iconBtn(
       'chevronUp',
-      'Previous page',
-      () => viewer.command(tab.id, 'scroll:previous-page'),
+      pagesView ? 'Previous pages' : 'Previous page',
+      () =>
+        pagesView
+          ? pagesView.step(-1)
+          : viewer.command(tab.id, 'scroll:previous-page'),
       'rr-btn'
     ),
     iconBtn(
       'chevronDown',
-      'Next page',
-      () => viewer.command(tab.id, 'scroll:next-page'),
+      pagesView ? 'Next pages' : 'Next page',
+      () =>
+        pagesView
+          ? pagesView.step(1)
+          : viewer.command(tab.id, 'scroll:next-page'),
       'rr-btn'
     ),
     h('div', { class: 'rr-div' }),
+    // (over Organize's grid it turns the pages, as the grid's own button)
     iconBtn(
       'rotate',
-      'Rotate view',
-      () => viewer.command(tab.id, 'rotate:clockwise'),
+      pagesView ? 'Rotate pages clockwise' : 'Rotate view',
+      () =>
+        pagesView
+          ? pagesView.rotate()
+          : viewer.command(tab.id, 'rotate:clockwise'),
       'rr-btn'
     ),
     iconBtn('zoomIn', 'Zoom in', () => zoomStep(tab, 1), 'rr-btn'),
@@ -6194,18 +6260,14 @@ function renderRightRail(tab: Tab) {
   const follows = !!document.querySelector(
     `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"][data-viewer-controls]`
   );
-  // (a tool view with its own zoom, as Organize's page grid, keeps the
-  // zoom; its page controls would move the hidden document's pages. A
-  // tool view switched off, as the grid in Organize's Document view,
-  // leaves the viewer's controls)
+  // (a tool view with its own pages and zoom, as Organize's page grid,
+  // works them. A tool view switched off, as the grid in Organize's
+  // Document view, leaves the viewer's controls)
   const area = document.querySelector<HTMLElement>(
     `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
   );
   const off = !!area?.classList.contains('og-area-off');
-  if (toolViewZoom(tab)) {
-    for (const el of [...bottom.children].slice(0, 6))
-      (el as HTMLElement).style.display = 'none';
-  } else if (covered && !follows && !off) bottom.style.display = 'none';
+  if (covered && !follows && !off && !pagesView) bottom.style.display = 'none';
   rail.replaceChildren(top, bottom);
   updateRailPanels(tab);
 }
@@ -6231,7 +6293,7 @@ function panelToShow(tab: Tab): NonNullable<Tab['lastPanel']> | null {
   const last = tab.lastPanel;
   if (last?.side && sidePanel(last.side)?.available(tab.id)) return last;
   if (last?.form && tab.form) return last;
-  if (pagesCovered(tab)) return null;
+  if (pagesCovered(tab) && !toolViewPages(tab)) return null;
   return last?.viewer
     ? last
     : { viewer: { id: 'sidebar-panel', tab: 'thumbnails' } };
@@ -6300,6 +6362,7 @@ viewer.onPanel((tabId) => {
   if (viewer.activePanel(tabId) && openSidePanelId(tabId))
     closeSidePanel(tabId);
   updateRailPanels(tab);
+  fitToolViewToPanel(tab);
 });
 
 viewer.onZoom((tabId) => {
@@ -6314,10 +6377,14 @@ viewer.onPage((tabId, info) => {
   if (!tab) return;
   tab.page = info;
   noteView(tab);
+  // (a bookmark, comment or search result picked beside Organize's grid:
+  // the grid shows that page)
+  const pagesView = toolViewPages(tab);
+  pagesView?.reveal(info.current);
   if (activeId === tabId) {
     const input = $<HTMLInputElement>('#right-rail .rr-page');
     if (input && document.activeElement !== input)
-      input.value = String(info.current);
+      input.value = String(pagesView?.current() ?? info.current);
     const total = $('#right-rail .rr-total');
     if (total) total.textContent = String(info.total);
   }
@@ -9230,6 +9297,13 @@ function runShortcut(id: string): boolean {
     fn(z);
     return true;
   };
+  // …and the page keys
+  const viewPages = (fn: (p: ViewPages) => void) => {
+    const p = doc && toolViewPages(doc);
+    if (!p) return false;
+    fn(p);
+    return true;
+  };
   const annot = (button: string, command: string) =>
     onViewer((d) => runAnnotCommand(d, button, command));
   // A tool from the quick toolbar (which then shows it on its button)
@@ -9288,15 +9362,18 @@ function runShortcut(id: string): boolean {
       openPalette();
       return true;
     case 'nextPage':
-      return cmd('scroll:next-page');
+      return viewPages((p) => p.step(1)) || cmd('scroll:next-page');
     case 'prevPage':
-      return cmd('scroll:previous-page');
+      return viewPages((p) => p.step(-1)) || cmd('scroll:previous-page');
     case 'firstPage':
-      return onViewer((d) => goPage(d, 'first'));
+      return viewPages((p) => p.goTo(1)) || onViewer((d) => goPage(d, 'first'));
     case 'lastPage':
-      return onViewer((d) => goPage(d, 'last'));
+      return (
+        viewPages((p) => p.goTo(doc?.page.total || 1)) ||
+        onViewer((d) => goPage(d, 'last'))
+      );
     case 'goToPage':
-      return onViewer(() => {
+      return (doc && toolViewPages(doc) ? needDoc : onViewer)(() => {
         const input = $<HTMLInputElement>('#right-rail .rr-page');
         input?.focus();
         input?.select();

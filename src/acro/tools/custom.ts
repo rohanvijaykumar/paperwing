@@ -108,6 +108,10 @@ export interface CustomToolHost {
     /** The tool's view has its own zoom (Organize's page grid): the rail's
      *  zoom controls, Ctrl+Y and the zoom shortcuts work it */
     zoom?: ViewZoom;
+    /** The tool's view shows the pages its own way (Organize's page
+     *  grid): the rail's page controls work it, and the viewer's panels
+     *  open beside it */
+    pages?: ViewPages;
   }): HTMLElement;
   /** The tool's view changed what the rail shows (its zoom, or it was
    *  hidden or shown again) */
@@ -124,6 +128,25 @@ export interface ViewZoom {
   levels: readonly number[];
   set(level: number): void;
   step(dir: 1 | -1): void;
+}
+
+/** A tool view's own pages, worked by the rail's page controls */
+export interface ViewPages {
+  /** The first page shown (1-based) */
+  current(): number;
+  /** Shows a page at the top */
+  goTo(page: number): void;
+  /** Brings a page into view, if it isn't (a bookmark, comment or search
+   *  result picked in the viewer's panels) */
+  reveal(page: number): void;
+  /** The page is in view */
+  shows(page: number): boolean;
+  /** The next or previous pages (a row of the grid) */
+  step(dir: 1 | -1): void;
+  /** Rotates the selected pages (or the focused one) clockwise */
+  rotate(): void;
+  /** The first page shown changed */
+  onChange(fn: () => void): () => void;
 }
 
 export interface MountedTool {

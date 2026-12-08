@@ -197,10 +197,9 @@ check(
 await page.mouse.move(700, 450);
 await sleep(300);
 
-/* A tool covering the document hides the viewer's rail controls ------- */
-// (2.0: Organize pages is native, its page grid over the document; the
-// viewer's rail buttons and page controls go while it's there. Its zoom
-// stays: it zooms the grid, bench/check-organize-zoom.mjs)
+/* Organize's page grid over the document keeps the rail's controls ------ */
+// (2.0.1: they work the grid, and the panels open beside it,
+// bench/check-organize-zoom.mjs)
 const zoomShown = () =>
   page.evaluate(() => {
     const z = document.querySelector('#right-rail .rr-page');
@@ -215,10 +214,7 @@ await until(page, () =>
   document.querySelector('.og-list .og-page, .og-list > *')
 );
 await sleep(400);
-check(
-  !(await zoomShown()),
-  'tool over the document: rail page controls hidden'
-);
+check(await zoomShown(), 'Organize over the document: rail page controls kept');
 await page.evaluate(() =>
   [...document.querySelectorAll('.lp-head-tool button')]
     .find((b) => b.getAttribute('aria-label') === 'Back to tools')
