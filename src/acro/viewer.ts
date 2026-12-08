@@ -445,6 +445,10 @@ export class Viewer {
         } else {
           this.docIds.set(tabId, doc.id);
           this.stripChrome(doc.id);
+          // (its notes' pictures, once its annotations are read: no change
+          // is announced for a file's own)
+          for (const ms of [400, 1500, 4000])
+            setTimeout(() => this.redrawNotes(tabId), ms);
           // The view is applied once the first layout is ready (the viewer
           // ignores zoom requests before it can measure pages)
           this.pendingView.set(tabId, this.startViews.get(tabId) ?? null);
@@ -1239,6 +1243,7 @@ export class Viewer {
    * opens its comment box (comment-box.ts) rather than only the panel
    */
   private addComments() {
+    this.onAnnotations((tabId) => this.redrawNotes(tabId));
     const commands = this.cap('commands');
     const ui = this.cap('ui');
     if (!commands?.registerCommand || !ui?.mergeSchema) return;
@@ -2003,6 +2008,45 @@ export class Viewer {
       };
     }
     return () => off?.();
+  }
+
+  /** Notes given Paperwing's picture, as `docId:id` */
+  private notesRedrawn = new Set<string>();
+
+  /**
+   * Notes already in a file carry the picture their app drew (an older
+   * Paperwing's: the engine's square with three lines), which thumbnails,
+   * Organize pages and printing show. Each is given Paperwing's bubble once
+   * (the engine draws it whenever a note is made or changed: the "note
+   * picture in the file" patch), quietly: no undo step, the document isn't
+   * marked changed; a save keeps it
+   */
+  private redrawNotes(tabId: string) {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return;
+    try {
+      const state = this.cap('annotation').forDocument(docId)?.getState?.();
+      const doc = this.cap('document-manager')?.getDocument?.(docId);
+      const engine = (this.registry as any).getEngine?.();
+      if (!state?.byUid || !doc?.pages || !engine?.updatePageAnnotation) return;
+      for (const t of Object.values<any>(state.byUid)) {
+        const a = t?.object;
+        if (!a || a.type !== 1) continue;
+        const key = `${docId}:${a.id}`;
+        if (this.notesRedrawn.has(key)) continue;
+        // (one being made or changed: the engine draws it as it's saved)
+        if (t.commitState && t.commitState !== 'synced') continue;
+        this.notesRedrawn.add(key);
+        const page = doc.pages.find((p: any) => p.index === a.pageIndex);
+        if (!page) continue;
+        engine.updatePageAnnotation(doc, page, a)?.wait?.(
+          () => {},
+          () => {}
+        );
+      }
+    } catch {
+      /* (the picture stays as the file has it) */
+    }
   }
 
   /** The annotation tool in use in the tab, if any */

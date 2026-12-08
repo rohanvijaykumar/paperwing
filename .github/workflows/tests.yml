@@ -202,6 +202,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-comments.mjs
 
+      - name: A comment's note looks the same in every tool and app (its picture in the file)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-note-picture.mjs
+
       - name: Use a certificate as a user would, every result checked (OCR, pyHanko, OpenSSL)
         working-directory: desktop
         shell: bash

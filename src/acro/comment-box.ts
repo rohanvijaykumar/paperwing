@@ -58,6 +58,11 @@ const HOVER_MS = 350;
 /** Text markups: commented ones get a small comment mark, as in Acrobat */
 const MARKUP = new Set([9, 10, 11, 12]);
 const SVG = 'http://www.w3.org/2000/svg';
+/** A note's icon and a comment's mark: the same bubble, this size (px) at
+ *  any zoom (the viewer's note patch draws notes this size too) */
+const NOTE_PX = 16;
+/** The mark sits just above the start of its text */
+const MARK_AT = 'translate(-50%, -92%)';
 const CLICK_SLOP = 5;
 
 /** A page box's corners on the screen: o top left, ux top right, vy
@@ -137,13 +142,6 @@ function initials(name: string): string {
   const first = parts[0][0] ?? '';
   const last = parts.length > 1 ? (parts[parts.length - 1][0] ?? '') : '';
   return (first + last).toUpperCase();
-}
-
-/** A steady colour for a name's avatar */
-function hue(name: string): number {
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return h;
 }
 
 function when(d?: Date | string): string {
@@ -423,7 +421,7 @@ export class Comments {
     const x = at.u * size.width;
     const y = at.v * size.height;
     const near = 1.5;
-    // (a note's icon is drawn the same size at any zoom: 24 px)
+    // (a note's icon is drawn 16 px at any zoom, at its top left)
     const perPt = p.box.offsetWidth / size.width || 1;
     const list = v.pageAnnotations(tabId, p.index);
     for (let i = list.length - 1; i >= 0; i--) {
@@ -435,8 +433,8 @@ export class Comments {
               {
                 origin: a.rect.origin,
                 size: {
-                  width: Math.max(a.rect.size.width, 24 / perPt),
-                  height: Math.max(a.rect.size.height, 24 / perPt),
+                  width: NOTE_PX / perPt,
+                  height: NOTE_PX / perPt,
                 },
               },
             ]
@@ -687,6 +685,7 @@ export class Comments {
       this.host.menu(e.currentTarget as HTMLElement, [
         {
           label: 'Edit',
+          icon: icon('pencil'),
           onClick: () => {
             o.editing = a.id;
             this.render(true);
@@ -696,6 +695,7 @@ export class Comments {
           // (as Acrobat's card: the comment with what it's on, and its
           // replies; Undo brings them back)
           label: main ? 'Delete' : 'Delete reply',
+          icon: icon('trash'),
           onClick: () => this.host.viewer.removeAnnot(o.tabId, a),
         },
       ])
@@ -728,7 +728,6 @@ export class Comments {
           'span',
           {
             class: 'cmt-avatar',
-            style: `--cmt-hue: ${hue(author)}`,
             'aria-hidden': 'true',
           },
           initials(author)
@@ -940,9 +939,10 @@ function markEl(id: string, color: string, u: number, v: number) {
     position: 'absolute',
     left: `${u * 100}%`,
     top: `${v * 100}%`,
-    width: '14px',
-    height: '14px',
-    transform: 'translate(-50%, -92%)',
+    width: `${NOTE_PX}px`,
+    height: `${NOTE_PX}px`,
+    transform: MARK_AT,
+    transition: 'transform 120ms ease',
     zIndex: '5',
     cursor: 'pointer',
     pointerEvents: 'auto',
@@ -950,8 +950,8 @@ function markEl(id: string, color: string, u: number, v: number) {
   });
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('width', '14');
-  svg.setAttribute('height', '14');
+  svg.setAttribute('width', String(NOTE_PX));
+  svg.setAttribute('height', String(NOTE_PX));
   const path = document.createElementNS(SVG, 'path');
   path.setAttribute(
     'd',
@@ -966,6 +966,13 @@ function markEl(id: string, color: string, u: number, v: number) {
   // (the viewer doesn't take it for a press on the page: no text selection
   // starts, nothing's unpicked; the comment box sees it first)
   m.addEventListener('pointerdown', (e) => e.stopPropagation());
+  // (a little larger under the pointer, as Acrobat's)
+  m.addEventListener('pointerenter', () => {
+    m.style.transform = `${MARK_AT} scale(1.18)`;
+  });
+  m.addEventListener('pointerleave', () => {
+    m.style.transform = MARK_AT;
+  });
   return m;
 }
 

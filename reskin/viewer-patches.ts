@@ -427,16 +427,30 @@ export const VIEWER_PATCHES: CodePatch[] = [
     ],
   },
   {
-    // A comment's note on the page (one with no look of its own in the
-    // file) was a hard-edged box with three black lines and a black
-    // outline: now the small rounded speech bubble that also marks
-    // commented text (comment-box.ts), in the note's colour, at the top
-    // left of the note's place (Acrobat-like, Paperwing's own drawing)
+    // A picked comment or markup was outlined in the viewer's own blue
+    // (#007ACC): now Paperwing's accent, as the rest of the app's
+    // selections
+    name: 'selection outline in the accent',
+    edits: [
+      [
+        'xe=(null==P?void 0:P.color)??M??"#007ACC"',
+        'xe=(null==P?void 0:P.color)??M??"var(--accent, #5c7cff)"',
+        1,
+      ],
+    ],
+  },
+  {
+    // A comment's note on the page was a hard-edged box with three black
+    // lines and a black outline: now the small rounded speech bubble that
+    // also marks commented text (comment-box.ts), in the note's colour,
+    // 16 px at any zoom (Acrobat-like, Paperwing's own drawing). Its box
+    // (and so its selection outline) is the icon's size, however large
+    // the note's place in the file; new notes are made that size
     name: 'note icon',
     edits: [
       [
         'Ge("svg",{style:{position:"absolute",inset:0,pointerEvents:"none"},viewBox:"0 0 20 20",width:"100%",height:"100%",children:[Ge("path",{d:"M 0.5 15.5 L 0.5 0.5 L 19.5 0.5 L 19.5 15.5 L 8.5 15.5 L 6.5 19.5 L 4.5 15.5 Z",fill:t,opacity:n,stroke:r,strokeWidth:"1",strokeLinejoin:"miter"}),Ge("line",{x1:"2.5",y1:"4.25",x2:"17.5",y2:"4.25",stroke:r,strokeWidth:"1"}),Ge("line",{x1:"2.5",y1:"8",x2:"17.5",y2:"8",stroke:r,strokeWidth:"1"}),Ge("line",{x1:"2.5",y1:"11.75",x2:"17.5",y2:"11.75",stroke:r,strokeWidth:"1"})]',
-        'Ge("svg",{style:{position:"absolute",left:0,top:0,pointerEvents:"none",filter:"drop-shadow(0 0.5px 1px rgb(0 0 0 / 0.25))"},viewBox:"0 0 20 20",width:"58%",height:"58%",children:[Ge("path",{d:"M4.5 1.25h11a3.25 3.25 0 0 1 3.25 3.25v6.25a3.25 3.25 0 0 1-3.25 3.25H9.4l-3.55 3.4c-.48.46-1.27.12-1.27-.54v-2.86H4.5a3.25 3.25 0 0 1-3.25-3.25V4.5A3.25 3.25 0 0 1 4.5 1.25z",fill:t,opacity:n,stroke:"rgb(0 0 0 / 0.45)","stroke-width":"1.25","stroke-linejoin":"round"})]',
+        'Ge("svg",{style:{position:"absolute",left:0,top:0,pointerEvents:"none",filter:"drop-shadow(0 0.5px 1px rgb(0 0 0 / 0.25))"},viewBox:"0 0 20 20",width:"100%",height:"100%",children:[Ge("path",{d:"M4.5 1.25h11a3.25 3.25 0 0 1 3.25 3.25v6.25a3.25 3.25 0 0 1-3.25 3.25H9.4l-3.55 3.4c-.48.46-1.27.12-1.27-.54v-2.86H4.5a3.25 3.25 0 0 1-3.25-3.25V4.5A3.25 3.25 0 0 1 4.5 1.25z",fill:t,opacity:n,stroke:"rgb(0 0 0 / 0.45)","stroke-width":"1.25","stroke-linejoin":"round"})]',
         1,
       ],
       // Saved notes drawn this way too: a saved file carries the engine's
@@ -446,11 +460,52 @@ export const VIEWER_PATCHES: CodePatch[] = [
         'qm({id:"text",useAppearanceStream:!1,matches:e=>e.type===Ut.TEXT&&!e.inReplyToId,',
         1,
       ],
+      // The note's box: the icon's size (older notes, and other apps',
+      // have a larger place in the file: the selection outline was
+      // larger than the icon)
+      [
+        'const Be=l&&!d,We=ne.rect.size.width*ae,qe=ne.rect.size.height*ae,Ke=_e.size.width*ae,Ye=_e.size.height*ae,',
+        'const Be=l&&!d,pwN=1===ne.type&&!ne.inReplyToId,We=(pwN?Math.min(16,ne.rect.size.width):ne.rect.size.width)*ae,qe=(pwN?Math.min(16,ne.rect.size.height):ne.rect.size.height)*ae,Ke=(pwN?Math.min(16,_e.size.width):_e.size.width)*ae,Ye=(pwN?Math.min(16,_e.size.height):_e.size.height)*ae,',
+        1,
+      ],
+      // A new note: the icon's size, its middle where it's clicked
+      [
+        'const a={origin:{x:i.x-12,y:i.y-12},size:{width:24,height:24}};',
+        'const a={origin:{x:i.x-8,y:i.y-8},size:{width:16,height:16}};',
+        1,
+      ],
       // New notes in the comment lilac, as commented text (Acrobat's
       // comment colour), not the highlighter's yellow
       [
         'defaults:{type:Ut.TEXT,strokeColor:"#FFCD45",opacity:1}',
         'defaults:{type:Ut.TEXT,strokeColor:"#CBA6FF",opacity:1}',
+        1,
+      ],
+    ],
+  },
+  {
+    // A note's picture in the file (what thumbnails, Organize pages,
+    // printing, other tools and other PDF apps draw) was the engine's
+    // square with three lines: now the same small bubble the page shows
+    // (16 pt at the note's top left, in its colour). A reply's picture is
+    // empty: replies are part of their comment, not marks on the page.
+    // (The engine runs in a worker made from a string: written as one line
+    // of that string.)
+    name: 'note picture in the file',
+    edits: [
+      [
+        '  setPageAnnoAppearanceStream(annotationPtr, mode = AppearanceMode.Normal, apContent) {',
+        '  paperwingNoteAppearance(doc, page, annotationPtr, annotation) { try { let ap = ""; if (!annotation.inReplyToId) { const r = annotation.rect; const a = this.convertDevicePointToPagePoint(doc, page, { x: r.origin.x, y: r.origin.y }); const b = this.convertDevicePointToPagePoint(doc, page, { x: r.origin.x + r.size.width, y: r.origin.y + r.size.height }); const left = Math.min(a.x, b.x); const top = Math.max(a.y, b.y); const hex = String(annotation.strokeColor || annotation.color || "#CBA6FF").replace("#", ""); const c = [0, 2, 4].map((i) => (parseInt(hex.slice(i, i + 2), 16) || 0) / 255); const f = (n) => Number(n.toFixed(4)); ap = "q 0.8 0 0 -0.8 " + f(left) + " " + f(top) + " cm 1 j 1.25 w " + c.map(f).join(" ") + " rg " + c.map((v) => f(v * 0.55)).join(" ") + " RG" + " 4.5 1.25 m 15.5 1.25 l 17.295 1.25 18.75 2.705 18.75 4.5 c 18.75 10.75 l 18.75 12.545 17.295 14 15.5 14 c" + " 9.4 14 l 5.85 17.4 l 5.37 17.86 4.58 17.52 4.58 16.86 c 4.58 14 l 4.5 14 l" + " 2.705 14 1.25 12.545 1.25 10.75 c 1.25 4.5 l 1.25 2.705 2.705 1.25 4.5 1.25 c h B Q"; } this.setPageAnnoAppearanceStream(annotationPtr, AppearanceMode.Normal, ap); } catch (e) {} }\\n  setPageAnnoAppearanceStream(annotationPtr, mode = AppearanceMode.Normal, apContent) {',
+        1,
+      ],
+      [
+        'this.pdfiumModule.EPDFAnnot_GenerateAppearance(annotationPtr);\\n    }\\n    this.pdfiumModule.FPDFPage_GenerateContent(pageCtx.pagePtr);',
+        'this.pdfiumModule.EPDFAnnot_GenerateAppearance(annotationPtr);\\n    }\\n    if (annotation.type === PdfAnnotationSubtype.TEXT) this.paperwingNoteAppearance(doc, page, annotationPtr, annotation);\\n    this.pdfiumModule.FPDFPage_GenerateContent(pageCtx.pagePtr);',
+        1,
+      ],
+      [
+        'this.pdfiumModule.EPDFAnnot_GenerateAppearance(annotPtr);\\n      }\\n      this.pdfiumModule.FPDFPage_GenerateContent(pageCtx.pagePtr);',
+        'this.pdfiumModule.EPDFAnnot_GenerateAppearance(annotPtr);\\n      }\\n      if (annotation.type === PdfAnnotationSubtype.TEXT) this.paperwingNoteAppearance(doc, page, annotPtr, annotation);\\n      this.pdfiumModule.FPDFPage_GenerateContent(pageCtx.pagePtr);',
         1,
       ],
     ],
