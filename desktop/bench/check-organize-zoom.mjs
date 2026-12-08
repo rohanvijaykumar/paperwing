@@ -398,7 +398,8 @@ const under = () =>
   );
 const before = await watch();
 await page.keyboard.down(MOD);
-await page.mouse.wheel({ deltaY: 100 });
+// (one notch: a Mac sends a line, 40 px; Windows and Linux 100 px)
+await page.mouse.wheel({ deltaY: process.platform === 'darwin' ? 40 : 100 });
 await page.keyboard.up(MOD);
 await sleep(800);
 const afterWheel = (await state()).label;
