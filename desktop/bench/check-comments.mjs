@@ -11,8 +11,16 @@
  * - with the Comments panel open, a click picks its card instead
  * - Add comment then Esc with nothing written: no highlight left
  * - ⋯ Delete takes the comment and its replies away; Undo brings them back
+ * - commented text is marked in the comment lilac (not the highlighter's
+ *   yellow), with a small comment mark at its start: hovering the mark
+ *   shows the comment, a click opens it
+ * - saved and reopened: notes keep Paperwing's bubble (not the engine's
+ *   saved picture), commented text keeps its colour and mark
  *   node bench/check-comments.mjs
  */
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, sleep } from './harness.mjs';
 
@@ -204,6 +212,61 @@ check(
 await page.keyboard.press('Escape');
 await sleep(300);
 check(!(await state()).box, 'Esc closes the box');
+
+/* Its colour and mark ---------------------------------------------------- */
+const markInfo = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const a = v
+      .pageAnnotations(v.current, 0)
+      .filter((a) => a.type === 9)
+      .at(0);
+    const m = a && v.shadow().querySelector(`[data-cmt-mark="${a.id}"]`);
+    const r = m?.getBoundingClientRect();
+    return {
+      color: (a?.strokeColor ?? a?.color ?? '').toUpperCase(),
+      mark:
+        r && r.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null,
+    };
+  });
+let mk = await markInfo();
+check(
+  mk.color === '#CBA6FF',
+  'commented text is marked in the comment lilac',
+  mk.color
+);
+await until(
+  page,
+  () => !!window.__acro.viewer.shadow().querySelector('[data-cmt-mark]')
+);
+mk = await markInfo();
+check(
+  !!mk.mark && mk.mark.y < at.y && Math.abs(mk.mark.x - at.x0) < 14,
+  'a small comment mark sits at the start of the text',
+  JSON.stringify({ mark: mk.mark, at: { x: at.x0, y: at.y } })
+);
+if (mk.mark) {
+  await page.mouse.move(mk.mark.x + 60, mk.mark.y - 60);
+  await sleep(200);
+  await page.mouse.move(mk.mark.x, mk.mark.y, { steps: 4 });
+  await until(
+    page,
+    () => !!document.querySelector('.cmt-tip'),
+    undefined,
+    3000
+  );
+  check(
+    (await state()).tip.includes('Please check this clause'),
+    'hovering the mark shows the comment'
+  );
+  await page.mouse.click(mk.mark.x, mk.mark.y);
+  await until(page, () => !!document.querySelector('.cmt-box'));
+  check((await state()).box, 'clicking the mark opens the comment');
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  await page.mouse.move(mid.x, at.y - 120, { steps: 3 });
+  await sleep(300);
+}
 
 /* Hover ------------------------------------------------------------------ */
 await page.mouse.move(mid.x - 40, at.y - 60);
@@ -422,6 +485,66 @@ if (process.env.SHOT_DIR) {
   await page.screenshot({ path: `${process.env.SHOT_DIR}/comment-box.png` });
 }
 
+// Saved and reopened (a note, commented text)
+const bytes = await page.evaluate(async () => {
+  const v = window.__acro.viewer;
+  const d = v.cap('annotation').forDocument(v.docIds.get(v.current));
+  d.createAnnotation(0, {
+    id: crypto.randomUUID(),
+    type: 1,
+    icon: 0,
+    contents: 'Saved note',
+    author: 'Guest',
+    created: new Date(),
+    flags: ['print', 'noRotate', 'noZoom'],
+    strokeColor: '#FFCD45',
+    opacity: 1,
+    pageIndex: 0,
+    rect: { origin: { x: 40, y: 40 }, size: { width: 24, height: 24 } },
+  });
+  await new Promise((r) => setTimeout(r, 600));
+  return [...new Uint8Array(await v.exportBytes(v.current))];
+});
 await app.close();
+const savedFile = join(
+  mkdtempSync(join(process.env.TEMP || tmpdir(), 'pw-cmt-')),
+  'saved.pdf'
+);
+writeFileSync(savedFile, Buffer.from(bytes));
+const app2 = await launch({ args: [savedFile] });
+const p2 = app2.page;
+await p2.setViewport({ width: 1600, height: 1000 });
+await until(
+  p2,
+  () => !!window.__acro?.viewer?.pageInfo(window.__acro.viewer.current)?.total,
+  undefined,
+  20000
+);
+await sleep(2000);
+const reopened = await p2.evaluate(() => {
+  const v = window.__acro.viewer;
+  const root = v.shadow();
+  const list = v.pageAnnotations(v.current, 0);
+  const hl = list.find((a) => a.type === 9 && a.contents);
+  return {
+    notes: list.filter((a) => a.type === 1 && !a.inReplyToId).length,
+    bubble: [...root.querySelectorAll('svg path')].some((p) =>
+      (p.getAttribute('d') ?? '').startsWith('M4.5 1.25')
+    ),
+    color: (hl?.strokeColor ?? hl?.color ?? '').toUpperCase(),
+    mark: !!root.querySelector('[data-cmt-mark]'),
+  };
+});
+check(
+  reopened.notes >= 1 && reopened.bubble,
+  'saved and reopened, a note keeps the rounded bubble',
+  JSON.stringify(reopened)
+);
+check(
+  reopened.color === '#CBA6FF' && reopened.mark,
+  'saved and reopened, commented text keeps its colour and mark',
+  JSON.stringify(reopened)
+);
+await app2.close();
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

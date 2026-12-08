@@ -214,6 +214,8 @@ const TEXT_MARKUP = new Set([9, 10, 11, 12]);
  *  boxes, shapes, lines, markups, stamps, carets, drawings (PDFium's
  *  subtypes; replies and a group's members are part of another's) */
 const COMMENTED = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+/** What "Add comment" marks selected text with (Acrobat's comment lilac) */
+export const COMMENT_COLOR = '#CBA6FF';
 
 /** An annotation as the viewer holds it (the fields comments use) */
 export interface Annot {
@@ -1934,7 +1936,6 @@ export class Viewer {
       }
     });
     const text = lines.join('\n').trim();
-    const defs = annotations.getTool?.('highlight')?.defaults ?? {};
     const author = this.commentAuthor();
     let first: string | null = null;
     let firstPage = 0;
@@ -1949,9 +1950,11 @@ export class Viewer {
         flags: ['print'],
         type: 9, // HIGHLIGHT
         blendMode: 1, // Multiply
-        strokeColor: defs.strokeColor ?? '#FFCD45',
-        color: defs.color ?? defs.strokeColor ?? '#FFCD45',
-        opacity: defs.opacity ?? 1,
+        // (as Acrobat: commented text is marked in the comment colour, not
+        // the highlighter's yellow)
+        strokeColor: COMMENT_COLOR,
+        color: COMMENT_COLOR,
+        opacity: 1,
         pageIndex: p.pageIndex,
         rect: p.rect,
         segmentRects: p.segmentRects,

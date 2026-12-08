@@ -438,6 +438,13 @@ export const VIEWER_PATCHES: CodePatch[] = [
         'children:[Ge("path",{d:"M4.5 1.25h11a3.25 3.25 0 0 1 3.25 3.25v6.25a3.25 3.25 0 0 1-3.25 3.25H9.4l-3.55 3.4c-.48.46-1.27.12-1.27-.54v-2.86H4.5a3.25 3.25 0 0 1-3.25-3.25V4.5A3.25 3.25 0 0 1 4.5 1.25z",fill:t,opacity:n,stroke:r,"stroke-opacity":".3","stroke-width":"1","stroke-linejoin":"round"}),Ge("line",{x1:"5.25",y1:"5.75",x2:"14.75",y2:"5.75",stroke:r,"stroke-opacity":".55","stroke-width":"1.5","stroke-linecap":"round"}),Ge("line",{x1:"5.25",y1:"9.25",x2:"11.75",y2:"9.25",stroke:r,"stroke-opacity":".55","stroke-width":"1.5","stroke-linecap":"round"})]',
         1,
       ],
+      // Saved notes drawn this way too: a saved file carries the engine's
+      // own picture of each note, which the viewer would otherwise show
+      [
+        'qm({id:"text",matches:e=>e.type===Ut.TEXT&&!e.inReplyToId,',
+        'qm({id:"text",useAppearanceStream:!1,matches:e=>e.type===Ut.TEXT&&!e.inReplyToId,',
+        1,
+      ],
     ],
   },
 ];

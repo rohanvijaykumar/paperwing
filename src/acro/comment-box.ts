@@ -55,6 +55,9 @@ const KIND: Record<number, string> = {
 };
 /** Before the hover card shows, and how far a click may slip */
 const HOVER_MS = 350;
+/** Text markups: commented ones get a small comment mark, as in Acrobat */
+const MARKUP = new Set([9, 10, 11, 12]);
+const SVG = 'http://www.w3.org/2000/svg';
 const CLICK_SLOP = 5;
 
 /** A page box's corners on the screen: o top left, ux top right, vy
@@ -234,9 +237,90 @@ export class Comments {
       true
     );
     window.addEventListener('resize', () => this.place());
-    host.viewer.onAnnotations((tabId) => this.changed(tabId));
-    host.viewer.onZoom(() => this.place());
-    host.viewer.onPage(() => this.place());
+    host.viewer.onAnnotations((tabId) => {
+      this.changed(tabId);
+      this.marksSoon();
+    });
+    host.viewer.onZoom(() => {
+      this.place();
+      this.marksSoon();
+    });
+    host.viewer.onPage(() => {
+      this.place();
+      this.marksSoon();
+    });
+    // (pages are drawn as they scroll into view, and on a tab's change)
+    v.addEventListener('pointerover', () => this.marksSoon(), {
+      passive: true,
+    });
+    window.setInterval(() => this.marksSoon(), 1500);
+  }
+
+  /* Marks on commented text ------------------------------------------------ */
+
+  private marksFrame = 0;
+  private marksArea: HTMLElement | null = null;
+  private onMarksScroll = () => this.marksSoon();
+
+  private marksSoon() {
+    if (this.marksFrame) return;
+    this.marksFrame = requestAnimationFrame(() => {
+      this.marksFrame = 0;
+      this.syncMarks();
+    });
+  }
+
+  /**
+   * A small comment mark at the start of each commented highlight,
+   * underline, squiggly or strikethrough (Acrobat's bubble): on the page
+   * itself, so it moves and scales with it; hovering shows the comment,
+   * a click opens it
+   */
+  private syncMarks() {
+    const v = this.host.viewer;
+    const area = v.scrollArea();
+    if (area !== this.marksArea) {
+      this.marksArea?.removeEventListener('scroll', this.onMarksScroll);
+      this.marksArea = area;
+      area?.addEventListener('scroll', this.onMarksScroll, { passive: true });
+    }
+    const tabId = this.host.activeTab();
+    const docId = tabId && v.docIdOf(tabId);
+    const root = v.shadow();
+    if (!tabId || !docId || !root) return;
+    const sizes = v.pageSizes(tabId);
+    for (const page of root.querySelectorAll<HTMLElement>(
+      `[data-page-index][data-document-id="${CSS.escape(docId)}"]`
+    )) {
+      const index = Number(page.dataset.pageIndex);
+      const box = pageBoxes(page)[0] ?? page;
+      const size = sizes[index];
+      if (!box || !size) continue;
+      const marks = v
+        .pageAnnotations(tabId, index)
+        .filter(
+          (a) =>
+            MARKUP.has(a.type) &&
+            v.isCommentable(a) &&
+            (hasComment(a) || v.replies(tabId, a.id).length > 0)
+        )
+        .map((a) => {
+          const r = a.segmentRects?.[0] ?? a.rect;
+          return {
+            id: a.id,
+            color: a.strokeColor ?? a.color ?? '#FFCD45',
+            u: r.origin.x / size.width,
+            v: r.origin.y / size.height,
+          };
+        });
+      const sig = JSON.stringify(marks);
+      if (box.dataset.cmtMarks === sig) continue;
+      box.dataset.cmtMarks = sig;
+      box
+        .querySelectorAll(':scope > [data-cmt-mark]')
+        .forEach((m) => m.remove());
+      for (const m of marks) box.append(markEl(m.id, m.color, m.u, m.v));
+    }
   }
 
   /* Hover --------------------------------------------------------------- */
@@ -325,6 +409,12 @@ export class Comments {
     const p = pageAt(e.path);
     if (!p) return null;
     const tabId = v.tabOf(p.docId);
+    // (a comment's mark beside its text)
+    const mark = e.path.find(
+      (n): n is HTMLElement => n instanceof HTMLElement && !!n.dataset.cmtMark
+    );
+    const marked = tabId && mark && v.annotation(tabId, mark.dataset.cmtMark!);
+    if (tabId && marked) return { tabId, a: marked };
     // (with a tool in hand a click makes something; hovering still shows)
     if (!tabId || (click && v.annotTool(tabId))) return null;
     const size = v.pageSizes(tabId)[p.index];
@@ -817,6 +907,45 @@ export class Comments {
       return null;
     return new DOMRect(l, t, r - l, b - t);
   }
+}
+
+/** A comment mark: a small speech bubble just above the text's start */
+function markEl(id: string, color: string, u: number, v: number) {
+  const m = document.createElement('div');
+  m.dataset.cmtMark = id;
+  m.title = '';
+  // (inline: the page is in the viewer's shadow root, out of app.css's reach)
+  Object.assign(m.style, {
+    position: 'absolute',
+    left: `${u * 100}%`,
+    top: `${v * 100}%`,
+    width: '14px',
+    height: '14px',
+    transform: 'translate(-50%, -92%)',
+    zIndex: '5',
+    cursor: 'pointer',
+    pointerEvents: 'auto',
+    filter: 'drop-shadow(0 0.5px 1px rgb(0 0 0 / 0.25))',
+  });
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  const path = document.createElementNS(SVG, 'path');
+  path.setAttribute(
+    'd',
+    'M4.5 1.25h11a3.25 3.25 0 0 1 3.25 3.25v6.25a3.25 3.25 0 0 1-3.25 3.25H9.4l-3.55 3.4c-.48.46-1.27.12-1.27-.54v-2.86H4.5a3.25 3.25 0 0 1-3.25-3.25V4.5A3.25 3.25 0 0 1 4.5 1.25z'
+  );
+  path.setAttribute('fill', color);
+  path.setAttribute('stroke', 'rgb(40 20 70 / 0.55)');
+  path.setAttribute('stroke-width', '1.25');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  m.append(svg);
+  // (the viewer doesn't take it for a press on the page: no text selection
+  // starts, nothing's unpicked; the comment box sees it first)
+  m.addEventListener('pointerdown', (e) => e.stopPropagation());
+  return m;
 }
 
 /** A text field as tall as what's in it (up to a point) */
