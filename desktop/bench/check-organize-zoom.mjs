@@ -1,9 +1,10 @@
 /**
  * Organize pages' page grid zooms with the viewer's zoom controls (#74):
  *   node bench/check-organize-zoom.mjs
- * - the rail keeps all its controls over the grid, and they work it: Zoom
- *   in / out and the level, the page number, Previous / Next pages,
- *   Rotate (the selected pages); the grid has no zoom buttons of its own
+ * - the rail keeps its controls over the grid, and they work it: Zoom
+ *   in / out and the level, the page number, Previous / Next pages; no
+ *   Rotate (the grid's own bar turns pages, both ways); the grid has no
+ *   zoom buttons of its own
  * - the viewer's panels (Comments, Bookmarks…) open beside the grid, and
  *   a page picked in them shows in the grid
  * - Zoom in goes on to large pages (two a row and fewer on a 1080p
@@ -171,7 +172,7 @@ check(
 await clickRail('Previous pages');
 await sleep(400);
 check((await topPage()) === 1, 'Previous pages: back to the first row');
-// Rotate: the selected page turns (then Undo)
+// Rotate: none on the rail; the grid's bar turns the selected page (then Undo)
 const rot = () =>
   page.evaluate(() => {
     const v = window.__acro.viewer;
@@ -180,7 +181,15 @@ const rot = () =>
 const rot0 = await rot();
 await page.evaluate(() => document.querySelector('.og-cell .og-paper').click());
 await sleep(200);
-await clickRail('Rotate pages clockwise');
+check(
+  !(await page.evaluate(
+    () => !!document.querySelector('#right-rail [aria-label^="Rotate"]')
+  )),
+  'no Rotate on the rail over the grid'
+);
+await page.evaluate(() =>
+  document.querySelector('.og-head [aria-label="Rotate clockwise"]').click()
+);
 await until(
   page,
   (r) => {
@@ -193,7 +202,7 @@ await until(
 const rot1 = await rot();
 check(
   rot1 === (rot0 + 1) % 4,
-  'Rotate: the selected page turns',
+  'the grid’s Rotate clockwise turns the selected page',
   `${rot0} → ${rot1}`
 );
 await page.keyboard.down(MOD);

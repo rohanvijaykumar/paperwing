@@ -143,8 +143,6 @@ export interface ViewPages {
   shows(page: number): boolean;
   /** The next or previous pages (a row of the grid) */
   step(dir: 1 | -1): void;
-  /** Rotates the selected pages (or the focused one) clockwise */
-  rotate(): void;
   /** The first page shown changed */
   onChange(fn: () => void): () => void;
 }

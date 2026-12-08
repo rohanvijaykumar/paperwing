@@ -243,7 +243,6 @@ export class PageGrid {
       },
       shows: (page) => this.shows(page - 1),
       step: (dir) => this.stepRow(dir),
-      rotate: () => this.rotate(this.targets(), 90),
       onChange: (fn) => {
         this.topFns.add(fn);
         return () => this.topFns.delete(fn);

@@ -6240,16 +6240,15 @@ function renderRightRail(tab: Tab) {
       'rr-btn'
     ),
     h('div', { class: 'rr-div' }),
-    // (over Organize's grid it turns the pages, as the grid's own button)
-    iconBtn(
-      'rotate',
-      pagesView ? 'Rotate pages clockwise' : 'Rotate view',
-      () =>
-        pagesView
-          ? pagesView.rotate()
-          : viewer.command(tab.id, 'rotate:clockwise'),
-      'rr-btn'
-    ),
+    // (over Organize's grid, none: turning pages changes the document,
+    // and the grid's own bar has both ways; the rail only views)
+    !pagesView &&
+      iconBtn(
+        'rotate',
+        'Rotate view',
+        () => viewer.command(tab.id, 'rotate:clockwise'),
+        'rr-btn'
+      ),
     iconBtn('zoomIn', 'Zoom in', () => zoomStep(tab, 1), 'rr-btn'),
     zoomBtn,
     iconBtn('zoomOut', 'Zoom out', () => zoomStep(tab, -1), 'rr-btn')
