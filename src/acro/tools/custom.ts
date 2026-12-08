@@ -105,9 +105,25 @@ export interface CustomToolHost {
     /** The tool's view follows the viewer's page and zoom (Edit text):
      *  the rail keeps its page and zoom controls */
     viewerControls?: boolean;
+    /** The tool's view has its own zoom (Organize's page grid): the rail's
+     *  zoom controls, Ctrl+Y and the zoom shortcuts work it */
+    zoom?: ViewZoom;
   }): HTMLElement;
+  /** The tool's view changed what the rail shows (its zoom, or it was
+   *  hidden or shown again) */
+  refreshRail(): void;
   /** Opens or closes the Form fields panel (a document with a form) */
   formPanel(open: boolean): void;
+}
+
+/** A tool view's own zoom, worked by the viewer's zoom controls */
+export interface ViewZoom {
+  /** The level, 1 = actual size */
+  level(): number;
+  /** The levels Zoom to (Ctrl+Y) offers */
+  levels: readonly number[];
+  set(level: number): void;
+  step(dir: 1 | -1): void;
 }
 
 export interface MountedTool {

@@ -113,7 +113,28 @@ import {
   type CustomTool,
   type CustomToolHost,
   type MountedTool,
+  type ViewZoom,
 } from './tools/custom';
+
+/** A tool view's own zoom (Organize's page grid), by its document area */
+const viewZooms = new WeakMap<HTMLElement, ViewZoom>();
+
+/** The zoom of the tool view over this tab's pages, while it shows */
+function toolViewZoom(tab: Tab): ViewZoom | undefined {
+  const area = document.querySelector<HTMLElement>(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
+  );
+  return area && !area.classList.contains('og-area-off')
+    ? viewZooms.get(area)
+    : undefined;
+}
+
+/** The zoom level the rail shows: the tool view's, or the viewer's */
+const zoomLabel = (tab: Tab) => {
+  const vz = toolViewZoom(tab);
+  const z = vz ? vz.level() : viewer.zoom(tab.id);
+  return z ? `${Math.round(z * 100)}%` : '–';
+};
 import {
   onQuickModeChange,
   quickModeOf,
@@ -846,7 +867,11 @@ interface Tab {
   certBar?: boolean;
   /** The panel last open beside the document (the rail's Show panel opens
    *  it again): the viewer's own, a tool's, or Form fields */
-  lastPanel?: { viewer?: { id: string; tab?: string }; side?: string; form?: true };
+  lastPanel?: {
+    viewer?: { id: string; tab?: string };
+    side?: string;
+    form?: true;
+  };
   /** Saving or signing this signed document with changes was allowed (its
    *  signatures no longer valid): not asked again */
   signaturesDropped?: boolean;
@@ -3166,6 +3191,7 @@ function mountCustomTool(
         'data-tool': tool.id,
         'data-viewer-controls': opts?.viewerControls ? '' : undefined,
       });
+      if (opts?.zoom) viewZooms.set(area, opts.zoom);
       area.hidden = activeId !== tab.id;
       const stage = $('#doc-stage');
       stage.append(area);
@@ -3192,6 +3218,9 @@ function mountCustomTool(
       return area;
     },
     formPanel: (open) => toggleFormPanel(tab, open),
+    refreshRail: () => {
+      if (activeId === tab.id && !disposed) renderRightRail(tab);
+    },
   };
   const mounted = def.mount(host);
   const ct: CustomPanelTool = {
@@ -5019,7 +5048,10 @@ const UNDO_STEP_LIMIT = 400;
 
 const undoCopyTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** The latest copy, with the version it's of (a recovery copy reuses it) */
-const lastUndoCopy = new WeakMap<Tab, { version: number; bytes: ArrayBuffer }>();
+const lastUndoCopy = new WeakMap<
+  Tab,
+  { version: number; bytes: ArrayBuffer }
+>();
 
 /** The document's size, from where its undo starts */
 function baseSize(tab: Tab): number {
@@ -5137,7 +5169,9 @@ async function freezeLiveSteps(tab: Tab, current?: ArrayBuffer | null) {
   if (!live.length && !liveRedo.length) return;
   current ??= await viewer.exportBytes(tab.id).catch((): null => null);
   const base =
-    tab.base instanceof Blob ? (tab.base = await tab.base.arrayBuffer()) : tab.base;
+    tab.base instanceof Blob
+      ? (tab.base = await tab.base.arrayBuffer())
+      : tab.base;
   log.splice(i);
   redo.splice(r);
   // Nothing to compare with: these steps can't be taken back on their own
@@ -5216,7 +5250,9 @@ async function applyDocStep(
     return true;
   } catch (err) {
     console.error(err);
-    toast(`Couldn't ${action} “${step.name}”: ${(err as Error).message ?? err}`);
+    toast(
+      `Couldn't ${action} “${step.name}”: ${(err as Error).message ?? err}`
+    );
     return false;
   } finally {
     tab.pageBusy = false;
@@ -6148,19 +6184,9 @@ function renderRightRail(tab: Tab) {
       () => viewer.command(tab.id, 'rotate:clockwise'),
       'rr-btn'
     ),
-    iconBtn(
-      'zoomIn',
-      'Zoom in',
-      () => viewer.command(tab.id, 'zoom:in'),
-      'rr-btn'
-    ),
+    iconBtn('zoomIn', 'Zoom in', () => zoomStep(tab, 1), 'rr-btn'),
     zoomBtn,
-    iconBtn(
-      'zoomOut',
-      'Zoom out',
-      () => viewer.command(tab.id, 'zoom:out'),
-      'rr-btn'
-    )
+    iconBtn('zoomOut', 'Zoom out', () => zoomStep(tab, -1), 'rr-btn')
   );
   // (a tool's own view over the pages: the viewer's page and zoom
   // controls would move pages no one can see, unless the view follows
@@ -6168,15 +6194,21 @@ function renderRightRail(tab: Tab) {
   const follows = !!document.querySelector(
     `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"][data-viewer-controls]`
   );
-  if (covered && !follows) bottom.style.display = 'none';
+  // (a tool view with its own zoom, as Organize's page grid, keeps the
+  // zoom; its page controls would move the hidden document's pages. A
+  // tool view switched off, as the grid in Organize's Document view,
+  // leaves the viewer's controls)
+  const area = document.querySelector<HTMLElement>(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
+  );
+  const off = !!area?.classList.contains('og-area-off');
+  if (toolViewZoom(tab)) {
+    for (const el of [...bottom.children].slice(0, 6))
+      (el as HTMLElement).style.display = 'none';
+  } else if (covered && !follows && !off) bottom.style.display = 'none';
   rail.replaceChildren(top, bottom);
   updateRailPanels(tab);
 }
-
-const zoomLabel = (tab: Tab) => {
-  const z = viewer.zoom(tab.id);
-  return z ? `${Math.round(z * 100)}%` : '–';
-};
 
 /** Is a tool's own view over the pages (Edit text, an XFA form,
  *  Organize): the viewer's panels would open under it */
@@ -6195,9 +6227,7 @@ function rightPanelOpen(tab: Tab): boolean {
 
 /** What Show panel would open: the panel last open, if it can be now (the
  *  page thumbnails otherwise) */
-function panelToShow(
-  tab: Tab
-): NonNullable<Tab['lastPanel']> | null {
+function panelToShow(tab: Tab): NonNullable<Tab['lastPanel']> | null {
   const last = tab.lastPanel;
   if (last?.side && sidePanel(last.side)?.available(tab.id)) return last;
   if (last?.form && tab.form) return last;
@@ -8679,16 +8709,27 @@ document.addEventListener('fullscreenchange', () => {
 
 /* Zoom to (Ctrl+Y) --------------------------------------------------- */
 
+/** Zoom in or out: the tool view's own zoom while it shows, or the viewer's */
+function zoomStep(tab: Tab, dir: 1 | -1) {
+  const vz = toolViewZoom(tab);
+  if (vz) vz.step(dir);
+  else viewer.command(tab.id, dir > 0 ? 'zoom:in' : 'zoom:out');
+}
+
 function showZoomMenu(
   doc: Tab,
   anchor: HTMLElement = $('#right-rail .rr-zoom') ?? $('#find-btn')
 ) {
+  const vz = toolViewZoom(doc);
   const level = (label: string, zoom: number | string): MenuItem => ({
     label,
-    onClick: () => viewer.setZoom(doc.id, zoom),
+    onClick: () =>
+      vz && typeof zoom === 'number'
+        ? vz.set(zoom)
+        : viewer.setZoom(doc.id, zoom),
   });
   // Or type any percentage
-  const current = viewer.zoom(doc.id);
+  const current = vz ? vz.level() : viewer.zoom(doc.id);
   const input = h('input', {
     type: 'text',
     inputmode: 'numeric',
@@ -8702,23 +8743,28 @@ function showZoomMenu(
     const pct = parseFloat(input.value.replace('%', ''));
     if (!Number.isFinite(pct)) return;
     closePopover?.();
-    viewer.setZoom(doc.id, Math.min(6000, Math.max(20, pct)) / 100);
+    if (vz) vz.set(pct / 100);
+    else viewer.setZoom(doc.id, Math.min(6000, Math.max(20, pct)) / 100);
   });
   showMenu(
     anchor,
-    [
-      level('Fit page', 'fit-page'),
-      level('Fit width', 'fit-width'),
-      { divider: true },
-      level('50%', 0.5),
-      level('75%', 0.75),
-      level('100% (actual size)', 1),
-      level('125%', 1.25),
-      level('150%', 1.5),
-      level('200%', 2),
-      level('300%', 3),
-      level('400%', 4),
-    ],
+    vz
+      ? vz.levels.map((z) =>
+          level(z === 1 ? '100% (actual size)' : `${Math.round(z * 100)}%`, z)
+        )
+      : [
+          level('Fit page', 'fit-page'),
+          level('Fit width', 'fit-width'),
+          { divider: true },
+          level('50%', 0.5),
+          level('75%', 0.75),
+          level('100% (actual size)', 1),
+          level('125%', 1.25),
+          level('150%', 1.5),
+          level('200%', 2),
+          level('300%', 3),
+          level('400%', 4),
+        ],
     anchor.closest('#right-rail') ? 'left' : 'below',
     h(
       'label',
@@ -9177,6 +9223,13 @@ function runShortcut(id: string): boolean {
     !!doc && !doc.fullTool && needDoc(fn);
   const cmd = (command: string) =>
     onViewer((d) => viewer.command(d.id, command));
+  // A tool view with its own zoom (Organize's page grid) takes the zoom keys
+  const viewZoom = (fn: (z: ViewZoom) => void) => {
+    const z = doc && toolViewZoom(doc);
+    if (!z) return false;
+    fn(z);
+    return true;
+  };
   const annot = (button: string, command: string) =>
     onViewer((d) => runAnnotCommand(d, button, command));
   // A tool from the quick toolbar (which then shows it on its button)
@@ -9255,13 +9308,16 @@ function runShortcut(id: string): boolean {
       switchTab(-1);
       return true;
     case 'zoomIn':
-      return cmd('zoom:in');
+      return viewZoom((z) => z.step(1)) || cmd('zoom:in');
     case 'zoomOut':
-      return cmd('zoom:out');
+      return viewZoom((z) => z.step(-1)) || cmd('zoom:out');
     case 'zoomTo':
-      return onViewer((d) => showZoomMenu(d));
+      return (
+        viewZoom(() => doc && showZoomMenu(doc)) ||
+        onViewer((d) => showZoomMenu(d))
+      );
     case 'actualSize':
-      return cmd('zoom:100');
+      return viewZoom((z) => z.set(1)) || cmd('zoom:100');
     case 'fitPage':
       return cmd('zoom:fit-page');
     case 'fitWidth':
@@ -9632,7 +9688,11 @@ declare const __PAPERWING_REPO__: string;
     const list = (l?: EditStep[]) =>
       (l ?? []).map((s) => `${s.kind}:${s.name}${s.snap ? '*' : ''}`);
     return tab
-      ? { undo: list(tab.edits), redo: list(tab.editsRedo), stale: !!tab.viewerStale }
+      ? {
+          undo: list(tab.edits),
+          redo: list(tab.editsRedo),
+          stale: !!tab.viewerStale,
+        }
       : null;
   },
   /** A page's box on the screen (tests measure against it) */

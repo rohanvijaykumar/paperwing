@@ -29,6 +29,7 @@ import {
   rotatePages,
 } from '../../pages';
 import type { PageSelection } from '../page-select';
+import { isPinch, zoomFactor } from '../../wheel-zoom';
 import {
   duplicatePages,
   filesToPdf,
@@ -42,9 +43,44 @@ import {
   sizeLabel,
 } from './organize-pdf-ops';
 
-/** Thumbnail widths, smallest first (the setting is remembered) */
-const SIZES = [96, 128, 164, 212, 272];
-const SIZE_KEY = 'paperwing:organize-thumb-size';
+/**
+ * The grid's zoom: the pages' size against their actual size, as the
+ * viewer's zoom (the rail's Zoom in / Zoom out, Ctrl+Y, Ctrl + wheel and
+ * the zoom shortcuts work it while the grid shows). These are its steps;
+ * the large ones (three, two, one page a row on a 1080p screen) are for
+ * reading the pages while sorting them. The level is remembered.
+ */
+const ZOOMS = [0.12, 0.16, 0.2, 0.27, 0.34, 0.45, 0.6, 0.8, 1];
+const ZOOM_MIN = 0.08;
+const ZOOM_MAX = 2;
+const ZOOM_KEY = 'paperwing:organize-zoom';
+/** (1.x and 2.0's thumbnail sizes, kept as a step: their widths in pixels) */
+const OLD_SIZE_KEY = 'paperwing:organize-thumb-size';
+const OLD_SIZES = [96, 128, 164, 212, 272];
+/** The cell's padding on each side (.og-cell in organize-pdf.css) */
+const CELL_PAD = 6;
+/** The longest side a thumbnail is drawn at, in pixels */
+const MAX_PX = 4096;
+/** CSS pixels per point: a page at 100% is its size in points × 4/3 */
+const PX_PER_PT = 96 / 72;
+/** After the zoom stops: remember it and draw the pages sharp again */
+const SETTLE_MS = 180;
+const MAC = /Mac/.test(navigator.platform);
+/** The Ctrl key itself is down (a pinch sends ctrlKey without it) */
+let ctrlHeld = false;
+for (const t of ['keydown', 'keyup'] as const)
+  window.addEventListener(t, (e) => {
+    if (e.key === 'Control') ctrlHeld = t === 'keydown';
+  });
+window.addEventListener('blur', () => (ctrlHeld = false));
+
+/** The grid's zoom, worked by the viewer's zoom controls (app.ts) */
+export interface GridZoom {
+  level(): number;
+  levels: readonly number[];
+  set(level: number): void;
+  step(dir: 1 | -1): void;
+}
 
 /** Pages cut or copied, for Paste (BentoPDF's is shared by documents too) */
 let clipboard: { bytes: ArrayBuffer; count: number } | null = null;
@@ -98,6 +134,42 @@ export interface GridOptions {
   onState?(): void;
 }
 
+/** The zoom remembered (or 2.0's thumbnail size, as the nearest step) */
+function savedZoom(): number {
+  // (getItem gives null when nothing's saved, and Number(null) is 0)
+  const saved = localStorage.getItem(ZOOM_KEY);
+  const z = saved === null ? NaN : Number(saved);
+  if (Number.isFinite(z) && z >= ZOOM_MIN && z <= ZOOM_MAX) return z;
+  const oldSaved = localStorage.getItem(OLD_SIZE_KEY);
+  const old = oldSaved === null ? NaN : Number(oldSaved);
+  if (Number.isInteger(old) && old >= 0 && old < OLD_SIZES.length)
+    return ZOOMS.reduce((a, b) =>
+      Math.abs(b * 816 - OLD_SIZES[old]) < Math.abs(a * 816 - OLD_SIZES[old])
+        ? b
+        : a
+    );
+  return ZOOMS[2];
+}
+
+/** The next step in or out from a level (between steps: the nearer one that way) */
+function stepZoom(z: number, dir: 1 | -1): number {
+  if (dir > 0)
+    return ZOOMS.find((s) => s > z + 1e-6) ?? Math.min(ZOOM_MAX, z * 1.25);
+  return (
+    [...ZOOMS].reverse().find((s) => s < z - 1e-6) ??
+    Math.max(ZOOM_MIN, z / 1.25)
+  );
+}
+
+/** A typical page's width at 100% (the median), in CSS pixels */
+function typicalWidth(sizes: { width: number }[]): number {
+  const w = sizes
+    .map((s) => s.width)
+    .filter((x) => x > 0)
+    .sort((a, b) => a - b);
+  return (w.length ? w[w.length >> 1] : 612) * PX_PER_PT;
+}
+
 export class PageGrid {
   readonly root: HTMLElement;
   private head: HTMLElement;
@@ -107,13 +179,24 @@ export class PageGrid {
   private dropHint: HTMLElement;
   private cells: HTMLElement[] = [];
   private urls = new Map<number, string>();
+  /** The thumbnail width (CSS pixels) each page was drawn for */
+  private drawnFor = new Map<number, number>();
   /** Pages waiting to be drawn, and how many draw now */
   private queue: number[] = [];
   private drawing = 0;
   /** Bumped when the document changes: older drawings are dropped */
   private generation = 0;
   private observer: IntersectionObserver;
-  private sizeIdx: number;
+  private zoom: number;
+  /** A typical page's width at 100%, in CSS pixels (the grid's zoom scales it) */
+  private pageW = 612 * PX_PER_PT;
+  readonly gridZoom: GridZoom;
+  /** A zoom gliding to `glideTo` (a wheel notch, Zoom in / out) */
+  private glideFrame = 0;
+  private glideTo = 0;
+  private glideAt: { x: number; y: number } | null = null;
+  private settleTimer = 0;
+  private railFrame = 0;
   private sel = new Set<number>();
   private anchor = -1;
   private lead = 0;
@@ -134,9 +217,17 @@ export class PageGrid {
     private host: CustomToolHost,
     private opts: GridOptions
   ) {
-    const saved = Number(localStorage.getItem(SIZE_KEY));
-    this.sizeIdx =
-      Number.isInteger(saved) && saved >= 0 && saved < SIZES.length ? saved : 2;
+    this.zoom = savedZoom();
+    this.gridZoom = {
+      level: () => this.zoom,
+      levels: ZOOMS,
+      set: (z) => {
+        this.stopGlide();
+        this.applyZoom(z);
+      },
+      step: (dir) =>
+        this.glide(stepZoom(this.glideFrame ? this.glideTo : this.zoom, dir)),
+    };
     this.countEl = el('span', {
       class: 'og-count',
       role: 'status',
@@ -173,10 +264,7 @@ export class PageGrid {
       el('span', { class: 'og-sep', 'aria-hidden': 'true' }),
       b('insert', 'filePlus', 'Insert', (e) =>
         this.insertMenu(e.currentTarget as HTMLElement)
-      ),
-      el('span', { class: 'og-sep', 'aria-hidden': 'true' }),
-      b('smaller', 'zoomOut', 'Smaller thumbnails', () => this.resize(-1)),
-      b('larger', 'zoomIn', 'Larger thumbnails', () => this.resize(1))
+      )
     );
     this.btns.insert.setAttribute('aria-haspopup', 'menu');
     this.list = el('div', {
@@ -206,7 +294,8 @@ export class PageGrid {
         for (const en of entries) {
           if (!en.isIntersecting) continue;
           const i = Number((en.target as HTMLElement).dataset.index);
-          if (!this.urls.has(i) && !this.queue.includes(i)) this.queue.push(i);
+          if (this.needsDrawing(i) && !this.queue.includes(i))
+            this.queue.push(i);
         }
         this.pump();
       },
@@ -294,6 +383,7 @@ export class PageGrid {
     this.generation++;
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
+    this.drawnFor.clear();
     this.queue = [];
     this.observer.disconnect();
     const total = this.pageCount();
@@ -308,7 +398,8 @@ export class PageGrid {
       frag.append(c);
     }
     this.list.replaceChildren(frag);
-    this.list.style.setProperty('--og-w', `${SIZES[this.sizeIdx]}px`);
+    this.pageW = typicalWidth(sizes);
+    this.list.style.setProperty('--og-w', `${this.cellW()}px`);
     for (const c of this.cells) this.observer.observe(c);
     this.paintSelection();
     this.updateHead();
@@ -381,20 +472,21 @@ export class PageGrid {
   private pump() {
     while (this.drawing < 2 && this.queue.length) {
       const i = this.queue.shift()!;
-      if (this.urls.has(i) || i >= this.cells.length) continue;
+      if (!this.needsDrawing(i) || i >= this.cells.length) continue;
       this.drawing++;
       const gen = this.generation;
-      const size = this.host.pageSizes()[i];
-      const want = SIZES[SIZES.length - 1] * Math.min(2, devicePixelRatio || 1);
-      const scale = size
-        ? Math.min(2, want / Math.max(size.width, size.height))
-        : 0.3;
+      const forW = this.cellW();
+      const scale = this.drawScale(this.host.pageSizes()[i], forW);
       void this.host.viewer
         .pageImage(this.host.tabId, i, scale)
         .then((blob) => {
           if (!blob || gen !== this.generation || this.disposed) return;
+          // (a sharper drawing replaces the one shown, with no blank between)
+          const old = this.urls.get(i);
+          if (old) URL.revokeObjectURL(old);
           const url = URL.createObjectURL(blob);
           this.urls.set(i, url);
+          this.drawnFor.set(i, Math.max(forW, this.drawnFor.get(i) ?? 0));
           const cell = this.cells[i];
           const paper = cell?.querySelector('.og-paper');
           if (!paper) return;
@@ -420,6 +512,31 @@ export class PageGrid {
           if (!this.disposed) this.pump();
         });
     }
+  }
+
+  /** Not drawn yet, or drawn for a smaller thumbnail than shown now */
+  private needsDrawing(i: number) {
+    return !this.urls.has(i) || (this.drawnFor.get(i) ?? 0) < this.cellW();
+  }
+
+  /**
+   * The scale that draws a page as sharp as its thumbnail is shown: the
+   * paper is the cell's width, or 1.6 times that tall at most (.og-paper),
+   * on this screen's pixels (up to 2 per CSS pixel). Either way round, as
+   * the page may be shown turned.
+   */
+  private drawScale(
+    size: { width: number; height: number } | undefined,
+    forW: number
+  ) {
+    if (!size || !size.width || !size.height) return 0.3;
+    const px = (forW - 2 * CELL_PAD) * Math.min(2, devicePixelRatio || 1);
+    const fit = (w: number, h: number) => Math.min(px / w, (px * 1.6) / h);
+    const scale = Math.max(
+      fit(size.width, size.height),
+      fit(size.height, size.width)
+    );
+    return Math.min(scale, MAX_PX / Math.max(size.width, size.height));
   }
 
   private async readLabels() {
@@ -471,15 +588,90 @@ export class PageGrid {
     this.btns.dup.disabled = !t.length;
     this.btns.del.disabled = !t.length || all;
     this.btns.del.title = all ? 'A PDF needs at least one page' : 'Delete';
-    this.btns.smaller.disabled = this.sizeIdx === 0;
-    this.btns.larger.disabled = this.sizeIdx === SIZES.length - 1;
   }
 
-  private resize(step: number) {
-    this.sizeIdx = Math.max(0, Math.min(SIZES.length - 1, this.sizeIdx + step));
-    localStorage.setItem(SIZE_KEY, String(this.sizeIdx));
-    this.list.style.setProperty('--og-w', `${SIZES[this.sizeIdx]}px`);
-    this.updateHead();
+  /** A cell's width at the grid's zoom: the page's, with the cell's padding */
+  private cellW() {
+    return Math.max(56, Math.round(this.zoom * this.pageW)) + 2 * CELL_PAD;
+  }
+
+  /**
+   * Sets the zoom, keeping the page under `at` (the pointer; the middle of
+   * the grid otherwise) where it is as the rows reflow. Fluid: the pages
+   * are scaled as they are while it changes, and drawn sharp again (and
+   * the level remembered) once it stops.
+   */
+  private applyZoom(level: number, at?: { x: number; y: number }) {
+    const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
+    if (!Number.isFinite(z) || Math.abs(z - this.zoom) < 1e-4) return;
+    const anchor = this.anchorAt(at);
+    this.zoom = z;
+    this.list.style.setProperty('--og-w', `${this.cellW()}px`);
+    if (anchor) {
+      const r = anchor.cell.getBoundingClientRect();
+      this.scroller.scrollTop += r.top + anchor.fy * r.height - anchor.y;
+      this.scroller.scrollLeft += r.left + anchor.fx * r.width - anchor.x;
+    }
+    // (the rail's level, once a frame)
+    if (!this.railFrame)
+      this.railFrame = requestAnimationFrame(() => {
+        this.railFrame = 0;
+        if (!this.disposed) this.host.refreshRail();
+      });
+    clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => {
+      if (this.disposed) return;
+      localStorage.setItem(ZOOM_KEY, String(this.zoom));
+      // (observing again reports the cells in view, which queue themselves
+      // when they were drawn for a smaller size)
+      this.observer.disconnect();
+      for (const c of this.cells) this.observer.observe(c);
+    }, SETTLE_MS);
+  }
+
+  /** The page under a point, and where on it the point is */
+  private anchorAt(at?: { x: number; y: number }) {
+    const box = this.scroller.getBoundingClientRect();
+    const x = at?.x ?? box.left + box.width / 2;
+    const y = at?.y ?? box.top + box.height / 2;
+    let cell = document
+      .elementFromPoint(x, y)
+      ?.closest<HTMLElement>('.og-cell');
+    if (!cell || !this.list.contains(cell))
+      cell = this.cells.find((c) => c.getBoundingClientRect().bottom >= y);
+    if (!cell) return null;
+    const r = cell.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return {
+      cell,
+      x,
+      y,
+      fx: Math.min(1, Math.max(0, (x - r.left) / r.width)),
+      fy: Math.min(1, Math.max(0, (y - r.top) / r.height)),
+    };
+  }
+
+  /** Glides to a level over a few frames (as the viewer's wheel zoom eases) */
+  private glide(level: number, at?: { x: number; y: number }) {
+    this.glideTo = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
+    this.glideAt = at ?? null;
+    if (this.glideFrame) return;
+    const frame = () => {
+      if (this.disposed) return;
+      const ratio = this.glideTo / this.zoom;
+      const done = Math.abs(Math.log(ratio)) < 0.004;
+      this.applyZoom(
+        done ? this.glideTo : this.zoom * ratio ** 0.35,
+        this.glideAt ?? undefined
+      );
+      this.glideFrame = done ? 0 : requestAnimationFrame(frame);
+    };
+    this.glideFrame = requestAnimationFrame(frame);
+  }
+
+  private stopGlide() {
+    cancelAnimationFrame(this.glideFrame);
+    this.glideFrame = 0;
   }
 
   private focusLead() {
@@ -989,19 +1181,23 @@ export class PageGrid {
 
   private wire() {
     const list = this.list;
-    // Ctrl (⌘) + wheel, or a pinch, sizes the thumbnails as the zoom
-    // buttons do: a notch a step (finer wheels add up to one)
-    let wheel = 0;
+    // Ctrl (⌘) + wheel, or a pinch, zooms the grid as the viewer zooms
+    // the document (wheel-zoom.ts): a pinch follows the fingers, a wheel's
+    // notch glides one even step, around the pointer
     this.scroller.addEventListener(
       'wheel',
       (e) => {
         if (!e.ctrlKey && !e.metaKey) return;
         e.preventDefault();
         e.stopPropagation();
-        wheel += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
-        if (Math.abs(wheel) < 60) return;
-        this.resize(wheel < 0 ? 1 : -1);
-        wheel = 0;
+        const pinch = isPinch(e, ctrlHeld, MAC);
+        const factor = zoomFactor(e, pinch, MAC);
+        const at = { x: e.clientX, y: e.clientY };
+        if (pinch) {
+          this.stopGlide();
+          this.applyZoom(this.zoom * factor, at);
+        } else
+          this.glide((this.glideFrame ? this.glideTo : this.zoom) * factor, at);
       },
       { passive: false }
     );
@@ -1396,6 +1592,9 @@ export class PageGrid {
     grids.delete(this);
     for (const off of this.offs) off();
     this.observer.disconnect();
+    this.stopGlide();
+    cancelAnimationFrame(this.railFrame);
+    clearTimeout(this.settleTimer);
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
     this.ghost.remove();
