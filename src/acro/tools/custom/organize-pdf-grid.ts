@@ -67,6 +67,7 @@ const PX_PER_PT = 96 / 72;
 /** After the zoom stops: remember it and draw the pages sharp again */
 const SETTLE_MS = 180;
 const MAC = /Mac/.test(navigator.platform);
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
 /** The Ctrl key itself is down (a pinch sends ctrlKey without it) */
 let ctrlHeld = false;
 for (const t of ['keydown', 'keyup'] as const)
@@ -212,6 +213,22 @@ export class PageGrid {
   /** Keyboard move: the pages picked up and where they'd go */
   private moving: { pages: number[]; before: number } | null = null;
   private dropLine: HTMLElement;
+  /** A zoom under way: the level it started at, the page under the pointer */
+  private zoomGesture: {
+    base: number;
+    anchor: ReturnType<PageGrid['anchorAt']>;
+  } | null = null;
+  private glideDone = 0;
+  /** A press on a page under way: Esc ends it (no drop) */
+  private dragKey: (() => void) | null = null;
+  /** A drag under way: the pages, the rest in order, where the pages go
+   *  (among the rest) and each page's place before the drag */
+  private sorting: {
+    pages: number[];
+    rest: number[];
+    at: number;
+    slots: { x: number; y: number; w: number; h: number }[];
+  } | null = null;
   private ghost: HTMLElement;
   /** Page size's preview: these pages drawn at the new size */
   private preview: { pages: Set<number>; w: number; h: number } | null = null;
@@ -414,6 +431,12 @@ export class PageGrid {
     this.sel = new Set([...this.sel].filter((p) => p < total));
     this.lead = Math.max(0, Math.min(this.lead, total - 1));
     this.cells = [];
+    this.zoomGesture = null;
+    this.list.style.transform = '';
+    this.list.style.transformOrigin = '';
+    this.list.style.willChange = '';
+    this.sorting = null;
+    this.root.classList.remove('is-sorting');
     const frag = document.createDocumentFragment();
     for (let i = 0; i < total; i++) {
       const c = this.cell(i, sizes[i]);
@@ -627,14 +650,24 @@ export class PageGrid {
   private applyZoom(level: number, at?: { x: number; y: number }) {
     const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
     if (!Number.isFinite(z) || Math.abs(z - this.zoom) < 1e-4) return;
-    const anchor = this.anchorAt(at);
-    this.zoom = z;
-    this.list.style.setProperty('--og-w', `${this.cellW()}px`);
-    if (anchor) {
-      const r = anchor.cell.getBoundingClientRect();
-      this.scroller.scrollTop += r.top + anchor.fy * r.height - anchor.y;
-      this.scroller.scrollLeft += r.left + anchor.fx * r.width - anchor.x;
+    // While it changes the pages are scaled as one picture about the
+    // pointer (no row reflows under it, nothing jumps); once it stops they
+    // glide into their new rows (settleZoom)
+    let g = this.zoomGesture;
+    if (!g) {
+      const box = this.scroller.getBoundingClientRect();
+      const x = at?.x ?? box.left + box.width / 2;
+      const y = at?.y ?? box.top + box.height / 2;
+      const lr = this.list.getBoundingClientRect();
+      g = this.zoomGesture = {
+        base: this.zoom,
+        anchor: this.anchorAt({ x, y }),
+      };
+      this.list.style.transformOrigin = `${x - lr.left}px ${y - lr.top}px`;
+      this.list.style.willChange = 'transform';
     }
+    this.zoom = z;
+    this.list.style.transform = `scale(${z / g.base})`;
     // (the rail's level, once a frame)
     if (!this.railFrame)
       this.railFrame = requestAnimationFrame(() => {
@@ -644,12 +677,75 @@ export class PageGrid {
     clearTimeout(this.settleTimer);
     this.settleTimer = window.setTimeout(() => {
       if (this.disposed) return;
+      // (a glide still going: it settles when it ends)
+      if (this.glideFrame) return;
+      this.settleZoom();
       localStorage.setItem(ZOOM_KEY, String(this.zoom));
       // (observing again reports the cells in view, which queue themselves
       // when they were drawn for a smaller size)
       this.observer.disconnect();
       for (const c of this.cells) this.observer.observe(c);
     }, SETTLE_MS);
+  }
+
+  /**
+   * The zoom stopped: the pages take their real size, the rows reflow, the
+   * page under the pointer stays put, and the pages in view glide from
+   * where they were drawn to their new places (those newly in view fade in)
+   */
+  private settleZoom() {
+    const g = this.zoomGesture;
+    if (!g) return;
+    this.zoomGesture = null;
+    const view = this.scroller.getBoundingClientRect();
+    const near = (r: DOMRect) =>
+      r.bottom >= view.top - 40 && r.top <= view.bottom + 40;
+    const was = new Map<HTMLElement, DOMRect>();
+    for (const c of this.cells) {
+      const r = c.getBoundingClientRect();
+      if (near(r)) was.set(c, r);
+    }
+    const before = g.anchor?.cell.getBoundingClientRect();
+    this.list.style.transform = '';
+    this.list.style.transformOrigin = '';
+    this.list.style.willChange = '';
+    this.list.style.setProperty('--og-w', `${this.cellW()}px`);
+    if (g.anchor && before?.width) {
+      const r = g.anchor.cell.getBoundingClientRect();
+      const { fx, fy } = g.anchor;
+      this.scroller.scrollTop +=
+        r.top + fy * r.height - (before.top + fy * before.height);
+      this.scroller.scrollLeft +=
+        r.left + fx * r.width - (before.left + fx * before.width);
+    }
+    if (REDUCED_MOTION.matches) return;
+    const glide: HTMLElement[] = [];
+    for (const c of this.cells) {
+      const r = c.getBoundingClientRect();
+      if (!near(r) || !r.width) continue;
+      const w = was.get(c);
+      c.style.transition = 'none';
+      if (w) {
+        c.style.transformOrigin = '0 0';
+        c.style.transform = `translate(${w.left - r.left}px, ${w.top - r.top}px) scale(${w.width / r.width})`;
+      } else c.style.opacity = '0';
+      glide.push(c);
+    }
+    if (!glide.length) return;
+    void this.list.offsetWidth;
+    for (const c of glide) {
+      c.style.transition =
+        'transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease';
+      c.style.transform = '';
+      c.style.opacity = '';
+    }
+    clearTimeout(this.glideDone);
+    this.glideDone = window.setTimeout(() => {
+      for (const c of glide) {
+        c.style.transition = '';
+        c.style.transformOrigin = '';
+      }
+    }, 320);
   }
 
   /** The page under a point, and where on it the point is */
@@ -857,10 +953,10 @@ export class PageGrid {
   }
 
   /** Moves pages to just before page `before` (the count: the end) */
-  move(pages: number[], before: number) {
+  move(pages: number[], before: number): Promise<boolean> {
     const at = before - pages.filter((p) => p < before).length;
-    if (pages.every((p, k) => p === at + k)) return;
-    void this.change(
+    if (pages.every((p, k) => p === at + k)) return Promise.resolve(false);
+    return this.change(
       (b) => movePages(b, pages, before),
       '',
       pages.map((_, k) => at + k),
@@ -1398,14 +1494,14 @@ export class PageGrid {
         pages.length > 1 ? `${pages.length} pages` : `Page ${i + 1}`;
       document.body.append(this.ghost);
       this.root.classList.add('is-dragging');
+      this.liftPages(pages);
       raf = requestAnimationFrame(scroll);
       place(lastX, lastY);
     };
     const place = (x: number, y: number) => {
       this.ghost.style.left = `${x + 12}px`;
       this.ghost.style.top = `${y + 12}px`;
-      before = this.spotAt(x, y);
-      this.showLine(before);
+      before = this.sortAt(x, y);
     };
     const scroll = () => {
       const r = this.scroller.getBoundingClientRect();
@@ -1444,7 +1540,7 @@ export class PageGrid {
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', cancel, true);
-      window.removeEventListener('keydown', key, true);
+      this.dragKey = null;
       cancelAnimationFrame(raf);
       this.ghost.remove();
       this.dropLine.classList.remove('is-on');
@@ -1453,39 +1549,114 @@ export class PageGrid {
         if (drop && !scrolled) this.click(i, start);
         return;
       }
-      if (drop && before >= 0) this.move(pages, before);
+      if (!drop || before < 0) return this.settlePages();
+      // (the pages stay where they were shown until they're drawn there)
+      const cells = this.cells;
+      void this.move(pages, before).then((moved) => {
+        if (!moved) return this.settlePages();
+        window.setTimeout(() => {
+          if (this.cells === cells) this.settlePages();
+        }, 4000);
+      });
     };
     const up = () => finish(true);
     const cancel = () => finish(false);
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      finish(false);
-    };
+    // (Esc cancels: the grid's key listener, first in line, calls this)
+    this.dragKey = () => finish(false);
     window.addEventListener('pointermove', move, true);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', cancel, true);
-    window.addEventListener('keydown', key, true);
   }
 
-  /** Before which page something let go at (x, y) would go */
-  private spotAt(x: number, y: number): number {
+  /** A drag starts: where each page is now (the places pages move into) */
+  private liftPages(pages: number[]) {
+    const lr = this.list.getBoundingClientRect();
+    const slots = this.cells.map((c) => {
+      const r = c.getBoundingClientRect();
+      return {
+        x: r.left - lr.left,
+        y: r.top - lr.top,
+        w: r.width,
+        h: r.height,
+      };
+    });
+    const set = new Set(pages);
+    const rest = this.cells.map((_, k) => k).filter((k) => !set.has(k));
+    const at = rest.filter((k) => k < pages[0]).length;
+    this.sorting = { pages, rest, at, slots };
+    for (const p of pages) this.cells[p]?.classList.add('is-lifted');
+    this.root.classList.add('is-sorting');
+    this.showSort();
+  }
+
+  /**
+   * Where the dragged pages would go for the pointer at (x, y), the other
+   * pages moved aside to show it; returns the page they'd go before (the
+   * count: the end), as move() takes it
+   */
+  private sortAt(x: number, y: number): number {
+    const s = this.sorting;
+    if (!s) return -1;
+    const lr = this.list.getBoundingClientRect();
+    const lx = x - lr.left;
+    const ly = y - lr.top;
     let best = -1;
     let dist = Infinity;
-    this.cells.forEach((c, i) => {
-      const r = c.getBoundingClientRect();
-      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    s.slots.forEach((r, k) => {
+      const dx = lx < r.x ? r.x - lx : lx > r.x + r.w ? lx - r.x - r.w : 0;
+      const dy = ly < r.y ? r.y - ly : ly > r.y + r.h ? ly - r.y - r.h : 0;
       const d = dy * 4 + dx;
       if (d < dist) {
         dist = d;
-        best = i;
+        best = k;
       }
     });
     if (best < 0) return -1;
-    const r = this.cells[best].getBoundingClientRect();
-    return x > r.left + r.width / 2 ? best + 1 : best;
+    const r = s.slots[best];
+    // (a place between two shown pages: before the one shown at `best`, or
+    // after it; inside the dragged pages' own places, they stay)
+    const edge = best + (lx > r.x + r.w / 2 ? 1 : 0);
+    const m = s.pages.length;
+    let at = s.at;
+    if (edge <= at) at = edge;
+    else if (edge >= at + m) at = edge - m;
+    at = Math.max(0, Math.min(s.rest.length, at));
+    if (at !== s.at) {
+      s.at = at;
+      this.showSort();
+    }
+    return at < s.rest.length ? s.rest[at] : this.cells.length;
+  }
+
+  /** Each page drawn where it would be with the dragged pages let go */
+  private showSort() {
+    const s = this.sorting;
+    if (!s) return;
+    const order = [...s.rest.slice(0, s.at), ...s.pages, ...s.rest.slice(s.at)];
+    order.forEach((page, k) => {
+      const c = this.cells[page];
+      const from = s.slots[page];
+      const to = s.slots[k];
+      if (!c || !from || !to) return;
+      // (rows line up at the bottom, pages in the middle of their place)
+      const dx = to.x + to.w / 2 - (from.x + from.w / 2);
+      const dy = to.y + to.h - (from.y + from.h);
+      c.style.transform =
+        Math.abs(dx) + Math.abs(dy) > 0.5 ? `translate(${dx}px, ${dy}px)` : '';
+    });
+  }
+
+  /** The drag's over without a move: the pages go back */
+  private settlePages() {
+    if (!this.sorting) return;
+    this.sorting = null;
+    for (const c of this.cells) {
+      c.style.transform = '';
+      c.classList.remove('is-lifted');
+    }
+    window.setTimeout(() => {
+      if (!this.sorting) this.root.classList.remove('is-sorting');
+    }, 260);
   }
 
   /** The line that shows where pages would go (before page `before`) */
@@ -1523,6 +1694,11 @@ export class PageGrid {
 
   /** The window's key listener asks: is this key the grid's (done) */
   ownsKey(e: KeyboardEvent): boolean {
+    // (Esc while dragging pages: the drag's, wherever the focus is)
+    if (this.dragKey && e.key === 'Escape') {
+      this.dragKey();
+      return true;
+    }
     if (this.disposed || !this.list.contains(document.activeElement))
       return false;
     if (isTyping(e.target) || document.querySelector('.dlg-backdrop'))

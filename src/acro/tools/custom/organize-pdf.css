@@ -419,3 +419,17 @@
 .og-empty .tp-hint {
   margin: 0;
 }
+
+/* Dragging pages: the others move aside to show where they'll go; the
+   pages dragged wait, faded, in their new place */
+.og.is-sorting .og-cell {
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.og-cell.is-lifted {
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: reduce) {
+  .og.is-sorting .og-cell {
+    transition: none;
+  }
+}

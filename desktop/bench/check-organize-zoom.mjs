@@ -375,6 +375,8 @@ await page.keyboard.up(MOD);
 await sleep(300);
 const afterKey = (await state()).label;
 check(afterKey !== '100%', 'Zoom out shortcut zooms the grid out', afterKey);
+// (the pages settle into their rows once the zoom stops)
+await sleep(800);
 // (a point on a page: the second page's paper, a third of the way down)
 const box = await page.evaluate(() => {
   const cells = document.querySelectorAll('.og-cell .og-paper');
@@ -386,12 +388,18 @@ await page.mouse.move(box.x, box.y);
 const watch = () =>
   page.evaluate(({ x, y }) => {
     window.__ogSeen = [];
+    window.__ogLaid = [];
     const tick = () => {
+      // (the size the pages are seen at, and the size the rows are laid
+      // out for: that one changes once, when the zoom stops)
       window.__ogSeen.push(
-        parseFloat(
-          getComputedStyle(document.querySelector('.og-list')).getPropertyValue(
-            '--og-w'
-          )
+        Math.round(
+          document.querySelector('.og-cell').getBoundingClientRect().width
+        )
+      );
+      window.__ogLaid.push(
+        getComputedStyle(document.querySelector('.og-list')).getPropertyValue(
+          '--og-w'
         )
       );
       if (window.__ogSeen.length < 40) requestAnimationFrame(tick);
@@ -413,6 +421,7 @@ await page.keyboard.up(MOD);
 await sleep(800);
 const afterWheel = (await state()).label;
 const seen = await page.evaluate(() => [...new Set(window.__ogSeen)]);
+const laid = await page.evaluate(() => [...new Set(window.__ogLaid)]);
 check(
   parseInt(afterWheel) < parseInt(afterKey),
   'Ctrl + wheel zooms the grid',
@@ -422,6 +431,11 @@ check(
   seen.length >= 4,
   'a wheel notch glides (sizes in between), not one jump',
   `${seen.length} sizes: ${seen.slice(0, 8).join(', ')}…`
+);
+check(
+  laid.length <= 2,
+  'while it zooms the rows stay as they are (they reflow once, at the end)',
+  laid.join(' → ')
 );
 check(
   (await under()) === before,
@@ -507,6 +521,98 @@ check(
   s.label === kept && s.pageInput,
   'Page grid again: its zoom is kept',
   s.label
+);
+
+/* Dragging a page: the others move aside; let go, it moves --------------- */
+const rots = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    return JSON.stringify(v.pageRotations(v.current));
+  });
+for (let i = 0; i < 4; i++) await clickRail('Zoom out');
+await sleep(900);
+// (page 1 turned, to tell the pages apart)
+const p0 = await page.evaluate(() => {
+  const r = document
+    .querySelector('.og-cell .og-paper')
+    .getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+});
+await page.mouse.click(p0.x, p0.y);
+await sleep(300);
+await page.evaluate(() =>
+  document.querySelector('.og-head [aria-label="Rotate clockwise"]').click()
+);
+await until(page, () => {
+  const v = window.__acro.viewer;
+  return JSON.stringify(v.pageRotations(v.current)) === '[1,0]';
+});
+await sleep(1500);
+const turned = await rots();
+const paper = (n) =>
+  page.evaluate((n) => {
+    const r = document
+      .querySelectorAll('.og-cell .og-paper')
+      [n].getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  }, n);
+const dragShow = () =>
+  page.evaluate(() => {
+    const cells = [...document.querySelectorAll('.og-cell')];
+    return {
+      moved: cells.filter((c) => c.style.transform).length,
+      lifted: cells.filter((c) => c.classList.contains('is-lifted')).length,
+      line: !!document.querySelector('.og-line.is-on'),
+    };
+  });
+const dragTo = async () => {
+  const a = await paper(0);
+  const b = await paper(1);
+  await page.mouse.move(a.x + a.w / 2, a.y + a.h / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.w / 2 + 20, a.y + a.h / 2, { steps: 4 });
+  await page.mouse.move(b.x + b.w - 6, b.y + b.h / 2, { steps: 12 });
+  await sleep(450);
+};
+await dragTo();
+let ds = await dragShow();
+check(
+  ds.moved >= 1 && ds.lifted === 1 && !ds.line,
+  'dragging a page: the other pages move aside to show where it goes (no line)',
+  JSON.stringify(ds)
+);
+await page.keyboard.press('Escape');
+await sleep(500);
+ds = await dragShow();
+await page.mouse.up();
+await sleep(800);
+check(
+  !ds.moved && !ds.lifted && (await rots()) === turned,
+  'Esc: the pages go back, nothing moves',
+  `${JSON.stringify(ds)} ${turned} → ${await rots()}`
+);
+await dragTo();
+await page.mouse.up();
+const movedOk = await until(
+  page,
+  (t) => {
+    const v = window.__acro.viewer;
+    return JSON.stringify(v.pageRotations(v.current)) !== t;
+  },
+  turned,
+  8000
+);
+check(
+  movedOk && JSON.parse(await rots())[1] === 1,
+  'let go: the page moves there',
+  `${turned} → ${await rots()}`
+);
+await sleep(600);
+ds = await dragShow();
+check(
+  !ds.moved && !ds.lifted,
+  'the grid is drawn in the new order',
+  JSON.stringify(ds)
 );
 
 await app.close();
