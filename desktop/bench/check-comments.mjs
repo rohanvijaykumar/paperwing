@@ -292,6 +292,17 @@ check(
   'clicking it opens its box',
   JSON.stringify(s.items)
 );
+check(
+  await page.evaluate(
+    () =>
+      ![
+        ...window.__acro.viewer
+          .shadow()
+          .querySelectorAll('[data-epdf-i="annotation"]'),
+      ].some((m) => m.getClientRects().length)
+  ),
+  'the viewer’s menu over it is hidden while the box is open'
+);
 await page.evaluate(() => {
   const item = document.querySelector('.cmt-item.is-main');
   item.querySelector('[aria-label="More"]').click();
@@ -436,6 +447,33 @@ check(
     )
   ),
   'a note is drawn as the rounded bubble'
+);
+const looks = await page.evaluate(() => {
+  const root = window.__acro.viewer.shadow();
+  const svg = [...root.querySelectorAll('svg')].find((s) =>
+    (s.querySelector('path')?.getAttribute('d') ?? '').startsWith('M4.5 1.25')
+  );
+  const mark = root.querySelector('[data-cmt-mark] svg');
+  const v = window.__acro.viewer;
+  return {
+    note: svg ? Math.round(svg.getBoundingClientRect().width) : 0,
+    mark: mark ? Math.round(mark.getBoundingClientRect().width) : 0,
+    noteStroke: svg?.querySelector('path')?.getAttribute('stroke'),
+    markStroke: mark?.querySelector('path')?.getAttribute('stroke'),
+    color: v.cap('annotation').getTool?.('textComment')?.defaults?.strokeColor,
+  };
+});
+check(
+  looks.note > 0 &&
+    Math.abs(looks.note - looks.mark) <= 1 &&
+    looks.noteStroke === looks.markStroke,
+  'a note looks like the comment mark (same small bubble)',
+  JSON.stringify(looks)
+);
+check(
+  (looks.color ?? '').toUpperCase() === '#CBA6FF',
+  'new notes are in the comment lilac',
+  looks.color
 );
 if (process.env.SHOT_DIR)
   await page.screenshot({

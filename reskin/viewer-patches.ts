@@ -429,13 +429,14 @@ export const VIEWER_PATCHES: CodePatch[] = [
   {
     // A comment's note on the page (one with no look of its own in the
     // file) was a hard-edged box with three black lines and a black
-    // outline: now a rounded speech bubble in the note's colour, a soft
-    // outline, two short lines (Acrobat-like, Paperwing's own drawing)
+    // outline: now the small rounded speech bubble that also marks
+    // commented text (comment-box.ts), in the note's colour, at the top
+    // left of the note's place (Acrobat-like, Paperwing's own drawing)
     name: 'note icon',
     edits: [
       [
-        'children:[Ge("path",{d:"M 0.5 15.5 L 0.5 0.5 L 19.5 0.5 L 19.5 15.5 L 8.5 15.5 L 6.5 19.5 L 4.5 15.5 Z",fill:t,opacity:n,stroke:r,strokeWidth:"1",strokeLinejoin:"miter"}),Ge("line",{x1:"2.5",y1:"4.25",x2:"17.5",y2:"4.25",stroke:r,strokeWidth:"1"}),Ge("line",{x1:"2.5",y1:"8",x2:"17.5",y2:"8",stroke:r,strokeWidth:"1"}),Ge("line",{x1:"2.5",y1:"11.75",x2:"17.5",y2:"11.75",stroke:r,strokeWidth:"1"})]',
-        'children:[Ge("path",{d:"M4.5 1.25h11a3.25 3.25 0 0 1 3.25 3.25v6.25a3.25 3.25 0 0 1-3.25 3.25H9.4l-3.55 3.4c-.48.46-1.27.12-1.27-.54v-2.86H4.5a3.25 3.25 0 0 1-3.25-3.25V4.5A3.25 3.25 0 0 1 4.5 1.25z",fill:t,opacity:n,stroke:r,"stroke-opacity":".3","stroke-width":"1","stroke-linejoin":"round"}),Ge("line",{x1:"5.25",y1:"5.75",x2:"14.75",y2:"5.75",stroke:r,"stroke-opacity":".55","stroke-width":"1.5","stroke-linecap":"round"}),Ge("line",{x1:"5.25",y1:"9.25",x2:"11.75",y2:"9.25",stroke:r,"stroke-opacity":".55","stroke-width":"1.5","stroke-linecap":"round"})]',
+        'Ge("svg",{style:{position:"absolute",inset:0,pointerEvents:"none"},viewBox:"0 0 20 20",width:"100%",height:"100%",children:[Ge("path",{d:"M 0.5 15.5 L 0.5 0.5 L 19.5 0.5 L 19.5 15.5 L 8.5 15.5 L 6.5 19.5 L 4.5 15.5 Z",fill:t,opacity:n,stroke:r,strokeWidth:"1",strokeLinejoin:"miter"}),Ge("line",{x1:"2.5",y1:"4.25",x2:"17.5",y2:"4.25",stroke:r,strokeWidth:"1"}),Ge("line",{x1:"2.5",y1:"8",x2:"17.5",y2:"8",stroke:r,strokeWidth:"1"}),Ge("line",{x1:"2.5",y1:"11.75",x2:"17.5",y2:"11.75",stroke:r,strokeWidth:"1"})]',
+        'Ge("svg",{style:{position:"absolute",left:0,top:0,pointerEvents:"none",filter:"drop-shadow(0 0.5px 1px rgb(0 0 0 / 0.25))"},viewBox:"0 0 20 20",width:"58%",height:"58%",children:[Ge("path",{d:"M4.5 1.25h11a3.25 3.25 0 0 1 3.25 3.25v6.25a3.25 3.25 0 0 1-3.25 3.25H9.4l-3.55 3.4c-.48.46-1.27.12-1.27-.54v-2.86H4.5a3.25 3.25 0 0 1-3.25-3.25V4.5A3.25 3.25 0 0 1 4.5 1.25z",fill:t,opacity:n,stroke:"rgb(0 0 0 / 0.45)","stroke-width":"1.25","stroke-linejoin":"round"})]',
         1,
       ],
       // Saved notes drawn this way too: a saved file carries the engine's
@@ -443,6 +444,13 @@ export const VIEWER_PATCHES: CodePatch[] = [
       [
         'qm({id:"text",matches:e=>e.type===Ut.TEXT&&!e.inReplyToId,',
         'qm({id:"text",useAppearanceStream:!1,matches:e=>e.type===Ut.TEXT&&!e.inReplyToId,',
+        1,
+      ],
+      // New notes in the comment lilac, as commented text (Acrobat's
+      // comment colour), not the highlighter's yellow
+      [
+        'defaults:{type:Ut.TEXT,strokeColor:"#FFCD45",opacity:1}',
+        'defaults:{type:Ut.TEXT,strokeColor:"#CBA6FF",opacity:1}',
         1,
       ],
     ],

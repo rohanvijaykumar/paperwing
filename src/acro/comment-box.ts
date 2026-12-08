@@ -15,7 +15,7 @@
  * annotation's /Contents, replies as notes in reply to it (/IRT), with
  * the author (/T) and dates (/CreationDate, /M); the viewer saves them.
  */
-import type { Annot, Viewer } from './viewer';
+import { COMMENT_COLOR, type Annot, type Viewer } from './viewer';
 import { pageBoxes } from './form-layer';
 import { pagePoint } from './read-aloud';
 import { icon } from './icons';
@@ -308,7 +308,7 @@ export class Comments {
           const r = a.segmentRects?.[0] ?? a.rect;
           return {
             id: a.id,
-            color: a.strokeColor ?? a.color ?? '#FFCD45',
+            color: a.strokeColor ?? a.color ?? COMMENT_COLOR,
             u: r.origin.x / size.width,
             v: r.origin.y / size.height,
           };
@@ -518,6 +518,25 @@ export class Comments {
     }
     this.render(true);
     this.watchScroll();
+    this.viewerMenu(false);
+  }
+
+  /**
+   * The viewer's menu over a picked annotation (copy, comment, link,
+   * style) is hidden while its comment box is open: the box would cover
+   * it, and the box's own ⋯ has Edit and Delete
+   */
+  private viewerMenu(shown: boolean) {
+    const root = this.host.viewer.shadow();
+    if (!root) return;
+    if (!root.getElementById('cmt-menu-style')) {
+      const st = document.createElement('style');
+      st.id = 'cmt-menu-style';
+      st.textContent =
+        ':host([data-cmt-open]) [data-epdf-i="annotation"][data-epdf-cat~="annotation"]{display:none!important}';
+      root.append(st);
+    }
+    (root.host as HTMLElement).toggleAttribute('data-cmt-open', !shown);
   }
 
   /** Closes the box. `keep`: a comment or reply being written is posted
@@ -538,6 +557,7 @@ export class Comments {
     this.open = null;
     this.box.remove();
     this.box = null;
+    this.viewerMenu(true);
     this.scrollArea?.removeEventListener('scroll', this.onScroll);
     this.scrollArea = null;
   }
@@ -568,6 +588,7 @@ export class Comments {
       this.open = null;
       this.box.remove();
       this.box = null;
+      this.viewerMenu(true);
       return;
     }
     this.render(false);
@@ -937,7 +958,7 @@ function markEl(id: string, color: string, u: number, v: number) {
     'M4.5 1.25h11a3.25 3.25 0 0 1 3.25 3.25v6.25a3.25 3.25 0 0 1-3.25 3.25H9.4l-3.55 3.4c-.48.46-1.27.12-1.27-.54v-2.86H4.5a3.25 3.25 0 0 1-3.25-3.25V4.5A3.25 3.25 0 0 1 4.5 1.25z'
   );
   path.setAttribute('fill', color);
-  path.setAttribute('stroke', 'rgb(40 20 70 / 0.55)');
+  path.setAttribute('stroke', 'rgb(0 0 0 / 0.45)');
   path.setAttribute('stroke-width', '1.25');
   path.setAttribute('stroke-linejoin', 'round');
   svg.append(path);
