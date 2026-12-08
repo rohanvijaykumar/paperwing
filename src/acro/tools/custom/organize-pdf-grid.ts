@@ -67,7 +67,6 @@ const PX_PER_PT = 96 / 72;
 /** After the zoom stops: remember it and draw the pages sharp again */
 const SETTLE_MS = 180;
 const MAC = /Mac/.test(navigator.platform);
-const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
 /** The Ctrl key itself is down (a pinch sends ctrlKey without it) */
 let ctrlHeld = false;
 for (const t of ['keydown', 'keyup'] as const)
@@ -201,7 +200,6 @@ export class PageGrid {
   /** A zoom gliding to `glideTo` (a wheel notch, Zoom in / out) */
   private glideFrame = 0;
   private glideTo = 0;
-  private glideAt: { x: number; y: number } | null = null;
   private settleTimer = 0;
   private railFrame = 0;
   private sel = new Set<number>();
@@ -213,12 +211,6 @@ export class PageGrid {
   /** Keyboard move: the pages picked up and where they'd go */
   private moving: { pages: number[]; before: number } | null = null;
   private dropLine: HTMLElement;
-  /** A zoom under way: the level it started at, the page under the pointer */
-  private zoomGesture: {
-    base: number;
-    anchor: ReturnType<PageGrid['anchorAt']>;
-  } | null = null;
-  private glideDone = 0;
   /** A press on a page under way: Esc ends it (no drop) */
   private dragKey: (() => void) | null = null;
   /** A drag under way: the pages, the rest in order, where the pages go
@@ -431,10 +423,6 @@ export class PageGrid {
     this.sel = new Set([...this.sel].filter((p) => p < total));
     this.lead = Math.max(0, Math.min(this.lead, total - 1));
     this.cells = [];
-    this.zoomGesture = null;
-    this.list.style.transform = '';
-    this.list.style.transformOrigin = '';
-    this.list.style.willChange = '';
     this.sorting = null;
     this.root.classList.remove('is-sorting');
     const frag = document.createDocumentFragment();
@@ -642,32 +630,25 @@ export class PageGrid {
   }
 
   /**
-   * Sets the zoom, keeping the page under `at` (the pointer; the middle of
-   * the grid otherwise) where it is as the rows reflow. Fluid: the pages
-   * are scaled as they are while it changes, and drawn sharp again (and
-   * the level remembered) once it stops.
+   * Sets the zoom. The pages take their new size at once (no scaled
+   * picture, nothing gliding afterwards) and the page at the top of the
+   * view stays where it is: from the top of the document the first row
+   * stays fully in view, and further down the page being read doesn't
+   * move away. The pages are drawn sharp again (and the level remembered)
+   * once the zoom stops.
    */
-  private applyZoom(level: number, at?: { x: number; y: number }) {
+  private applyZoom(level: number) {
     const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
     if (!Number.isFinite(z) || Math.abs(z - this.zoom) < 1e-4) return;
-    // While it changes the pages are scaled as one picture about the
-    // pointer (no row reflows under it, nothing jumps); once it stops they
-    // glide into their new rows (settleZoom)
-    let g = this.zoomGesture;
-    if (!g) {
-      const box = this.scroller.getBoundingClientRect();
-      const x = at?.x ?? box.left + box.width / 2;
-      const y = at?.y ?? box.top + box.height / 2;
-      const lr = this.list.getBoundingClientRect();
-      g = this.zoomGesture = {
-        base: this.zoom,
-        anchor: this.anchorAt({ x, y }),
-      };
-      this.list.style.transformOrigin = `${x - lr.left}px ${y - lr.top}px`;
-      this.list.style.willChange = 'transform';
-    }
+    const keep = this.topAnchor();
     this.zoom = z;
-    this.list.style.transform = `scale(${z / g.base})`;
+    this.list.style.setProperty('--og-w', `${this.cellW()}px`);
+    if (keep) {
+      const r = keep.cell.getBoundingClientRect();
+      this.scroller.scrollTop += r.top + keep.fy * r.height - keep.y;
+      if (this.scroller.scrollWidth > this.scroller.clientWidth)
+        this.scroller.scrollLeft += r.left + keep.fx * r.width - keep.x;
+    }
     // (the rail's level, once a frame)
     if (!this.railFrame)
       this.railFrame = requestAnimationFrame(() => {
@@ -677,14 +658,13 @@ export class PageGrid {
     this.settleSoon();
   }
 
-  /** Once the zoom has stopped a moment: the pages' real size, drawn sharp */
+  /** Once the zoom has stopped a moment: remembered, and drawn sharp */
   private settleSoon() {
     clearTimeout(this.settleTimer);
     this.settleTimer = window.setTimeout(() => {
       if (this.disposed) return;
       // (a glide still going: later)
       if (this.glideFrame) return this.settleSoon();
-      this.settleZoom();
       localStorage.setItem(ZOOM_KEY, String(this.zoom));
       // (observing again reports the cells in view, which queue themselves
       // when they were drawn for a smaller size)
@@ -694,100 +674,45 @@ export class PageGrid {
   }
 
   /**
-   * The zoom stopped: the pages take their real size, the rows reflow, the
-   * page under the pointer stays put, and the pages in view glide from
-   * where they were drawn to their new places (those newly in view fade in)
+   * The page at the top of the view, and the point on it that's at the
+   * view's top (its own top when it starts below that), to keep in place
    */
-  private settleZoom() {
-    const g = this.zoomGesture;
-    if (!g) return;
-    this.zoomGesture = null;
+  private topAnchor() {
     const view = this.scroller.getBoundingClientRect();
-    const near = (r: DOMRect) =>
-      r.bottom >= view.top - 40 && r.top <= view.bottom + 40;
-    const was = new Map<HTMLElement, DOMRect>();
-    for (const c of this.cells) {
-      const r = c.getBoundingClientRect();
-      if (near(r)) was.set(c, r);
+    if (!view.height || !this.cells.length) return null;
+    // (the cells go row by row: the first whose bottom is in view)
+    let lo = 0;
+    let hi = this.cells.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.cells[mid].getBoundingClientRect().bottom <= view.top)
+        lo = mid + 1;
+      else hi = mid;
     }
-    const before = g.anchor?.cell.getBoundingClientRect();
-    this.list.style.transform = '';
-    this.list.style.transformOrigin = '';
-    this.list.style.willChange = '';
-    this.list.style.setProperty('--og-w', `${this.cellW()}px`);
-    if (g.anchor && before?.width) {
-      const r = g.anchor.cell.getBoundingClientRect();
-      const { fx, fy } = g.anchor;
-      this.scroller.scrollTop +=
-        r.top + fy * r.height - (before.top + fy * before.height);
-      this.scroller.scrollLeft +=
-        r.left + fx * r.width - (before.left + fx * before.width);
-    }
-    if (REDUCED_MOTION.matches) return;
-    const glide: HTMLElement[] = [];
-    for (const c of this.cells) {
-      const r = c.getBoundingClientRect();
-      if (!near(r) || !r.width) continue;
-      const w = was.get(c);
-      c.style.transition = 'none';
-      if (w) {
-        c.style.transformOrigin = '0 0';
-        c.style.transform = `translate(${w.left - r.left}px, ${w.top - r.top}px) scale(${w.width / r.width})`;
-      } else c.style.opacity = '0';
-      glide.push(c);
-    }
-    if (!glide.length) return;
-    void this.list.offsetWidth;
-    for (const c of glide) {
-      c.style.transition =
-        'transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease';
-      c.style.transform = '';
-      c.style.opacity = '';
-    }
-    clearTimeout(this.glideDone);
-    this.glideDone = window.setTimeout(() => {
-      for (const c of glide) {
-        c.style.transition = '';
-        c.style.transformOrigin = '';
-      }
-    }, 320);
-  }
-
-  /** The page under a point, and where on it the point is */
-  private anchorAt(at?: { x: number; y: number }) {
-    const box = this.scroller.getBoundingClientRect();
-    const x = at?.x ?? box.left + box.width / 2;
-    const y = at?.y ?? box.top + box.height / 2;
-    let cell = document
-      .elementFromPoint(x, y)
-      ?.closest<HTMLElement>('.og-cell');
-    if (!cell || !this.list.contains(cell))
-      cell = this.cells.find((c) => c.getBoundingClientRect().bottom >= y);
-    if (!cell) return null;
+    const cell = this.cells[lo];
     const r = cell.getBoundingClientRect();
     if (!r.width || !r.height) return null;
+    const fy = Math.min(1, Math.max(0, (view.top - r.top) / r.height));
+    const mid = view.left + view.width / 2;
+    const fx = Math.min(1, Math.max(0, (mid - r.left) / r.width));
     return {
       cell,
-      x,
-      y,
-      fx: Math.min(1, Math.max(0, (x - r.left) / r.width)),
-      fy: Math.min(1, Math.max(0, (y - r.top) / r.height)),
+      fx,
+      fy,
+      x: r.left + fx * r.width,
+      y: r.top + fy * r.height,
     };
   }
 
   /** Glides to a level over a few frames (as the viewer's wheel zoom eases) */
-  private glide(level: number, at?: { x: number; y: number }) {
+  private glide(level: number) {
     this.glideTo = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level));
-    this.glideAt = at ?? null;
     if (this.glideFrame) return;
     const frame = () => {
       if (this.disposed) return;
       const ratio = this.glideTo / this.zoom;
       const done = Math.abs(Math.log(ratio)) < 0.004;
-      this.applyZoom(
-        done ? this.glideTo : this.zoom * ratio ** 0.35,
-        this.glideAt ?? undefined
-      );
+      this.applyZoom(done ? this.glideTo : this.zoom * ratio ** 0.35);
       this.glideFrame = done ? 0 : requestAnimationFrame(frame);
       // (its last step may change nothing: settled from here too)
       if (done) this.settleSoon();
@@ -1386,7 +1311,7 @@ export class PageGrid {
     const list = this.list;
     // Ctrl (⌘) + wheel, or a pinch, zooms the grid as the viewer zooms
     // the document (wheel-zoom.ts): a pinch follows the fingers, a wheel's
-    // notch glides one even step, around the pointer
+    // notch glides one even step (the page at the top stays, applyZoom)
     this.scroller.addEventListener(
       'wheel',
       (e) => {
@@ -1395,12 +1320,11 @@ export class PageGrid {
         e.stopPropagation();
         const pinch = isPinch(e, ctrlHeld, MAC);
         const factor = zoomFactor(e, pinch, MAC);
-        const at = { x: e.clientX, y: e.clientY };
         if (pinch) {
           this.stopGlide();
-          this.applyZoom(this.zoom * factor, at);
+          this.applyZoom(this.zoom * factor);
         } else
-          this.glide((this.glideFrame ? this.glideTo : this.zoom) * factor, at);
+          this.glide((this.glideFrame ? this.glideTo : this.zoom) * factor);
       },
       { passive: false }
     );

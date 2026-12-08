@@ -12,6 +12,8 @@
  * - the thumbnails are drawn as sharp as they're shown, also after zooming in
  * - Ctrl+Y offers the grid's levels; 100% is the page's actual size
  * - the zoom shortcuts and Ctrl + wheel work the grid
+ * - zooming is calm: the page at the top of the view stays there (from the
+ *   top of the document the first row stays fully in view), wheel or pinch
  * - Document view: the rail's controls are the viewer's again
  * Uses the sample documents in docs/screenshots/samples/.
  */
@@ -38,6 +40,13 @@ const until = async (page, fn, arg, timeout = 20000) => {
 
 const app = await launch();
 const { page } = app;
+// (the page's errors and warnings, printed when a check fails, for CI)
+const logs = [];
+page.on('console', (m) => {
+  if (m.type() === 'error' || m.type() === 'warn')
+    logs.push(`${m.type()}: ${m.text().slice(0, 300)}`);
+});
+page.on('pageerror', (e) => logs.push(`pageerror: ${String(e).slice(0, 300)}`));
 await page.setViewport({ width: 1920, height: 1040 });
 await app.openFile(fileURLToPath(new URL(CONTRACT, SAMPLES)));
 await until(
@@ -424,78 +433,144 @@ await page.keyboard.up(MOD);
 await sleep(300);
 const afterKey = (await state()).label;
 check(afterKey !== '100%', 'Zoom out shortcut zooms the grid out', afterKey);
-// (the pages settle into their rows once the zoom stops)
+// (the zoom settles: remembered, drawn sharp)
 await sleep(800);
-// (a point on a page: the second page's paper, a third of the way down)
+// (a point on a page, for the wheel: the first page's paper)
 const box = await page.evaluate(() => {
-  const cells = document.querySelectorAll('.og-cell .og-paper');
-  const r = cells[Math.min(1, cells.length - 1)].getBoundingClientRect();
-  return { x: r.x + r.width / 2, y: r.y + r.height / 3 };
+  const r = document
+    .querySelector('.og-cell .og-paper')
+    .getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 3, 200) };
 });
 await page.mouse.move(box.x, box.y);
-// The page under the pointer, and the zoom as it goes, frame by frame
+const scrollTo = (y) =>
+  page.evaluate((y) => {
+    document.querySelector('.og-scroll').scrollTop = y;
+  }, y);
+// Frame by frame while it zooms: the size the pages are seen at, and the
+// page at the top of the view with the point on it at the view's top
+// (its share of the page above the view; its gap below the view's top
+// when it starts lower)
 const watch = () =>
-  page.evaluate(({ x, y }) => {
+  page.evaluate(() => {
     window.__ogSeen = [];
-    window.__ogLaid = [];
+    window.__ogTop = [];
     const tick = () => {
-      // (the size the pages are seen at, and the size the rows are laid
-      // out for: that one changes once, when the zoom stops)
-      window.__ogSeen.push(
-        Math.round(
-          document.querySelector('.og-cell').getBoundingClientRect().width
-        )
-      );
-      window.__ogLaid.push(
-        getComputedStyle(document.querySelector('.og-list')).getPropertyValue(
-          '--og-w'
-        )
-      );
+      const sc = document.querySelector('.og-scroll');
+      const v = sc.getBoundingClientRect();
+      const cells = [...document.querySelectorAll('.og-cell')];
+      window.__ogSeen.push(Math.round(cells[0].getBoundingClientRect().width));
+      const c = cells.find((c) => c.getBoundingClientRect().bottom > v.top + 1);
+      const r = c.getBoundingClientRect();
+      const f = Math.max(0, (v.top - r.top) / r.height);
+      window.__ogTop.push({
+        page: c.dataset.index,
+        f: Math.round(f * 1000) / 1000,
+        gap: Math.round(r.top - v.top),
+        scrollTop: Math.round(sc.scrollTop),
+        firstTop: Math.round(cells[0].getBoundingClientRect().top - v.top),
+      });
       if (window.__ogSeen.length < 40) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-    return document.elementFromPoint(x, y)?.closest('.og-cell')?.dataset.index;
-  }, box);
-const under = () =>
-  page.evaluate(
-    ({ x, y }) =>
-      document.elementFromPoint(x, y)?.closest('.og-cell')?.dataset.index,
-    box
+  });
+const frames = () =>
+  page.evaluate(() => ({
+    seen: [...new Set(window.__ogSeen)],
+    top: window.__ogTop,
+  }));
+/** The page at the top stayed: the same page, its point at the top kept */
+const steady = (top) =>
+  top.every(
+    (t) =>
+      t.page === top[0].page &&
+      (top[0].f > 0
+        ? Math.abs(t.f - top[0].f) < 0.02
+        : t.f === 0 && Math.abs(t.gap - top[0].gap) <= 1)
   );
-const before = await watch();
-await page.keyboard.down(MOD);
-// (one notch: a Mac sends a line, 40 px; Windows and Linux 100 px)
-await page.mouse.wheel({ deltaY: process.platform === 'darwin' ? 40 : 100 });
-await page.keyboard.up(MOD);
-await sleep(800);
+const brief = (top) =>
+  [top[0], top[top.length - 1]]
+    .map((t) => `p${t.page} f${t.f} gap${t.gap} st${t.scrollTop}`)
+    .join(' → ');
+const notch = async (dir) => {
+  await page.keyboard.down(MOD);
+  // (one notch: a Mac sends a line, 40 px; Windows and Linux 100 px)
+  await page.mouse.wheel({
+    deltaY: dir * (process.platform === 'darwin' ? 40 : 100),
+  });
+  await page.keyboard.up(MOD);
+  await sleep(800);
+};
+
+// From the top of the document: zooming out, then in, the first row stays
+// where it is (fully in view, nothing scrolls away)
+await scrollTo(0);
+await sleep(200);
+await watch();
+await notch(1);
 const afterWheel = (await state()).label;
-const seen = await page.evaluate(() => [...new Set(window.__ogSeen)]);
-const laid = await page.evaluate(() => [...new Set(window.__ogLaid)]);
+let f = await frames();
 check(
   parseInt(afterWheel) < parseInt(afterKey),
   'Ctrl + wheel zooms the grid',
   `${afterKey} → ${afterWheel}`
 );
 check(
-  seen.length >= 4,
+  f.seen.length >= 4,
   'a wheel notch glides (sizes in between), not one jump',
-  `${seen.length} sizes: ${seen.slice(0, 8).join(', ')}…`
+  `${f.seen.length} sizes: ${f.seen.slice(0, 8).join(', ')}…`
 );
 check(
-  laid.length <= 2,
-  'while it zooms the rows stay as they are (they reflow once, at the end)',
-  laid.join(' → ')
+  f.top.every((t) => t.scrollTop === 0 && t.firstTop === f.top[0].firstTop),
+  'zooming out from the top: the first page stays where it is',
+  brief(f.top)
 );
+await watch();
+await notch(-1);
+await notch(-1);
+f = await frames();
 check(
-  (await under()) === before,
-  'the page under the pointer stays under it',
-  `${before} → ${await under()}`
+  f.top.every(
+    (t) =>
+      t.scrollTop === 0 && t.firstTop === f.top[0].firstTop && t.firstTop >= 0
+  ),
+  'zooming in from the top: the first row stays fully in view (its top never cut off)',
+  brief(f.top)
+);
+
+// Further down: the page at the top of the view stays there
+const midway = await page.evaluate(() => {
+  const sc = document.querySelector('.og-scroll');
+  return Math.round((sc.scrollHeight - sc.clientHeight) * 0.4);
+});
+check(
+  midway > 50,
+  'the grid scrolls at this zoom (for the next checks)',
+  `${midway}px`
+);
+await scrollTo(midway);
+await sleep(300);
+await watch();
+await notch(-1);
+f = await frames();
+check(
+  steady(f.top),
+  'scrolled down, zooming in: the page at the top stays at the top',
+  brief(f.top)
+);
+await watch();
+await notch(1);
+f = await frames();
+check(
+  steady(f.top),
+  'scrolled down, zooming out: the page at the top stays at the top',
+  brief(f.top)
 );
 
 /* A trackpad pinch: Ctrl-less wheel events with ctrlKey, small deltas ----- */
 const pinchFrom = (await state()).cellW;
-const pinchBefore = await under();
 const pinchSteps = [];
+await watch();
 for (let i = 0; i < 12; i++) {
   await page.evaluate(
     ({ x, y }) =>
@@ -515,6 +590,7 @@ for (let i = 0; i < 12; i++) {
   await sleep(16);
   pinchSteps.push(Math.round((await state()).cellW));
 }
+f = await frames();
 await sleep(300);
 check(
   new Set(pinchSteps).size >= 8 &&
@@ -523,9 +599,9 @@ check(
   `${Math.round(pinchFrom)} → ${pinchSteps.join(', ')}`
 );
 check(
-  (await under()) === pinchBefore,
-  'pinching: the page under the fingers stays under them',
-  `${pinchBefore} → ${await under()}`
+  steady(f.top),
+  'pinching: the page at the top stays at the top',
+  brief(f.top)
 );
 const kept = (await state()).label;
 // (a picture of the grid for review: SHOT_DIR=… node bench/check-organize-zoom.mjs)
@@ -599,8 +675,23 @@ if (
     const v = window.__acro.viewer;
     return JSON.stringify(v.pageRotations(v.current)) === '[1,0]';
   }))
-)
+) {
   console.log('  diag (page 1 not turned)', await diag());
+  console.log(
+    '  viewer',
+    await page.evaluate(() => {
+      const v = window.__acro.viewer;
+      return JSON.stringify({
+        opening: [...(v.opening ?? [])].map(String),
+        docIds: [...(v.docIds ?? new Map()).entries()],
+        toasts: [...document.querySelectorAll('.toast')].map(
+          (t) => t.textContent
+        ),
+      });
+    })
+  );
+  console.log(logs.slice(-20).join(String.fromCharCode(10)));
+}
 await sleep(1500);
 const turned = await rots();
 const paper = (n) =>
