@@ -58,7 +58,13 @@ const state = () =>
     const cells = [...document.querySelectorAll('.og-cell')];
     const tops = new Set(cells.map((c) => Math.round(c.offsetTop)));
     const firstRow = cells.filter((c) => c.offsetTop === cells[0]?.offsetTop);
-    const img = document.querySelector('.og-cell .og-paper img');
+    const sc = document.querySelector('.og-scroll')?.getBoundingClientRect();
+    const img = [...document.querySelectorAll('.og-cell .og-paper img')].find(
+      (i) => {
+        const r = i.getBoundingClientRect();
+        return sc && r.bottom > sc.top && r.top < sc.bottom;
+      }
+    );
     return {
       zoomIn: shown('#right-rail [aria-label="Zoom in"]'),
       zoomOut: shown('#right-rail [aria-label="Zoom out"]'),
@@ -92,6 +98,42 @@ const clickRail = (label) =>
     (label) =>
       document.querySelector(`#right-rail [aria-label="${label}"]`).click(),
     label
+  );
+
+/** What the grid is doing (printed when a check fails, for CI) */
+const diag = () =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let frames = 0;
+        const tick = () => {
+          frames++;
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        setTimeout(() => {
+          const list = document.querySelector('.og-list');
+          const sc = document.querySelector('.og-scroll');
+          const r0 = document
+            .querySelector('.og-cell')
+            ?.getBoundingClientRect();
+          resolve(
+            JSON.stringify({
+              frames500ms: frames,
+              visibility: document.visibilityState,
+              focus: document.hasFocus(),
+              og: document.querySelector('.og')?.className,
+              transform: list?.style.transform,
+              ogw: list?.style.getPropertyValue('--og-w'),
+              scrollTop: sc?.scrollTop,
+              scroller: sc && [sc.clientWidth, sc.clientHeight],
+              cell0: r0 && [r0.x, r0.y, r0.width, r0.height].map(Math.round),
+              imgs: document.querySelectorAll('.og-cell .og-paper img').length,
+              win: [innerWidth, innerHeight],
+            })
+          );
+        }, 500);
+      })
   );
 
 /* Open Organize pages ------------------------------------------------- */
@@ -310,7 +352,13 @@ for (let i = 0; i < 12; i++) {
 await until(
   page,
   () => {
-    const img = document.querySelector('.og-cell .og-paper img');
+    const sc = document.querySelector('.og-scroll').getBoundingClientRect();
+    const img = [...document.querySelectorAll('.og-cell .og-paper img')].find(
+      (i) => {
+        const r = i.getBoundingClientRect();
+        return r.bottom > sc.top && r.top < sc.bottom;
+      }
+    );
     return (
       !!img &&
       img.naturalWidth >=
@@ -331,6 +379,7 @@ check(
   levels.join(' → ')
 );
 check(s.cols <= 2, 'zoomed in: two pages a row or fewer', `${s.cols} a row`);
+if (!sharp(s)) console.log('  diag', await diag());
 check(
   sharp(s),
   'zoomed in: thumbnails drawn as sharp as shown',
@@ -545,10 +594,13 @@ await sleep(300);
 await page.evaluate(() =>
   document.querySelector('.og-head [aria-label="Rotate clockwise"]').click()
 );
-await until(page, () => {
-  const v = window.__acro.viewer;
-  return JSON.stringify(v.pageRotations(v.current)) === '[1,0]';
-});
+if (
+  !(await until(page, () => {
+    const v = window.__acro.viewer;
+    return JSON.stringify(v.pageRotations(v.current)) === '[1,0]';
+  }))
+)
+  console.log('  diag (page 1 not turned)', await diag());
 await sleep(1500);
 const turned = await rots();
 const paper = (n) =>
