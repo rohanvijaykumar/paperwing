@@ -203,7 +203,14 @@ const reportItems = (labels) =>
     JSON.stringify({ feed: r.feed, relay: r.relay })
   );
   check(
-    !r.network.some((m) => /api\.github\.com/.test(m)),
+    !r.network.some((m) => {
+      const url = m.match(/https?:\/\/[^\s/?#]+/)?.[0];
+      try {
+        return !!url && new URL(url).hostname === 'api.github.com';
+      } catch {
+        return false;
+      }
+    }),
     'no request to GitHub for updates',
     r.network.join(', ')
   );

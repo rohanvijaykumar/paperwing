@@ -420,6 +420,8 @@ export function safeText(s: string): string {
 const safeLine = (s: string) =>
   safeText(s)
     .replace(/\s*\n\s*/g, ' ')
+    // backslashes first, so one before a pipe can't undo the pipe's escape
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|');
 
 /** Seconds as m:ss */

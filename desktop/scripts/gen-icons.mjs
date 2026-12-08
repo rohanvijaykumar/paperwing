@@ -30,7 +30,12 @@ const build = join(dirname(fileURLToPath(import.meta.url)), '..', 'build');
 const svg = readFileSync(join(build, 'icon.svg'), 'utf8');
 // (its comments left out, except the mark's markers, so words in them can't
 // be mistaken for the parts below)
-const art = svg.replace(/<!--(?! \/?mark -->)[\s\S]*?-->/g, '');
+// (repeated until nothing changes, so a comment can't survive by being split)
+let art = svg;
+for (let prev = ''; prev !== art; ) {
+  prev = art;
+  art = art.replace(/<!--(?! \/?mark -->)[\s\S]*?-->/g, '');
+}
 
 // The tile in icon.svg, the mark drawn on it (between <!-- mark --> and
 // <!-- /mark -->) and the gradients and shadow they use (<defs>; icon.svg's own

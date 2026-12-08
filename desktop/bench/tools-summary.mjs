@@ -13,7 +13,8 @@ if (!file) throw new Error('usage: node bench/tools-summary.mjs <report.json>');
 const report = JSON.parse(readFileSync(file, 'utf8'));
 const bad = report.filter(
   (t) =>
-    /^error|BLANK|no tool frame|not found in sidebar/i.test(t.status ?? '') ||
+    /^error/i.test(t.status ?? '') ||
+    /BLANK|no tool frame|not found in sidebar/i.test(t.status ?? '') ||
     t.blocked?.length ||
     t.network?.length
 );
