@@ -531,6 +531,8 @@ const rots = () =>
   });
 for (let i = 0; i < 4; i++) await clickRail('Zoom out');
 await sleep(900);
+await page.evaluate(() => (document.querySelector('.og-scroll').scrollTop = 0));
+await sleep(300);
 // (page 1 turned, to tell the pages apart)
 const p0 = await page.evaluate(() => {
   const r = document

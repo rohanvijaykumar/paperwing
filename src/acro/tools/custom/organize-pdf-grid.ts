@@ -674,11 +674,16 @@ export class PageGrid {
         this.railFrame = 0;
         if (!this.disposed) this.host.refreshRail();
       });
+    this.settleSoon();
+  }
+
+  /** Once the zoom has stopped a moment: the pages' real size, drawn sharp */
+  private settleSoon() {
     clearTimeout(this.settleTimer);
     this.settleTimer = window.setTimeout(() => {
       if (this.disposed) return;
-      // (a glide still going: it settles when it ends)
-      if (this.glideFrame) return;
+      // (a glide still going: later)
+      if (this.glideFrame) return this.settleSoon();
       this.settleZoom();
       localStorage.setItem(ZOOM_KEY, String(this.zoom));
       // (observing again reports the cells in view, which queue themselves
@@ -784,6 +789,8 @@ export class PageGrid {
         this.glideAt ?? undefined
       );
       this.glideFrame = done ? 0 : requestAnimationFrame(frame);
+      // (its last step may change nothing: settled from here too)
+      if (done) this.settleSoon();
     };
     this.glideFrame = requestAnimationFrame(frame);
   }
