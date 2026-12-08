@@ -4152,3 +4152,225 @@ body.is-dragging-page * {
 #quickbar.is-covered {
   display: none;
 }
+
+/* Comments on the page (comment-box.ts): the hover card and the comment
+   box beside a comment, as Acrobat's */
+.cmt-tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 300px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font: 13px/1.4 var(--font);
+  pointer-events: none;
+}
+.cmt-tip-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 2px;
+}
+.cmt-tip-author {
+  font-weight: 600;
+}
+.cmt-tip-date,
+.cmt-tip-replies {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.cmt-tip-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cmt-tip-text.is-empty {
+  color: var(--text-3);
+}
+.cmt-tip-replies {
+  margin-top: 4px;
+}
+
+.cmt-box {
+  position: fixed;
+  z-index: 55;
+  width: 300px;
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font: 14px/1.45 var(--font);
+  overflow: hidden;
+}
+.cmt-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.cmt-kind {
+  flex: 1;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.cmt-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cmt-icon:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.cmt-quote {
+  margin: 10px 12px 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid #f2c94c;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+.cmt-quote.is-open {
+  display: block;
+}
+.cmt-thread {
+  overflow-y: auto;
+  padding: 4px 0;
+}
+.cmt-item {
+  padding: 8px 12px;
+}
+.cmt-item + .cmt-item {
+  border-top: 1px solid var(--border);
+}
+.cmt-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cmt-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: hsl(var(--cmt-hue) 55% 42%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.cmt-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.cmt-author {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmt-date {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.cmt-who .cmt-icon {
+  opacity: 0;
+}
+.cmt-item:hover .cmt-who .cmt-icon,
+.cmt-who .cmt-icon:focus-visible {
+  opacity: 1;
+}
+.cmt-text {
+  margin: 4px 0 0 34px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cmt-item .cmt-field {
+  margin: 6px 0 0 34px;
+  padding: 0;
+  border: 0;
+}
+.cmt-field {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border);
+}
+.cmt-field textarea {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: none;
+}
+.cmt-field textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.cmt-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cmt-hint {
+  flex: 1;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.cmt-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cmt-btn:hover {
+  background: var(--hover);
+}
+.cmt-btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.cmt-btn.is-primary:hover {
+  background: var(--accent-hover);
+}
+.cmt-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

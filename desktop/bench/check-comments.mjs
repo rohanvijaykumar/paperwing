@@ -1,0 +1,381 @@
+/**
+ * Comments on the page, as in Acrobat (comment-box.ts), with the real
+ * mouse and keys:
+ * - selected text: "Add comment" in the menu over it highlights exactly
+ *   that text and opens its comment box, the text quoted, the field ready
+ * - Enter posts the comment (the highlight's /Contents), then a reply (a
+ *   note in reply to it); Esc closes the box
+ * - hovering the highlight shows the comment, who wrote it, its replies
+ * - clicking it opens the box again; ⋯ Edit changes the comment
+ * - with the Comments panel open, a click picks its card instead
+ * - Add comment then Esc with nothing written: no highlight left
+ * - ⋯ Delete takes the comment and its replies away; Undo brings them back
+ *   node bench/check-comments.mjs
+ */
+import { fileURLToPath } from 'node:url';
+import { launch, sleep } from './harness.mjs';
+
+const file = fileURLToPath(
+  new URL(
+    '../../docs/screenshots/samples/Service Agreement - Northbeam.pdf',
+    import.meta.url
+  )
+);
+let failures = 0;
+const check = (ok, what, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? ` (${detail})` : ''}`);
+};
+const until = async (page, fn, arg, timeout = 8000) => {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await page.evaluate(fn, arg).catch(() => false)) return true;
+    await sleep(120);
+  }
+  return false;
+};
+
+const app = await launch({ args: [file] });
+const { page } = app;
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+await page.setViewport({ width: 1600, height: 1000 });
+await until(
+  page,
+  () => !!window.__acro?.viewer?.pageInfo(window.__acro.viewer.current)?.total,
+  undefined,
+  20000
+);
+await sleep(1500);
+
+/** A run of words on one line of page 1, and where it is on the screen */
+const phraseAt = (nth) =>
+  page.evaluate(async (nth) => {
+    const v = window.__acro.viewer;
+    const tabId = v.current;
+    const docId = v.docIds.get(tabId);
+    const doc = v.cap('document-manager').getDocument(docId);
+    const engine = v.registry.getEngine();
+    const glyphs = await engine.getPageGlyphs(doc, doc.pages[0]).toPromise();
+    const [text] = await engine
+      .getTextSlices(doc, [
+        { pageIndex: 0, charIndex: 0, charCount: glyphs.length },
+      ])
+      .toPromise();
+    // (a line well into the page: 4 words or more on the same baseline)
+    const words = [
+      ...text.matchAll(/[A-Za-z][A-Za-z,]+( [A-Za-z][A-Za-z,]+){3}/g),
+    ];
+    for (const m of words.slice(3 + nth)) {
+      const from = m.index;
+      const to = from + m[0].length;
+      const gs = glyphs.slice(from, to);
+      const y = gs[0].origin.y;
+      if (gs.some((g) => Math.abs(g.origin.y - y) > 2)) continue;
+      const box = window.__acro.pageBox(tabId, 0);
+      const size = v.pageSizes(tabId)[0];
+      const r = box.getBoundingClientRect();
+      const k = r.width / size.width;
+      const first = gs[0];
+      const last = gs[gs.length - 1];
+      return {
+        phrase: m[0],
+        x0: r.x + first.origin.x * k + 1,
+        x1: r.x + (last.origin.x + last.size.width) * k - 1,
+        y: r.y + (first.origin.y + first.size.height / 2) * k,
+      };
+    }
+    return null;
+  }, nth);
+const at = await phraseAt(0);
+// (another line, for a second comment)
+const at2 = await phraseAt(4);
+check(!!at, 'a line of text to comment on', at?.phrase);
+let mid = { x: (at.x0 + at.x1) / 2, y: at.y };
+
+const select = async (p = at) => {
+  await page.mouse.move(p.x0, p.y);
+  await page.mouse.down();
+  await page.mouse.move((p.x0 + p.x1) / 2, p.y, { steps: 5 });
+  await page.mouse.move(p.x1, p.y, { steps: 5 });
+  await page.mouse.up();
+  await sleep(700);
+};
+const menuButton = (label) =>
+  page.evaluate((label) => {
+    const b = [
+      ...window.__acro.viewer
+        .shadow()
+        .querySelectorAll('button, [role="button"]'),
+    ].find(
+      (b) =>
+        (b.getAttribute('aria-label') === label ||
+          b.getAttribute('title') === label) &&
+        b.getClientRects().length
+    );
+    if (!b) return false;
+    b.click();
+    return true;
+  }, label);
+const state = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const tabId = v.current;
+    const list = v.pageAnnotations(tabId, 0).filter((a) => a.type === 9);
+    const a = list.at(-1);
+    const box = document.querySelector('.cmt-box');
+    return {
+      count: list.length,
+      id: a?.id,
+      contents: a?.contents ?? '',
+      text: a?.custom?.text ?? '',
+      replies: a ? v.replies(tabId, a.id).map((r) => r.contents) : [],
+      box: !!box && box.style.visibility !== 'hidden',
+      quote: box?.querySelector('.cmt-quote')?.textContent ?? '',
+      items: [...(box?.querySelectorAll('.cmt-text') ?? [])].map(
+        (t) => t.textContent
+      ),
+      focused: document.activeElement?.tagName === 'TEXTAREA',
+      tip: document.querySelector('.cmt-tip')?.textContent ?? '',
+    };
+  });
+const type = async (text) => {
+  await page.keyboard.type(text);
+  await page.keyboard.press('Enter');
+  await sleep(500);
+};
+
+/* Add comment over selected text ---------------------------------------- */
+await select();
+check(
+  await menuButton('Add comment'),
+  'menu over the selection has Add comment'
+);
+await until(page, () => !!document.querySelector('.cmt-box textarea'));
+let s = await state();
+check(s.count === 1, 'a highlight on the selected text', `${s.count}`);
+check(
+  s.text.replace(/\s+/g, ' ').trim() === at.phrase,
+  'it marks exactly the selected text',
+  JSON.stringify(s.text)
+);
+check(s.box && s.focused, 'its comment box opens, the field ready');
+check(
+  s.quote.replace(/\s+/g, ' ').trim() === at.phrase,
+  'the box quotes the text',
+  s.quote
+);
+await type('Please check this clause');
+s = await state();
+check(
+  s.contents === 'Please check this clause',
+  'Enter posts the comment (the highlight’s contents)',
+  s.contents
+);
+check(s.items[0] === 'Please check this clause', 'the box shows it');
+await type('Agreed, will fix');
+s = await state();
+check(
+  s.replies.length === 1 && s.replies[0] === 'Agreed, will fix',
+  'then Enter posts a reply',
+  JSON.stringify(s.replies)
+);
+await page.keyboard.press('Escape');
+await sleep(300);
+check(!(await state()).box, 'Esc closes the box');
+
+/* Hover ------------------------------------------------------------------ */
+await page.mouse.move(mid.x - 40, at.y - 60);
+await sleep(200);
+await page.mouse.move(mid.x, at.y, { steps: 4 });
+await until(page, () => !!document.querySelector('.cmt-tip'), undefined, 3000);
+s = await state();
+check(
+  s.tip.includes('Please check this clause') && s.tip.includes('1 reply'),
+  'hovering it shows the comment and its replies',
+  s.tip
+);
+await page.mouse.move(mid.x, at.y - 120, { steps: 3 });
+await sleep(300);
+check(!(await state()).tip, 'moving away hides it');
+
+/* Click: the box; Edit ------------------------------------------------- */
+await page.mouse.click(mid.x, at.y);
+await until(page, () => !!document.querySelector('.cmt-box'));
+s = await state();
+check(
+  s.box && s.items.length === 2,
+  'clicking it opens its box',
+  JSON.stringify(s.items)
+);
+await page.evaluate(() => {
+  const item = document.querySelector('.cmt-item.is-main');
+  item.querySelector('[aria-label="More"]').click();
+});
+await sleep(300);
+await page.evaluate(() =>
+  [...document.querySelectorAll('.menu .menu-item')]
+    .find((b) => b.textContent.trim() === 'Edit')
+    ?.click()
+);
+await sleep(300);
+await page.keyboard.down(MOD);
+await page.keyboard.press('a');
+await page.keyboard.up(MOD);
+await type('Please check clause 4');
+s = await state();
+check(
+  s.contents === 'Please check clause 4',
+  '⋯ Edit changes the comment',
+  s.contents
+);
+await page.keyboard.press('Escape');
+await sleep(300);
+
+/* With the Comments panel open: its card --------------------------------- */
+await page.evaluate(() =>
+  document.querySelector('#right-rail [data-panel="comment-panel"]').click()
+);
+await sleep(1200);
+// (the panel narrows the view: the page moves)
+const atP = await phraseAt(0);
+await page.mouse.click((atP.x0 + atP.x1) / 2, atP.y);
+await sleep(900);
+const card = await page.evaluate(() => {
+  const root = window.__acro.viewer.shadow();
+  const cards = [...root.querySelectorAll('.rounded-lg.border.cursor-pointer')];
+  const sel = cards.find((c) => c.classList.contains('border-accent'));
+  return sel
+    ? sel.textContent
+    : `none of ${cards.length}; selected: ${window.__acro.viewer.selectedAnnot(window.__acro.viewer.current)?.contents}`;
+});
+s = await state();
+check(!s.box, 'Comments panel open: no box over the page');
+check(
+  card.includes('Please check clause 4'),
+  'its card is picked in the panel',
+  card.slice(0, 80)
+);
+await page.evaluate(() =>
+  document.querySelector('#right-rail [data-panel="comment-panel"]').click()
+);
+await sleep(1200);
+// (the page moves back when the panel closes)
+{
+  const back = await phraseAt(0);
+  mid = { x: (back.x0 + back.x1) / 2, y: back.y };
+}
+await page.mouse.click(mid.x, mid.y + 200);
+await sleep(300);
+
+/* Add comment, then Esc: no highlight left --------------------------------- */
+const before = (await state()).count;
+await select(at2);
+await menuButton('Add comment');
+await until(page, () => !!document.querySelector('.cmt-box textarea'));
+check((await state()).count === before + 1, 'Add comment again: a highlight');
+await page.keyboard.press('Escape');
+await sleep(500);
+check((await state()).count === before, 'Esc with nothing written: it goes');
+
+/* Delete, Undo ------------------------------------------------------------ */
+await page.mouse.click(mid.x, mid.y);
+await until(page, () => !!document.querySelector('.cmt-box'));
+await page.evaluate(() =>
+  document.querySelector('.cmt-item.is-main [aria-label="More"]').click()
+);
+await sleep(300);
+await page.evaluate(() =>
+  [...document.querySelectorAll('.menu .menu-item')]
+    .find((b) => b.textContent.trim() === 'Delete')
+    ?.click()
+);
+await sleep(600);
+s = await state();
+check(s.count === 0 && !s.box, '⋯ Delete: the comment goes, the box closes');
+const replyLeft = await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  return v.pageAnnotations(v.current, 0).filter((a) => a.inReplyToId).length;
+});
+check(replyLeft === 0, 'its replies go with it', `${replyLeft}`);
+await page.mouse.click(mid.x, mid.y + 200);
+for (let i = 0; i < 2; i++) {
+  await page.keyboard.down(MOD);
+  await page.keyboard.press('z');
+  await page.keyboard.up(MOD);
+  await sleep(500);
+}
+s = await state();
+check(
+  s.count === 1 &&
+    s.contents === 'Please check clause 4' &&
+    s.replies.length === 1,
+  'Undo brings the comment and its reply back',
+  JSON.stringify({ c: s.count, t: s.contents, r: s.replies })
+);
+/* A note: the new icon; a click opens its box --------------------------- */
+const note = await page.evaluate(
+  ({ x, y }) => {
+    const v = window.__acro.viewer;
+    const tabId = v.current;
+    const box = window.__acro.pageBox(tabId, 0).getBoundingClientRect();
+    const k = box.width / v.pageSizes(tabId)[0].width;
+    const px = (x - box.x) / k;
+    const py = (y - box.y) / k;
+    const d = v.cap('annotation').forDocument(v.docIds.get(tabId));
+    const id = crypto.randomUUID();
+    d.createAnnotation(0, {
+      id,
+      type: 1,
+      icon: 0,
+      contents: 'A note on the margin',
+      author: 'Guest',
+      created: new Date(),
+      flags: ['print', 'noRotate', 'noZoom'],
+      strokeColor: '#FFCD45',
+      opacity: 1,
+      pageIndex: 0,
+      rect: { origin: { x: px, y: py }, size: { width: 24, height: 24 } },
+    });
+    return id;
+  },
+  { x: mid.x, y: mid.y + 260 }
+);
+await sleep(800);
+check(
+  await page.evaluate(() =>
+    [...window.__acro.viewer.shadow().querySelectorAll('svg path')].some((p) =>
+      (p.getAttribute('d') ?? '').startsWith('M4.5 1.25')
+    )
+  ),
+  'a note is drawn as the rounded bubble'
+);
+if (process.env.SHOT_DIR)
+  await page.screenshot({
+    path: `${process.env.SHOT_DIR}/note.png`,
+    clip: { x: mid.x - 60, y: mid.y + 225, width: 140, height: 90 },
+    scale: 1,
+  });
+await page.mouse.click(mid.x, mid.y + 200);
+await sleep(300);
+await page.mouse.click(mid.x + 12, mid.y + 272);
+await until(page, () => !!document.querySelector('.cmt-box'));
+s = await state();
+check(
+  s.items.includes('A note on the margin'),
+  'clicking a note opens its box',
+  JSON.stringify(s.items)
+);
+
+await page.keyboard.press('Escape');
+await sleep(300);
+void note;
+
+if (process.env.SHOT_DIR) {
+  await page.mouse.click(mid.x, mid.y);
+  await sleep(800);
+  await page.screenshot({ path: `${process.env.SHOT_DIR}/comment-box.png` });
+}
+
+await app.close();
+console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
+process.exit(failures ? 1 : 0);

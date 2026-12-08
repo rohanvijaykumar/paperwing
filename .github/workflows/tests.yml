@@ -197,6 +197,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-read-aloud.mjs
 
+      - name: Comments on the page (Add comment on selected text, hover, comment box)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-comments.mjs
+
       - name: Use a certificate as a user would, every result checked (OCR, pyHanko, OpenSSL)
         working-directory: desktop
         shell: bash

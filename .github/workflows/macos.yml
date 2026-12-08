@@ -224,6 +224,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-copy-text.mjs
 
+      - name: Comments on the page (Add comment on selected text, hover, comment box)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-comments.mjs
+
       - name: Create PDF from scanner
         if: ${{ !cancelled() }}
         working-directory: desktop

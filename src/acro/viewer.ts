@@ -210,6 +210,32 @@ const PASSWORD_REQUIRED = 4;
 const WIDGET = 20;
 /** Annotations that mark text: highlight, underline, squiggly, strikethrough */
 const TEXT_MARKUP = new Set([9, 10, 11, 12]);
+/** Annotations the Comments panel lists, as Acrobat does: notes, text
+ *  boxes, shapes, lines, markups, stamps, carets, drawings (PDFium's
+ *  subtypes; replies and a group's members are part of another's) */
+const COMMENTED = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+
+/** An annotation as the viewer holds it (the fields comments use) */
+export interface Annot {
+  id: string;
+  type: number;
+  pageIndex: number;
+  rect: {
+    origin: { x: number; y: number };
+    size: { width: number; height: number };
+  };
+  segmentRects?: Annot['rect'][];
+  contents?: string;
+  author?: string;
+  created?: Date | string;
+  modified?: Date | string;
+  inReplyToId?: string;
+  replyType?: number;
+  opacity?: number;
+  strokeColor?: string;
+  color?: string;
+  custom?: { text?: string };
+}
 
 /** A picture resampled to width × height pixels (null: no canvas) */
 function scaledImage(
@@ -393,6 +419,7 @@ export class Viewer {
       this.hookFormDrawing();
       this.addCopyText();
       this.addReadAloud();
+      this.addComments();
       installWheelZoom(
         this.host,
         () => this.scrollArea(),
@@ -608,6 +635,11 @@ export class Viewer {
   /** The viewer's document in this tab */
   docIdOf(tabId: string): string | undefined {
     return this.docIds.get(tabId);
+  }
+
+  /** The tab whose document the viewer shows */
+  shownTab(): string | undefined {
+    return this.current;
   }
 
   /** The tab showing this viewer document */
@@ -956,6 +988,11 @@ export class Viewer {
     }
   }
 
+  /** "Add comment" chosen on selected text */
+  onCommentSelection?: (tabId: string) => void;
+  /** The Comment button over a selected annotation */
+  onCommentAnnotation?: (tabId: string) => void;
+
   /** Called with the tab when "Read aloud" is chosen on selected text */
   onReadSelection?: (tabId: string) => void;
 
@@ -980,9 +1017,11 @@ export class Viewer {
 
   /** The text a highlight marks: what the viewer noted when it was made from
    *  a selection, else the characters under it (one made in another app) */
-  private async markupText(docId: string): Promise<string | null> {
-    const markup = this.selectedMarkup(docId);
-    if (!markup) return null;
+  private async markupText(
+    docId: string,
+    markup: any = this.selectedMarkup(docId)
+  ): Promise<string | null> {
+    if (!markup || !TEXT_MARKUP.has(markup.type)) return null;
     const noted = markup.custom?.text;
     if (typeof noted === 'string' && noted.trim()) return noted.trim();
     const doc = this.cap('document-manager').getDocument(docId);
@@ -1190,6 +1229,92 @@ export class Viewer {
         },
       },
     });
+  }
+
+  /**
+   * Comments as in Acrobat: "Add comment" in the menu over selected text
+   * (next to Copy), and the Comment button over a selected annotation
+   * opens its comment box (comment-box.ts) rather than only the panel
+   */
+  private addComments() {
+    const commands = this.cap('commands');
+    const ui = this.cap('ui');
+    if (!commands?.registerCommand || !ui?.mergeSchema) return;
+    // (Lucide's message-square-plus, as the app's own icons)
+    (this.container as any)?.registerIcon?.('paperwing-comment-add', {
+      paths: [
+        {
+          d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+          stroke: 'primary',
+          fill: 'none',
+        },
+        { d: 'M12 7v6', stroke: 'primary', fill: 'none' },
+        { d: 'M9 10h6', stroke: 'primary', fill: 'none' },
+      ],
+    });
+    commands.registerCommand({
+      id: 'paperwing:comment-selection',
+      label: 'Add comment',
+      icon: 'paperwing-comment-add',
+      categories: ['selection', 'selection-comment'],
+      action: ({ documentId }: { documentId: string }) => {
+        const tabId = this.tabFor(documentId);
+        if (tabId) this.onCommentSelection?.(tabId);
+      },
+    });
+    commands.registerCommand({
+      id: 'paperwing:comment-annotation',
+      label: 'Comment',
+      icon: 'comment',
+      categories: ['annotation', 'annotation-comment'],
+      visible: ({ documentId }: { documentId: string }) => {
+        const tabId = this.tabFor(documentId);
+        const a = tabId ? this.selectedAnnot(tabId) : null;
+        return !a || a.type !== LINK;
+      },
+      action: ({ documentId }: { documentId: string }) => {
+        const tabId = this.tabFor(documentId);
+        if (tabId) this.onCommentAnnotation?.(tabId);
+      },
+    });
+    const schema = ui.getSchema();
+    const menus = { ...schema?.selectionMenus };
+    const sel = menus.selection;
+    if (sel) {
+      const items = [...sel.items];
+      const copy = items.findIndex((it: any) => it.id === 'copy-selection');
+      items.splice(copy + 1, 0, {
+        type: 'command-button',
+        id: 'comment-selection',
+        commandId: 'paperwing:comment-selection',
+        variant: 'icon',
+        categories: ['selection', 'selection-comment'],
+      });
+      menus.selection = {
+        ...sel,
+        ...(sel.visibilityDependsOn && {
+          visibilityDependsOn: {
+            ...sel.visibilityDependsOn,
+            itemIds: [
+              ...(sel.visibilityDependsOn.itemIds ?? []),
+              'comment-selection',
+            ],
+          },
+        }),
+        items,
+      };
+    }
+    const ann = menus.annotation;
+    if (ann)
+      menus.annotation = {
+        ...ann,
+        items: ann.items.map((it: any) =>
+          it.commandId === 'annotation:toggle-comment'
+            ? { ...it, commandId: 'paperwing:comment-annotation' }
+            : it
+        ),
+      };
+    ui.mergeSchema({ selectionMenus: menus });
   }
 
   private hookFormDrawing() {
@@ -1635,6 +1760,259 @@ export class Viewer {
           inset = Math.max(inset, edge - r.left);
       });
     return Math.round(inset);
+  }
+
+  /* Comments (comment-box.ts) -------------------------------------------- */
+
+  /** An annotation by its id */
+  annotation(tabId: string, id: string): Annot | null {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return null;
+    try {
+      return (
+        this.cap('annotation').forDocument(docId)?.getAnnotationById?.(id)
+          ?.object ?? null
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /** A page's annotations, top one last */
+  pageAnnotations(tabId: string, pageIndex: number): Annot[] {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return [];
+    try {
+      const st = this.cap('annotation').forDocument(docId)?.getState?.();
+      return (st?.pages?.[pageIndex] ?? [])
+        .map((uid: string) => st.byUid[uid]?.object)
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  /** An annotation the Comments panel lists (not a reply, a group's
+   *  member, or a link's highlight) */
+  isCommentable(a: Annot | null | undefined): a is Annot {
+    if (!a || !COMMENTED.has(a.type)) return false;
+    if (a.inReplyToId) return false;
+    // (the viewer's links over text are see-through highlights)
+    return !(a.type === 9 && a.opacity === 0);
+  }
+
+  /** The replies to an annotation, oldest first */
+  replies(tabId: string, id: string): Annot[] {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return [];
+    try {
+      const st = this.cap('annotation').forDocument(docId)?.getState?.();
+      const out: Annot[] = [];
+      for (const uid of Object.keys(st?.byUid ?? {})) {
+        const o = st.byUid[uid]?.object;
+        if (o?.type === 1 && o.inReplyToId === id && o.replyType !== 2)
+          out.push(o);
+      }
+      const t = (a: Annot) => new Date(a.created ?? a.modified ?? 0).getTime();
+      return out.sort((a, b) => t(a) - t(b));
+    } catch {
+      return [];
+    }
+  }
+
+  /** The text a markup marks (what was selected when it was made, else
+   *  the characters under it) */
+  markedText(tabId: string, a: Annot): Promise<string | null> {
+    const docId = this.docIds.get(tabId);
+    return docId ? this.markupText(docId, a) : Promise.resolve(null);
+  }
+
+  /** Who's commenting: the Comments panel's "Commenting as" */
+  commentAuthor(): string {
+    try {
+      return this.cap('annotation').getAnnotationAuthor?.() || 'Guest';
+    } catch {
+      return 'Guest';
+    }
+  }
+
+  /** The annotation selected in the tab (one), if any */
+  selectedAnnot(tabId: string): Annot | null {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return null;
+    try {
+      return (
+        this.cap('annotation').forDocument(docId)?.getSelectedAnnotation?.()
+          ?.object ?? null
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  selectAnnot(tabId: string, a: Annot) {
+    const docId = this.docIds.get(tabId);
+    if (docId)
+      this.cap('annotation')
+        .forDocument(docId)
+        ?.selectAnnotation?.(a.pageIndex, a.id);
+  }
+
+  /** A comment's text, or a reply's, changed */
+  setComment(tabId: string, a: Annot, text: string) {
+    const docId = this.docIds.get(tabId);
+    if (!docId) return;
+    this.cap('annotation')
+      .forDocument(docId)
+      ?.updateAnnotation?.(a.pageIndex, a.id, {
+        contents: text,
+        modified: new Date(),
+      });
+  }
+
+  /** A reply to an annotation, as the Comments panel adds them (a note
+   *  in reply to it, not drawn on the page) */
+  addReply(tabId: string, to: Annot, text: string) {
+    const docId = this.docIds.get(tabId);
+    if (!docId) return;
+    const now = new Date();
+    this.cap('annotation')
+      .forDocument(docId)
+      ?.createAnnotation?.(to.pageIndex, {
+        id: crypto.randomUUID(),
+        type: 1, // TEXT
+        rect: {
+          origin: { x: to.rect.origin.x, y: to.rect.origin.y },
+          size: { width: 24, height: 24 },
+        },
+        pageIndex: to.pageIndex,
+        created: now,
+        modified: now,
+        author: this.commentAuthor(),
+        contents: text,
+        inReplyToId: to.id,
+        flags: ['noRotate', 'noZoom', 'print'],
+        icon: 0, // Comment
+      });
+  }
+
+  /** Deletes an annotation (a comment's replies go with it) */
+  removeAnnot(tabId: string, a: Annot) {
+    const docId = this.docIds.get(tabId);
+    if (!docId) return;
+    const d = this.cap('annotation').forDocument(docId);
+    if (!a.inReplyToId)
+      for (const r of this.replies(tabId, a.id))
+        d?.deleteAnnotation?.(r.pageIndex, r.id);
+    d?.deleteAnnotation?.(a.pageIndex, a.id);
+  }
+
+  /**
+   * "Add comment" on selected text: a highlight on exactly that text (one
+   * a page), selected, as Acrobat's. Its comment is written next.
+   */
+  async commentSelection(tabId: string): Promise<Annot | null> {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return null;
+    const sel = this.cap('selection').forDocument(docId);
+    const annotations = this.cap('annotation');
+    const d = annotations.forDocument(docId);
+    const parts: {
+      pageIndex: number;
+      rect: Annot['rect'];
+      segmentRects: Annot['rect'][];
+    }[] = sel?.getFormattedSelection?.() ?? [];
+    if (!parts.length || !d) return null;
+    const lines = await new Promise<string[]>((resolve) => {
+      try {
+        sel.getSelectedText().wait(
+          (l: string[]) => resolve(l ?? []),
+          () => resolve([])
+        );
+      } catch {
+        resolve([]);
+      }
+    });
+    const text = lines.join('\n').trim();
+    const defs = annotations.getTool?.('highlight')?.defaults ?? {};
+    const author = this.commentAuthor();
+    let first: string | null = null;
+    let firstPage = 0;
+    for (const p of parts) {
+      const id = crypto.randomUUID();
+      const now = new Date();
+      d.createAnnotation(p.pageIndex, {
+        id,
+        created: now,
+        modified: now,
+        author,
+        flags: ['print'],
+        type: 9, // HIGHLIGHT
+        blendMode: 1, // Multiply
+        strokeColor: defs.strokeColor ?? '#FFCD45',
+        color: defs.color ?? defs.strokeColor ?? '#FFCD45',
+        opacity: defs.opacity ?? 1,
+        pageIndex: p.pageIndex,
+        rect: p.rect,
+        segmentRects: p.segmentRects,
+        ...(text && { custom: { text } }),
+      });
+      if (!first) {
+        first = id;
+        firstPage = p.pageIndex;
+      }
+    }
+    sel.clear?.();
+    if (!first) return null;
+    d.selectAnnotation?.(firstPage, first);
+    return this.annotation(tabId, first);
+  }
+
+  /** Is the Comments panel open in the tab */
+  commentPanelOpen(tabId: string): boolean {
+    return this.activePanel(tabId)?.id === 'comment-panel';
+  }
+
+  /** The Comments panel, open on an annotation's card (its field focused) */
+  openCommentCard(tabId: string, a: Annot) {
+    this.selectAnnot(tabId, a);
+    this.openNoteComment(tabId);
+  }
+
+  /** Fires when a tab's annotations change (made, changed, deleted,
+   *  selected) */
+  onAnnotations(fn: (tabId: string) => void): Unsub {
+    let off: (() => void) | undefined;
+    const hook = () => {
+      const cap = this.registry && this.cap('annotation');
+      if (!cap?.onStateChange) return false;
+      off = cap.onStateChange((e: any) => {
+        const tabId = this.tabFor(e?.documentId ?? '') ?? this.current;
+        if (tabId) fn(tabId);
+      });
+      return true;
+    };
+    if (!hook()) {
+      const t = setInterval(() => hook() && clearInterval(t), 300);
+      return () => {
+        clearInterval(t);
+        off?.();
+      };
+    }
+    return () => off?.();
+  }
+
+  /** The annotation tool in use in the tab, if any */
+  annotTool(tabId: string): string | null {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return null;
+    try {
+      return (
+        this.cap('annotation').forDocument(docId)?.getActiveTool?.()?.id ?? null
+      );
+    } catch {
+      return null;
+    }
   }
 
   /** Close the right-hand panel */

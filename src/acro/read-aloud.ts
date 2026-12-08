@@ -457,7 +457,7 @@ export function voiceName(name: string, language: string): string {
  * and height from its top left, however the box is turned (a rotated page)
  * or scaled: three markers at its corners show where they land
  */
-function pagePoint(
+export function pagePoint(
   box: HTMLElement,
   x: number,
   y: number

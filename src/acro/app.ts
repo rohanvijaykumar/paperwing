@@ -48,6 +48,7 @@ import { fillable, type FieldState, type LiveField } from './form-model';
 import type { PrintBridge } from './print';
 import type { Presentation } from './present';
 import { ReadAloud } from './read-aloud';
+import { Comments } from './comment-box';
 import { showModal } from './modal';
 import type { ScanBridge, ScanOutcome } from './scan';
 import { scanName } from './scan-settings';
@@ -942,6 +943,17 @@ const readAloud = new ReadAloud({
 const readAloudFrom = (tabId: string, scope: 'page' | 'end'): void =>
   void readAloud.start(tabId, scope, viewer.textSelection(tabId));
 viewer.onReadSelection = (tabId) => readAloudFrom(tabId, 'page');
+
+/** Comments on the page as in Acrobat: hover, the comment box, Add
+ *  comment over selected text (comment-box.ts) */
+const comments = new Comments({
+  viewer,
+  viewerHost: $('#viewer-host'),
+  activeTab: () => activeTab()?.id ?? null,
+  menu: (anchor, items) => showMenu(anchor, items, 'below-end'),
+});
+viewer.onCommentSelection = (tabId) => void comments.commentSelection(tabId);
+viewer.onCommentAnnotation = (tabId) => comments.commentSelected(tabId);
 /** Home's previews of recent files; made in the background only on Home */
 const thumbs = new Thumbnails(
   () => activeId === 'home' && !document.hidden,
@@ -9758,6 +9770,7 @@ declare const __PAPERWING_REPO__: string;
 (window as any).__acro = {
   viewer,
   readAloud,
+  comments,
   /** The undo and redo lists of a tab, by kind and name (tests check them) */
   undoState: (tabId: string) => {
     const tab = tabs.find((t) => t.id === tabId);
