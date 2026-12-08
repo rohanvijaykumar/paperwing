@@ -3,12 +3,13 @@
  * commenting, 2026-12):
  * - hovering a comment shows it: who wrote it, when, its words, and how
  *   many replies (Acrobat's text indicators and tooltips);
- * - clicking one opens its comment box beside it: the text it marks, the
- *   comment, its replies, a reply field; Edit and Delete in each one's ⋯
+ * - clicking one opens its comment box beside it: the comment, its
+ *   replies, a reply field (the text it marks isn't repeated, as in
+ *   Acrobat: it crowded the comment); Edit and Delete in each one's ⋯
  *   menu. With the Comments panel open, its card is picked there instead
  *   (Acrobat: "Hide comment pop-ups when Comments list is open");
- * - "Add comment" over selected text highlights exactly that text and
- *   opens its box to write in; the Comment button over a selected
+ * - "Add comment" over selected text highlights exactly that text (as
+ *   Acrobat's: a highlight holding the comment) and opens its box; the Comment button over a selected
  *   annotation opens its box too.
  * Comments are stored as Acrobat stores them: the comment in the
  * annotation's /Contents, replies as notes in reply to it (/IRT), with
@@ -52,7 +53,6 @@ const KIND: Record<number, string> = {
   14: 'Inserted text',
   15: 'Drawing',
 };
-const TEXT_MARKUP = new Set([9, 10, 11, 12]);
 /** Before the hover card shows, and how far a click may slip */
 const HOVER_MS = 350;
 const CLICK_SLOP = 5;
@@ -211,7 +211,6 @@ export class Comments {
     /** Being edited: the comment's or a reply's id */
     editing: string | null;
   } | null = null;
-  private quotes = new Map<string, string | null>();
   private placeFrame = 0;
   private scrollArea: HTMLElement | null = null;
 
@@ -321,23 +320,39 @@ export class Comments {
   }
 
   /** The comment under the pointer: the topmost the Comments panel lists */
-  private hitAt(e: Pointer): { tabId: string; a: Annot } | null {
+  private hitAt(e: Pointer, click = false): { tabId: string; a: Annot } | null {
     const v = this.host.viewer;
     const p = pageAt(e.path);
     if (!p) return null;
     const tabId = v.tabOf(p.docId);
-    if (!tabId || v.annotTool(tabId)) return null;
+    // (with a tool in hand a click makes something; hovering still shows)
+    if (!tabId || (click && v.annotTool(tabId))) return null;
     const size = v.pageSizes(tabId)[p.index];
     const at = size && pagePoint(p.box, e.clientX, e.clientY);
     if (!size || !at) return null;
     const x = at.u * size.width;
     const y = at.v * size.height;
     const near = 1.5;
+    // (a note's icon is drawn the same size at any zoom: 24 px)
+    const perPt = p.box.offsetWidth / size.width || 1;
     const list = v.pageAnnotations(tabId, p.index);
     for (let i = list.length - 1; i >= 0; i--) {
       const a = list[i];
       if (!v.isCommentable(a)) continue;
-      const areas = a.segmentRects?.length ? a.segmentRects : [a.rect];
+      const areas =
+        a.type === 1
+          ? [
+              {
+                origin: a.rect.origin,
+                size: {
+                  width: Math.max(a.rect.size.width, 24 / perPt),
+                  height: Math.max(a.rect.size.height, 24 / perPt),
+                },
+              },
+            ]
+          : a.segmentRects?.length
+            ? a.segmentRects
+            : [a.rect];
       const inside = areas.some(
         (r) =>
           x >= r.origin.x - near &&
@@ -356,7 +371,7 @@ export class Comments {
     this.hideTip();
     this.press = null;
     if (e.button !== 0) return;
-    const hit = this.hitAt(pointer(e));
+    const hit = this.hitAt(pointer(e), true);
     if (hit) this.press = { x: e.clientX, y: e.clientY, ...hit };
   }
 
@@ -519,14 +534,12 @@ export class Comments {
       ),
       this.iconButton('close', 'Close', () => this.close(true))
     );
-    const quote = TEXT_MARKUP.has(a.type) ? this.quote(o.tabId, a) : null;
     const items: (Node | null)[] = [];
     if (hasComment(a) || o.editing === a.id) items.push(this.item(a, true));
     for (const r of replies) items.push(this.item(r, false));
     const field = o.editing ? null : this.field(a, replies.length);
     box.replaceChildren(
       head,
-      quote ?? '',
       items.length
         ? el(
             'div',
@@ -553,24 +566,6 @@ export class Comments {
         want.setSelectionRange(want.value.length, want.value.length);
     }
     this.place();
-  }
-
-  /** The text a markup marks, quoted (three lines; more on a click) */
-  private quote(tabId: string, a: Annot): HTMLElement | null {
-    const noted = a.custom?.text?.trim();
-    let text = noted || this.quotes.get(a.id);
-    if (text === undefined) {
-      this.quotes.set(a.id, null);
-      void this.host.viewer.markedText(tabId, a).then((t) => {
-        this.quotes.set(a.id, t);
-        if (t && this.open?.id === a.id) this.render(false);
-      });
-      text = null;
-    }
-    if (!text) return null;
-    const q = el('blockquote', { class: 'cmt-quote', title: 'Show all' }, text);
-    q.addEventListener('click', () => q.classList.toggle('is-open'));
-    return q;
   }
 
   /** A comment or a reply: who, when, ⋯, and its words (or being edited) */

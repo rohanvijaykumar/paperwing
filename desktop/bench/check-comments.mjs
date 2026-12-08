@@ -2,7 +2,8 @@
  * Comments on the page, as in Acrobat (comment-box.ts), with the real
  * mouse and keys:
  * - selected text: "Add comment" in the menu over it highlights exactly
- *   that text and opens its comment box, the text quoted, the field ready
+ *   that text (its words only, not the line) and opens its comment box,
+ *   the field ready; the text isn't repeated in the box or the panel
  * - Enter posts the comment (the highlight's /Contents), then a reply (a
  *   note in reply to it); Esc closes the box
  * - hovering the highlight shows the comment, who wrote it, its replies
@@ -131,6 +132,17 @@ const state = () =>
       replies: a ? v.replies(tabId, a.id).map((r) => r.contents) : [],
       box: !!box && box.style.visibility !== 'hidden',
       quote: box?.querySelector('.cmt-quote')?.textContent ?? '',
+      // (the highlight's extent on the page, in points)
+      span: a
+        ? (() => {
+            const r = a.segmentRects?.length ? a.segmentRects : [a.rect];
+            return {
+              x0: Math.min(...r.map((q) => q.origin.x)),
+              x1: Math.max(...r.map((q) => q.origin.x + q.size.width)),
+              lines: r.length,
+            };
+          })()
+        : null,
       items: [...(box?.querySelectorAll('.cmt-text') ?? [])].map(
         (t) => t.textContent
       ),
@@ -159,10 +171,20 @@ check(
   JSON.stringify(s.text)
 );
 check(s.box && s.focused, 'its comment box opens, the field ready');
+check(!s.quote, 'the box doesn’t repeat the text');
+const words = await page.evaluate(({ x0, x1 }) => {
+  const v = window.__acro.viewer;
+  const r = window.__acro.pageBox(v.current, 0).getBoundingClientRect();
+  const k = r.width / v.pageSizes(v.current)[0].width;
+  return { x0: (x0 - r.x) / k, x1: (x1 - r.x) / k };
+}, at);
 check(
-  s.quote.replace(/\s+/g, ' ').trim() === at.phrase,
-  'the box quotes the text',
-  s.quote
+  s.span &&
+    s.span.lines === 1 &&
+    Math.abs(s.span.x0 - words.x0) < 3 &&
+    Math.abs(s.span.x1 - words.x1) < 3,
+  'the highlight covers the selected words, not the whole line',
+  JSON.stringify({ span: s.span, words })
 );
 await type('Please check this clause');
 s = await state();
@@ -245,7 +267,7 @@ const card = await page.evaluate(() => {
   const cards = [...root.querySelectorAll('.rounded-lg.border.cursor-pointer')];
   const sel = cards.find((c) => c.classList.contains('border-accent'));
   return sel
-    ? sel.textContent
+    ? sel.innerText
     : `none of ${cards.length}; selected: ${window.__acro.viewer.selectedAnnot(window.__acro.viewer.current)?.contents}`;
 });
 s = await state();
@@ -254,6 +276,10 @@ check(
   card.includes('Please check clause 4'),
   'its card is picked in the panel',
   card.slice(0, 80)
+);
+check(
+  !card.replace(/\s+/g, ' ').includes(at.phrase),
+  'the card doesn’t repeat the text either'
 );
 await page.evaluate(() =>
   document.querySelector('#right-rail [data-panel="comment-panel"]').click()
@@ -355,8 +381,28 @@ if (process.env.SHOT_DIR)
     clip: { x: mid.x - 60, y: mid.y + 225, width: 140, height: 90 },
     scale: 1,
   });
+// Hovering the note, with the note tool still in hand (as after placing one)
 await page.mouse.click(mid.x, mid.y + 200);
 await sleep(300);
+await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  v.cap('annotation')
+    .forDocument(v.docIds.get(v.current))
+    .setActiveTool('textComment');
+});
+await page.mouse.move(mid.x + 40, mid.y + 300);
+await sleep(200);
+await page.mouse.move(mid.x + 10, mid.y + 270, { steps: 4 });
+await until(page, () => !!document.querySelector('.cmt-tip'), undefined, 3000);
+check(
+  (await state()).tip.includes('A note on the margin'),
+  'hovering a note shows its comment (also with the note tool in hand)',
+  (await state()).tip
+);
+await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  v.cap('annotation').forDocument(v.docIds.get(v.current)).setActiveTool(null);
+});
 await page.mouse.click(mid.x + 12, mid.y + 272);
 await until(page, () => !!document.querySelector('.cmt-box'));
 s = await state();
