@@ -384,6 +384,25 @@ describe('comments', () => {
     expect(flags).toEqual(['4', '0', null]);
   });
 
+  it('"Document and Markups" leaves note icons out, as Acrobat does by default', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([400, 400]);
+    const refs = [
+      { Subtype: 'Highlight', Rect: [0, 0, 10, 10] },
+      { Subtype: 'Text', Rect: [20, 20, 36, 36], Contents: 'A note', F: 28 },
+      { Subtype: 'FileAttachment', Rect: [40, 40, 56, 56] },
+    ].map((a) =>
+      doc.context.register(doc.context.obj({ Type: 'Annot', ...a }))
+    );
+    page.node.set(PDFName.of('Annots'), doc.context.obj(refs));
+    const out = await PDFDocument.load(
+      await printableComments(await doc.save())
+    );
+    const annots = out.getPage(0).node.Annots()!;
+    expect(annots.size()).toBe(1);
+    expect(String(annots.lookup(0))).toContain('/Highlight');
+  });
+
   it('leaves a document without comments as it is', async () => {
     const src = await letterPages(1);
     expect(await withoutComments(src)).toBe(src);

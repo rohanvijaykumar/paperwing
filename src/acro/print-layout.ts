@@ -449,12 +449,17 @@ export async function layOut(
 const NEVER_PRINTED = new Set(['Popup', 'Link']);
 const PRINT_FLAG = 4;
 
+/** Comments shown as an icon (notes, sound and attached-file pins): like
+ *  Acrobat with its "Print notes and pop-ups" preference off (the default),
+ *  these never print; their markups and the rest of the page do */
+const ICON_COMMENTS = new Set(['Text', 'Sound', 'FileAttachment']);
+
 /**
  * `pdf` with every markup set to print: those with no flags at all, as
  * Paperwing's viewer makes them, would otherwise be left out (print-mode
  * flattening, like Acrobat, prints only annotations flagged for printing).
  * Flags an author set explicitly are kept, so a comment hidden from print
- * stays hidden.
+ * stays hidden. Note icons are left out (ICON_COMMENTS).
  */
 export async function printableComments(pdf: Uint8Array): Promise<Uint8Array> {
   const doc = await PDFDocument.load(pdf, {
@@ -463,15 +468,22 @@ export async function printableComments(pdf: Uint8Array): Promise<Uint8Array> {
   });
   const F = PDFName.of('F');
   let changed = false;
-  for (const page of doc.getPages())
-    for (const ref of page.node.Annots()?.asArray() ?? []) {
+  for (const page of doc.getPages()) {
+    const annots = page.node.Annots()?.asArray() ?? [];
+    const keep = annots.filter((ref) => {
       const annot = doc.context.lookupMaybe(ref, PDFDict);
       const subtype = annot?.get(PDFName.of('Subtype'))?.toString().slice(1);
-      if (!annot || !subtype || NEVER_PRINTED.has(subtype) || annot.has(F))
-        continue;
-      annot.set(F, PDFNumber.of(PRINT_FLAG));
-      changed = true;
-    }
+      if (subtype && ICON_COMMENTS.has(subtype)) return false;
+      if (annot && subtype && !NEVER_PRINTED.has(subtype) && !annot.has(F)) {
+        annot.set(F, PDFNumber.of(PRINT_FLAG));
+        changed = true;
+      }
+      return true;
+    });
+    if (keep.length === annots.length) continue;
+    page.node.set(PDFName.of('Annots'), doc.context.obj(keep));
+    changed = true;
+  }
   return changed ? doc.save() : pdf;
 }
 

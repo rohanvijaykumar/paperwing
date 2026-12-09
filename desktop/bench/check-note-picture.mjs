@@ -2,9 +2,11 @@
  * A note looks the same wherever it's drawn (Acrobat-like):
  * - on the page: the small bubble, 16 px at any zoom, its selection box
  *   the icon's size (however large its place in the file)
- * - in the file (what thumbnails, Organize pages, printing, other tools and
- *   other PDF apps draw): the same bubble, in the note's colour; a reply
- *   draws nothing (it's part of its comment)
+ * - in the file (what thumbnails, Organize pages, other tools and other
+ *   PDF apps draw): the same bubble, in the note's colour; a reply draws
+ *   nothing (it's part of its comment)
+ * - not in print: like Acrobat (its "Print notes and pop-ups" is off by
+ *   default), "Document and Markups" prints no note icons
  * - a file's notes drawn by another app (or an older Paperwing) get the
  *   bubble when it opens, without the document being marked changed
  * - a new note is made the icon's size
@@ -88,7 +90,7 @@ const pictures = async (bytes) => {
   const d = await PDFDocument.load(Uint8Array.from(bytes));
   const out = {};
   for (const p of d.getPages()) {
-    const annots = p.node.lookup(PDFName.of('Annots'), PDFArray);
+    const annots = p.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
     for (const ref of annots?.asArray() ?? []) {
       const a = d.context.lookup(ref, PDFDict);
       if (a.get(PDFName.of('Subtype'))?.toString() !== '/Text') continue;
@@ -286,6 +288,28 @@ check(
   !!myReply && (myReply.text ?? '').trim() === '',
   "a new reply's picture is empty",
   JSON.stringify(myReply?.text)
+);
+
+/* Printing: no note icons, as in Acrobat by default ------------------ */
+const printed = await page.evaluate(async () => {
+  const v = window.__acro.viewer;
+  const bytes = await v.exportBytes(v.current);
+  return [...(await v.printReady(bytes, true))];
+});
+const printedDoc = await PDFDocument.load(Uint8Array.from(printed));
+let bubbles = 0;
+for (const [, obj] of printedDoc.context.enumerateIndirectObjects())
+  if (
+    obj instanceof PDFRawStream &&
+    Buffer.from(decodePDFRawStream(obj).decode())
+      .toString('latin1')
+      .includes(BUBBLE)
+  )
+    bubbles++;
+check(
+  Object.keys(await pictures(printed)).length === 0 && bubbles === 0,
+  'printing leaves note icons out (Acrobat’s default)',
+  `notes ${Object.keys(await pictures(printed)).length}, bubbles drawn ${bubbles}`
 );
 
 await app.close();
