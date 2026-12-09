@@ -824,6 +824,11 @@ await until(async () => {
 const watched = await page.evaluate(() => {
   const w = window.__raWatch;
   clearInterval(w.timer);
+  // (where it is now, too: what was waited for above may have come since
+  // the watch last looked, and the watch would miss it)
+  const at = window.__acro.readAloud.session?.pos ?? null;
+  if (at !== w.seen.at(-1)?.at)
+    w.seen.push({ at, speaking: speechSynthesis.speaking });
   return {
     clicked: w.clicked,
     seen: w.seen.map((x) => x.at),
