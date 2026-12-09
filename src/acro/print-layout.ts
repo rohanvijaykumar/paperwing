@@ -451,30 +451,59 @@ const PRINT_FLAG = 4;
 
 /** Comments shown as an icon (notes, sound and attached-file pins): like
  *  Acrobat with its "Print notes and pop-ups" preference off (the default),
- *  these never print; their markups and the rest of the page do */
+ *  these print only when asked for (PrintComments.noteIcons) */
 const ICON_COMMENTS = new Set(['Text', 'Sound', 'FileAttachment']);
 
+/** What prints of a document's comments and forms, as in Acrobat's
+ *  Comments & Forms: everything ("Document and markups"), its stamps
+ *  ("Document and stamps"), or neither ("Document"); form fields always */
+export type CommentsChoice = 'markups' | 'stamps' | 'document';
+
+export interface PrintComments {
+  comments: CommentsChoice;
+  /** With 'markups': note icons too (Acrobat's "Print notes and pop-ups") */
+  noteIcons?: boolean;
+}
+
 /**
- * `pdf` with every markup set to print: those with no flags at all, as
- * Paperwing's viewer makes them, would otherwise be left out (print-mode
- * flattening, like Acrobat, prints only annotations flagged for printing).
- * Flags an author set explicitly are kept, so a comment hidden from print
- * stays hidden. Note icons are left out (ICON_COMMENTS).
+ * `pdf` with what's to print set to print, and the rest taken off its
+ * pages. Comments with no flags at all, as Paperwing's viewer makes them,
+ * would otherwise be left out (print-mode flattening, like Acrobat, prints
+ * only annotations flagged for printing). Flags an author set explicitly
+ * are kept, so a comment hidden from print stays hidden.
  */
-export async function printableComments(pdf: Uint8Array): Promise<Uint8Array> {
+export async function forPrint(
+  pdf: Uint8Array,
+  { comments, noteIcons = false }: PrintComments
+): Promise<Uint8Array> {
   const doc = await PDFDocument.load(pdf, {
     updateMetadata: false,
     ignoreEncryption: true,
   });
   const F = PDFName.of('F');
+  const prints = (subtype: string) =>
+    subtype === 'Widget' ||
+    (comments === 'markups' && (noteIcons || !ICON_COMMENTS.has(subtype))) ||
+    (comments === 'stamps' && subtype === 'Stamp');
   let changed = false;
   for (const page of doc.getPages()) {
     const annots = page.node.Annots()?.asArray() ?? [];
     const keep = annots.filter((ref) => {
       const annot = doc.context.lookupMaybe(ref, PDFDict);
       const subtype = annot?.get(PDFName.of('Subtype'))?.toString().slice(1);
-      if (subtype && ICON_COMMENTS.has(subtype)) return false;
-      if (annot && subtype && !NEVER_PRINTED.has(subtype) && !annot.has(F)) {
+      if (!annot || !subtype) return true;
+      if (!prints(subtype)) return false;
+      // A reply is part of its comment: it never prints on its own (a
+      // group's member is drawn with its group)
+      if (
+        annot.has(PDFName.of('IRT')) &&
+        annot.get(PDFName.of('RT'))?.toString() !== '/Group'
+      )
+        return false;
+      // (form fields keep their own flags, except with all markups, as
+      // before "Document and stamps" was there)
+      const flag = comments === 'markups' || subtype !== 'Widget';
+      if (flag && !NEVER_PRINTED.has(subtype) && !annot.has(F)) {
         annot.set(F, PDFNumber.of(PRINT_FLAG));
         changed = true;
       }
@@ -487,28 +516,11 @@ export async function printableComments(pdf: Uint8Array): Promise<Uint8Array> {
   return changed ? doc.save() : pdf;
 }
 
+/** `pdf` with its markups set to print, note icons left out (forPrint) */
+export const printableComments = (pdf: Uint8Array) =>
+  forPrint(pdf, { comments: 'markups' });
+
 /** `pdf` without its comments, stamps and other markups: form fields stay
  *  (Acrobat's "Document" in Comments & Forms) */
-export async function withoutComments(pdf: Uint8Array): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(pdf, {
-    updateMetadata: false,
-    ignoreEncryption: true,
-  });
-  const widget = PDFName.of('Widget');
-  let changed = false;
-  for (const page of doc.getPages()) {
-    const annots = page.node.Annots();
-    if (!annots) continue;
-    const keep = annots
-      .asArray()
-      .filter(
-        (ref) =>
-          doc.context.lookupMaybe(ref, PDFDict)?.get(PDFName.of('Subtype')) ===
-          widget
-      );
-    if (keep.length === annots.size()) continue;
-    page.node.set(PDFName.of('Annots'), doc.context.obj(keep));
-    changed = true;
-  }
-  return changed ? doc.save() : pdf;
-}
+export const withoutComments = (pdf: Uint8Array) =>
+  forPrint(pdf, { comments: 'document' });

@@ -3,7 +3,11 @@
 // (print-layout.ts); only the preview's drawing is stood in for.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
-import { showPrintDialog, type PrintBridge } from '../acro/print';
+import {
+  showPrintDialog,
+  type PrintBridge,
+  type PrintJob,
+} from '../acro/print';
 import type { Printer, PrintRequest, PrintResult } from '../acro/desktop';
 
 /** Stand-in for the PDF.js preview. Like PDF.js, it takes over the buffer
@@ -78,13 +82,18 @@ const status = () => document.querySelector('.pd-status')?.textContent;
 
 /** Opens the dialog on a document of `pages` pages and waits for its
  *  preview */
-async function open(b: ReturnType<typeof bridge>, pages = 3, current = 1) {
+async function open(
+  b: ReturnType<typeof bridge>,
+  pages = 3,
+  current = 1,
+  more: Partial<PrintJob> = {}
+) {
   const notify = vi.fn();
   const src = await docOf(pages);
   const source = vi.fn(async () => src);
   const done = showPrintDialog(
     b,
-    { name: 'Report.pdf', current, source },
+    { name: 'Report.pdf', current, source, ...more },
     notify
   );
   await vi.waitFor(() => expect(count()).toMatch(/^(Sheet 1 of \d+|1 sheet)$/));
@@ -288,13 +297,278 @@ describe('page sizing & handling', () => {
 });
 
 describe('comments & forms', () => {
-  it('"Document" prints without comments', async () => {
+  const MARKUPS = { comments: 'markups', noteIcons: false };
+
+  it('Document and markups, Document and stamps, Document: what the document is made ready with', async () => {
     const b = bridge([OFFICE], 'office');
-    const { change, source, button } = await open(b);
-    expect(source).toHaveBeenCalledWith(true);
+    const { change, source, button, field } = await open(b);
+    expect(source).toHaveBeenCalledWith(MARKUPS);
+    expect(
+      [...field<HTMLSelectElement>('Comments & forms').options].map(
+        (o) => o.text
+      )
+    ).toEqual(['Document and markups', 'Document and stamps', 'Document']);
+    change('Comments & forms', 'stamps');
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({
+        comments: 'stamps',
+        noteIcons: false,
+      })
+    );
     change('Comments & forms', 'document');
-    await vi.waitFor(() => expect(source).toHaveBeenCalledWith(false));
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({
+        comments: 'document',
+        noteIcons: false,
+      })
+    );
     button('Cancel').click();
+  });
+
+  it('note icons print only when asked for, and only with markups', async () => {
+    const b = bridge([OFFICE], 'office');
+    const { change, source, button, field } = await open(b);
+    const box = field<HTMLInputElement>('Print note icons');
+    const row = () => box.closest('label')!.hidden;
+    expect(box.checked).toBe(false);
+    expect(row()).toBe(false);
+    change('Print note icons', true);
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({
+        comments: 'markups',
+        noteIcons: true,
+      })
+    );
+    change('Comments & forms', 'stamps');
+    expect(row()).toBe(true);
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenLastCalledWith({
+        comments: 'stamps',
+        noteIcons: false,
+      })
+    );
+    button('Cancel').click();
+  });
+
+  it('the choice and note icons come back next time; a remembered "no comments" is Document', async () => {
+    const b = bridge([OFFICE], 'office');
+    const first = await open(b);
+    first.change('Comments & forms', 'stamps');
+    await vi.waitFor(() => expect(first.button('Print').disabled).toBe(false));
+    first.button('Print').click();
+    await first.done;
+    const second = await open(b);
+    expect(second.field<HTMLSelectElement>('Comments & forms').value).toBe(
+      'stamps'
+    );
+    expect(second.source).toHaveBeenCalledWith({
+      comments: 'stamps',
+      noteIcons: false,
+    });
+    second.button('Cancel').click();
+
+    localStorage.setItem(
+      'paperwing:printSettings',
+      JSON.stringify({ comments: false })
+    );
+    const third = await open(b);
+    expect(third.field<HTMLSelectElement>('Comments & forms').value).toBe(
+      'document'
+    );
+    third.button('Cancel').click();
+  });
+});
+
+describe('summarize comments', () => {
+  /** A summary of `pages` pages and `count` comments */
+  const summaryOf = async (pages: number, count: number) => ({
+    pdf: count ? await docOf(pages) : new Uint8Array(),
+    count,
+  });
+  const dialog = () =>
+    document.querySelector<HTMLElement>('[aria-label="Summarize comments"]');
+  const inDialog = <T extends HTMLElement>(label: string) =>
+    [...dialog()!.querySelectorAll<HTMLElement>('input, select, button')].find(
+      (e) => e.getAttribute('aria-label') === label || e.textContent === label
+    ) as T;
+  const summarizeButton = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('.dlg-print button')].find(
+      (b) => b.textContent === 'Summarize comments…'
+    )!;
+
+  it('is offered only where comments can be summarized', async () => {
+    const b = bridge([OFFICE], 'office');
+    const plain = await open(b);
+    expect(summarizeButton().hidden).toBe(true);
+    plain.button('Cancel').click();
+    const withIt = await open(b, 3, 1, {
+      summarize: vi.fn(async () => summaryOf(1, 1)),
+    });
+    expect(summarizeButton().hidden).toBe(false);
+    withIt.button('Cancel').click();
+  });
+
+  it('options, then the summary prints and saves in place of the document', async () => {
+    const b = bridge([OFFICE], 'office');
+    const summarize = vi.fn(async () => summaryOf(5, 4));
+    const { button, done, notify, sentSheets } = await open(b, 3, 1, {
+      summarize,
+    });
+    summarizeButton().click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    // Side by side first; it always goes down the page, so no sorting
+    expect(
+      inDialog<HTMLInputElement>('Document and comments side by side').checked
+    ).toBe(true);
+    expect(
+      inDialog<HTMLSelectElement>('Sort comments by').closest('label')!.hidden
+    ).toBe(true);
+    // Comments only: sorting, no "pages with no comments"
+    const only = inDialog<HTMLInputElement>('Comments only');
+    only.checked = true;
+    only.dispatchEvent(new Event('change'));
+    expect(
+      inDialog<HTMLSelectElement>('Sort comments by').closest('label')!.hidden
+    ).toBe(false);
+    expect(
+      inDialog<HTMLInputElement>('Include pages with no comments').closest(
+        'label'
+      )!.hidden
+    ).toBe(true);
+    inDialog<HTMLSelectElement>('Sort comments by').value = 'author';
+    inDialog<HTMLSelectElement>('Font size').value = 'large';
+    inDialog<HTMLButtonElement>('Summarize').click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(summarize).toHaveBeenCalledWith(
+      {
+        layout: 'comments',
+        sort: 'author',
+        fontSize: 'large',
+        emptyPages: false,
+      },
+      [1, 2, 3],
+      { width: 612, height: 792 }
+    );
+    await vi.waitFor(() => expect(count()).toBe('Sheet 1 of 5'));
+    expect(document.querySelector('.pd-summary-text')?.textContent).toBe(
+      'Printing a summary of 4 comments instead of the document.'
+    );
+    // (Comments & forms gives way to the summary)
+    expect(document.querySelector<HTMLElement>('.pd-summary')!.hidden).toBe(
+      false
+    );
+    button('Print').click();
+    expect(await done).toBe('printed');
+    expect((await sentSheets()).getPageCount()).toBe(5);
+    expect(notify).toHaveBeenCalledWith(
+      'Sent the comment summary of Report.pdf to Office laser'
+    );
+  });
+
+  it('saved as a PDF under its own name', async () => {
+    const b = bridge([OFFICE], 'office');
+    const { button, done, notify } = await open(b, 3, 1, {
+      summarize: vi.fn(async () => summaryOf(2, 2)),
+    });
+    summarizeButton().click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    inDialog<HTMLButtonElement>('Summarize').click();
+    await vi.waitFor(() => expect(count()).toBe('Sheet 1 of 2'));
+    button('Save as PDF…').click();
+    expect(await done).toBe('saved');
+    expect(b.printPages.mock.calls.at(-1)![1]).toEqual({
+      destination: 'pdf',
+      name: 'Report - comment summary.pdf',
+    });
+    expect(notify).toHaveBeenCalledWith(
+      'Saved the comment summary of Report.pdf as a PDF'
+    );
+  });
+
+  it('summarizes only the pages chosen; with no comments there, says so and stays open', async () => {
+    const b = bridge([OFFICE], 'office');
+    const summarize = vi.fn(async (_o: unknown, pages: number[]) =>
+      summaryOf(1, pages.includes(2) ? 1 : 0)
+    );
+    const { field, button } = await open(b, 5, 1, { summarize });
+    field<HTMLInputElement>('Pages to print').value = '4-5';
+    field<HTMLInputElement>('Pages').checked = true;
+    summarizeButton().click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    inDialog<HTMLButtonElement>('Summarize').click();
+    await vi.waitFor(() =>
+      expect(dialog()!.querySelector('.pd-status')?.textContent).toBe(
+        'There are no comments to summarize on the pages chosen.'
+      )
+    );
+    expect(summarize.mock.calls.at(-1)![1]).toEqual([4, 5]);
+    inDialog<HTMLButtonElement>('Cancel').click();
+    expect(dialog()).toBeNull();
+    // Nothing changed: the document still prints
+    expect(document.querySelector<HTMLElement>('.pd-summary')!.hidden).toBe(
+      true
+    );
+    button('Cancel').click();
+  });
+
+  it('"Print the document" goes back to the document; Escape closes only the options', async () => {
+    const b = bridge([OFFICE], 'office');
+    const { button, source } = await open(b, 3, 1, {
+      summarize: vi.fn(async () => summaryOf(6, 3)),
+    });
+    summarizeButton().click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(dialog()).toBeNull();
+    expect(document.querySelector('.dlg-print')).not.toBeNull();
+
+    summarizeButton().click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    inDialog<HTMLButtonElement>('Summarize').click();
+    await vi.waitFor(() => expect(count()).toBe('Sheet 1 of 6'));
+    [...document.querySelectorAll<HTMLButtonElement>('.pd-summary button')]
+      .find((x) => x.textContent === 'Print the document')!
+      .click();
+    await vi.waitFor(() => expect(count()).toBe('Sheet 1 of 3'));
+    expect(source).toHaveBeenLastCalledWith({
+      comments: 'markups',
+      noteIcons: false,
+    });
+    button('Cancel').click();
+  });
+
+  it('its options come back next time', async () => {
+    const b = bridge([OFFICE], 'office');
+    const first = await open(b, 3, 1, {
+      summarize: vi.fn(async () => summaryOf(1, 1)),
+    });
+    summarizeButton().click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    const sep = inDialog<HTMLInputElement>('Document, then its comments');
+    sep.checked = true;
+    sep.dispatchEvent(new Event('change'));
+    inDialog<HTMLInputElement>('Include pages with no comments').checked = true;
+    inDialog<HTMLButtonElement>('Summarize').click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    first.button('Cancel').click();
+
+    const second = await open(b, 3, 1, {
+      summarize: vi.fn(async () => summaryOf(1, 1)),
+    });
+    // (a new print starts with the document, not the summary)
+    expect(document.querySelector<HTMLElement>('.pd-summary')!.hidden).toBe(
+      true
+    );
+    summarizeButton().click();
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
+    expect(
+      inDialog<HTMLInputElement>('Document, then its comments').checked
+    ).toBe(true);
+    expect(
+      inDialog<HTMLInputElement>('Include pages with no comments').checked
+    ).toBe(true);
+    inDialog<HTMLButtonElement>('Cancel').click();
+    second.button('Cancel').click();
   });
 });
 

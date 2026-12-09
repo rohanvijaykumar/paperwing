@@ -207,6 +207,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-note-picture.mjs
 
+      - name: Comments in print, and Summarize comments, through the print dialog
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-print-comments.mjs
+
       - name: Use a certificate as a user would, every result checked (OCR, pyHanko, OpenSSL)
         working-directory: desktop
         shell: bash

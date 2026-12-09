@@ -2428,17 +2428,20 @@ export class Viewer {
    * `pdf` ready to be laid out for printing (print-layout.ts): comments,
    * stamps and form fields become part of the pages, as they print (PDFium
    * flattens them, on a copy of its own; the open document isn't touched).
-   * Without `comments`, only the form fields stay ("Document" in Acrobat's
-   * Comments & Forms; "Document and markups" keeps them all).
+   * What's kept follows Acrobat's Comments & Forms (forPrint); `true` is
+   * "Document and markups", `false` "Document".
    */
   async printReady(
     pdf: ArrayBuffer | Uint8Array,
-    comments: boolean
+    what: boolean | import('./print-layout').PrintComments
   ): Promise<Uint8Array> {
-    let input: Uint8Array = new Uint8Array(pdf).slice();
-    input = comments
-      ? await (await import('./print-layout')).printableComments(input)
-      : await (await import('./print-layout')).withoutComments(input);
+    const choice =
+      typeof what === 'boolean'
+        ? { comments: what ? ('markups' as const) : ('document' as const) }
+        : what;
+    const input = await (
+      await import('./print-layout')
+    ).forPrint(new Uint8Array(pdf).slice(), choice);
     // (the engine may take over the buffer it's given)
     const content = input.slice().buffer;
     const engine = (this.registry as any)?.getEngine?.();

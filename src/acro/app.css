@@ -2850,6 +2850,89 @@ select.pref-select option:disabled {
 .dlg-print input.pref-select {
   width: 72px;
 }
+.pd-summarize {
+  margin: 4px 0 2px;
+}
+.pd-summary {
+  margin: 6px 0 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--hover-soft);
+}
+.pd-summary-text {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.pd-summary-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* Summarize comments (print.ts, askSummary) */
+.dlg.dlg-summary {
+  width: min(460px, calc(100vw - 32px));
+}
+.dlg-summary .pref-row {
+  align-items: center;
+  padding: 5px 0;
+}
+.dlg-summary .pref-select {
+  font: inherit;
+  color: var(--text);
+}
+.ps-layouts {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+.ps-layout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ps-layout:hover {
+  border-color: var(--border-hover);
+  background: var(--hover-soft);
+}
+.ps-layout:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.ps-layout input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.ps-picture {
+  display: grid;
+  flex: none;
+  color: var(--text-2);
+}
+.ps-layout:has(input:checked) .ps-picture {
+  color: var(--accent);
+}
+.ps-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ps-words b {
+  font-size: 13px;
+}
+.ps-words span {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.35;
+}
 @media (max-width: 640px) {
   .pd-layout {
     flex-direction: column;

@@ -6670,16 +6670,63 @@ function openPrintDialog(
 ) {
   if (printing || document.querySelector('.dlg-backdrop')) return;
   printing = true;
+  // (the pages a summary shows: as they print, note icons too)
+  let printed: Promise<Uint8Array> | null = null;
   void showPrintDialog(
     desktop as PrintBridge,
     {
       name,
       current,
-      source: (comments) => viewer.printReady(pdf, comments),
+      source: (what) => viewer.printReady(pdf, what),
+      summarize: async (options, pages, paper) => {
+        const [{ summarizeComments }, fonts] = await Promise.all([
+          import('./comment-summary'),
+          summaryFonts(),
+        ]);
+        if (options.layout !== 'comments')
+          printed ??= viewer.printReady(pdf, {
+            comments: 'markups',
+            noteIcons: true,
+          });
+        return summarizeComments(
+          {
+            original: new Uint8Array(pdf),
+            printed: printed ? await printed : undefined,
+            name,
+            pages,
+            paper,
+            fonts,
+          },
+          options
+        );
+      },
     },
     toast
   ).finally(() => (printing = false));
 }
+/** The comment summary's type (comment-summary.ts), loaded once */
+let summaryFontsLoaded: Promise<{
+  regular: Uint8Array;
+  bold: Uint8Array;
+}> | null = null;
+const summaryFonts = () =>
+  (summaryFontsLoaded ??= (async () => {
+    const [regular, bold] = await Promise.all(
+      [
+        import('./fonts/fallback/LiberationSans-Regular.ttf?url'),
+        import('./fonts/fallback/LiberationSans-Bold.ttf?url'),
+      ].map(async (m) => {
+        const res = await fetch((await m).default);
+        if (!res.ok)
+          throw new Error(`The summary's font didn't load (${res.status})`);
+        return new Uint8Array(await res.arrayBuffer());
+      })
+    );
+    return { regular: regular!, bold: bold! };
+  })().catch((err) => {
+    summaryFontsLoaded = null;
+    throw err;
+  }));
 /** From Ctrl+P until its dialog closes (a second Ctrl+P meanwhile, while
  *  a large document is prepared, doesn't open another) */
 let printing = false;

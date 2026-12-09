@@ -945,7 +945,9 @@ function createWindow() {
             additionalArguments: [
               ...(linuxUnsandboxed ? ['--paperwing-unsandboxed'] : []),
               ...(Object.keys(policies).length
-                ? [`--paperwing-policies=${encodeURIComponent(JSON.stringify(policies))}`]
+                ? [
+                    `--paperwing-policies=${encodeURIComponent(JSON.stringify(policies))}`,
+                  ]
                 : []),
             ],
           }
@@ -1277,7 +1279,8 @@ let printing = null;
 const getPrinting = () =>
   (printing ??= createPrinting({
     BrowserWindow,
-    dialog,
+    // (Save as PDF; a bench of a development build saves without asking)
+    dialog: { showSaveDialog },
     session,
     settingsFile: path.join(app.getPath('userData'), 'print-settings.json'),
     documentsDir: app.getPath('documents'),

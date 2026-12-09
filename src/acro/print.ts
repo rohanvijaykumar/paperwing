@@ -2,7 +2,8 @@
  * The desktop app's print dialog, laid out like Acrobat's: the printer and
  * copies, which pages, the paper and which way round, how pages are sized
  * (fitted, actual size, shrunk, scaled, several to a sheet, a booklet), and
- * whether comments print. The preview shows the sheets that will print
+ * whether comments print (or a summary of them, comment-summary.ts). The
+ * preview shows the sheets that will print
  * (print-layout.ts makes them), and the printer gets exactly those, at
  * their size. The printing itself happens in the desktop shell
  * (desktop/print.cjs), the same way on Windows, macOS and Linux.
@@ -13,15 +14,26 @@ import type {
   PrintRequest,
   PrintResult,
 } from './desktop';
+import { PDFDocument } from 'pdf-lib';
+import type {
+  Summary,
+  SummaryFontSize,
+  SummaryLayout,
+  SummaryOptions,
+  SummarySort,
+} from './comment-summary';
 import { icon } from './icons';
 import { showModal } from './modal';
 import { openPreview, type PrintPreview } from './print-preview';
 import {
   PAPERS,
+  choosePages,
   defaultSettings,
   layOut,
+  type CommentsChoice,
   type LaidOut,
   type PaperId,
+  type PrintComments,
   type PrintSettings,
 } from './print-layout';
 
@@ -36,10 +48,25 @@ export interface PrintJob {
   name: string;
   /** The page shown, 1-based ("Current page") */
   current: number;
-  /** The document ready to lay out (Viewer.printReady), with or without
-   *  its comments */
-  source(comments: boolean): Promise<Uint8Array>;
+  /** The document ready to lay out (Viewer.printReady), its comments and
+   *  forms as chosen */
+  source(what: PrintComments): Promise<Uint8Array>;
+  /** Its comments summarized (comment-summary.ts), those on `pages`
+   *  (1-based), on `paper`; without it, there's no Summarize comments */
+  summarize?(
+    options: SummaryOptions,
+    pages: number[],
+    paper: { width: number; height: number }
+  ): Promise<Summary>;
 }
+
+/** Summarize comments, until other choices are made */
+export const SUMMARY_DEFAULTS: SummaryOptions = {
+  layout: 'sheet',
+  sort: 'page',
+  fontSize: 'medium',
+  emptyPages: false,
+};
 
 const MAX_COPIES = 99;
 const SETTINGS_KEY = 'paperwing:printSettings';
@@ -48,7 +75,10 @@ const SETTINGS_KEY = 'paperwing:printSettings';
 interface Remembered extends Partial<PrintSettings> {
   color?: boolean;
   duplex?: 'simplex' | 'longEdge' | 'shortEdge';
-  comments?: boolean;
+  /** Comments & forms (a yes or no, from before "Document and stamps") */
+  comments?: boolean | CommentsChoice;
+  noteIcons?: boolean;
+  summary?: Partial<SummaryOptions>;
 }
 
 function remembered(): Remembered {
@@ -321,10 +351,64 @@ export async function showPrintDialog(
       'Comments & forms',
       [
         ['markups', 'Document and markups'],
+        ['stamps', 'Document and stamps'],
         ['document', 'Document'],
       ],
-      saved.comments === false ? 'document' : 'markups'
+      saved.comments === false
+        ? 'document'
+        : typeof saved.comments === 'string'
+          ? saved.comments
+          : 'markups'
     );
+    const includeRow = row('Include', comments);
+    // Acrobat's "Print notes and pop-ups" (off unless asked for)
+    const noteIcons = el('input', {
+      type: 'checkbox',
+      'aria-label': 'Print note icons',
+    });
+    noteIcons.checked = saved.noteIcons === true;
+    const noteIconsRow = el(
+      'label',
+      { class: 'pd-check' },
+      noteIcons,
+      'Print note icons'
+    );
+    /** What prints of the comments and forms */
+    const choice = (): PrintComments => ({
+      comments: comments.value as CommentsChoice,
+      noteIcons: comments.value === 'markups' && noteIcons.checked,
+    });
+
+    // Summarize comments: a summary prints instead of the document
+    let summary: SummaryOptions | null = null;
+    const summarizeBtn = el(
+      'button',
+      { type: 'button', class: 'pill-btn pd-summarize' },
+      'Summarize comments…'
+    );
+    const summaryText = el('p', { class: 'pd-summary-text' });
+    const summaryOptionsBtn = el(
+      'button',
+      { type: 'button', class: 'pill-btn' },
+      'Summary options…'
+    );
+    const summaryOffBtn = el(
+      'button',
+      { type: 'button', class: 'pill-btn' },
+      'Print the document'
+    );
+    const summaryBox = el(
+      'div',
+      { class: 'pd-summary', role: 'group', 'aria-label': 'Comment summary' },
+      summaryText,
+      el('div', { class: 'pd-summary-btns' }, summaryOptionsBtn, summaryOffBtn)
+    );
+    function showComments() {
+      includeRow.hidden = !!summary;
+      noteIconsRow.hidden = !!summary || comments.value !== 'markups';
+      summarizeBtn.hidden = !!summary || !job.summarize;
+      summaryBox.hidden = !summary;
+    }
 
     /* Dialog ------------------------------------------------------------- */
     const status = el('p', { class: 'muted pd-status', role: 'status' });
@@ -419,7 +503,13 @@ export async function showPrintDialog(
         multiplePanel,
         bookletPanel
       ),
-      group('Comments & forms', row('Include', comments))
+      group(
+        'Comments & forms',
+        includeRow,
+        noteIconsRow,
+        summarizeBtn,
+        summaryBox
+      )
     );
 
     const backdrop = el(
@@ -475,6 +565,10 @@ export async function showPrintDialog(
       bookletSubset,
       binding,
       comments,
+      noteIcons,
+      summarizeBtn,
+      summaryOptionsBtn,
+      summaryOffBtn,
       pdfBtn,
       printBtn,
     ];
@@ -516,12 +610,42 @@ export async function showPrintDialog(
     prevBtn.addEventListener('click', () => showSheet(shown - 1));
     nextBtn.addEventListener('click', () => showSheet(shown + 1));
 
-    /** The document as it prints, with or without comments, made once each */
-    const sources = new Map<boolean, Promise<Uint8Array>>();
-    const sourceFor = (withComments: boolean) => {
-      if (!sources.has(withComments))
-        sources.set(withComments, job.source(withComments));
-      return sources.get(withComments)!;
+    /** The document as it prints, for each choice of its comments, made
+     *  once each */
+    const sources = new Map<string, Promise<Uint8Array>>();
+    const sourceFor = (what: PrintComments) => {
+      const key = JSON.stringify(what);
+      if (!sources.has(key)) sources.set(key, job.source(what));
+      return sources.get(key)!;
+    };
+    /** The document's pages */
+    let total: Promise<number> | null = null;
+    const pageCount = () =>
+      (total ??= sourceFor(choice()).then(async (b) =>
+        (
+          await PDFDocument.load(b, {
+            updateMetadata: false,
+            ignoreEncryption: true,
+          })
+        ).getPageCount()
+      ));
+    /** Summaries made, by their options, pages and paper */
+    const summaries = new Map<string, Promise<Summary>>();
+    const summaryOf = async (o: SummaryOptions): Promise<Summary> => {
+      readSettings();
+      const pages = choosePages(settings, await pageCount(), job.current);
+      const paper = PAPERS[settings.paper];
+      const key = JSON.stringify([o, pages, paper.width, paper.height]);
+      if (!summaries.has(key)) {
+        const made = job.summarize!(o, pages, {
+          width: paper.width,
+          height: paper.height,
+        });
+        // (one that failed is made again next time)
+        made.catch(() => summaries.delete(key));
+        summaries.set(key, made);
+      }
+      return summaries.get(key)!;
     };
 
     function readSettings() {
@@ -564,8 +688,25 @@ export async function showPrintDialog(
       enable();
       count.textContent = 'Preparing preview…';
       try {
-        const src = await sourceFor(comments.value === 'markups');
-        const result = await layOut(src, settings, job.current);
+        let src: Uint8Array;
+        let how = settings;
+        if (summary) {
+          const made = await summaryOf(summary);
+          if (mine !== seq || closed) return;
+          if (!made.count)
+            throw new RangeError('There are no comments on the pages chosen');
+          summaryText.textContent = `Printing a summary of ${made.count} comment${made.count === 1 ? '' : 's'} instead of the document.`;
+          src = made.pdf;
+          // (its pages were chosen as it was made: all of it prints)
+          how = {
+            ...settings,
+            pages: 'all',
+            range: '',
+            subset: 'all',
+            reverse: false,
+          };
+        } else src = await sourceFor(choice());
+        const result = await layOut(src, how, job.current);
         if (mine !== seq || closed) return;
         laid = result;
         status.textContent = '';
@@ -618,9 +759,44 @@ export async function showPrintDialog(
       borders,
       bookletSubset,
       binding,
-      comments,
+      noteIcons,
     ])
       c.addEventListener('change', () => relayout(0));
+    comments.addEventListener('change', () => {
+      showComments();
+      relayout(0);
+    });
+    const summaryChosen = async () => {
+      const chosen = await askSummary(
+        summary ?? { ...SUMMARY_DEFAULTS, ...validSummary(saved.summary) },
+        async (o) => {
+          try {
+            const made = await summaryOf(o);
+            return made.count
+              ? null
+              : 'There are no comments to summarize on the pages chosen.';
+          } catch (err) {
+            return err instanceof RangeError
+              ? err.message
+              : `The comments couldn't be summarized: ${(err as Error)?.message ?? err}`;
+          }
+        }
+      );
+      if (!chosen || closed) return;
+      summary = chosen;
+      saved.summary = chosen;
+      remember({ ...remembered(), summary: chosen });
+      showComments();
+      relayout(0);
+    };
+    summarizeBtn.addEventListener('click', () => void summaryChosen());
+    summaryOptionsBtn.addEventListener('click', () => void summaryChosen());
+    summaryOffBtn.addEventListener('click', () => {
+      summary = null;
+      showComments();
+      relayout(0);
+      comments.focus();
+    });
     sizing.addEventListener('change', () => {
       showHandling();
       relayout(0);
@@ -643,6 +819,7 @@ export async function showPrintDialog(
     });
     showModal(backdrop);
     showHandling();
+    showComments();
     showColor();
     enable();
     void doLayout();
@@ -665,7 +842,9 @@ export async function showPrintDialog(
         ...rest,
         color: color.value === 'color',
         duplex: duplex.value as Remembered['duplex'],
-        comments: comments.value === 'markups',
+        comments: comments.value as CommentsChoice,
+        noteIcons: noteIcons.checked,
+        summary: summary ?? saved.summary,
       });
     }
 
@@ -707,7 +886,11 @@ export async function showPrintDialog(
       });
       if (result.ok) {
         keep();
-        notify(`Sent ${job.name} to ${chosen.displayName}`);
+        notify(
+          summary
+            ? `Sent the comment summary of ${job.name} to ${chosen.displayName}`
+            : `Sent ${job.name} to ${chosen.displayName}`
+        );
         finish('printed');
       } else {
         status.textContent = `Couldn't print: ${result.message ?? 'printing failed'}`;
@@ -717,10 +900,17 @@ export async function showPrintDialog(
     async function save() {
       if (!laid) return;
       status.textContent = '';
-      const result = await send({ destination: 'pdf', name: job.name });
+      const result = await send({
+        destination: 'pdf',
+        name: summary ? summaryName(job.name) : job.name,
+      });
       if (result.ok) {
         keep();
-        notify(`Saved ${job.name} as a PDF`);
+        notify(
+          summary
+            ? `Saved the comment summary of ${job.name} as a PDF`
+            : `Saved ${job.name} as a PDF`
+        );
         finish('saved');
       } else if (!result.cancelled) {
         status.textContent = `Couldn't save: ${result.message ?? 'saving failed'}`;
@@ -770,4 +960,226 @@ function pick(r: Remembered): Partial<PrintSettings> {
   );
   set('binding', oneOf(r.binding, ['left', 'right'] as const));
   return out;
+}
+
+/** "Report.pdf" -> "Report - comment summary.pdf" */
+export const summaryName = (name: string) =>
+  `${name.replace(/\.pdf$/i, '')} - comment summary.pdf`;
+
+/** Remembered summary options that are still valid */
+function validSummary(r: Partial<SummaryOptions> | undefined) {
+  const out: Partial<SummaryOptions> = {};
+  if (!r || typeof r !== 'object') return out;
+  if (['comments', 'separate', 'sheet'].includes(r.layout as string))
+    out.layout = r.layout as SummaryLayout;
+  if (['page', 'author', 'date', 'type'].includes(r.sort as string))
+    out.sort = r.sort as SummarySort;
+  if (['small', 'medium', 'large'].includes(r.fontSize as string))
+    out.fontSize = r.fontSize as SummaryFontSize;
+  if (typeof r.emptyPages === 'boolean') out.emptyPages = r.emptyPages;
+  return out;
+}
+
+/** Small pictures of the summary layouts */
+const LAYOUT_PICTURES: Record<SummaryLayout, string> = {
+  sheet:
+    '<svg viewBox="0 0 44 32" width="44" height="32" aria-hidden="true"><rect x="1.5" y="1.5" width="41" height="29" rx="2" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="5" y="5" width="16" height="22" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-opacity=".5"/><rect x="27" y="6" width="12" height="6" rx="1" fill="none" stroke="currentColor"/><rect x="27" y="16" width="12" height="6" rx="1" fill="none" stroke="currentColor"/><path d="M15 9 27 9M12 19 27 19" stroke="currentColor" stroke-width=".8"/></svg>',
+  separate:
+    '<svg viewBox="0 0 44 32" width="44" height="32" aria-hidden="true"><rect x="3.5" y="1.5" width="16" height="29" rx="2" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-opacity=".5"/><circle cx="8" cy="8" r="2.4" fill="currentColor"/><circle cx="13" cy="19" r="2.4" fill="currentColor"/><rect x="24.5" y="1.5" width="16" height="29" rx="2" fill="none" stroke="currentColor" stroke-opacity=".45"/><path d="M28 8h9M28 12h7M28 19h9M28 23h6" stroke="currentColor" stroke-width="1.4"/></svg>',
+  comments:
+    '<svg viewBox="0 0 44 32" width="44" height="32" aria-hidden="true"><rect x="14" y="1.5" width="16" height="29" rx="2" fill="none" stroke="currentColor" stroke-opacity=".45"/><path d="M17 7h10M17 11h8M17 16h10M17 20h7M17 25h10" stroke="currentColor" stroke-width="1.4"/></svg>',
+};
+
+/**
+ * Summarize comments' options (Acrobat's Summarize Options): how the
+ * summary is laid out, its order and text size. `check` says why options
+ * can't be used (no comments on the pages chosen), keeping the dialog open;
+ * resolves with the options, or null when cancelled.
+ */
+export function askSummary(
+  start: SummaryOptions,
+  check: (o: SummaryOptions) => Promise<string | null>
+): Promise<SummaryOptions | null> {
+  return new Promise((resolve) => {
+    const layouts: [SummaryLayout, string, string][] = [
+      [
+        'sheet',
+        'Document and comments side by side',
+        'Each page with its comments beside it, joined by lines',
+      ],
+      [
+        'separate',
+        'Document, then its comments',
+        'Each page with numbers by its comments, then a list of them',
+      ],
+      [
+        'comments',
+        'Comments only',
+        'A list of the comments: who wrote them, when, and replies',
+      ],
+    ];
+    const radios = layouts.map(([value, title, hint]) => {
+      const input = el('input', {
+        type: 'radio',
+        name: 'ps-layout',
+        value,
+        'aria-label': title,
+      });
+      input.checked = value === start.layout;
+      const picture = el('span', { class: 'ps-picture' });
+      picture.append(
+        new DOMParser().parseFromString(LAYOUT_PICTURES[value], 'image/svg+xml')
+          .documentElement
+      );
+      const label = el(
+        'label',
+        { class: 'ps-layout' },
+        input,
+        picture,
+        el(
+          'span',
+          { class: 'ps-words' },
+          el('b', {}, title),
+          el('span', {}, hint)
+        )
+      );
+      return { input, label };
+    });
+    const sort = select(
+      'Sort comments by',
+      [
+        ['page', 'Page'],
+        ['author', 'Author'],
+        ['date', 'Date'],
+        ['type', 'Type'],
+      ],
+      start.sort
+    );
+    const sortRow = row('Sort comments by', sort);
+    const fontSize = select(
+      'Font size',
+      [
+        ['small', 'Small'],
+        ['medium', 'Medium'],
+        ['large', 'Large'],
+      ],
+      start.fontSize
+    );
+    const emptyPages = el('input', {
+      type: 'checkbox',
+      'aria-label': 'Include pages with no comments',
+    });
+    emptyPages.checked = start.emptyPages;
+    const emptyRow = el(
+      'label',
+      { class: 'pd-check' },
+      emptyPages,
+      'Include pages with no comments'
+    );
+    const status = el('p', { class: 'muted pd-status', role: 'status' });
+    const cancel = el(
+      'button',
+      { type: 'button', class: 'pill-btn' },
+      'Cancel'
+    );
+    const ok = el(
+      'button',
+      { type: 'button', class: 'accent-btn' },
+      'Summarize'
+    );
+    const closeBtn = el('button', {
+      type: 'button',
+      class: 'tb-btn',
+      title: 'Close',
+      'aria-label': 'Close',
+    });
+    closeBtn.append(icon('close'));
+
+    const layout = () =>
+      (radios.find((r) => r.input.checked)?.input.value ??
+        'sheet') as SummaryLayout;
+    const showLayout = () => {
+      // (the side-by-side sheet always goes down the page)
+      sortRow.hidden = layout() === 'sheet';
+      emptyRow.hidden = layout() === 'comments';
+    };
+    radios.forEach((r) => r.input.addEventListener('change', showLayout));
+
+    const backdrop = el(
+      'div',
+      { class: 'dlg-backdrop' },
+      el(
+        'div',
+        {
+          class: 'dlg dlg-summary',
+          role: 'dialog',
+          'aria-label': 'Summarize comments',
+        },
+        el(
+          'div',
+          { class: 'dlg-head' },
+          el('h2', {}, 'Summarize comments'),
+          closeBtn
+        ),
+        el(
+          'div',
+          { class: 'dlg-body prefs' },
+          el(
+            'div',
+            { class: 'ps-layouts', role: 'radiogroup', 'aria-label': 'Layout' },
+            ...radios.map((r) => r.label)
+          ),
+          sortRow,
+          row('Font size', fontSize),
+          emptyRow,
+          status,
+          el('div', { class: 'dlg-actions' }, cancel, ok)
+        )
+      )
+    );
+    let busy = false;
+    const done = (value: SummaryOptions | null) => {
+      document.removeEventListener('keydown', onKey, true);
+      backdrop.remove();
+      resolve(value);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const all = document.querySelectorAll('.dlg-backdrop');
+      if (all[all.length - 1] !== backdrop) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!busy) done(null);
+    };
+    document.addEventListener('keydown', onKey, true);
+    backdrop.addEventListener('pointerdown', (e) => {
+      if (e.target === backdrop && !busy) done(null);
+    });
+    cancel.addEventListener('click', () => !busy && done(null));
+    closeBtn.addEventListener('click', () => !busy && done(null));
+    ok.addEventListener('click', async () => {
+      const chosen: SummaryOptions = {
+        layout: layout(),
+        sort: layout() === 'sheet' ? start.sort : (sort.value as SummarySort),
+        fontSize: fontSize.value as SummaryFontSize,
+        emptyPages: emptyPages.checked,
+      };
+      busy = true;
+      ok.disabled = cancel.disabled = true;
+      status.textContent = 'Summarizing comments…';
+      const problem = await check(chosen).catch((err: unknown) =>
+        String((err as Error)?.message ?? err)
+      );
+      busy = false;
+      ok.disabled = cancel.disabled = false;
+      if (problem) {
+        status.textContent = problem;
+        return;
+      }
+      done(chosen);
+    });
+    showModal(backdrop);
+    showLayout();
+    ok.focus();
+  });
 }

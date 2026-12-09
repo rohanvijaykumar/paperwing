@@ -180,6 +180,11 @@ jobs:
           PAPERWING_PRINT_TO: PaperwingTest
         run: xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-print.mjs
 
+      - name: Comments in print, and Summarize comments, through the print dialog
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-print-comments.mjs
+
       # Two jobs (the printer's paper, then Letter landscape), with pages in them
       - name: What reached the printer
         if: ${{ !cancelled() }}

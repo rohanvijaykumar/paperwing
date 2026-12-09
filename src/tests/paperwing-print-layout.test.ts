@@ -19,6 +19,7 @@ import {
   defaultSettings,
   layOut,
   parsePageRange,
+  forPrint,
   printableComments,
   withoutComments,
   type PrintSettings,
@@ -401,6 +402,86 @@ describe('comments', () => {
     const annots = out.getPage(0).node.Annots()!;
     expect(annots.size()).toBe(1);
     expect(String(annots.lookup(0))).toContain('/Highlight');
+  });
+
+  it('Document and stamps keeps stamps and form fields; note icons print when asked for', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([400, 400]);
+    const refs = [
+      { Subtype: 'Highlight', Rect: [0, 0, 10, 10] },
+      { Subtype: 'Stamp', Rect: [20, 20, 120, 60] },
+      { Subtype: 'Text', Rect: [200, 200, 216, 216], F: 28 },
+      { Subtype: 'Widget', Rect: [20, 300, 200, 320], F: 4 },
+    ].map((a) =>
+      doc.context.register(doc.context.obj({ Type: 'Annot', ...a }))
+    );
+    page.node.set(PDFName.of('Annots'), doc.context.obj(refs));
+    const src = await doc.save();
+    const subtypes = async (out: Uint8Array) => {
+      const d = await PDFDocument.load(out);
+      return d
+        .getPage(0)
+        .node.Annots()!
+        .asArray()
+        .map(
+          (r) => String(d.context.lookup(r)).match(/\/Subtype \/(\w+)/)?.[1]
+        );
+    };
+    expect(await subtypes(await forPrint(src, { comments: 'stamps' }))).toEqual(
+      ['Stamp', 'Widget']
+    );
+    expect(
+      await subtypes(
+        await forPrint(src, { comments: 'markups', noteIcons: true })
+      )
+    ).toEqual(['Highlight', 'Stamp', 'Text', 'Widget']);
+    expect(
+      await subtypes(await forPrint(src, { comments: 'markups' }))
+    ).toEqual(['Highlight', 'Stamp', 'Widget']);
+    expect(
+      await subtypes(await forPrint(src, { comments: 'document' }))
+    ).toEqual(['Widget']);
+    // A stamp made in Paperwing (no flags) is set to print
+    const stamped = await PDFDocument.load(
+      await forPrint(src, { comments: 'stamps' })
+    );
+    expect(
+      String(stamped.context.lookup(stamped.getPage(0).node.Annots()!.get(0)))
+    ).toContain('/F 4');
+  });
+
+  it('a reply never prints on its own, even with note icons; a group member does', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([400, 400]);
+    const ctx = doc.context;
+    const note = ctx.register(
+      ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [0, 0, 16, 16], F: 28 })
+    );
+    const reply = ctx.register(
+      ctx.obj({
+        Type: 'Annot',
+        Subtype: 'Text',
+        Rect: [0, 0, 16, 16],
+        F: 28,
+        IRT: note,
+      })
+    );
+    const member = ctx.register(
+      ctx.obj({
+        Type: 'Annot',
+        Subtype: 'Square',
+        Rect: [50, 50, 90, 90],
+        F: 4,
+        IRT: note,
+        RT: PDFName.of('Group'),
+      })
+    );
+    page.node.set(PDFName.of('Annots'), ctx.obj([note, reply, member]));
+    const out = await PDFDocument.load(
+      await forPrint(await doc.save(), { comments: 'markups', noteIcons: true })
+    );
+    const left = out.getPage(0).node.Annots()!.asArray().map(String);
+    expect(left).toEqual([note.toString(), member.toString()]);
   });
 
   it('leaves a document without comments as it is', async () => {
