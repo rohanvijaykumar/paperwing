@@ -7,11 +7,15 @@
  * The marks themselves are the viewer's (its redaction plugin): marking,
  * applying and removing go through it. Applying can be undone (Ctrl+Z):
  * the viewer tells app.ts as it applies them (viewer.onRedactionApply).
+ * Apply all asks first, as Acrobat's Apply does (with Sanitize and remove
+ * hidden information: redact-marks.ts); a text mark can be looked for and
+ * marked everywhere else it's written (Mark every instance).
  */
 import './redactions-panel.css';
 import type { Viewer } from '../viewer';
 import { el } from './dom';
 import { icon } from '../icons';
+import { applyAllMarks, applying, markEveryInstance } from './redact-marks';
 import {
   openSidePanel,
   openSidePanelId,
@@ -88,12 +92,19 @@ function connect(): boolean {
     cap = null;
     return false;
   }
+  // (once for a burst: applying or marking hundreds sends one change each,
+  // and drawing the list each time made 520 marks take minutes)
+  const queued = new Set<string>();
   const changed = (e: { documentId: string }) => {
     const tabId = viewer?.tabOf(e.documentId);
-    if (!tabId) return;
-    if (pendingOf(tabId).length) redacting.add(tabId);
-    if (openSidePanelId(tabId) === REDACTIONS_PANEL)
-      refreshSidePanel(tabId, REDACTIONS_PANEL);
+    if (!tabId || queued.has(tabId)) return;
+    queued.add(tabId);
+    queueMicrotask(() => {
+      queued.delete(tabId);
+      if (pendingOf(tabId).length) redacting.add(tabId);
+      if (openSidePanelId(tabId) === REDACTIONS_PANEL)
+        refreshSidePanel(tabId, REDACTIONS_PANEL);
+    });
   };
   cap.onPendingChange(changed);
   cap.onSelectedChange?.(changed);
@@ -140,7 +151,7 @@ function render(tabId: string): HTMLElement {
   const s = scope(tabId);
   const list = pendingOf(tabId);
   const selected = s?.getState().selected ?? null;
-  const isBusy = busy.has(tabId);
+  const isBusy = busy.has(tabId) || applying(tabId);
   const root = el('div', { class: 'rd' });
   root.classList.toggle('is-busy', isBusy);
 
@@ -223,11 +234,31 @@ function render(tabId: string): HTMLElement {
     );
     remove.disabled = isBusy;
     remove.addEventListener('click', () => s?.removePending(p.page, p.id));
+    // A text mark: the same words everywhere else, marked too
+    let every: HTMLButtonElement | null = null;
+    if (!area) {
+      every = el(
+        'button',
+        {
+          type: 'button',
+          class: 'rd-act',
+          'aria-label': `Mark every instance of “${label}”`,
+          title: 'Mark every instance',
+        },
+        icon('search', 16)
+      );
+      every.disabled = isBusy;
+      every.addEventListener(
+        'click',
+        () => void run(tabId, () => markEveryInstance(tabId, label))
+      );
+    }
     ul.append(
       el(
         'li',
         { class: `rd-row${isSel ? ' is-selected' : ''}` },
         show,
+        every,
         apply,
         remove
       )
@@ -248,9 +279,11 @@ function render(tabId: string): HTMLElement {
     isBusy ? 'Applying…' : 'Apply all'
   );
   applyAll.disabled = isBusy;
+  // (it asks first, with Sanitize and remove hidden information)
   applyAll.addEventListener(
     'click',
-    () => void run(tabId, () => s?.commitAllPending().toPromise())
+    () =>
+      void applyAllMarks(tabId, () => refreshSidePanel(tabId, REDACTIONS_PANEL))
   );
   root.append(
     el('div', { class: 'rd-foot' }, clear, applyAll),
