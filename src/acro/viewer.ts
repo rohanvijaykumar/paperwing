@@ -355,6 +355,7 @@ export class Viewer {
   >();
   private changeListeners = new Set<(tabId: string) => void>();
   private modeListeners = new Set<(tabId: string, mode: ViewMode) => void>();
+  private swapListeners = new Set<(tabId: string, closed: boolean) => void>();
   /** The right-hand panel (comments, thumbnails, find…) opened or closed */
   private sidebarListeners = new Set<(tabId: string) => void>();
   private zoomListeners = new Set<(tabId: string) => void>();
@@ -1783,6 +1784,7 @@ export class Viewer {
     if (old && now && old !== now) {
       this.cap('document-manager').closeDocument(old);
       this.formsShownElsewhere.delete(old);
+      this.swapListeners.forEach((fn) => fn(tabId, false));
     }
   }
 
@@ -1799,6 +1801,7 @@ export class Viewer {
       this.passwords.delete(tabId);
       this.displays.delete(tabId);
       this.autoLevels.delete(tabId);
+      this.swapListeners.forEach((fn) => fn(tabId, true));
       return;
     }
     const id = this.docIds.get(tabId);
@@ -1809,6 +1812,7 @@ export class Viewer {
     this.passwords.delete(tabId);
     this.displays.delete(tabId);
     this.autoLevels.delete(tabId);
+    this.swapListeners.forEach((fn) => fn(tabId, true));
   }
 
   command(tabId: string, commandId: string) {
@@ -2664,6 +2668,13 @@ export class Viewer {
     // Select must always enable text selection, regardless of that default.
     if (mode === 'select') im.activate('pointerMode');
     else im.activate(mode === 'hand' ? 'panMode' : 'marqueeZoom');
+  }
+
+  /** Fires when a tab's document is swapped for another version of it
+   *  (replace) or closed: what was read from the old one no longer fits */
+  onDocSwap(fn: (tabId: string, closed: boolean) => void): Unsub {
+    this.swapListeners.add(fn);
+    return () => this.swapListeners.delete(fn);
   }
 
   /** Fires when the mode changes (an annotation tool counts as select) */

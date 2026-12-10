@@ -31,6 +31,7 @@ import { showRedactionsPanel } from '../redactions-panel';
 import { installRedactionTracking } from './edit-pdf-save';
 import { parsePageRange } from '../page-select';
 import {
+  PAGE_LIMIT,
   PATTERNS,
   checkRegex,
   compileSpec,
@@ -39,6 +40,7 @@ import {
   type PatternId,
 } from '../../redact-find';
 import {
+  NoWorker,
   PageFinder,
   TooSlow,
   searchDocument,
@@ -53,7 +55,7 @@ import {
   type RedactProps,
 } from '../../redact-props';
 import {
-  alreadyMarked,
+  markedTest,
   applyAllMarks,
   markFound,
   markPages,
@@ -106,6 +108,9 @@ function loadFind(): FindPrefs {
       PATTERNS.some((d) => d.id === x)
     );
     p.partCount = Math.min(99, Math.max(1, Number(p.partCount) || 4));
+    // (Part of it starts off each time: kept, it would quietly cut every
+    // later search's marks short)
+    p.partial = false;
     if (p.partFrom !== 'start') p.partFrom = 'end';
     if (p.scope !== 'all') p.scope = 'this';
     // (what was searched for isn't kept: it may be private)
@@ -130,10 +135,14 @@ function saveFind(p: FindPrefs) {
 /** A result in the list */
 interface Row {
   tabId: string;
+  /** The viewer's document it was found in (a new version is another:
+   *  its pages may have moved) */
+  docId: string;
   docName: string;
   f: Found;
   checked: boolean;
-  /** Its mark's id, once marked (or 'before': it was marked already) */
+  /** Its mark's id, once marked (or 'before': marks made otherwise cover
+   *  all of it) */
   mark: string | null;
   /** The mark it had before Undo took it away (Redo brings it back) */
   undone?: string;
@@ -200,27 +209,33 @@ class RedactTool {
           });
         }) ?? (() => {}),
         cap.onStateChange?.(() => this.syncRedactBtn()) ?? (() => {}),
-        cap.onRedactionEvent?.((e: { type: string; documentId: string }) => {
-          if (e.type !== 'commit') return;
-          const tabId = v.tabOf(e.documentId);
-          if (!tabId) return;
-          const ids = new Set(pendingMarks(tabId).map((m) => m.id));
-          for (const r of this.rows)
-            if (r.tabId === tabId && r.mark && !ids.has(r.mark))
-              r.applied = true;
-          this.drawResults();
-        }) ?? (() => {})
+        cap.onRedactionEvent?.(
+          (e: { type: string; documentId: string; success?: boolean }) => {
+            if (e.type !== 'commit' || e.success === false) return;
+            const tabId = v.tabOf(e.documentId);
+            if (!tabId) return;
+            // (the applied marks are off the list by now; what's left
+            // still covers its 'before' rows)
+            const ids = new Set(pendingMarks(tabId).map((m) => m.id));
+            const marked = markedTest(tabId);
+            for (const r of this.rows)
+              if (
+                r.tabId === tabId &&
+                (r.mark === 'before'
+                  ? !marked(r.f)
+                  : r.mark && !ids.has(r.mark))
+              )
+                r.applied = true;
+            this.drawResults();
+          }
+        ) ?? (() => {})
       );
     }
     this.offs.push(
+      // Another version of a searched document, or it was closed: its
+      // results no longer fit it (any of them, not just this tab's)
+      v.onDocSwap((tabId, closed) => this.docGone(tabId, closed)),
       host.onDocChanged(() => {
-        // Another version of the document: its results no longer fit it
-        if (this.rows.some((r) => r.tabId === host.tabId)) {
-          this.rows = this.rows.filter((r) => r.tabId !== host.tabId);
-          this.notes = ['The document changed, so its results were cleared.'];
-          this.status = '';
-          this.drawResults();
-        }
         this.applyDefaults();
         this.redactMode(true);
         this.syncApply();
@@ -302,6 +317,14 @@ class RedactTool {
       }
       return ids.has(id);
     };
+    // Covered by marks made otherwise (by hand, another search): Marked
+    // while every bit of it is, and open to marking again once not
+    const tests = new Map<string, (f: Found) => boolean>();
+    const covered = (r: Row) => {
+      let t = tests.get(r.tabId);
+      if (!t) tests.set(r.tabId, (t = markedTest(r.tabId)));
+      return t(r.f);
+    };
     for (const r of this.rows) {
       if (r.applied) continue;
       if (r.mark && r.mark !== 'before' && !pending(r, r.mark)) {
@@ -313,9 +336,39 @@ class RedactTool {
         r.undone = undefined;
         changed = true;
       }
+      if (r.mark === 'before' && !covered(r)) {
+        r.mark = null;
+        r.checked = true;
+        changed = true;
+      } else if (r.mark === null && covered(r)) {
+        r.mark = 'before';
+        changed = true;
+      }
     }
     if (changed) this.drawResults();
     this.syncApply();
+  }
+
+  /** A searched document was replaced by another version, or closed: its
+   *  results go (marking them would land on the old pages) */
+  private docGone(tabId: string, closed: boolean) {
+    const gone = this.rows.filter((r) => r.tabId === tabId);
+    if (!gone.length) return;
+    const many = new Set(this.rows.map((r) => r.tabId)).size > 1;
+    this.rows = this.rows.filter((r) => r.tabId !== tabId);
+    const what = many ? gone[0].docName : 'The document';
+    this.notes = [
+      closed
+        ? `${what} was closed, so its results were cleared.`
+        : `${what} changed, so its results were cleared. Search again to find them in this version.`,
+    ];
+    this.status = this.rows.length
+      ? `${plural(this.rows.length, 'result')} on ${plural(
+          new Set(this.rows.map((r) => `${r.tabId}:${r.f.page}`)).size,
+          'page'
+        )}`
+      : '';
+    this.drawResults();
   }
 
   private syncApply() {
@@ -925,8 +978,12 @@ class RedactTool {
       : [{ tabId: this.host.tabId, name: this.host.docName() }];
     const v = this.host.viewer;
     const work = targets
-      .map((t) => ({ ...t, ed: v.engineDoc(t.tabId) }))
-      .filter((t) => t.ed);
+      .map((t) => ({
+        ...t,
+        ed: v.engineDoc(t.tabId),
+        docId: v.docIdOf(t.tabId) ?? '',
+      }))
+      .filter((t) => t.ed && t.docId);
     const totalPages = work.reduce((n, t) => n + t.ed!.doc.pages.length, 0);
     this.running = true;
     this.stopAsked = false;
@@ -942,6 +999,8 @@ class RedactTool {
     let stopped = false;
     let over = 0;
     const textless: string[] = [];
+    const capped: string[] = [];
+    let changed = 0;
     const finder = new PageFinder(c.compiled);
     const partial = this.find.partial
       ? { count: this.find.partCount, from: this.find.partFrom }
@@ -969,17 +1028,28 @@ class RedactTool {
           },
         });
         over += res.over;
+        // (replaced or closed while it was searched: what was found is
+        // the old version's)
+        if (v.docIdOf(t.tabId) !== t.docId) {
+          changed++;
+          continue;
+        }
+        if (res.capped.length) {
+          const pages = `${res.capped.length === 1 ? 'page' : 'pages'} ${res.capped.map((p) => p + 1).join(', ')}`;
+          capped.push(all ? `${t.name} ${pages}` : pages);
+        }
         if (res.textless.length)
           textless.push(
             all
               ? `${t.name}: ${plural(res.textless.length, 'page')}`
               : plural(res.textless.length, 'page')
           );
-        const marks = pendingMarks(t.tabId);
+        const marked = markedTest(t.tabId);
         for (const f of res.found) {
-          const before = alreadyMarked(t.tabId, f, marks);
+          const before = marked(f);
           this.rows.push({
             tabId: t.tabId,
+            docId: t.docId,
             docName: t.name,
             f,
             checked: !before,
@@ -994,11 +1064,17 @@ class RedactTool {
     } catch (err) {
       if (err instanceof TooSlow)
         this.error = `The pattern took too long on page ${err.page + 1}, so the search stopped. Try a simpler pattern.`;
+      else if (err instanceof NoWorker)
+        // (a pattern of the user's isn't run on this thread: one that runs
+        // away would freeze Paperwing)
+        this.error =
+          "Custom patterns can't be searched right now. Try again, or restart Paperwing.";
       else {
         console.error('Find text & redact: search failed', err);
         this.error = "Couldn't search the document.";
       }
     } finally {
+      this.el.dataset.searchIn = finder.mode;
       finder.dispose();
       this.running = false;
       this.searchBtn.classList.remove('is-busy');
@@ -1012,9 +1088,23 @@ class RedactTool {
       : stopped
         ? `No results in the first ${plural(done, 'page')} (stopped)`
         : 'No results';
+    if (this.find.partial)
+      this.notes.push(
+        `Marking part of each result: ${plural(this.find.partCount, 'letter or digit', 'letters and digits')} from the ${this.find.partFrom}.`
+      );
     if (over)
       this.notes.push(
         `${over.toLocaleString()} more weren't listed. Search for something narrower.`
+      );
+    if (capped.length)
+      this.notes.push(
+        `Some results weren't listed: ${capped.join('; ')} had more than can be listed (${PAGE_LIMIT.toLocaleString()} a page). Search for something narrower.`
+      );
+    if (changed)
+      this.notes.push(
+        changed === 1 && !all
+          ? 'The document changed while it was searched, so its results were left out. Search again.'
+          : `${plural(changed, 'document')} changed while searched, so their results were left out. Search again.`
       );
     if (textless.length)
       this.notes.push(
@@ -1199,6 +1289,12 @@ class RedactTool {
     }
     let marked = 0;
     for (const [tabId, list] of byTab) {
+      // (results of an older version, or a closed tab: never marked on
+      // pages they no longer fit)
+      if (this.host.viewer.docIdOf(tabId) !== list[0].docId) {
+        this.docGone(tabId, !this.host.viewer.docIdOf(tabId));
+        continue;
+      }
       const ids = markFound(
         tabId,
         list.map((r) => r.f),
