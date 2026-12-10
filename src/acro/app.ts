@@ -191,6 +191,7 @@ import {
   installRedactionsPanel,
   showRedactionsPanel,
 } from './tools/redactions-panel';
+import { installRedactMarks } from './tools/redact-marks';
 import { ToolPreviewer } from './tools/preview';
 import { engineSettingsSection } from './tools/engine-settings';
 
@@ -917,6 +918,26 @@ let tabSeq = 0;
 
 const viewer = new Viewer($('#viewer-host'));
 installRedactionsPanel(viewer);
+// Find text & redact and Apply's sanitizing (tools/redact-marks.ts): what
+// they need of the tabs
+installRedactMarks(viewer, {
+  change: (tabId, change, done, failed) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    return tab
+      ? changePages(tab, change, tab.page.current || 1, done, true, failed)
+      : Promise.resolve(false);
+  },
+  docs: () =>
+    tabs
+      .filter((t) => !t.blank && !t.loading && viewer.docIdOf(t.id))
+      .map((t) => ({ tabId: t.id, name: t.name })),
+  show: (tabId, page) => {
+    if (activeId !== tabId) activate(tabId);
+    viewer.goToPage(tabId, page);
+  },
+  toast: (message, action) => toast(message, action),
+  error: (message) => errorToast(message, `redact: ${message}`),
+});
 /** Full screen shows one page at a time (present.ts) */
 let presenting: Presentation | null = null;
 /** Read aloud (#60): the computer's voices read the document */
@@ -4098,6 +4119,14 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     if (tab.activeAnnot !== 'comment') useQuickTool(tab, 'comment', 'note');
   } else if (tool.action === 'redact') {
     installRedactionTracking(viewer);
+    // Its left panel (marking, Find text & redact, properties, Apply:
+    // tools/custom/redact.ts) turns marking on and opens Redactions
+    const custom = customTool('redact');
+    if (custom && !tab.loading) {
+      if (!(await mayCloseCustomTool(tab))) return;
+      mountCustomTool(tab, tool, custom);
+      return;
+    }
     viewer.command(tab.id, 'redaction:redact');
     showRedactionsPanel(tab.id);
   }
