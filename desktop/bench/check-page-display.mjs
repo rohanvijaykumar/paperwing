@@ -74,8 +74,21 @@ const TALL = await make('tall.pdf', 4, { size: [612, 2400] });
 const app = await launch();
 const { page } = app;
 const logs = [];
+// (a refused request is counted by its address below, so the update check
+// GitHub refuses on a busy CI runner isn't taken for the page's own error)
 page.on('console', (m) => {
-  if (m.type() === 'error') logs.push(`${m.type()}: ${m.text().slice(0, 300)}`);
+  if (m.type() === 'error' && !m.text().startsWith('Failed to load resource'))
+    logs.push(`${m.type()}: ${m.text().slice(0, 300)}`);
+});
+page.on('response', (r) => {
+  if (r.status() >= 400 && !r.url().startsWith('https://api.github.com/'))
+    logs.push(`http ${r.status()}: ${r.url().slice(0, 200)}`);
+});
+page.on('requestfailed', (r) => {
+  // (a request the page itself dropped, ERR_ABORTED, isn't an error)
+  const why = r.failure()?.errorText ?? '';
+  if (!r.url().startsWith('https://api.github.com/') && !/ABORTED/.test(why))
+    logs.push(`failed: ${r.url().slice(0, 200)} ${why}`);
 });
 page.on('pageerror', (e) => logs.push(`pageerror: ${String(e).slice(0, 300)}`));
 await page.setViewport({ width: 1400, height: 900 });
