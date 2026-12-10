@@ -437,12 +437,19 @@ for (const [comboIndex, combo] of COMBOS.entries()) {
     ['page display', '#right-rail .rr-display'],
     ['create menu', '#create-btn'],
     ['find', '#find-btn'],
-    ['quick toolbar more', '#quickbar [title="More tools"]'],
+    ['quick toolbar more', '#quickbar [aria-label="More tools"]'],
   ]) {
     await page.evaluate((b) => document.querySelector(b)?.click(), btn);
     await sleep(500);
+    const open = await page.evaluate(
+      () => !!document.querySelector('#popover-layer > *')
+    );
     const issues = await audit(`${dir} ${label}`, ['#popover-layer']);
-    check(!issues.length, `${dir}: the ${label}`, fmt(issues));
+    check(
+      open && !issues.length,
+      `${dir}: the ${label}`,
+      open ? fmt(issues) : 'did not open'
+    );
     await shoot(
       dir,
       `_menu-${label.replace(/\W+/g, '_')}`,
@@ -457,8 +464,15 @@ for (const [comboIndex, combo] of COMBOS.entries()) {
     document.querySelector('#left-panel .lp-tool .lp-pin')?.click();
   });
   await sleep(300);
+  const toasted = await page.evaluate(
+    () => !!document.querySelector('#toasts .toast')
+  );
   const toastIssues = await audit(`${dir} toast`, ['#toasts']);
-  check(!toastIssues.length, `${dir}: a toast`, fmt(toastIssues));
+  check(
+    toasted && !toastIssues.length,
+    `${dir}: a toast`,
+    toasted ? fmt(toastIssues) : 'no toast'
+  );
   await shoot(dir, '_toast', '#toasts .toast');
   await page.evaluate(() => {
     document.querySelector('#left-panel .lp-tool .lp-pin.is-on')?.click();
