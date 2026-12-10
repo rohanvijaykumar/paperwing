@@ -14,7 +14,12 @@ import { el } from './dom';
 import { showModal } from '../modal';
 import { compileSpec, coveredBy, type Rect } from '../redact-find';
 import { searchDocument, type Found } from '../redact-find-run';
-import { loadProps, markFields, type RedactProps } from '../redact-props';
+import {
+  fitDrawnMark,
+  loadProps,
+  markFields,
+  type RedactProps,
+} from '../redact-props';
 import {
   applyMarks,
   finishRedacted,
@@ -46,6 +51,8 @@ let hooks: RedactHooks | null = null;
 export function installRedactMarks(v: Viewer, h: RedactHooks): void {
   viewer = v;
   hooks = h;
+  // A mark drawn by hand: its overlay text fitted to it (Auto-size text)
+  v.redactMarkFilter = (a) => fitDrawnMark(a);
 }
 
 export function redactHooks(): RedactHooks | null {
@@ -81,8 +88,12 @@ export function pendingMarks(tabId: string): PendingMark[] {
     .sort((a, b) => a.page - b.page);
 }
 
+/** Said when a document's permissions rule out redacting it */
+export const NO_CHANGES =
+  "This document's permissions don't allow changes, so it can't be redacted.";
+
 /** Can marks be made here (the document's permissions allow changes)? */
-function canMark(tabId: string): boolean {
+export function canMark(tabId: string): boolean {
   const id = viewer?.docIdOf(tabId);
   if (!id) return false;
   try {
@@ -109,9 +120,7 @@ export function markFound(
   const id = viewer?.docIdOf(tabId);
   if (!viewer || !id || !found.length) return [];
   if (!canMark(tabId)) {
-    hooks?.toast(
-      "This document's permissions don't allow changes, so it can't be redacted."
-    );
+    hooks?.toast(NO_CHANGES);
     return [];
   }
   const annots = viewer.cap('annotation').forDocument(id);

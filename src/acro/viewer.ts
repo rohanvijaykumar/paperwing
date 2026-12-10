@@ -563,6 +563,7 @@ export class Viewer {
 
       // Applying redactions: the document as it was just before, for Undo
       this.hookRedactionApply();
+      this.hookRedactCreate();
       applyRedactionsOneByOne(this.pdfEngine());
 
       // Any undoable edit (annotations, redactions...) marks the doc changed
@@ -947,6 +948,23 @@ export class Viewer {
         return task;
       };
     }
+  }
+
+  /** Changes a Redact annotation as it's made, by hand or otherwise
+   *  (Redact a PDF sizes a hand-drawn mark's overlay text to fit it) */
+  redactMarkFilter?: (annotation: any) => any;
+
+  private hookRedactCreate() {
+    const plugin = (this.registry as any)?.getPlugin?.('annotation');
+    const original = plugin?.createAnnotation?.bind(plugin);
+    if (!original) return;
+    // (createAnnotation(pageIndex, annotation, ctx, documentId, options))
+    plugin.createAnnotation = (page: number, a: any, ...rest: any[]) =>
+      original(
+        page,
+        a?.type === 28 && this.redactMarkFilter ? this.redactMarkFilter(a) : a,
+        ...rest
+      );
   }
 
   /** Has the viewer an edit to undo (or redo) */

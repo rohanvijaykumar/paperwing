@@ -198,9 +198,49 @@ export function fitFontSize(
   return Math.max(4, Math.floor(size * 2) / 2);
 }
 
+/** The largest size repeated overlay text is auto-sized to (a line of
+ *  body text: an area mark is filled with rows of it, not one big word) */
+const REPEAT_MAX = 12;
+
+/**
+ * Auto-size text with Repeat overlay text on: small enough that the text
+ * shows at least twice across the mark (else repeating it would change
+ * nothing), within the mark's height and no bigger than body text; 4pt at
+ * the least.
+ */
+export function fitRepeatSize(
+  text: string,
+  width: number,
+  height: number,
+  font: RedactFont,
+  measure: Measure = measureText
+): number {
+  if (!text) return 0;
+  // (two copies and the space between them)
+  const twice = measure(`${text} ${text}`, font);
+  const across = twice > 0 ? (width * 0.9) / twice : REPEAT_MAX;
+  const size = Math.min(across, height * 0.75, REPEAT_MAX);
+  return Math.max(4, Math.floor(size * 2) / 2);
+}
+
 interface RectLike {
   origin: { x: number; y: number };
   size: { width: number; height: number };
+}
+
+/** Auto-size text for a mark: what fits its smallest line (a text mark's
+ *  lines, or an area's one rect) */
+export function autoFontSize(
+  words: string,
+  font: RedactFont,
+  lines: RectLike[],
+  repeat: boolean,
+  measure: Measure = measureText
+): number {
+  const fit = repeat ? fitRepeatSize : fitFontSize;
+  return Math.min(
+    ...lines.map((r) => fit(words, r.size.width, r.size.height, font, measure))
+  );
 }
 
 /**
@@ -217,14 +257,8 @@ export function markFields(
   const words = overlayWords(p);
   const lines = rects.length ? rects : [rect];
   let fontSize = p.fontSize;
-  if (words && p.autoSize) {
-    // (repeated text only has to fit once: it then fills the mark)
-    fontSize = Math.min(
-      ...lines.map((r) =>
-        fitFontSize(words, r.size.width, r.size.height, p.font, measure)
-      )
-    );
-  }
+  if (words && p.autoSize)
+    fontSize = autoFontSize(words, p.font, lines, p.repeat, measure);
   return {
     color: p.fill || 'transparent',
     strokeColor: p.outline,
@@ -239,13 +273,18 @@ export function markFields(
   };
 }
 
-/** The redact tool's defaults (marks drawn by hand): sized as set, since
- *  there's no mark yet to fit */
+/** Set on the redact tool's defaults while Auto-size text is on: a mark
+ *  drawn by hand comes with it, and is fitted as it's made (fitDrawnMark) */
+export const FIT_KEY = 'pwAutoSize';
+
+/** The redact tool's defaults (marks drawn by hand): sized as set, or
+ *  marked to be fitted to the mark once it's drawn (Auto-size text) */
 export function toolDefaults(p: RedactProps): Record<string, unknown> {
   const words = overlayWords(p);
   return {
     color: p.fill || 'transparent',
     strokeColor: p.outline,
+    opacity: 1,
     overlayText: words,
     overlayTextRepeat: p.repeat,
     fontFamily: FONT_ID[p.font],
@@ -253,7 +292,45 @@ export function toolDefaults(p: RedactProps): Record<string, unknown> {
     fontColor: p.fontColor,
     overlayColor: p.fontColor,
     textAlign: ALIGN_ID[p.align],
+    [FIT_KEY]: !!(words && p.autoSize),
   };
+}
+
+const FONT_OF: Record<number, RedactFont> = {
+  0: 'courier',
+  4: 'helvetica',
+  8: 'times',
+};
+
+/**
+ * A Redact annotation drawn by hand, as it's made: with Auto-size text on
+ * (the tool's defaults say so: FIT_KEY), its overlay text sized to fit it
+ * as a found mark's is. The key itself is taken off (it's no PDF key).
+ * Anything else is returned as it is.
+ */
+export function fitDrawnMark<T extends Record<string, any>>(
+  a: T,
+  measure: Measure = measureText
+): T {
+  if (!a || !(FIT_KEY in a)) return a;
+  const { [FIT_KEY]: fit, ...rest } = a;
+  const words = typeof rest.overlayText === 'string' ? rest.overlayText : '';
+  const lines: RectLike[] = rest.segmentRects?.length
+    ? rest.segmentRects
+    : rest.rect
+      ? [rest.rect]
+      : [];
+  if (!fit || !words || !lines.length) return rest as unknown as T;
+  return {
+    ...rest,
+    fontSize: autoFontSize(
+      words,
+      FONT_OF[rest.fontFamily as number] ?? 'helvetica',
+      lines,
+      !!rest.overlayTextRepeat,
+      measure
+    ),
+  } as unknown as T;
 }
 
 const PROPS_KEY = 'paperwing:redact-props';
