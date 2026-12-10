@@ -312,6 +312,30 @@ check(
   'the keyboard finds and adds Compress',
   `${focused}: ${(await stepNames()).join(', ')}`
 );
+// Reorder and remove: Rotate added, moved up past Compress, then removed;
+// an instruction added, then removed
+await addStep('rotate-pdf');
+await click('.ba-editor [aria-label="Move up: step 4"]');
+await sleep(200);
+const moved = await stepNames();
+await click('.ba-editor [aria-label="Remove step 3"]');
+await sleep(200);
+await clickText('.ba-editor button', 'Add an instruction');
+await sleep(200);
+const withNote = await stepNames();
+await click('.ba-editor [aria-label="Remove step 4"]');
+await sleep(200);
+const trimmed = await stepNames();
+check(
+  moved.length === 4 &&
+    /Rotate/.test(moved[2]) &&
+    /Compress/.test(moved[3]) &&
+    withNote.length === 4 &&
+    trimmed.length === 3 &&
+    /Compress/.test(trimmed[2]),
+  'steps move up and are removed; an instruction is added and removed',
+  `${moved.join(', ')} | ${withNote.join(', ')} | ${trimmed.join(', ')}`
+);
 // Save to: a folder chosen when it starts, "_bench" after the names
 await page.evaluate(() =>
   document.querySelector('.ba-editor input[type=radio][value="ask"]')?.click()
