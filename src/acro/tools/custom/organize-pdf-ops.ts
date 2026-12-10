@@ -4,7 +4,8 @@
  * used from there). Ported from BentoPDF's organize mode (the minified
  * `bentopdf-viewer` package: its actions hook, split planner and PDFium
  * page mutations), with the same results:
- * - duplicate: copies of the pages go after the last of them;
+ * - duplicate: copies of the pages go after the last of them, made within
+ *   the document (organize-pdf-duplicate.ts), page labels carrying on;
  * - reverse: last page first; page labels are cleared;
  * - replace: the first page of another PDF takes a page's place;
  * - interleave: one page of another PDF after (or before) each page, the
@@ -35,6 +36,7 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 import { extractPages, insertPagesFrom } from '../../pages';
+import { copyPageInDoc } from './organize-pdf-duplicate';
 import { parsePageRange } from '../page-select';
 
 export async function load(bytes: ArrayBuffer | Uint8Array) {
@@ -50,6 +52,39 @@ export async function save(doc: PDFDocument): Promise<ArrayBuffer> {
 }
 
 /* Order ---------------------------------------------------------------- */
+
+/** A typed page order (Page order: "3,1,2", current page numbers, each
+ *  page once): what's wrong with it, or the 0-based order */
+export function readOrder(
+  text: string,
+  total: number
+): { ok: boolean; order: number[]; error: string } {
+  const parts = text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const example = total >= 3 ? '3,1,2' : total === 2 ? '2,1' : '1';
+  const fail = (error: string) => ({ ok: false, order: [] as number[], error });
+  const bad = fail(`Enter every page once, e.g. ${example}`);
+  if (!parts.length) return bad;
+  const nums: number[] = [];
+  for (const p of parts) {
+    if (!/^\d+$/.test(p)) return bad;
+    const n = parseInt(p, 10);
+    if (n < 1) return bad;
+    if (n > total)
+      return fail(
+        `Page ${n} is past the end (${total} ${total === 1 ? 'page' : 'pages'})`
+      );
+    if (nums.includes(n - 1)) return fail(`Page ${n} is in the list twice`);
+    nums.push(n - 1);
+  }
+  if (nums.length !== total)
+    return fail(
+      `There ${total === 1 ? 'is 1 page' : `are ${total} pages`}; you entered ${nums.length}`
+    );
+  return { ok: true, order: nums, error: '' };
+}
 
 /** The pages in this order: an index used again becomes a copy of that
  *  page. Pages left out are removed. The document keeps its outline,
@@ -77,8 +112,9 @@ async function reorderDoc(doc: PDFDocument, order: number[]): Promise<void> {
       used.add(i);
       next.push(pages[i]);
     } else {
-      const [copy] = await doc.copyPages(doc, [i]);
-      next.push(copy);
+      // (a copy within the document: its links, form fields and
+      // annotations stay linked to it, organize-pdf-duplicate.ts)
+      next.push(copyPageInDoc(doc, pages[i]));
     }
   }
   for (let i = count - 1; i >= 0; i--) doc.removePage(i);
@@ -100,7 +136,45 @@ export async function duplicatePages(
   const order = [...Array(count).keys()];
   order.splice(at, 0, ...chosen);
   await reorderDoc(doc, order);
+  shiftPageLabels(doc, at, chosen.length);
   return save(doc);
+}
+
+/**
+ * Pages were inserted before page `at`: the page labels that started there
+ * or later start that much later, so the inserted pages carry on the
+ * labels before them (as Acrobat numbers inserted pages) and the pages
+ * after keep theirs.
+ */
+export function shiftPageLabels(doc: PDFDocument, at: number, by: number) {
+  const root = doc.catalog.lookup(PDFName.of('PageLabels'));
+  if (!(root instanceof PDFDict) || by <= 0) return;
+  const rules: { at: number; d: PDFObject }[] = [];
+  const seen = new Set<PDFDict>();
+  const walk = (node: PDFDict) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    const pairs = node.lookup(PDFName.of('Nums'));
+    if (pairs instanceof PDFArray)
+      for (let i = 0; i + 1 < pairs.size(); i += 2) {
+        const k = pairs.lookup(i);
+        if (k instanceof PDFNumber)
+          rules.push({ at: k.asNumber(), d: pairs.get(i + 1) });
+      }
+    const kids = node.lookup(PDFName.of('Kids'));
+    if (kids instanceof PDFArray)
+      for (let i = 0; i < kids.size(); i++) {
+        const kid = kids.lookup(i);
+        if (kid instanceof PDFDict) walk(kid);
+      }
+  };
+  walk(root);
+  if (!rules.some((r) => r.at >= at)) return;
+  rules.sort((a, b) => a.at - b.at);
+  const ctx = doc.context;
+  const nums: PDFObject[] = [];
+  for (const r of rules) nums.push(ctx.obj(r.at >= at ? r.at + by : r.at), r.d);
+  doc.catalog.set(PDFName.of('PageLabels'), ctx.obj({ Nums: nums }));
 }
 
 /** Last page first. Page labels no longer fit and are cleared, as in
