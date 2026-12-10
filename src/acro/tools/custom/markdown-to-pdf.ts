@@ -51,8 +51,9 @@ const RENDER_DELAY = 120;
 const isPreset = (v: unknown): v is Preset =>
   v === 'default' || v === 'commonmark' || v === 'zero';
 
-/** The left panel's options (drawn by panel.ts, as every tool's) */
-const SPEC = defineTool({
+/** The left panel's options (drawn by panel.ts, as every tool's; a batch
+ *  action's Markdown to PDF step has the same) */
+export const MARKDOWN_SPEC = defineTool({
   id: ID,
   input: 'none',
   groups: [
@@ -127,7 +128,7 @@ const SPEC = defineTool({
   },
 });
 
-function optionsOf(v: Values): { preset: Preset; options: MdOptions } {
+export function markdownOptions(v: Values): { preset: Preset; options: MdOptions } {
   const preset = isPreset(v.preset) ? v.preset : 'default';
   return {
     preset,
@@ -214,8 +215,8 @@ class MarkdownSession {
     const n = ++uid;
 
     // Left panel: Open file…, then the options and Export PDF
-    this.panel = toolPanel(SPEC, host, () => void this.exportPdf());
-    this.current = optionsOf(this.panel.values());
+    this.panel = toolPanel(MARKDOWN_SPEC, host, () => void this.exportPdf());
+    this.current = markdownOptions(this.panel.values());
     this.fileInput = el('input', {
       type: 'file',
       accept: ACCEPT,
@@ -400,7 +401,7 @@ class MarkdownSession {
       this.injectFile();
       v = this.panel.values();
     }
-    const next = optionsOf(v);
+    const next = markdownOptions(v);
     if (JSON.stringify(next) === JSON.stringify(this.current)) return;
     this.current = next;
     if (!this.renderer) return;

@@ -584,6 +584,50 @@ export class ToolEngine {
     return this.ask<string | null>({ type: 'acro:old-signatures' }, 'data');
   }
 
+  /**
+   * Runs one of the Workflow Builder's nodes on these files (the page is
+   * the Workflow Builder's: see src/reskin/engine-nodes.ts), from a fresh
+   * page: the PDFs it returns and anything it downloads.
+   */
+  node(
+    type: string,
+    controls: Record<string, unknown>,
+    files: File[]
+  ): Promise<EngineFile[]> {
+    const run = this.exclusive(async () => {
+      if (this.used) await this.reload();
+      this.used = true;
+      this.mirrored = null;
+      const made: EngineFile[] = [];
+      const fn = (d: Record<string, unknown>) => {
+        if (d.type === 'acro:download' && d.blob instanceof Blob)
+          made.push({ blob: d.blob, name: String(d.name || 'download') });
+      };
+      this.listeners.add(fn);
+      try {
+        const reply = await this.ask<{ files?: unknown; error?: unknown }>(
+          {
+            type: 'acro:node',
+            node: type,
+            controls,
+            files: await Promise.all(files.map(inMemory)),
+          },
+          '',
+          RUN_TIMEOUT_MS
+        );
+        if (typeof reply.error === 'string') throw new ToolSaid(reply.error);
+        for (const f of Array.isArray(reply.files) ? reply.files : [])
+          if (f && f.blob instanceof Blob)
+            made.push({ blob: f.blob, name: String(f.name || 'document.pdf') });
+        return made;
+      } finally {
+        this.listeners.delete(fn);
+      }
+    });
+    this.freshen();
+    return run;
+  }
+
   /** The HTML of an element on the page (null if it's missing or hidden) */
   read(selector: string): Promise<string | null> {
     return this.ask<string | null>({ type: 'acro:read', selector }, 'html');
@@ -623,7 +667,9 @@ export class ToolEngine {
       timeout
     );
     this.post({ ...message, id });
-    return (await reply)[field] as T;
+    const d = await reply;
+    // ('' : the whole reply)
+    return (field ? d[field] : d) as T;
   }
 
   /** Every control on the page, as it is now */

@@ -1,0 +1,118 @@
+/**
+ * What a batch action's files are called, and where they go: Acrobat's
+ * "Add to original file names" (before and after), a new extension for a
+ * file saved as another type, and no two files of one run given the same
+ * name in the same folder.
+ */
+
+/** The name without its extension, and the extension (with its dot) */
+export function splitName(name: string): { base: string; ext: string } {
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot) : '';
+  // (an extension is a short run of letters and digits: "v1.2 draft" has none)
+  return /^\.[A-Za-z0-9]{1,8}$/.test(ext)
+    ? { base: name.slice(0, dot), ext }
+    : { base: name, ext: '' };
+}
+
+/** A name the file systems take: no slashes, colons, control characters,
+ *  or dots and spaces at the ends (Windows drops them) */
+export function cleanName(name: string): string {
+  const clean = name
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .slice(0, 180);
+  // (Windows' reserved names)
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean)
+    ? `_${clean}`
+    : clean;
+}
+
+/**
+ * The name a made file is saved under: the original's base name (or the
+ * name the step gave it, when one file became several), the prefix and
+ * suffix added, and the made file's own extension.
+ */
+export function outputName(
+  original: string,
+  made: string,
+  naming: { prefix: string; suffix: string },
+  /** One file became several (Split): each keeps the name the step gave */
+  several = false
+): string {
+  const ext = splitName(made).ext || splitName(original).ext || '.pdf';
+  const base = several ? splitName(made).base : splitName(original).base;
+  return (
+    cleanName(`${naming.prefix}${base}${naming.suffix}${ext.toLowerCase()}`) ||
+    `file${ext.toLowerCase()}`
+  );
+}
+
+/** "Report.pdf" → "Report (2).pdf", the k-th name tried */
+export function numbered(name: string, k: number): string {
+  if (k <= 1) return name;
+  const { base, ext } = splitName(name);
+  return `${base} (${k})${ext}`;
+}
+
+/**
+ * The names given in one run, by folder, so two files of the run never get
+ * the same name (two "Report.pdf" from different folders saved in one):
+ * with "Replace files" on, the second would replace the first.
+ */
+export class RunNames {
+  private used = new Map<string, Set<string>>();
+
+  /** A name for a file in this folder not given before in this run */
+  claim(folder: string, name: string): string {
+    const key = folder.toLowerCase();
+    let names = this.used.get(key);
+    if (!names) this.used.set(key, (names = new Set()));
+    for (let k = 1; ; k++) {
+      const candidate = numbered(name, k);
+      if (!names.has(candidate.toLowerCase())) {
+        names.add(candidate.toLowerCase());
+        return candidate;
+      }
+    }
+  }
+}
+
+/** The folder a desktop path is in ('' for a bare name) */
+export function folderOf(path: string): string {
+  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return i > 0 ? path.slice(0, i) : i === 0 ? path.slice(0, 1) : '';
+}
+
+/** The last part of a path */
+export function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+/**
+ * Whether a run may replace files, and what to ask first (never silently):
+ * "replace" when it saves over the originals themselves (same folder, the
+ * names unchanged), "maybe" when a file of the same name may be there.
+ */
+export function overwriteRisk(output: {
+  saveTo: string;
+  prefix: string;
+  suffix: string;
+  overwrite: boolean;
+}): 'none' | 'maybe' | 'originals' {
+  if (!output.overwrite || output.saveTo === 'tabs') return 'none';
+  if (output.saveTo === 'same' && !output.prefix && !output.suffix)
+    return 'originals';
+  return 'maybe';
+}
+
+/** Bytes as a file's contents, without a copy when they're a whole buffer
+ *  of their own (as the desktop bridge gives them) */
+export function wholeBuffer(u: Uint8Array): ArrayBuffer {
+  return u.byteOffset === 0 &&
+    u.byteLength === u.buffer.byteLength &&
+    u.buffer instanceof ArrayBuffer
+    ? u.buffer
+    : u.slice().buffer;
+}
