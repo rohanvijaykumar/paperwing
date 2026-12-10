@@ -3126,6 +3126,15 @@ function skinViewerDialogs(host: HTMLElement) {
       margin: 4px 6px !important;
       border-color: var(--border) !important;
     }
+    /* The keyboard's ring in the viewer: Paperwing's, not the system's
+       (the page area, reached with Tab, had the system accent colour's) */
+    :focus-visible {
+      outline-color: var(--accent);
+    }
+    .bg-bg-app:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
   `;
   // (and its side panels: Comments, Find text)
   style.textContent += VIEWER_PANELS_SKIN;

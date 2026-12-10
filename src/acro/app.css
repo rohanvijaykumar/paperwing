@@ -3154,6 +3154,12 @@ body.is-dragging-page * {
 #cert-bar .db-close {
   flex: none;
 }
+/* (a narrow page: its buttons wrap to a second row, not out of the bar) */
+#cert-bar {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 6px;
+}
 #doc-stage:has(#disk-bar) #cert-bar,
 #doc-stage:has(#script-bar) #cert-bar {
   top: 64px;
