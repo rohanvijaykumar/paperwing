@@ -17,6 +17,7 @@ import {
 import {
   pdfDate,
   readComments,
+  richTextWords,
   sortComments,
   summarizeComments,
   type SummaryOptions,
@@ -235,6 +236,15 @@ const keep = (name: string, pdf: Uint8Array) => {
 };
 
 describe('reading comments', () => {
+  it('takes the words of rich text, markup dropped, entities read once', () => {
+    expect(
+      richTextWords(
+        '<body><p>Fix <b>this</b><br/>now &amp;lt;b&amp;gt; &lt;ok&gt;</p></body>'
+      )
+    ).toBe('Fix this\nnow &lt;b&gt; <ok>');
+    expect(richTextWords('<<b>script>alert(1)</<i>script>')).toBe('alert(1)');
+  });
+
   it('reads comments, not links, form fields, pop-ups, hidden ones or group members; replies go with their comment', async () => {
     const list = readComments(await PDFDocument.load(await sample()));
     expect(list.map((c) => `${c.page + 1} ${c.type}`)).toEqual([

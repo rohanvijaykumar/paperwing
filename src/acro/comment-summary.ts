@@ -91,6 +91,34 @@ const HIDDEN = 2;
 const textOf = (v: unknown): string =>
   v instanceof PDFString || v instanceof PDFHexString ? v.decodeText() : '';
 
+const ENTITIES: Record<string, string> = {
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  '#39': "'",
+  amp: '&',
+};
+
+/** The words of a comment's rich text (/RC, XHTML): line breaks kept,
+ *  markup dropped, entities read in one pass (the summary draws them as
+ *  text in a PDF, never as markup) */
+export function richTextWords(rc: string): string {
+  let text = rc.replace(/<br\s*\/?>|<\/p>/gi, '\n');
+  // (until none is left: removing one can join the pieces of another)
+  for (let before = ''; before !== text; ) {
+    before = text;
+    text = text.replace(/<[^<>]*>/g, '');
+  }
+  return text
+    .replace(/[<>]/g, '')
+    .replace(
+      /&(lt|gt|quot|apos|#39|amp);/g,
+      (_, name: string) => ENTITIES[name]
+    )
+    .trim();
+}
+
 /** A PDF date ("D:20261208214700+05'30'") as a Date */
 export function pdfDate(s: string): Date | null {
   const m =
@@ -160,15 +188,7 @@ export function readComments(doc: PDFDocument): SummaryComment[] {
     const contents = textOf(d.lookup(N('Contents')));
     if (contents) return contents;
     // (rich text only: its words)
-    return textOf(d.lookup(N('RC')))
-      .replace(/<br\s*\/?>|<\/p>/gi, '\n')
-      .replace(/<[^>]*>/g, '')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;|&apos;/g, "'")
-      .replace(/&amp;/g, '&')
-      .trim();
+    return richTextWords(textOf(d.lookup(N('RC'))));
   };
   const dateOf = (d: PDFDict) =>
     pdfDate(textOf(d.lookup(N('M')))) ??
