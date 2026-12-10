@@ -578,8 +578,9 @@ export class ToolEngine {
     const r = await this.ask(
       { type: 'acro:settle', quiet, loaded },
       'id',
-      // (a prompt waits for the person: its time isn't the page's)
-      LOAD_TIMEOUT_MS * 4
+      // (a prompt waits for the person: its time isn't the page's; rows
+      // for many large files may take the page up to 10 minutes)
+      loaded ? 11 * 60000 : LOAD_TIMEOUT_MS * 4
     );
     while (this.prompting) await this.prompting;
     return r;

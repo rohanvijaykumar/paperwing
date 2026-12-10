@@ -107,6 +107,7 @@ import {
   optionalKeys,
   perPageSteps,
   resultOf,
+  type Field,
   type ResultKind,
   type ToolSpec,
   type Values,
@@ -3886,8 +3887,22 @@ async function runNativeTool(
           : v,
       ])
     );
+    const docs = file && loadsDoc(spec) ? [file] : [];
+    // A list the page reads one file at a time, listing a row for each
+    // (Bates numbering, Alternate & mix): the button waits for every row,
+    // or the page works on the files it has read so far
+    const listed = fieldsOf(spec).find(
+      (f): f is Extract<Field, { kind: 'files' }> =>
+        f.kind === 'files' && !!f.loaded
+    );
+    const rowCount = listed
+      ? docs.length +
+        (Array.isArray(withDoc[listed.key])
+          ? (withDoc[listed.key] as unknown[]).length
+          : 0)
+      : 0;
     const made = await engine.perform(
-      file && loadsDoc(spec) ? [file] : [],
+      docs,
       pageSettings
         ? perPageSteps(spec, withDoc, pageSettings)
         : bentoSteps(spec, withDoc),
@@ -3901,6 +3916,10 @@ async function runNativeTool(
         reveal: spec.reveal?.(withDoc),
         optional: optionalKeys(spec, withDoc),
         slow: spec.perPage ? [spec.perPage.nav] : undefined,
+        loaded:
+          listed?.loaded && rowCount > 1
+            ? { selector: listed.loaded, count: rowCount }
+            : undefined,
         onConfirm: (title, text) =>
           askDialog(
             sentenceCase(toolWords(title)) || tool.name,

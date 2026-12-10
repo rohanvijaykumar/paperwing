@@ -639,15 +639,23 @@ function settle(
   quiet = 400,
   loaded?: { selector: string; count: number }
 ) {
+  // (rows still to come: given up on after a minute with no change, as a
+  // file the page skipped never gets one; many large files take longer
+  // than that in all, so the minute starts again with each change)
   const max = loaded ? 60000 : 20000;
   const short = () =>
     !!loaded &&
     document.querySelectorAll(loaded.selector).length < loaded.count;
   let timer = window.setTimeout(maybe, quiet);
-  const cap = window.setTimeout(done, max);
+  let cap = window.setTimeout(done, max);
+  const longest = window.setTimeout(done, loaded ? 600000 : max);
   const obs = new MutationObserver(() => {
     clearTimeout(timer);
     timer = window.setTimeout(maybe, quiet);
+    if (loaded) {
+      clearTimeout(cap);
+      cap = window.setTimeout(done, max);
+    }
   });
   function maybe() {
     if (blocked() || short()) timer = window.setTimeout(maybe, quiet);
@@ -662,6 +670,7 @@ function settle(
   function done() {
     clearTimeout(timer);
     clearTimeout(cap);
+    clearTimeout(longest);
     obs.disconnect();
     reply();
   }

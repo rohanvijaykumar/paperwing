@@ -21,6 +21,9 @@ export default defineTool({
           includeDoc: true,
           order: true,
           bento: '#file-input',
+          // (it reads them one by one, a row for each: the button waits
+          // for every row, or it mixes only the files read so far)
+          loaded: '#file-list > li',
         },
       ],
     },
