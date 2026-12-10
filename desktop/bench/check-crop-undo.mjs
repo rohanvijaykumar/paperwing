@@ -44,10 +44,7 @@ check(
 );
 await sleep(2500);
 
-const tabId = () =>
-  page.evaluate(
-    () => window.__acro.viewer.current ?? null
-  );
+const tabId = () => page.evaluate(() => window.__acro.viewer.current ?? null);
 const sizes = async () => {
   const id = await tabId();
   return page.evaluate((id) => window.__acro.viewer.pageSizes(id), id);
@@ -253,6 +250,16 @@ check(!!marked, 'the mark is listed', shown ? '' : 'no page found');
 await page.evaluate(() =>
   document.querySelector('#side-panel .rd-apply')?.click()
 );
+// Apply asks first, as Acrobat's does (left unsanitized: the viewer's own step)
+const asked = await until(page, () => {
+  const d = document.querySelector('.rd-apply-dlg');
+  if (!d) return false;
+  const box = d.querySelector('#rd-sanitize');
+  if (box?.checked) box.click();
+  d.querySelector('.accent-btn')?.click();
+  return true;
+});
+check(!!asked, 'Apply asks first');
 const applied = await until(
   page,
   () =>
