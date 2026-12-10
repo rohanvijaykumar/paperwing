@@ -235,3 +235,15 @@
 .rd-apply-check input:disabled + span {
   opacity: 0.6;
 }
+
+/* The result last shown on its page */
+.rf-row.is-active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.rf-drag .tp-hint {
+  display: block;
+  margin-top: 6px;
+}
+.rf-locked {
+  color: var(--danger, #d7193a);
+}

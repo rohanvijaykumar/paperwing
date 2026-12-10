@@ -9,6 +9,28 @@ vi.mock('../acro/tools/redactions-panel', () => ({
 vi.mock('../acro/tools/custom/edit-pdf-save', () => ({
   installRedactionTracking: () => {},
 }));
+/** The results' highlights: each layer set made, with what it draws */
+const overlays: {
+  tabId: string;
+  draw: (page: any) => void;
+  destroyed: boolean;
+  refreshes: number;
+}[] = [];
+vi.mock('../acro/tools/page-overlay', () => ({
+  PageOverlay: class {
+    o: (typeof overlays)[number];
+    constructor(_v: unknown, tabId: string, opts: { draw: () => void }) {
+      this.o = { tabId, draw: opts.draw, destroyed: false, refreshes: 0 };
+      overlays.push(this.o);
+    }
+    refresh() {
+      this.o.refreshes++;
+    }
+    destroy() {
+      this.o.destroyed = true;
+    }
+  },
+}));
 
 import tool from '../acro/tools/custom/redact';
 import { installRedactMarks } from '../acro/tools/redact-marks';
@@ -76,6 +98,7 @@ function fakeViewer(lines: string[]) {
   const pendingFns = new Set<() => void>();
   const swapFns = new Set<(tabId: string, closed: boolean) => void>();
   const created: unknown[] = [];
+  const scrolled: unknown[] = [];
   const redaction = {
     onPendingChange: (fn: () => void) => {
       pendingFns.add(fn);
@@ -129,6 +152,12 @@ function fakeViewer(lines: string[]) {
             endTransaction() {},
           }),
         };
+      if (name === 'scroll')
+        return {
+          forDocument: () => ({
+            scrollToPage: (o: unknown) => scrolled.push(o),
+          }),
+        };
       if (name === 'document-manager')
         return { getDocument: () => ({ permissions: -1 }) };
       throw new Error(`no ${name}`);
@@ -137,6 +166,7 @@ function fakeViewer(lines: string[]) {
   return {
     viewer: v as any,
     created,
+    scrolled,
     /** Sets the marks, as the viewer tells of a change */
     setMarks(marks: Mark[]) {
       pending = marks;
@@ -202,6 +232,7 @@ function mount(lines: string[]) {
     tabId: 't1',
     viewer: fv.viewer,
     docName: () => 'a.pdf',
+    isBlank: () => false,
     pageCount: () => 1,
     goToPage() {},
     toast: (m: string) => toasts.push(m),
@@ -239,6 +270,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
   localStorage.clear();
   toasts.length = 0;
+  overlays.length = 0;
 });
 afterEach(() => {
   mounted?.dispose();
@@ -411,5 +443,74 @@ describe('Find text & redact: options', () => {
       )
     );
     expect(el.dataset.searchIn).toBe('none');
+  });
+});
+
+describe('Find text & redact: results on the pages', () => {
+  /** What the live layer set draws on page 1: one box per line of each
+   *  highlighted result */
+  const drawn = () => {
+    const live = overlays.filter((o) => !o.destroyed);
+    if (!live.length) return null;
+    const layer = document.createElement('div');
+    live.at(-1)!.draw({ index: 0, layer, scale: 2, width: 612, height: 792 });
+    return [...layer.children].map((d) => ({
+      active: d.classList.contains('is-active'),
+      left: (d as HTMLElement).style.left,
+      width: (d as HTMLElement).style.width,
+    }));
+  };
+
+  it('the checked results are highlighted, unchecked ones not', async () => {
+    const { el } = mount(['Call John and John again']);
+    await search(el, 'John');
+    expect(drawn()).toHaveLength(2);
+    // at the zoom (2 px a point), on the find's letters
+    expect(drawn()![0]).toEqual({ active: false, left: '82px', width: '44px' });
+    el.querySelectorAll<HTMLInputElement>('.rf-row input')[0].click();
+    expect(drawn()).toHaveLength(1);
+    el.querySelectorAll<HTMLInputElement>('.rf-row input')[1].click();
+    // (none left: the layers go)
+    expect(drawn()).toBeNull();
+  });
+
+  it('a result clicked is scrolled to and highlighted more', async () => {
+    const { fv, el } = mount(['Call John and John again']);
+    await search(el, 'John');
+    el.querySelectorAll<HTMLButtonElement>('.rf-snip')[1].click();
+    expect(fv.scrolled.at(-1)).toMatchObject({
+      pageNumber: 1,
+      pageCoordinates: { x: 11 + 14 * 6 + 11, y: 108 },
+    });
+    expect(drawn()!.map((d) => d.active)).toEqual([false, true]);
+    expect(
+      el.querySelectorAll('.rf-row')[1].classList.contains('is-active')
+    ).toBe(true);
+    // even unchecked, it stays shown while it's the one picked
+    el.querySelectorAll<HTMLInputElement>('.rf-row input')[1].click();
+    expect(drawn()!.map((d) => d.active)).toEqual([false, true]);
+  });
+
+  it('marked results lose their highlights; cleared results take them all', async () => {
+    const { fv, el } = mount(['Call John and John again']);
+    await search(el, 'John');
+    el.querySelectorAll<HTMLInputElement>('.rf-row input')[1].click();
+    el.querySelector<HTMLButtonElement>('.rf-mark')!.click();
+    expect(fv.created).toHaveLength(1);
+    // (the other one is unchecked: nothing left to highlight)
+    expect(drawn()).toBeNull();
+    el.querySelectorAll<HTMLInputElement>('.rf-row input')[1].click();
+    expect(drawn()).toHaveLength(1);
+    // the document replaced: its results, and their highlights, go
+    fv.swap('t1', false);
+    expect(drawn()).toBeNull();
+  });
+
+  it('closing the tool takes the highlights away', async () => {
+    const { el } = mount(['Call John now']);
+    await search(el, 'John');
+    expect(drawn()).toHaveLength(1);
+    mounted!.dispose();
+    expect(overlays.every((o) => o.destroyed)).toBe(true);
   });
 });

@@ -3,7 +3,8 @@
  * and its options, beside the pages; the marks waiting to be applied are
  * the Redactions panel on the right (redactions-panel.ts), as before.
  * - Redact text & images: drag over text or around an area (the viewer's
- *   redaction mode, on while the tool is open);
+ *   redaction mode, on while the tool is open), or with Area picked, a
+ *   box dragged over anything (text, pictures and drawings alike);
  * - Mark pages: whole pages (Acrobat's Redact pages);
  * - Find text & redact: a word or phrase, a list of them (typed or
  *   imported from a text file), or patterns (phone numbers, credit card
@@ -11,7 +12,9 @@
  *   expression); whole words only, case sensitive, ignore accents; this
  *   document or every open one; the whole find or part of it. The results
  *   are listed by page with checkboxes, and the checked ones become marks
- *   (one step: Ctrl+Z takes them back). The search itself is
+ *   (one step: Ctrl+Z takes them back). While they're listed, the checked
+ *   ones are highlighted on the pages, and clicking one shows it there.
+ *   The search itself is
  *   redact-find.ts, run page by page (redact-find-run.ts) with a progress
  *   bar and Stop;
  * - Redaction properties: the fill, the overlay text (custom text or a
@@ -30,6 +33,7 @@ import { colorPicker, normalizeHex } from '../../color-picker';
 import { showRedactionsPanel } from '../redactions-panel';
 import { installRedactionTracking } from './edit-pdf-save';
 import { parsePageRange } from '../page-select';
+import { PageOverlay, type OverlayPage } from '../page-overlay';
 import {
   PAGE_LIMIT,
   PATTERNS,
@@ -55,6 +59,8 @@ import {
   type RedactProps,
 } from '../../redact-props';
 import {
+  NO_CHANGES,
+  canMark,
   engineMarkList,
   markedTest,
   applyAllMarks,
@@ -66,6 +72,19 @@ import {
 } from '../redact-marks';
 
 type Mode = 'phrase' | 'list' | 'patterns';
+/** What dragging on the page marks: text (or an area, where there's no
+ *  text), or always an area */
+type Drag = 'text' | 'area';
+
+/** The results' highlights on the pages (in the viewer's shadow root) */
+const HIGHLIGHT_CSS = `
+.rf-hl-layer .rf-hl { position: absolute; border-radius: 2px;
+  background: color-mix(in srgb, var(--accent, #4f6bed) 30%, transparent);
+  mix-blend-mode: multiply; }
+.rf-hl-layer .rf-hl.is-active {
+  background: color-mix(in srgb, var(--accent, #4f6bed) 45%, transparent);
+  outline: 2px solid var(--accent, #4f6bed); outline-offset: 1px; }
+`;
 
 /** What Find text & redact was last set to (kept between uses) */
 interface FindPrefs {
@@ -194,8 +213,26 @@ class RedactTool {
   private propsBody!: HTMLElement;
   private overlayBody!: HTMLElement;
   private applyBtn!: HTMLButtonElement;
+  /** Said when the document's permissions rule out redacting it */
+  private lockedNote = el(
+    'p',
+    { class: 'tp-field tp-note rf-locked', role: 'status' },
+    NO_CHANGES
+  );
   private redactBtn!: HTMLButtonElement;
   private pagesRow!: HTMLElement;
+  /** (Text each time the tool opens: boxes where a drag over text was
+   *  meant would be a surprise) */
+  private dragMode: Drag = 'text';
+  private dragRow!: HTMLElement;
+  /** The checked results' highlights, one layer set per document shown */
+  private overlays = new Map<string, PageOverlay>();
+  /** The highlighted results by document and page */
+  private lit = new Map<string, Map<number, Row[]>>();
+  /** The result last clicked (shown on its page, highlighted more) */
+  private active: Row | null = null;
+  /** The rows drawn, by result */
+  private rowEls = new WeakMap<Row, HTMLElement>();
 
   constructor(private host: CustomToolHost) {
     const v = host.viewer;
@@ -235,12 +272,20 @@ class RedactTool {
         this.applyDefaults();
         this.redactMode(true);
         this.syncApply();
+        this.syncLocked();
       }),
       v.onMode((tabId) => {
         if (tabId === host.tabId) this.syncRedactBtn();
       })
     );
     this.syncApply();
+    this.syncLocked();
+  }
+
+  /** The document's permissions don't allow changes: said up front (the
+   *  viewer won't mark it, and Mark would only say so then) */
+  private syncLocked() {
+    this.lockedNote.hidden = this.host.isBlank() || canMark(this.host.tabId);
   }
 
   /* -- the viewer ------------------------------------------------- */
@@ -263,13 +308,29 @@ class RedactTool {
     }
   }
 
-  /** Redact text & images on or off */
+  /** Is the viewer marking (text and areas, or areas only)? */
+  private marking(s = this.scope()): Drag | null {
+    try {
+      if (s?.isRedactActive?.()) return 'text';
+      // (true in either mode: the text one is ruled out above)
+      if (s?.isMarqueeRedactActive?.()) return 'area';
+    } catch {
+      /* not ready */
+    }
+    return null;
+  }
+
+  /** Redact text & images on (dragging marks text, or areas: dragMode) or
+   *  off */
   private redactMode(on: boolean) {
     const s = this.scope();
     if (!s) return;
     try {
-      if (on && !s.isRedactActive?.()) s.enableRedact();
-      else if (!on && s.isRedactActive?.()) s.endRedact();
+      const now = this.marking(s);
+      if (on && now !== this.dragMode) {
+        if (this.dragMode === 'area') s.enableMarqueeRedact();
+        else s.enableRedact();
+      } else if (!on && now) s.endRedact();
     } catch {
       /* the document isn't ready yet: Redact text & images stays off */
     }
@@ -278,12 +339,7 @@ class RedactTool {
 
   private syncRedactBtn() {
     if (!this.redactBtn) return;
-    let on: boolean;
-    try {
-      on = !!this.scope()?.isRedactActive?.();
-    } catch {
-      on = false;
-    }
+    const on = !!this.marking();
     this.redactBtn.classList.toggle('is-on', on);
     this.redactBtn.setAttribute('aria-pressed', String(on));
   }
@@ -592,6 +648,31 @@ class RedactTool {
         this.pagesRow.querySelector<HTMLInputElement>('input')?.focus();
     });
 
+    // What a drag marks: text (an area where there's none), or an area
+    const dragHint = el('small', { class: 'tp-hint rf-drag-hint' });
+    const drawDragHint = () => {
+      dragHint.textContent =
+        this.dragMode === 'area'
+          ? 'Drag a box over anything on the page. Text, pictures and drawings under it are all removed.'
+          : 'Drag over text to mark it, or around an empty space to mark an area.';
+    };
+    this.dragRow = this.seg<Drag>(
+      'Drag to mark',
+      [
+        { value: 'text', label: 'Text' },
+        { value: 'area', label: 'Area' },
+      ],
+      () => this.dragMode,
+      (d) => {
+        this.dragMode = d;
+        drawDragHint();
+        this.redactMode(true);
+      }
+    );
+    this.dragRow.classList.add('rf-drag');
+    this.dragRow.append(dragHint);
+    drawDragHint();
+
     const body = el(
       'div',
       { class: 'tp-body' },
@@ -600,12 +681,14 @@ class RedactTool {
         { class: 'tp-field tp-note' },
         'Mark what to remove: drag over text or around an area, or find it below. Nothing is removed until you apply the marks.'
       ),
+      this.lockedNote,
       el(
         'div',
         { class: 'tp-field' },
         el('span', { class: 'tp-label' }, 'Mark'),
         el('div', { class: 'tp-tool-grid' }, this.redactBtn, pagesBtn)
       ),
+      this.dragRow,
       this.pagesRow,
       this.renderFind(),
       this.renderProps()
@@ -1257,6 +1340,78 @@ class RedactTool {
       out.push(mark);
     }
     this.resultsEl.replaceChildren(...out);
+    this.syncHighlights();
+  }
+
+  /* -- the results on the pages ----------------------------------- */
+
+  /** Is a result highlighted on its page (checked, and not marked yet:
+   *  a mark shows it from then on)? */
+  private static lit(r: Row): boolean {
+    return r.checked && !r.mark && !r.applied;
+  }
+
+  /**
+   * The results' highlights, as the list is now: the checked ones lightly,
+   * the one last clicked more. A layer set for each document with results
+   * (drawn while it's shown); none once the results are gone.
+   */
+  private syncHighlights() {
+    const v = this.host.viewer;
+    this.lit.clear();
+    if (this.active && !this.rows.includes(this.active)) this.active = null;
+    for (const r of this.rows) {
+      if (!RedactTool.lit(r) && r !== this.active) continue;
+      // (an older version's results: not on these pages)
+      if (v.docIdOf(r.tabId) !== r.docId) continue;
+      let pages = this.lit.get(r.tabId);
+      if (!pages) this.lit.set(r.tabId, (pages = new Map()));
+      const list = pages.get(r.f.page) ?? [];
+      list.push(r);
+      pages.set(r.f.page, list);
+    }
+    for (const [tabId, o] of this.overlays)
+      if (!this.lit.has(tabId)) {
+        o.destroy();
+        this.overlays.delete(tabId);
+      }
+    for (const tabId of this.lit.keys()) {
+      const had = this.overlays.get(tabId);
+      if (had) {
+        had.refresh();
+        continue;
+      }
+      this.overlays.set(
+        tabId,
+        new PageOverlay(v, tabId, {
+          className: 'rf-hl-layer',
+          css: HIGHLIGHT_CSS,
+          draw: (page) => this.drawHighlights(tabId, page),
+        })
+      );
+    }
+  }
+
+  private drawHighlights(tabId: string, page: OverlayPage) {
+    const rows = this.lit.get(tabId)?.get(page.index) ?? [];
+    const k = page.scale;
+    const boxes: HTMLElement[] = [];
+    for (const r of rows) {
+      const active = r === this.active;
+      // (the one clicked is shown even unchecked, but not once marked:
+      // its mark is selected instead)
+      if (!RedactTool.lit(r) && !(active && !r.mark && !r.applied)) continue;
+      for (const b of r.f.rects?.length ? r.f.rects : [r.f.rect]) {
+        const d = document.createElement('div');
+        d.className = `rf-hl${active ? ' is-active' : ''}`;
+        d.style.left = `${b.origin.x * k}px`;
+        d.style.top = `${b.origin.y * k}px`;
+        d.style.width = `${b.size.width * k}px`;
+        d.style.height = `${b.size.height * k}px`;
+        boxes.push(d);
+      }
+    }
+    page.layer.replaceChildren(...boxes);
   }
 
   private row(r: Row): HTMLElement {
@@ -1266,6 +1421,7 @@ class RedactTool {
     box.disabled = !!r.mark || !!r.applied;
     box.addEventListener('change', () => {
       r.checked = box.checked;
+      this.syncHighlights();
       const mark = this.resultsEl.querySelector<HTMLButtonElement>('.rf-mark');
       const n = this.rows.filter(
         (x) => !x.mark && !x.applied && x.checked
@@ -1295,10 +1451,10 @@ class RedactTool {
       : r.mark
         ? el('span', { class: 'rf-tag' }, 'Marked')
         : null;
-    return el(
+    const rowEl = el(
       'div',
       {
-        class: `rf-row${r.mark || r.applied ? ' is-marked' : ''}`,
+        class: `rf-row${r.mark || r.applied ? ' is-marked' : ''}${r === this.active ? ' is-active' : ''}`,
         role: 'listitem',
       },
       el(
@@ -1309,13 +1465,42 @@ class RedactTool {
       show,
       tag
     );
+    this.rowEls.set(r, rowEl);
+    return rowEl;
   }
 
-  /** Shows a result on its page (bringing its tab to the front) */
+  /** Shows a result on its page (bringing its tab to the front),
+   *  scrolled into view and highlighted; a marked one's mark selected */
   private reveal(r: Row) {
     const hooks = redactHooks();
+    const v = this.host.viewer;
     if (r.tabId !== this.host.tabId && hooks) hooks.show(r.tabId, r.f.page + 1);
-    else this.host.goToPage(r.f.page + 1);
+    this.active = r;
+    for (const row of this.resultsEl.querySelectorAll('.rf-row.is-active'))
+      row.classList.remove('is-active');
+    this.rowEls.get(r)?.classList.add('is-active');
+    this.syncHighlights();
+    // (the find's middle, a third of the way down the view)
+    const b = r.f.rect;
+    const at = {
+      x: b.origin.x + b.size.width / 2,
+      y: b.origin.y + b.size.height / 2,
+    };
+    try {
+      const id = v.docIdOf(r.tabId);
+      if (!id || r.docId !== id) throw new Error('replaced');
+      v.cap('scroll')
+        .forDocument(id)
+        .scrollToPage({
+          pageNumber: r.f.page + 1,
+          pageCoordinates: at,
+          alignX: 50,
+          alignY: 33,
+          behavior: 'instant',
+        });
+    } catch {
+      if (r.tabId === this.host.tabId) this.host.goToPage(r.f.page + 1);
+    }
     if (r.mark && r.mark !== 'before')
       try {
         this.scope(r.tabId)?.selectPending(r.f.page, r.mark);
@@ -1368,6 +1553,53 @@ class RedactTool {
     saveProps(this.props);
     this.applyDefaults();
     this.drawOverlay();
+    this.restyleSelected();
+  }
+
+  /** The mark selected on the page (one waiting to be applied), if any */
+  private selectedMark(): { page: number; id: string } | null {
+    try {
+      const sel = this.scope()?.getState?.()?.selected;
+      if (!sel?.id) return null;
+      return pendingMarks(this.host.tabId).some((m) => m.id === sel.id)
+        ? { page: sel.page, id: sel.id }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private restyleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** The selected mark takes the properties too (as a mark's own
+   *  properties are changed in Acrobat): one step Ctrl+Z undoes, once
+   *  they've settled (a colour dragged about is one change, not dozens) */
+  private restyleSelected() {
+    clearTimeout(this.restyleTimer);
+    const sel = this.selectedMark();
+    if (sel) this.restyleTimer = setTimeout(() => this.restyle(sel), 250);
+  }
+
+  private restyle(sel: { page: number; id: string }) {
+    this.restyleTimer = undefined;
+    // (deselected, removed or applied meanwhile)
+    if (!pendingMarks(this.host.tabId).some((m) => m.id === sel.id)) return;
+    if (!sel) return;
+    const v = this.host.viewer;
+    const id = v.docIdOf(this.host.tabId);
+    if (!id) return;
+    try {
+      const annots = v.cap('annotation').forDocument(id);
+      const a = annots.getAnnotationById?.(sel.id)?.object;
+      if (!a?.rect) return;
+      annots.updateAnnotation(
+        sel.page,
+        sel.id,
+        markFields(this.props, a.rect, a.segmentRects ?? [])
+      );
+    } catch (err) {
+      console.error('Redaction properties: changing the mark failed', err);
+    }
   }
 
   private renderProps(): HTMLElement {
@@ -1420,7 +1652,7 @@ class RedactTool {
       el(
         'small',
         { class: 'tp-hint' },
-        'New marks get these properties. Use for all marks to change the marks already made.'
+        'New marks get these properties, and so does the mark selected on the page. Point at a mark to see how it will look once applied. Use for all marks to change every mark.'
       ),
       useAll
     );
@@ -1483,6 +1715,8 @@ class RedactTool {
         saveProps(this.props);
         this.applyDefaults();
       });
+      // (the selected mark once typing's done: one step, not one a letter)
+      input.addEventListener('change', () => this.restyleSelected());
       parts.push(el('div', { class: 'tp-field' }, input));
     } else {
       const set = CODE_SETS.find((s) => s.id === p.codeSet) ?? CODE_SETS[0];
@@ -1609,7 +1843,10 @@ class RedactTool {
   }
 
   dispose() {
+    clearTimeout(this.restyleTimer);
     for (const off of this.offs) off();
+    for (const o of this.overlays.values()) o.destroy();
+    this.overlays.clear();
     this.stopAsked = true;
     // (marks stay, and so does the Redactions panel: they're the document's)
     this.redactMode(false);
