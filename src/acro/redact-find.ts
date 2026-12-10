@@ -927,7 +927,9 @@ export function snippet(
   end: number,
   around = 28
 ): [string, string, string] {
-  const flat = (s: string) => s.replace(/[\s\u00ad\u0002]+/g, ' ');
+  // (a hyphen PDFium hid at a line end joins the word again: confidential)
+  const flat = (s: string) =>
+    s.replace(/[\u00ad\u0002]\s*/g, '').replace(/\s+/g, ' ');
   let before = flat(src.slice(Math.max(0, start - around), start));
   let after = flat(src.slice(end, end + around));
   if (start - around > 0) before = `…${before.replace(/^\S*\s/, '')}`;
