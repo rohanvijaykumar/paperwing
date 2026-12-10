@@ -2,8 +2,10 @@
  *  XML and tab-delimited text, written and read back; files as Acrobat
  *  writes them read; several merged into a spreadsheet */
 import { describe, it, expect } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFName } from 'pdf-lib';
 import {
+  DATA_LIMITS,
+  decodePdfText,
   decodeText,
   detectFormat,
   mergeToCsv,
@@ -14,6 +16,7 @@ import {
   parseXml,
   readDelimited,
   readPdfData,
+  safeCell,
   writeData,
   writeFdf,
   writeTxt,
@@ -221,5 +224,113 @@ describe('form data files', () => {
       { name: 'size', value: 'L' },
       { name: 'many', value: ['a', 'c'] },
     ]);
+  });
+});
+
+describe('crafted files', () => {
+  const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+  const timed = <T>(fn: () => T): T => {
+    const t = performance.now();
+    const v = fn();
+    expect(performance.now() - t).toBeLessThan(2000);
+    return v;
+  };
+
+  it('a stream with no endstream ends the file, without reading it again', () => {
+    // (this read the same bytes for ever)
+    const fdf =
+      '%FDF-1.\n/K<</Length 1>>stream\nx 1 0 obj<</K<</Length 1>>stream\nx';
+    expect(() => timed(() => parseFdf(bytes(fdf)))).toThrow(/no form data/);
+    const ok = timed(() =>
+      parseFdf(
+        bytes(
+          '%FDF-1.2\n1 0 obj<</FDF<</Fields[<</T(a)/V(1)>>]>>>>endobj\n' +
+            '2 0 obj<</Length 5>>stream\nabc'
+        )
+      )
+    );
+    expect(ok).toEqual([{ name: 'a', value: '1' }]);
+  }, 10000);
+
+  it('/Kids that hold themselves, or the same array twice at each level, end', () => {
+    // 1: the fields; 2: a field whose /Kids is 3; 3 holds 2 twice (and
+    // 2's /Kids is 3 again)
+    const fdf =
+      '%FDF-1.2\n1 0 obj<</FDF<</Fields 3 0 R>>>>endobj\n' +
+      '2 0 obj<</T(a)/V(x)/Kids 3 0 R>>endobj\n' +
+      '3 0 obj[2 0 R 2 0 R]endobj\ntrailer<</Root 1 0 R>>';
+    const out = timed(() => parseFdf(bytes(fdf)));
+    expect(out.length).toBeLessThan(10);
+    expect(out[0]).toEqual({ name: 'a', value: 'x' });
+    // A value that is an array holding itself
+    const self = timed(() =>
+      parseFdf(
+        bytes(
+          '%FDF-1.2\n1 0 obj<</FDF<</Fields[<</T(a)/V 2 0 R>>]>>>>endobj\n' +
+            '2 0 obj[2 0 R(v)]endobj\ntrailer<</Root 1 0 R>>'
+        )
+      )
+    );
+    expect(self).toEqual([{ name: 'a', value: ['v'] }]);
+  }, 10000);
+
+  it('deep nesting, stray delimiters and too much are refused or skipped, not crashing', () => {
+    const deep = '%FDF-1.2\n' + '['.repeat(200000) + ']'.repeat(200000);
+    expect(() => timed(() => parseFdf(bytes(deep)))).toThrow();
+    const stray = '%FDF-1.2\n' + ']'.repeat(200000) + ')'.repeat(200000);
+    expect(() => timed(() => parseFdf(bytes(stray)))).toThrow(/no form data/);
+    const big = new Uint8Array(DATA_LIMITS.bytes + 1);
+    big.set(bytes('%FDF-1.2'));
+    expect(() => parseData(big, 'big.fdf')).toThrow(/more form data/);
+    const many = 'a\n' + '1\n'.repeat(DATA_LIMITS.fields + 1);
+    expect(() => parseData(bytes(many), 'many.txt')).toThrow(/more form data/);
+  }, 20000);
+
+  it('a PDF whose field is its own kid is refused when merging', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    const t = doc.getForm().createTextField('loop');
+    t.addToPage(page);
+    const ref = t.acroField.ref;
+    t.acroField.dict.set(PDFName.of('Kids'), doc.context.obj([ref]));
+    const saved = await doc.save({ updateFieldAppearances: false });
+    await expect(readPdfData(saved)).rejects.toThrow(/broken/);
+    expect(DATA_LIMITS.pdfBytes).toBeGreaterThan(DATA_LIMITS.bytes);
+    void PDFArray;
+  });
+});
+
+describe('spreadsheet cells and odd characters', () => {
+  it('a merged cell never starts a formula', () => {
+    expect(safeCell('=HYPERLINK("x")')).toBe('\'=HYPERLINK("x")');
+    for (const v of ['+1+1', '-A1', '@SUM(A1)', '\tx', '\rx'])
+      expect(safeCell(v)).toBe(`'${v}`);
+    for (const v of ['-12.5', '+3', '42', 'Ada', ''])
+      expect(safeCell(v)).toBe(v);
+    const csv = mergeToCsv([[{ name: '=x', value: '=1+2' }]]);
+    expect(csv).toBe("\ufeff'=x\r\n'=1+2\r\n");
+  });
+
+  it('control characters are left out of XFDF and XML, which then read back', () => {
+    const fields: DataField[] = [
+      { name: 'a', value: 'one\u0001two\u001fthree\ttab' },
+      { name: 'b', value: 'lone \ud800 surrogate' },
+    ];
+    expect(parseXfdf(writeXfdf(fields))).toEqual([
+      { name: 'a', value: 'onetwothree\ttab' },
+      { name: 'b', value: 'lone  surrogate' },
+    ]);
+    expect(parseXml(writeXml(fields))).toEqual([
+      { name: 'a', value: 'onetwothree\ttab' },
+      { name: 'b', value: 'lone  surrogate' },
+    ]);
+  });
+
+  it('PDFDocEncoding reads its accents (0x18 to 0x1F)', () => {
+    expect(
+      decodePdfText(
+        Uint8Array.from([0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f])
+      )
+    ).toBe('\u02d8\u02c7\u02c6\u02d9\u02dd\u02db\u02da\u02dc');
   });
 });

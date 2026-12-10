@@ -11,6 +11,7 @@ import { showModal } from './modal';
 import { el } from './tools/dom';
 import {
   DATA_FORMATS,
+  checkDataSize,
   mergeToCsv,
   parseData,
   readPdfData,
@@ -329,6 +330,8 @@ export async function pickFormData(): Promise<{
 } | null> {
   const [file] = await pickFiles(DATA_ACCEPT);
   if (!file) return null;
+  // (before it's read in)
+  checkDataSize({ length: file.size });
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { records } = parseData(bytes, file.name);
   if (records.length <= 1) return { fields: records[0] ?? [], file: file.name };
@@ -363,8 +366,11 @@ export async function mergeFormData(
   if (!files.length) return 0;
   const records: DataField[][] = [];
   for (const f of files) {
-    const bytes = new Uint8Array(await f.arrayBuffer());
     try {
+      // (before it's read in: a PDF's limit, the larger; each reader
+      // checks its own)
+      checkDataSize({ length: f.size }, true);
+      const bytes = new Uint8Array(await f.arrayBuffer());
       if (
         /\.pdf$/i.test(f.name) ||
         String.fromCharCode(...bytes.subarray(0, 5)) === '%PDF-'
