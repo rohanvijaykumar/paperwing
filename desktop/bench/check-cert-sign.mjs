@@ -287,6 +287,11 @@ try {
   await until(() => visible('#cfg-dialog'));
   await shot('08-configure', '#cfg-dialog');
   await page.click('#cfg-dialog input[value="create"]');
+  // (the Mac runner can take a moment to draw the dialog's buttons)
+  await page.waitForSelector('#cfg-continue', {
+    visible: true,
+    timeout: 15000,
+  });
   await page.click('#cfg-continue');
   await until(() => visible('#newid-dialog'));
   await page.type('#newid-name', 'Bench Signer');
@@ -328,6 +333,11 @@ try {
   await until(() => visible('#cid-dialog'));
   await page.click('#cid-configure');
   await until(() => visible('#cfg-dialog'));
+  // (the Mac runner can take a moment to draw the dialog's buttons)
+  await page.waitForSelector('#cfg-continue', {
+    visible: true,
+    timeout: 15000,
+  });
   const choosing = page.waitForFileChooser({ timeout: 10000 });
   await page.click('#cfg-continue');
   const chooser = await choosing;
