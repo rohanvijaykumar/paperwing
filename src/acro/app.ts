@@ -3073,6 +3073,7 @@ const STARTS_EMPTY = new Set([
   'pdf-workflow',
   'form-creator',
   'pdf-multi-tool',
+  'organize-pdf',
   'wasm-settings',
 ]);
 const startsEmpty = (tool: AppTool) =>
