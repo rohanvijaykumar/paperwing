@@ -241,6 +241,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-organize-zoom.mjs
 
+      - name: Duplicate & organize is Organize pages at Page order; Duplicate keeps links, fields, notes and labels (320 pages, CPU 4x slower)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-organize-duplicate.mjs
+
       - name: Page display (single, two-page, cover page; a page at a time)
         if: ${{ !cancelled() }}
         working-directory: desktop
