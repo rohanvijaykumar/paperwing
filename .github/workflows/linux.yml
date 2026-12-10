@@ -26,7 +26,7 @@ jobs:
   linux:
     name: Tests, benches and packages
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       HUSKY: 0
       BENCH_TMP: ${{ github.workspace }}/../bench-tmp
@@ -101,7 +101,7 @@ jobs:
                    scrollbars small-window zoom viewer report share \
                    ui12 policy open-running update crop-undo page-display \
                    report-replies redact-find form-authoring form-prepare batch \
-                   custom-tsa organize-duplicate ui-sweep; do
+                   batch-actions custom-tsa organize-duplicate ui-sweep; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }

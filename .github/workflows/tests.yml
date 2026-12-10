@@ -117,7 +117,7 @@ jobs:
   # Paperwing's own validator; then the real app signs with real clicks.
   windows-certs:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       HUSKY: 0
       BENCH_TMP: ${{ github.workspace }}/../bench-tmp
@@ -290,6 +290,12 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: node bench/check-batch.mjs
+
+      - name: Batch actions end to end (every built-in, custom actions, outputs read back)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        timeout-minutes: 45
+        run: node bench/check-batch-actions.mjs
 
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}
