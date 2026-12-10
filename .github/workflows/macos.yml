@@ -337,6 +337,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-report.mjs
 
+      - name: My reports shows the maintainer's replies (a stand-in relay)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-report-replies.mjs
+
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}
         working-directory: desktop

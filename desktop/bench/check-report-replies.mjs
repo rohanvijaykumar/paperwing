@@ -1,0 +1,603 @@
+/**
+ * My reports shows the maintainer's replies, end to end, against a local
+ * stand-in for the relay (PAPERWING_REPORT_URL, development builds only):
+ *  - the app asks /v1/status with replies=1 at start (online check on)
+ *  - no replies, one, several (oldest first, with dates), earlier ones on
+ *    GitHub, one cut short, a "Same problem" report (only replies after it)
+ *  - hostile markup in a reply is shown as text, never run or drawn
+ *  - "The maintainer replied…" once, View opens My reports at the replies
+ *    (and marks them seen); not again after a restart; again for a new one
+ *  - "New reply" on a report until it's opened (by keyboard too); an
+ *    edited reply is updated, marked "edited", and isn't new again
+ *  - the relay down, failing or older: the replies known stay
+ *  - the online check off: no request at all, and My reports says why
+ *  - dark theme, a 360×280 window: the replies fit
+ *   node bench/check-report-replies.mjs
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launch, sleep } from './harness.mjs';
+
+let failures = 0;
+const check = (ok, what, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`);
+};
+const sample = fileURLToPath(
+  new URL('../../src/tests/fixtures/sample.pdf', import.meta.url)
+);
+const REPO = 'https://github.com/rohanvijaykumar/paperwing/issues';
+
+/* The stand-in relay ------------------------------------------------------ */
+
+/** A reply as the relay sends it */
+const reply = (id, text, createdAt, more = {}) => ({
+  id,
+  author: 'rohanvijaykumar',
+  createdAt,
+  updatedAt: createdAt,
+  text,
+  url: `${REPO}/1#issuecomment-${id}`,
+  ...more,
+});
+const HOSTILE =
+  '<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>\n' +
+  '**not bold** <b>not bold</b> \u202eevil\n' +
+  '<a href="javascript:window.__pwned=3">a link</a> &lt;i&gt;';
+
+const relay = {
+  /** ok | down (connection dropped) | error (502) | old (no replies) */
+  mode: 'ok',
+  asked: [],
+  issues: {
+    101: { replies: [] },
+    102: {
+      replies: [
+        reply(201, 'Thanks! Can you send the file?', '2026-12-06T09:00:00Z'),
+      ],
+    },
+    // (out of order: the app puts them oldest first)
+    103: {
+      replies: [
+        reply(303, 'Fixed in 2.2.1.', '2026-12-08T10:00:00Z'),
+        reply(301, HOSTILE, '2026-12-06T10:00:00Z'),
+        reply(302, 'A long answer, cut short…', '2026-12-07T10:00:00Z', {
+          truncated: true,
+        }),
+      ],
+      olderReplies: 2,
+    },
+    // A "Same problem" report: the first reply was before it was added
+    104: {
+      replies: [
+        reply(401, 'To the first reporter', '2026-12-01T10:00:00Z'),
+        reply(402, 'To everyone who has this', '2026-12-06T10:00:00Z'),
+      ],
+    },
+  },
+};
+const server = createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname !== '/v1/status') {
+    res.writeHead(404).end();
+    return;
+  }
+  relay.asked.push(url.search);
+  if (relay.mode === 'down') return req.socket.destroy();
+  if (relay.mode === 'error') {
+    res.writeHead(502, { 'Content-Type': 'application/json' });
+    return res.end('{}');
+  }
+  const issues = {};
+  for (const n of (url.searchParams.get('issues') ?? '').split(',')) {
+    const i = relay.issues[n];
+    if (!i) continue;
+    issues[n] = {
+      state: 'open',
+      reason: null,
+      milestone: null,
+      url: `${REPO}/${n}`,
+      closedAt: null,
+      ...(relay.mode === 'old' || url.searchParams.get('replies') !== '1'
+        ? {}
+        : i),
+    };
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ issues }));
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const relayUrl = `http://127.0.0.1:${server.address().port}`;
+
+/* The reports list, as if sent earlier --------------------------------------- */
+
+const profile = mkdtempSync(
+  join(process.env.BENCH_TMP || tmpdir(), 'pw-replies-')
+);
+const historyFile = join(profile, 'reports.json');
+const sent = (issue, reportId, summary, more = {}) => ({
+  issue,
+  url: `${REPO}/${issue}`,
+  reportId,
+  comment: false,
+  summary,
+  category: 'broken',
+  sentAt: Date.parse('2026-12-05T12:00:00Z'),
+  ...more,
+});
+writeFileSync(
+  historyFile,
+  JSON.stringify([
+    sent(104, 'r-bench4', 'Bench: same problem as #104', { comment: true }),
+    sent(103, 'r-bench3', 'Bench: several replies'),
+    sent(102, 'r-bench2', 'Bench: one reply'),
+    sent(101, 'r-bench1', 'Bench: no replies yet'),
+  ])
+);
+const kept = () => JSON.parse(readFileSync(historyFile, 'utf8'));
+const keptReport = (id) => kept().find((r) => r.reportId === id);
+
+/* Helpers ------------------------------------------------------------------- */
+
+let app;
+let page;
+async function start(windowSize) {
+  if (windowSize)
+    writeFileSync(
+      join(profile, 'window-state.json'),
+      JSON.stringify({
+        bounds: { x: 40, y: 40, ...windowSize },
+        maximized: false,
+      })
+    );
+  app = await launch({
+    args: [sample],
+    profile,
+    env: { PAPERWING_REPORT_URL: relayUrl },
+  });
+  page = app.page;
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
+  page.on('pageerror', (e) => console.log(`     page error: ${e.message}`));
+  await page.waitForFunction(
+    () => document.querySelector('#view-doc.is-active'),
+    { timeout: 30000 }
+  );
+}
+async function restart(windowSize) {
+  await app.close({ keepProfile: true });
+  await start(windowSize);
+}
+
+/** Waits for the start-up status check (4 s after start) to have asked */
+async function startupAsked(before) {
+  const until = Date.now() + 20000;
+  while (relay.asked.length <= before && Date.now() < until) await sleep(200);
+  // (the reply notice comes right after the answer)
+  await sleep(1500);
+  return relay.asked.length > before;
+}
+const toastText = () =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.toast')]
+      .map((t) => t.textContent)
+      .filter((t) => t.includes('replied'))
+  );
+
+/** Clicks the button whose text is `text` (inside `scope`) */
+async function press(text, scope = 'body', timeout = 10000) {
+  await page.waitForFunction(
+    (t, s) =>
+      [...document.querySelectorAll(`${s} button`)].some(
+        (b) => b.textContent.trim() === t && !b.disabled && b.offsetParent
+      ),
+    { timeout },
+    text,
+    scope
+  );
+  await page.evaluate(
+    (t, s) =>
+      [...document.querySelectorAll(`${s} button`)]
+        .find(
+          (b) => b.textContent.trim() === t && !b.disabled && b.offsetParent
+        )
+        .click(),
+    text,
+    scope
+  );
+}
+const waitTitle = (t, timeout = 15000) =>
+  page.waitForFunction(
+    (x) => document.querySelector('#rp-title')?.textContent === x,
+    { timeout },
+    t
+  );
+async function openMyReports() {
+  await page.click('#help-btn');
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('#popover-layer .menu-item')].some((b) =>
+        b.textContent.includes('My reports')
+      ),
+    { timeout: 5000 }
+  );
+  const before = relay.asked.length;
+  await page.evaluate(() =>
+    [...document.querySelectorAll('#popover-layer .menu-item')]
+      .find((b) => b.textContent.includes('My reports'))
+      .click()
+  );
+  await waitTitle('My reports');
+  return before;
+}
+/** Waits for My reports' status check to finish (the cells leave
+ *  "Checking…") */
+const checked = () =>
+  page.waitForFunction(
+    () =>
+      document.querySelectorAll('.rp-status').length &&
+      [...document.querySelectorAll('.rp-status')].every(
+        (c) => c.textContent !== 'Checking…'
+      ),
+    { timeout: 15000 }
+  );
+/** What My reports shows for a report */
+const shown = (reportId) =>
+  page.evaluate((id) => {
+    const item = document.querySelector(`.rp-item[data-report="${id}"]`);
+    if (!item) return null;
+    const d = item.querySelector('.rp-replies');
+    return {
+      status: item.querySelector('.rp-status')?.textContent ?? '',
+      hasReplies: !!d,
+      open: !!d?.open,
+      summary: d?.querySelector('summary')?.textContent ?? '',
+      badge: d?.querySelector('summary .rp-new')?.textContent ?? '',
+      replies: [...(d?.querySelectorAll('.rp-reply') ?? [])].map((li) => ({
+        id: Number(li.dataset.reply),
+        head: li.querySelector('.rp-reply-head').textContent,
+        text: li.querySelector('.rp-reply-text').textContent,
+        isNew: li.hasAttribute('data-new'),
+        more: !!li.querySelector('.rp-link-btn'),
+      })),
+      older: d?.querySelector('.rp-reply-more')?.textContent ?? '',
+    };
+  }, reportId);
+const close = async () => {
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.dlg-report'), {
+    timeout: 5000,
+  });
+};
+
+/* 1. First start: the replies are read, and told about once ------------------- */
+
+await start({ width: 1280, height: 860 });
+check(await startupAsked(0), 'at start, the app asks the relay');
+check(
+  relay.asked[0]?.includes('replies=1'),
+  'with replies=1 (older apps leave it out)',
+  relay.asked[0]
+);
+let notices = await toastText();
+check(
+  notices.length === 1 &&
+    notices[0].startsWith('The maintainer replied to 3 of your reports.'),
+  '"The maintainer replied to 3 of your reports." (not the one without replies)',
+  JSON.stringify(notices)
+);
+check(
+  ['r-bench2', 'r-bench3', 'r-bench4'].every(
+    (id) => keptReport(id).notified?.length
+  ) && !keptReport('r-bench1').notified?.length,
+  'the replies are kept in the reports list, marked as told about',
+  JSON.stringify(kept().map((r) => [r.reportId, r.notified ?? []]))
+);
+check(
+  keptReport('r-bench4')
+    .replies?.map((x) => x.id)
+    .join() === '402',
+  'a "Same problem" report keeps only replies from after it was added'
+);
+
+await press('View', '.toast');
+await waitTitle('My reports');
+await checked();
+const one = await shown('r-bench2');
+const several = await shown('r-bench3');
+const same = await shown('r-bench4');
+const none = await shown('r-bench1');
+check(
+  one?.open && several?.open && same?.open && !none?.hasReplies,
+  'View opens My reports with the replied-to reports open',
+  JSON.stringify({ one: one?.open, several: several?.open, same: same?.open })
+);
+if (process.env.REPLIES_SHOT)
+  await page.screenshot({
+    path: join(process.env.REPLIES_SHOT, 'replies-view.png'),
+  });
+check(
+  none?.hasReplies === false && none.status === 'Open',
+  'no replies: just the status'
+);
+check(
+  one?.summary.startsWith('1 reply from the maintainer') &&
+    one.replies[0]?.text === 'Thanks! Can you send the file?' &&
+    one.replies[0].head.startsWith('rohanvijaykumar') &&
+    /2026/.test(one.replies[0].head),
+  'one reply: who, when and what',
+  JSON.stringify(one?.replies)
+);
+check(
+  several?.replies.map((r) => r.id).join() === '301,302,303' &&
+    several.summary.startsWith('3 replies'),
+  'several: oldest first, newest last',
+  several?.replies.map((r) => r.id).join()
+);
+check(
+  several?.replies[1]?.more && !several.replies[0].more,
+  'a reply cut short offers "Read the rest on GitHub"'
+);
+check(
+  several?.older.startsWith('Earlier replies are on GitHub.'),
+  'earlier replies: "on GitHub"'
+);
+check(
+  same?.replies.map((r) => r.id).join() === '402',
+  '"Same problem": only the reply after it'
+);
+const hostile = await page.evaluate(() => {
+  const li = document.querySelector('.rp-reply[data-reply="301"]');
+  return {
+    pwned: window.__pwned ?? null,
+    elements: li
+      ? [...li.querySelectorAll('.rp-reply-text *')].map((e) => e.tagName)
+      : null,
+    text: li?.querySelector('.rp-reply-text').textContent ?? '',
+  };
+});
+check(
+  hostile.pwned === null &&
+    hostile.elements?.length === 0 &&
+    hostile.text.startsWith('<img src=x onerror=') &&
+    hostile.text.includes('<script>') &&
+    hostile.text.includes('**not bold** <b>not bold</b>') &&
+    !hostile.text.includes('\u202e'),
+  'hostile markup is shown as text: nothing runs, nothing drawn, no direction tricks',
+  JSON.stringify(hostile)
+);
+check((await shown('r-bench3')).badge === '', 'opened: no "New reply" on it');
+await sleep(500);
+check(
+  ['r-bench2', 'r-bench3', 'r-bench4'].every(
+    (id) => keptReport(id).seen?.length === keptReport(id).replies.length
+  ),
+  'opened reports are marked seen in the reports list'
+);
+await close();
+
+/* 2. A reply comes in while the app is open: "New reply" until opened ---------- */
+
+relay.issues[101].replies = [
+  reply(101, 'Which version are you on?', '2026-12-09T08:00:00Z'),
+];
+await openMyReports();
+await checked();
+await page.waitForFunction(
+  () => document.querySelector('.rp-item[data-report="r-bench1"] .rp-replies'),
+  { timeout: 10000 }
+);
+let fresh = await shown('r-bench1');
+check(
+  fresh?.hasReplies && !fresh.open && fresh.badge === 'New reply',
+  'a new reply: "New reply" on its report, closed',
+  JSON.stringify(fresh)
+);
+if (process.env.REPLIES_SHOT)
+  await page.screenshot({
+    path: join(process.env.REPLIES_SHOT, 'replies-new.png'),
+  });
+check(
+  (await shown('r-bench3')).badge === '',
+  'replies already seen: no marker'
+);
+await sleep(300);
+check(
+  keptReport('r-bench1').notified?.includes(101),
+  'shown in My reports: no notice about it later'
+);
+// By keyboard: the summary takes focus, Enter opens it
+await page.focus('.rp-item[data-report="r-bench1"] .rp-replies > summary');
+await page.keyboard.press('Enter');
+await sleep(400);
+fresh = await shown('r-bench1');
+check(
+  fresh.open && fresh.badge === '' && fresh.replies[0]?.isNew,
+  'opened with the keyboard: the marker goes, the reply still says "New" for now'
+);
+await sleep(300);
+check(keptReport('r-bench1').seen?.includes(101), 'and it is marked seen');
+await close();
+
+/* 3. An edited reply ------------------------------------------------------------- */
+
+relay.issues[102].replies = [
+  reply(
+    201,
+    'Thanks! Fixed in 2.2.1, no file needed.',
+    '2026-12-06T09:00:00Z',
+    {
+      updatedAt: '2026-12-09T09:00:00Z',
+    }
+  ),
+];
+await openMyReports();
+await checked();
+await page.waitForFunction(
+  () =>
+    document
+      .querySelector('.rp-item[data-report="r-bench2"] .rp-reply-text')
+      ?.textContent.includes('no file needed'),
+  { timeout: 10000 }
+);
+const edited = await shown('r-bench2');
+check(
+  edited.replies[0].head.includes('edited') && edited.badge === '',
+  'an edited reply: the new words, "edited", not new again',
+  JSON.stringify(edited.replies[0])
+);
+await close();
+
+/* 4. Restarts: told once, not again; a new reply, once ------------------------- */
+
+let before = relay.asked.length;
+await restart();
+check(await startupAsked(before), 'after a restart, the app asks again');
+check(
+  (await toastText()).length === 0,
+  'no notice again for replies already told about (or seen)'
+);
+relay.issues[102].replies.push(
+  reply(202, 'Released: 2.2.1 is out.', '2026-12-09T12:00:00Z')
+);
+before = relay.asked.length;
+await restart();
+await startupAsked(before);
+notices = await toastText();
+check(
+  notices.length === 1 &&
+    notices[0].startsWith('The maintainer replied to your report.'),
+  'a new reply: "The maintainer replied to your report.", once',
+  JSON.stringify(notices)
+);
+before = relay.asked.length;
+await restart();
+await startupAsked(before);
+check((await toastText()).length === 0, 'and not after the next restart');
+
+/* 5. The relay down, failing, or older: the replies known stay --------------- */
+
+for (const mode of ['down', 'error', 'old']) {
+  relay.mode = mode;
+  before = await openMyReports();
+  await checked();
+  await sleep(300);
+  const s = await shown('r-bench3');
+  check(
+    relay.asked.length > before &&
+      s.replies.map((r) => r.id).join() === '301,302,303',
+    `relay ${mode === 'old' ? 'older (no replies)' : mode}: the replies known stay`,
+    `${s.replies.length} replies, status "${s.status}"`
+  );
+  await close();
+}
+relay.mode = 'ok';
+check(
+  keptReport('r-bench3').replies?.length === 3,
+  'and stay in the reports list'
+);
+
+/* 6. The online check off: no requests, and My reports says why -------------- */
+
+await page.evaluate(() => {
+  const p = JSON.parse(localStorage.getItem('paperwing:prefs') || '{}');
+  localStorage.setItem(
+    'paperwing:prefs',
+    JSON.stringify({ ...p, checkUpdates: false })
+  );
+});
+await restart();
+before = relay.asked.length;
+await sleep(7000);
+await openMyReports();
+await sleep(1500);
+check(
+  relay.asked.length === before,
+  'online check off: nothing is asked, at start or in My reports',
+  `${relay.asked.length - before} requests`
+);
+const note = await page.evaluate(
+  () => document.querySelector('.rp-offline-note')?.textContent ?? ''
+);
+check(
+  note.includes('Check for updates'),
+  'My reports says replies need the online check',
+  note
+);
+check(
+  (await shown('r-bench3')).replies.length === 3,
+  'the replies known still show'
+);
+await close();
+
+/* 7. Dark theme, a 360×280 window: the notice and the replies fit -------------- */
+
+await page.evaluate(() => {
+  const p = JSON.parse(localStorage.getItem('paperwing:prefs') || '{}');
+  localStorage.setItem(
+    'paperwing:prefs',
+    JSON.stringify({ ...p, checkUpdates: true })
+  );
+  localStorage.setItem('paperwing:theme', 'dark');
+});
+relay.issues[103].replies.push(
+  reply(
+    304,
+    'A reply with a long address: https://github.com/rohanvijaykumar/paperwing/releases/download/v2.2.1/Paperwing-2.2.1-Setup-x64-with-a-very-long-name.exe and words after it.',
+    '2026-12-09T13:00:00Z'
+  )
+);
+before = relay.asked.length;
+await restart({ width: 360, height: 280 });
+await startupAsked(before);
+notices = await toastText();
+check(notices.length === 1, 'small window: the notice shows');
+await press('View', '.toast');
+await waitTitle('My reports');
+await checked();
+await page.waitForFunction(
+  () => document.querySelector('.rp-reply[data-reply="304"]'),
+  { timeout: 10000 }
+);
+const fit = await page.evaluate(() => {
+  const dlg = document.querySelector('.dlg-report').getBoundingClientRect();
+  const li = document.querySelector('.rp-reply[data-reply="304"]');
+  li.scrollIntoView();
+  const text = li.querySelector('.rp-reply-text');
+  const body = document.querySelector('.rp-body');
+  const badge = document.querySelector('.rp-new');
+  const dark = document.documentElement.dataset.theme ?? '';
+  return {
+    inside: dlg.left >= 0 && dlg.right <= innerWidth + 1,
+    noSideScroll: body.scrollWidth <= body.clientWidth + 1,
+    wraps: text.scrollWidth <= text.clientWidth + 1,
+    w: innerWidth,
+    dark,
+    bg: getComputedStyle(document.body).backgroundColor,
+    badge: badge
+      ? [getComputedStyle(badge).color, getComputedStyle(badge).backgroundColor]
+      : null,
+  };
+});
+check(
+  fit.inside && fit.noSideScroll && fit.wraps,
+  'small window: the replies fit, long addresses wrap',
+  JSON.stringify(fit)
+);
+if (process.env.REPLIES_SHOT)
+  await page.screenshot({
+    path: join(process.env.REPLIES_SHOT, 'replies-small-dark.png'),
+  });
+
+await app.close({ keepProfile: true });
+rmSync(profile, {
+  recursive: true,
+  force: true,
+  maxRetries: 10,
+  retryDelay: 200,
+});
+server.close();
+console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
+process.exit(failures ? 1 : 0);

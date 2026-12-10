@@ -5,8 +5,9 @@
  *      screen recording)
  *   3. Check and send (a preview, what's included automatically, credit)
  * It's posted as an issue on GitHub by the report relay, with no GitHub
- * account needed (desktop/report.cjs sends it). Also: My reports, the
- * "Report on GitHub instead" way out, the crash prompt and "it's fixed".
+ * account needed (desktop/report.cjs sends it). Also: My reports (with the
+ * maintainer's replies), the "Report on GitHub instead" way out, the crash
+ * prompt, "it's fixed" and "the maintainer replied".
  */
 import './report.css';
 import {
@@ -44,8 +45,15 @@ import {
   describeStatus,
   draftHasText,
   githubIssueUrl,
+  replyCount,
+  replyNotice,
+  repliesToNotify,
   scrubError,
+  unseenReplies,
+  wasEdited,
   type Draft,
+  type IssueStatus,
+  type ReportReply,
 } from './logic';
 import { editPicture } from './markup';
 import { reportsOff } from '../policy';
@@ -1387,7 +1395,7 @@ function sentStep(issue: number, url: string, comment: boolean) {
       el(
         'p',
         { class: 'pd-hint' },
-        'It’s in Help ▸ My reports, which shows when it’s fixed.'
+        'It’s in Help ▸ My reports, which shows when it’s fixed and the maintainer’s replies.'
       )
     ),
     el(
@@ -1469,44 +1477,106 @@ const dateText = (ms: number) =>
     month: 'short',
     year: 'numeric',
   });
+const dateTimeText = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+/** GitHub pages only (the relay's links are checked, this is belt and
+ *  braces) */
+const openGithub = (url: string | null) => {
+  if (url && /^https:\/\/github\.com\//.test(url))
+    window.open(url, '_blank', 'noopener');
+};
 
-export async function showMyReports() {
+/** My reports. `open`: reports to show with their replies open (the
+ *  "replied" notice's View), which marks them seen */
+export async function showMyReports(options: { open?: string[] } = {}) {
   if (!bridge || reportsOff) return;
   const list = el('div', { class: 'rp-list' });
   const f = frame();
   if (!f.backdrop.isConnected) f.show();
   onStep2 = null;
+  // Reports shown with their replies open (kept when the list is redrawn)
+  const opened = new Set(options.open ?? []);
   const render = async () => {
     const [sent, waiting] = await Promise.all([
       bridge.history(),
       bridge.outbox(),
     ]);
     const rows: Node[] = [];
+    // Status and replies come from the relay, only with the online check on
+    if (sent.length && !ctx.mayCheckOnline())
+      rows.push(
+        el(
+          'p',
+          { class: 'rp-note rp-offline-note' },
+          icon('alert', 16),
+          'What became of your reports, and the maintainer’s replies, are checked online. Turn on “Check for updates” in Preferences to see them.'
+        )
+      );
     for (const w of waiting) rows.push(waitingRow(w, render));
-    const statusCells = new Map<number, HTMLElement>();
+    const statusCells = new Map<number, HTMLElement[]>();
+    const replySlots = new Map<string, HTMLElement>();
     for (const r of sent) {
       const cell = el('span', { class: 'rp-status' }, '');
-      statusCells.set(r.issue, cell);
-      rows.push(sentRow(r, cell, render));
+      statusCells.set(r.issue, [...(statusCells.get(r.issue) ?? []), cell]);
+      const slot = el('div', { class: 'rp-reply-slot' });
+      replySlots.set(r.reportId, slot);
+      rows.push(
+        el(
+          'div',
+          { class: 'rp-item', 'data-report': r.reportId },
+          sentRow(r, cell, render),
+          slot
+        )
+      );
     }
     if (!rows.length)
       rows.push(
         el(
           'p',
           { class: 'rp-empty' },
-          'Reports you send from Paperwing show up here, with what became of them.'
+          'Reports you send from Paperwing show up here, with what became of them and the maintainer’s replies.'
         )
       );
     list.replaceChildren(...rows);
+    // The replies known so far (kept from last time: offline, they stay)
+    const showReplies = (reports: SentReport[]) => {
+      for (const r of reports) {
+        const slot = replySlots.get(r.reportId);
+        if (!slot) continue;
+        // (a reply that came in while it was open is seen too)
+        slot.replaceChildren(
+          repliesBlock(r, opened.has(r.reportId), (open) =>
+            open ? opened.add(r.reportId) : opened.delete(r.reportId)
+          ) ?? ''
+        );
+      }
+    };
+    showReplies(sent);
     if (sent.length && ctx.mayCheckOnline()) {
-      for (const c of statusCells.values()) c.textContent = 'Checking…';
+      for (const cells of statusCells.values())
+        for (const c of cells) c.textContent = 'Checking…';
       const statuses = await bridge.status([
         ...new Set(sent.map((r) => r.issue)),
       ]);
-      for (const [n, c] of statusCells) {
+      for (const [n, cells] of statusCells) {
         const d = describeStatus(statuses?.[n] ?? undefined, ctx.version);
-        c.textContent = statuses ? d.label : '';
-        c.dataset.kind = d.kind;
+        for (const c of cells) {
+          c.textContent = statuses ? d.label : '';
+          c.dataset.kind = d.kind;
+        }
+      }
+      if (statuses && list.isConnected) {
+        const fresh = await bridge.history();
+        showReplies(fresh);
+        // Shown here: no notice about them later
+        const told = repliesToNotify(fresh).map((r) => r.reportId);
+        if (told.length) await bridge.markNotified(told);
       }
     }
   };
@@ -1530,6 +1600,98 @@ export async function showMyReports() {
     )
   );
   await render();
+  // (from the notice: the report with the reply, in view)
+  list.querySelector('.rp-replies[open]')?.scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * A report's replies from the maintainer, oldest first: closed until it's
+ * opened, which marks them seen. "New reply" stands on it until then; each
+ * new one keeps its "New" while the list is open.
+ */
+function repliesBlock(
+  r: SentReport,
+  open: boolean,
+  onToggle: (open: boolean) => void
+): HTMLElement | null {
+  const replies = r.replies ?? [];
+  if (!replies.length) return null;
+  const unseen = new Set(unseenReplies(r).map((x) => x.id));
+  const badge = unseen.size
+    ? el(
+        'span',
+        { class: 'rp-new' },
+        unseen.size === 1 ? 'New reply' : `${unseen.size} new replies`
+      )
+    : null;
+  const details = el(
+    'details',
+    { class: 'rp-replies' },
+    el(
+      'summary',
+      {},
+      icon('chevronRight', 14),
+      el('span', {}, `${replyCount(replies.length)} from the maintainer`),
+      badge
+    ),
+    el(
+      'ol',
+      { class: 'rp-reply-list' },
+      ...replies.map((x) => replyItem(x, unseen.has(x.id)))
+    ),
+    r.olderReplies
+      ? el(
+          'p',
+          { class: 'rp-reply-more' },
+          'Earlier replies are on GitHub. ',
+          button('Open the issue', () => openGithub(r.url), 'rp-link-btn')
+        )
+      : null
+  );
+  let marked = false;
+  const markSeen = () => {
+    if (marked || !unseen.size) return;
+    marked = true;
+    badge?.remove();
+    void bridge?.markSeen(r.reportId);
+  };
+  details.addEventListener('toggle', () => {
+    onToggle(details.open);
+    if (details.open) markSeen();
+  });
+  if (open) {
+    details.open = true;
+    markSeen();
+  }
+  return details;
+}
+
+/** One reply: who and when (and "edited"), its words as text */
+function replyItem(x: ReportReply, isNew: boolean): HTMLElement {
+  return el(
+    'li',
+    { class: 'rp-reply', 'data-reply': x.id, 'data-new': isNew },
+    el(
+      'div',
+      { class: 'rp-reply-head' },
+      el('b', {}, x.author),
+      el(
+        'span',
+        {},
+        `${dateTimeText(x.createdAt)}${wasEdited(x) ? ' · edited' : ''}`
+      ),
+      isNew ? el('span', { class: 'rp-new' }, 'New') : null
+    ),
+    // (text only: the reply is never read as markup)
+    el('p', { class: 'rp-reply-text' }, x.text),
+    x.truncated && x.url
+      ? button(
+          'Read the rest on GitHub',
+          () => openGithub(x.url),
+          'rp-link-btn'
+        )
+      : null
+  );
 }
 
 function sentRow(
@@ -1551,9 +1713,11 @@ function sentRow(
       )
     ),
     statusCell,
-    iconButton('externalLink', `Open #${r.issue} on GitHub`, () =>
-      window.open(r.url, '_blank', 'noopener')
-    ),
+    iconButton('externalLink', `Open #${r.issue} on GitHub`, () => {
+      // (the replies are read there)
+      if (unseenReplies(r).length) void bridge!.markSeen(r.reportId);
+      window.open(r.url, '_blank', 'noopener');
+    }),
     iconButton('trash', 'Remove from this list', async () => {
       await bridge!.forget(r.reportId);
       await rerender();
@@ -1597,7 +1761,7 @@ function waitingRow(w: WaitingReport, rerender: () => Promise<void>) {
   );
 }
 
-/* Start-up: errors, crashes, waiting reports, "it's fixed" ----------------- */
+/* Start-up: errors, crashes, waiting reports, "it's fixed", replies --------- */
 
 /** An error the user saw (it goes in the next report's recent errors) */
 export function noteError(message: string) {
@@ -1658,15 +1822,26 @@ async function startupChecks() {
       { label: 'Show', onClick: () => void showMyReports() },
       12000
     );
-    return;
+    // (and on to the status and replies: toasts stack)
   }
   if (!ctx.mayCheckOnline()) return;
-  const sent = await bridge.history();
-  if (!sent.length) return;
+  const before = await bridge.history();
+  if (!before.length) return;
   const statuses = await bridge.status(
-    [...new Set(sent.map((r) => r.issue))].slice(0, 20)
+    [...new Set(before.map((r) => r.issue))].slice(0, 20)
   );
   if (!statuses) return;
+  // (read again: the status check kept the replies it found)
+  const sent = await bridge.history();
+  notifyFixed(sent, statuses);
+  await notifyReplies(sent);
+}
+
+/** "It's fixed in this version", once per issue */
+function notifyFixed(
+  sent: SentReport[],
+  statuses: Record<string, IssueStatus>
+) {
   const notified = new Set(readJson<number[]>(NOTIFIED_KEY) ?? []);
   const fixed = sent.filter(
     (r) =>
@@ -1693,4 +1868,18 @@ async function startupChecks() {
       { label: 'Show', onClick: () => void showMyReports() },
       12000
     );
+}
+
+/** "The maintainer replied", once per reply (kept in My reports' list, so
+ *  not again after a restart); View opens My reports at the reply */
+async function notifyReplies(sent: SentReport[]) {
+  const replied = repliesToNotify(sent);
+  if (!replied.length) return;
+  const ids = replied.map((r) => r.reportId);
+  await bridge!.markNotified(ids);
+  ctx.toast(
+    replyNotice(replied.length),
+    { label: 'View', onClick: () => void showMyReports({ open: ids }) },
+    12000
+  );
 }

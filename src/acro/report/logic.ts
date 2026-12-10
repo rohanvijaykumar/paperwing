@@ -1,7 +1,7 @@
 /**
  * Report a problem: the parts without a screen (PLAN-BUG-REPORTS.md).
  * Recent errors with paths cut out, the "Report on GitHub instead" link,
- * what My reports says about an issue, and drafts.
+ * what My reports says about an issue and its replies, and drafts.
  */
 import {
   categoryById,
@@ -237,6 +237,55 @@ export function describeStatus(
     fixedHere: false,
   };
 }
+
+/* The maintainer's replies --------------------------------------------- */
+
+/** A reply on a report's issue, as My reports keeps it (desktop/report.cjs
+ *  checked it: plain text, a link only to GitHub) */
+export interface ReportReply {
+  id: number;
+  author: string;
+  createdAt: string;
+  updatedAt: string;
+  text: string;
+  /** Cut short: the rest is on GitHub */
+  truncated?: boolean;
+  url: string | null;
+}
+
+interface WithReplies {
+  replies?: ReportReply[];
+  seen?: number[];
+  notified?: number[];
+}
+
+/** Replies the user hasn't seen in My reports yet */
+export function unseenReplies(r: WithReplies): ReportReply[] {
+  const seen = new Set(r.seen ?? []);
+  return (r.replies ?? []).filter((x) => !seen.has(x.id));
+}
+
+/** Reports with a reply the app hasn't told about (nor the user seen) */
+export function repliesToNotify<T extends WithReplies>(list: T[]): T[] {
+  return list.filter((r) => {
+    const told = new Set(r.notified ?? []);
+    return unseenReplies(r).some((x) => !told.has(x.id));
+  });
+}
+
+/** Edited after it was posted (GitHub's own "edited") */
+export const wasEdited = (x: ReportReply): boolean =>
+  Date.parse(x.updatedAt) - Date.parse(x.createdAt) > 1000;
+
+/** What the one-time notice says */
+export const replyNotice = (reports: number): string =>
+  reports === 1
+    ? 'The maintainer replied to your report.'
+    : `The maintainer replied to ${reports} of your reports.`;
+
+/** "1 reply", "3 replies" */
+export const replyCount = (n: number): string =>
+  n === 1 ? '1 reply' : `${n} replies`;
 
 /* Drafts --------------------------------------------------------------- */
 
