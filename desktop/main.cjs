@@ -127,6 +127,33 @@ if (portableDir) app.setPath('userData', portableDir);
 if (!app.isPackaged && process.env.PAPERWING_USER_DATA)
   app.setPath('userData', process.env.PAPERWING_USER_DATA);
 
+// Benchmarks on a desktop someone is using: PAPERWING_BENCH_OFFSCREEN keeps
+// every window just past the right edge of the screens, out of the taskbar
+// and never taking the focus. They still draw (the bench turns off
+// Chromium's throttling of hidden windows) and take keys through DevTools.
+if (!app.isPackaged && process.env.PAPERWING_BENCH_OFFSCREEN === '1') {
+  app.on('browser-window-created', (_e, win) => {
+    const away = () => {
+      const right = Math.max(
+        ...screen.getAllDisplays().map((d) => d.bounds.x + d.bounds.width)
+      );
+      const b = win.getBounds();
+      if (b.x < right + 100) win.setPosition(right + 400, 0);
+    };
+    win.setSkipTaskbar(true);
+    away();
+    // (a window placed again, or maximized, goes back off the screen)
+    win.on('move', away);
+    win.on('maximize', away);
+    win.show = () => {
+      away();
+      win.showInactive();
+    };
+    win.focus = () => {};
+    win.moveTop = () => {};
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Single instance + files opened from the OS                          */
 /* ------------------------------------------------------------------ */

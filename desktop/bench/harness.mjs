@@ -20,6 +20,11 @@ const ELECTRON = require('electron');
  *  /opt/Paperwing/paperwing on Linux. Its test hooks are off (it's
  *  packaged), so only benches that drive it as a user would work */
 const BENCH_APP = process.env.BENCH_APP || '';
+const OFFSCREEN =
+  process.platform === 'win32' &&
+  !process.env.CI &&
+  process.env.BENCH_VISIBLE !== '1' &&
+  !BENCH_APP;
 /** How to start the app, with these arguments */
 const command = (args) =>
   BENCH_APP ? [BENCH_APP, args] : [ELECTRON, ['.', ...args]];
@@ -90,6 +95,9 @@ export async function launch({
         ...process.env,
         ...env,
         PAPERWING_TRACE: '1',
+        // (windows off the screen on a desktop someone is using; BENCH_VISIBLE=1
+        // shows them; CI runners have no one to disturb)
+        ...(OFFSCREEN ? { PAPERWING_BENCH_OFFSCREEN: '1' } : {}),
         ...profileEnv(userData),
         TEMP: TMP_ROOT,
         TMP: TMP_ROOT,
@@ -142,6 +150,11 @@ export async function launch({
   });
   const pages = await browser.pages();
   const page = pages.find((p) => p.url().startsWith('app://paperwing'));
+  // An off-screen window never has the focus: the page acts as if it had
+  if (OFFSCREEN) {
+    const s = await page.createCDPSession();
+    await s.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  }
   // A request the server refuses, named (the console only says "Failed to
   // load resource: … 403" without the address)
   page.on('response', (r) => {
