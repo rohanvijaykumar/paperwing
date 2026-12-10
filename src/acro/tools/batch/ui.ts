@@ -1,5 +1,5 @@
 /**
- * Batch actions' dialogs (batch-actions.ts): the app's own dialog look
+ * Batch actions' dialogs (actions.ts): the app's own dialog look
  * (.dlg, modal.ts), for what a custom tool's host.ask can't show: a name
  * to type, a password, a step's options, an instruction.
  */

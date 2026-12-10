@@ -1,4 +1,4 @@
-/* Batch actions (batch-actions.ts, batch-editor.ts, batch-run.ts): the
+/* Batch actions (actions.ts, editor.ts, run.ts, ui.ts): the
    action list and files in the left panel; the overview, editor and run in
    the document area. Tokens only: both themes come from them. */
 
