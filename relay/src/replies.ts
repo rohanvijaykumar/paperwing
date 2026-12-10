@@ -36,8 +36,9 @@ export const REPLY_LIMITS = {
   replies: 10,
   /** Characters of each reply's text */
   chars: 1500,
-  /** Characters of markdown read (a comment can be 65,536) */
-  source: 8000,
+  /** Characters of markdown read (a comment can be 65,536; 1,500
+   *  characters of text never need more) */
+  source: 4000,
 };
 
 /** People who can speak for the project on its issues */
@@ -211,12 +212,16 @@ export function replyText(markdown: string): string {
     t = dropHtml(t);
   }
 
+  // (each part bounded, and link text has no "[": a row of "[" with no
+  // "]" mustn't be read on from each one)
   t = t
-    .replace(/!\[([^\]\n]*)\]\([^()\n]*\)/g, '(picture)')
+    .replace(/!\[([^[\]\n]{0,500})\]\([^()\n]{0,2000}\)/g, '(picture)')
     // (a link's title goes first: [text](address "title"))
-    .replace(/\]\(([^()\s]+) +"[^"\n]*"\)/g, ']($1)')
-    .replace(/\[([^\]\n]+)\]\(([^()\s]+)\)/g, (_, text: string, url: string) =>
-      text.trim() === url ? keep(url) : `${text.trim()} (${keep(url)})`
+    .replace(/\]\(([^()\s]{1,2000}) {1,10}"[^"\n]{0,500}"\)/g, ']($1)')
+    .replace(
+      /\[([^[\]\n]{1,500})\]\(([^()\s]{1,2000})\)/g,
+      (_, text: string, url: string) =>
+        text.trim() === url ? keep(url) : `${text.trim()} (${keep(url)})`
     )
     // Addresses as written (an "__init__" in one isn't emphasis)
     .replace(/https?:\/\/[^\s<>()]+/g, (url) => keep(url));
@@ -226,12 +231,18 @@ export function replyText(markdown: string): string {
     .map((line) => {
       // Table rules ("| --- | :-: |") go; the cells' pipes stay
       if (/^[\s|:-]+$/.test(line) && line.includes('---')) return '';
-      let l = line;
+      // Quotes, each ">" a bar (read along the line, not cut off again
+      // and again)
+      let at = 0;
       let quote = '';
-      for (let q = /^ {0,3}> ?/.exec(l); q; q = /^ {0,3}> ?/.exec(l)) {
+      for (;;) {
+        let i = at;
+        while (i < at + 3 && line[i] === ' ') i++;
+        if (line[i] !== '>') break;
         quote += '│ ';
-        l = l.slice(q[0].length);
+        at = line[i + 1] === ' ' ? i + 2 : i + 1;
       }
+      let l = line.slice(at);
       // A rule ("---", "* * *") goes
       const bare = l.replace(/ /g, '');
       if (/^ {0,3}[-*_]/.test(l) && /^(?:\*{3,}|-{3,}|_{3,})$/.test(bare))
@@ -282,15 +293,23 @@ export function cutText(
 /**
  * The maintainer's replies among an issue's comments (any order), oldest
  * first: the newest REPLY_LIMITS.replies of them, and how many older ones
- * were left out
+ * were left out. Only those shown are read as text (newest first, until
+ * there are enough), so a long issue costs no more than a short one.
  */
 export function maintainerReplies(comments: GithubComment[]): {
   replies: Reply[];
   older: number;
 } {
+  const theirs = comments
+    .filter(isMaintainerReply)
+    .sort(
+      (a, b) =>
+        Date.parse(a.created_at) - Date.parse(b.created_at) || a.id - b.id
+    );
   const all: Reply[] = [];
-  for (const c of comments) {
-    if (!isMaintainerReply(c)) continue;
+  let left = theirs.length;
+  while (left > 0 && all.length < REPLY_LIMITS.replies) {
+    const c = theirs[--left];
     const source = String(c.body ?? '');
     const text = replyText(source.slice(0, REPLY_LIMITS.source));
     if (!text) continue;
@@ -309,9 +328,7 @@ export function maintainerReplies(comments: GithubComment[]): {
       url: c.html_url,
     });
   }
-  all.sort(
-    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id
-  );
-  const replies = all.slice(-REPLY_LIMITS.replies);
-  return { replies, older: all.length - replies.length };
+  // (the older ones are counted, not read: one that's only a hidden note
+  // would count too)
+  return { replies: all.reverse(), older: left };
 }

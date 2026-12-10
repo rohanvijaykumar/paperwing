@@ -15,7 +15,13 @@ import {
   resetGithubCache,
   type FetchInit,
 } from '../../relay/src/github';
-import { createHandler, sniff, type Env } from '../../relay/src/handler';
+import {
+  REPLIES_MAX_ISSUES,
+  createHandler,
+  newestPage,
+  sniff,
+  type Env,
+} from '../../relay/src/handler';
 import {
   REPLY_LIMITS,
   cutText,
@@ -138,6 +144,7 @@ function fakeGithub(
         {
           html_url:
             'https://github.com/owner/paperwing/issues/50#issuecomment-1',
+          created_at: '2026-12-02T12:00:01Z',
         },
         201
       );
@@ -590,7 +597,12 @@ describe('relay', () => {
   it('adds "Same problem" reports as a comment, only on open issues', async () => {
     const { handle, gh } = setup();
     const res = await handle(request({ ...base, duplicateOf: 50 }), env());
-    expect(await res.json()).toMatchObject({ issue: 50, comment: true });
+    // (with when GitHub posted it: My reports shows only replies after)
+    expect(await res.json()).toMatchObject({
+      issue: 50,
+      comment: true,
+      commentedAt: '2026-12-02T12:00:01Z',
+    });
     const c = gh.calls.find((x) => x.url.endsWith('/issues/50/comments'))!;
     expect(c.body.body).toMatch(
       /^\*\*Same problem, reported from the app:\*\*/
@@ -676,7 +688,11 @@ const comment = (over: Partial<GithubComment> = {}): GithubComment => {
 /** A fake GitHub with issues that have comments */
 function githubWithComments(
   issues: Record<number, GithubComment[]>,
-  opts: { failComments?: boolean } = {}
+  opts: {
+    failComments?: boolean;
+    /** A comment count from before newer comments came */
+    counts?: Record<number, number>;
+  } = {}
 ) {
   const calls: string[] = [];
   const fetch = async (url: string) => {
@@ -709,7 +725,7 @@ function githubWithComments(
         milestone: null,
         html_url: `https://github.com/owner/paperwing/issues/${m[1]}`,
         closed_at: null,
-        comments: issues[Number(m[1])].length,
+        comments: opts.counts?.[Number(m[1])] ?? issues[Number(m[1])].length,
       });
     return ok({ message: 'Not Found' }, 404);
   };
@@ -853,7 +869,7 @@ describe("the maintainer's replies", () => {
     expect(gh.calls.some((c) => c.includes('/comments'))).toBe(false);
   });
 
-  it('reads the last two pages of a long issue, and keeps the newest ten', async () => {
+  it('reads the one page with the newest comments of a long issue, and keeps the newest ten', async () => {
     const many = Array.from({ length: 250 }, (_, i) =>
       comment({
         id: i + 1,
@@ -870,16 +886,127 @@ describe("the maintainer's replies", () => {
     );
     const gh = githubWithComments({ 12: many });
     const issues = await status(gh, 'issues=12&replies=1');
-    const pages = gh.calls
+    const asked = gh.calls
       .filter((c) => c.includes('/comments'))
-      .map((c) => new URL(c).searchParams.get('page'))
-      .sort();
-    expect(pages).toEqual(['2', '3']);
+      .map((c) => new URL(c).search);
+    expect(asked).toEqual(['?per_page=100&page=3']);
     expect(issues[12].replies).toHaveLength(REPLY_LIMITS.replies);
     expect(issues[12].replies.at(-1).text).toBe('Reply 249');
     expect(issues[12].replies[0].text).toBe('Reply 231');
-    // (page 1 wasn't read: at least one more is older)
-    expect(issues[12].olderReplies).toBeGreaterThan(0);
+    // Older ones only as counted (15 more on page 3); pages 1 and 2 weren't
+    // read, so "may be"
+    expect(issues[12].olderReplies).toBe(15);
+    expect(issues[12].earlierOnGithub).toBe(true);
+  });
+
+  it('picks a page size whose last page holds the newest 30 comments or more', () => {
+    expect(newestPage(1)).toEqual({ perPage: 100, page: 1 });
+    expect(newestPage(100)).toEqual({ perPage: 100, page: 1 });
+    expect(newestPage(250)).toEqual({ perPage: 100, page: 3 });
+    // 101: not 1 comment on page 2 of 100, but 30 on page 2 of 71
+    expect(newestPage(101)).toEqual({ perPage: 71, page: 2 });
+    let fallbacks = 0;
+    for (let count = 101; count <= 20000; count++) {
+      const at = newestPage(count);
+      if (!at) {
+        fallbacks++;
+        continue;
+      }
+      const onLast = count - (at.page - 1) * at.perPage;
+      expect(onLast).toBeGreaterThanOrEqual(30);
+      expect(onLast).toBeLessThanOrEqual(at.perPage);
+    }
+    // (two pages only when no size fits: rare)
+    expect(fallbacks).toBeLessThan(200);
+  });
+
+  it('reads on once when the count is older than the comments (a page fuller than it said)', async () => {
+    const list = Array.from({ length: 130 }, (_, i) =>
+      comment({
+        id: i + 1,
+        body: `Reply ${i + 1}`,
+        created_at: new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString(),
+      })
+    );
+    const gh = githubWithComments({ 12: list }, { counts: { 12: 90 } });
+    const issues = await status(gh, 'issues=12&replies=1');
+    expect(
+      gh.calls
+        .filter((c) => c.includes('/comments'))
+        .map((c) => new URL(c).search)
+    ).toEqual(['?per_page=100&page=1', '?per_page=100&page=2']);
+    expect(issues[12].replies.at(-1).text).toBe('Reply 130');
+  });
+
+  it('replies for the first 10 issues asked only (at most about 20 GitHub requests)', async () => {
+    const issuesWith: Record<number, GithubComment[]> = {};
+    for (let n = 1; n <= 20; n++)
+      issuesWith[n] = [comment({ body: `On ${n}` })];
+    const gh = githubWithComments(issuesWith);
+    const ask = Array.from({ length: 20 }, (_, i) => i + 1).join(',');
+    const issues = await status(gh, `issues=${ask}&replies=1`);
+    const withReplies = Object.keys(issues).filter(
+      (n) => 'replies' in issues[n]
+    );
+    expect(withReplies.map(Number)).toEqual(
+      Array.from({ length: REPLIES_MAX_ISSUES }, (_, i) => i + 1)
+    );
+    expect(Object.keys(issues)).toHaveLength(20);
+    expect(gh.calls.filter((c) => c.includes('/comments'))).toHaveLength(
+      REPLIES_MAX_ISSUES
+    );
+  });
+
+  it('an address asking too often gets the status without replies (keyed by a hash, not the address)', async () => {
+    const keys: string[] = [];
+    let allow = false;
+    const REPLIES_LIMIT = {
+      limit: async ({ key }: { key: string }) => {
+        keys.push(key);
+        return { success: allow };
+      },
+    };
+    const gh = githubWithComments({ 12: [comment()] });
+    const { handle, logs } = setup({ calls: [], fetch: gh.fetch });
+    const ask = () =>
+      handle(
+        new Request('https://r/v1/status?issues=12&replies=1', {
+          headers: { 'CF-Connecting-IP': '9.8.7.6' },
+        }),
+        env({ REPLIES_LIMIT })
+      ).then((r) => r.json() as Promise<{ issues: Record<string, object> }>);
+    const limited = await ask();
+    expect(limited.issues[12]).toMatchObject({ state: 'open' });
+    expect('replies' in limited.issues[12]).toBe(false);
+    expect(gh.calls.some((c) => c.includes('/comments'))).toBe(false);
+    expect(keys[0]).toMatch(/^[0-9a-f]{16}$/);
+    expect(JSON.stringify(logs)).not.toContain('9.8.7.6');
+    allow = true;
+    expect('replies' in (await ask()).issues[12]).toBe(true);
+    // Older apps (no replies=1) aren't counted at all
+    keys.length = 0;
+    await handle(
+      new Request('https://r/v1/status?issues=12'),
+      env({ REPLIES_LIMIT })
+    );
+    expect(keys).toEqual([]);
+  });
+
+  it('names issues no longer on GitHub, for apps that read replies only', async () => {
+    const gh = githubWithComments({ 12: [comment()] });
+    const { handle } = setup({ calls: [], fetch: gh.fetch });
+    const res = await handle(
+      new Request('https://r/v1/status?issues=12,404&replies=1'),
+      env()
+    );
+    const body = (await res.json()) as { issues: object; gone?: number[] };
+    expect(body.gone).toEqual([404]);
+    expect(Object.keys(body.issues)).toEqual(['12']);
+    const old = await handle(
+      new Request('https://r/v1/status?issues=12,404'),
+      env()
+    );
+    expect('gone' in ((await old.json()) as object)).toBe(false);
   });
 
   it('cuts a long reply and says so, with the link to the rest', async () => {
@@ -1036,6 +1163,30 @@ describe('replies as plain text', () => {
     // eslint-disable-next-line no-control-regex
     expect(t).not.toMatch(/[\u202a-\u202e\u2066-\u2069\u0000-\u0008]/);
     expect(t).toContain('evil bell');
+  });
+
+  it('reads 20 issues of 10 worst-case replies in well under half a second', () => {
+    const n = REPLY_LIMITS.source;
+    const worst = [
+      '['.repeat(n),
+      '![a]('.repeat(n / 5),
+      '[a](b "'.repeat(n / 7),
+      '<a'.repeat(n / 2),
+      '<<b>'.repeat(n / 4),
+      '> '.repeat(n / 2),
+      '*a'.repeat(n / 2),
+      '_a_ '.repeat(n / 4),
+      '&#x41;'.repeat(n / 6),
+      '``a'.repeat(n / 3),
+    ];
+    const t0 = performance.now();
+    for (let issue = 0; issue < 20; issue++)
+      maintainerReplies(
+        worst.map((body, i) => comment({ id: issue * 100 + i + 1, body }))
+      );
+    const ms = performance.now() - t0;
+    console.log(`     20 × 10 worst-case replies: ${ms.toFixed(0)} ms`);
+    expect(ms).toBeLessThan(500);
   });
 
   it('reads pathological text quickly (a Worker has little CPU time)', () => {
