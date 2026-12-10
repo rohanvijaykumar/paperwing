@@ -39,6 +39,11 @@ import { outputName } from '../../batch/naming';
 import { checkRow, dialog } from './ui';
 
 let uid = 0;
+/** Two sets of values alike, whatever order their keys are in */
+const sameValues = (a: Values, b: Values): boolean => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+};
 const nextId = (p: string) => `${p}-${++uid}`;
 
 export interface EditorDone {
@@ -110,7 +115,11 @@ export class ActionEditor {
     });
     const save = el(
       'button',
-      { type: 'button', class: 'accent-btn ba-save', onClick: () => this.save() },
+      {
+        type: 'button',
+        class: 'accent-btn ba-save',
+        onClick: () => this.save(),
+      },
       'Save action'
     );
     const cancel = el(
@@ -120,7 +129,11 @@ export class ActionEditor {
     );
     const addStep = el(
       'button',
-      { type: 'button', class: 'pill-btn ba-add-step', onClick: () => void this.pickStep() },
+      {
+        type: 'button',
+        class: 'pill-btn ba-add-step',
+        onClick: () => void this.pickStep(),
+      },
       icon('plus', 14),
       'Add a step'
     );
@@ -228,7 +241,9 @@ export class ActionEditor {
   private drawProblems(saving: boolean): boolean {
     const problems = check(this.a, catalog);
     if (this.a.name.trim() && this.takenName(this.a.name.trim()))
-      problems.unshift({ message: 'Another action has this name. Give it its own.' });
+      problems.unshift({
+        message: 'Another action has this name. Give it its own.',
+      });
     for (const card of this.stepsEl.querySelectorAll<HTMLElement>('.ba-step'))
       card.classList.remove('has-problem');
     for (const p of problems)
@@ -254,7 +269,12 @@ export class ActionEditor {
 
   private drawSources(): void {
     const s = this.a.sources;
-    const box = (label: string, hint: string, on: boolean, set: (v: boolean) => void) =>
+    const box = (
+      label: string,
+      hint: string,
+      on: boolean,
+      set: (v: boolean) => void
+    ) =>
       checkRow(label, hint, on, (v) => {
         set(v);
         this.touch();
@@ -297,12 +317,7 @@ export class ActionEditor {
           this.drawSources();
         });
         row.append(
-          el(
-            'label',
-            { class: 'ba-sub', for: id },
-            sub,
-            'Include subfolders'
-          )
+          el('label', { class: 'ba-sub', for: id }, sub, 'Include subfolders')
         );
         list.append(row);
       }
@@ -341,7 +356,11 @@ export class ActionEditor {
         'Add folder…'
       );
       rows.push(
-        el('p', { class: 'ba-hint' }, 'Files and folders processed every time:'),
+        el(
+          'p',
+          { class: 'ba-hint' },
+          'Files and folders processed every time:'
+        ),
         list,
         el('div', { class: 'ba-btn-row' }, addFiles, addFolder)
       );
@@ -353,7 +372,11 @@ export class ActionEditor {
     return el(
       'li',
       { class: 'tp-file ba-path' },
-      el('span', { class: 'tp-file-name', title: path }, path.split(/[\\/]/).pop() || path),
+      el(
+        'span',
+        { class: 'tp-file-name', title: path },
+        path.split(/[\\/]/).pop() || path
+      ),
       el('span', { class: 'tp-file-meta' }, `${kind} · ${path}`),
       el(
         'button',
@@ -392,7 +415,12 @@ export class ActionEditor {
   }
 
   private stepCard(s: Step, i: number, n: number): HTMLElement {
-    const move = (to: number, label: string, ic: 'chevronUp' | 'chevronDown', disabled: boolean) =>
+    const move = (
+      to: number,
+      label: string,
+      ic: 'arrowUp' | 'arrowDown',
+      disabled: boolean
+    ) =>
       el(
         'button',
         {
@@ -435,8 +463,9 @@ export class ActionEditor {
     const tools = el(
       'div',
       { class: 'ba-step-tools' },
-      move(i - 1, 'Move up', 'chevronUp', i === 0),
-      move(i + 1, 'Move down', 'chevronDown', i === n - 1),
+      // (arrows: the chevron beside them opens the step's options)
+      move(i - 1, 'Move up', 'arrowUp', i === 0),
+      move(i + 1, 'Move down', 'arrowDown', i === n - 1),
       remove
     );
     const card = el('li', {
@@ -471,14 +500,23 @@ export class ActionEditor {
           { class: 'ba-step-head' },
           el('span', { class: 'ba-step-num' }, String(i + 1)),
           el('span', { class: 'ba-step-icon' }, icon('text', 18)),
-          el('label', { class: 'ba-step-name', for: id }, 'Instruction'),
+          el(
+            'label',
+            { class: 'ba-step-name ba-step-grow', for: id },
+            'Instruction'
+          ),
           tools
         ),
         el(
           'div',
           { class: 'ba-step-body' },
           text,
-          el('label', { class: 'ba-sub', for: pid }, pause, 'Wait until Continue is pressed')
+          el(
+            'label',
+            { class: 'ba-sub', for: pid },
+            pause,
+            'Wait until Continue is pressed'
+          )
         )
       );
       return card;
@@ -517,8 +555,12 @@ export class ActionEditor {
           this.focusStep(s.id);
         },
       },
-      el('span', { class: 'ba-step-name' }, label),
-      sum,
+      el(
+        'span',
+        { class: 'ba-step-words' },
+        el('span', { class: 'ba-step-name' }, label),
+        sum
+      ),
       spec ? icon(isOpen ? 'chevronUp' : 'chevronDown', 14) : null
     );
     const pid = nextId('ba-prompt');
@@ -559,9 +601,14 @@ export class ActionEditor {
           onChange: (v) => {
             // (the panel reports its values as it's drawn too: only a
             // real change counts)
+            // (the saved values hold only what was set: compared with
+            // the defaults filled in, as the panel reports them)
             const next = catalog.clean(s.tool, v);
-            if (JSON.stringify(next) === JSON.stringify(catalog.clean(s.tool, s.values)))
-              return;
+            const was = catalog.clean(s.tool, {
+              ...defaults(spec),
+              ...s.values,
+            });
+            if (sameValues(next, was)) return;
             s.values = next;
             refreshSum();
             this.touch();
@@ -607,7 +654,9 @@ export class ActionEditor {
               !q ||
               q
                 .split(/\s+/)
-                .every((w) => `${d.label} ${d.desc} ${group}`.toLowerCase().includes(w))
+                .every((w) =>
+                  `${d.label} ${d.desc} ${group}`.toLowerCase().includes(w)
+                )
           );
         if (!items.length) continue;
         list.append(el('h4', { class: 'ba-picker-group' }, group));
@@ -672,10 +721,14 @@ export class ActionEditor {
     const o = this.a.output;
     const web = !desktop?.batch;
     const name = `ba-saveto-${++uid}`;
-    const radios = SAVE_TO.filter((x) => !web || x.value === 'same' || x.value === 'tabs').map((x) => {
+    const radios = SAVE_TO.filter(
+      (x) => !web || x.value === 'same' || x.value === 'tabs'
+    ).map((x) => {
       const id = nextId('ba-st');
       const input = el('input', { id, type: 'radio', name, value: x.value });
-      input.checked = o.saveTo === x.value || (web && x.value === 'same' && o.saveTo !== 'tabs');
+      input.checked =
+        o.saveTo === x.value ||
+        (web && x.value === 'same' && o.saveTo !== 'tabs');
       input.addEventListener('change', () => {
         if (!input.checked) return;
         o.saveTo = x.value;
@@ -693,7 +746,11 @@ export class ActionEditor {
           el(
             'div',
             { class: 'ba-folder' },
-            el('span', { class: 'ba-folder-path', title: o.folder }, o.folder || 'No folder chosen'),
+            el(
+              'span',
+              { class: 'ba-folder-path', title: o.folder },
+              o.folder || 'No folder chosen'
+            ),
             el(
               'button',
               {
@@ -738,14 +795,23 @@ export class ActionEditor {
     const exampleText = () =>
       `For example: ${outputName('Report.pdf', 'Report.pdf', o)}`;
     const example = el('p', { class: 'ba-hint ba-example' }, exampleText());
-    const box = (label: string, hint: string, on: boolean, set: (v: boolean) => void) =>
+    const box = (
+      label: string,
+      hint: string,
+      on: boolean,
+      set: (v: boolean) => void
+    ) =>
       checkRow(label, hint, on, (v) => {
         set(v);
         this.touch();
       });
     const tabs = o.saveTo === 'tabs';
     this.saveToEl.replaceChildren(
-      el('div', { class: 'ba-radios', role: 'radiogroup', 'aria-label': 'Save to' }, ...radios),
+      el(
+        'div',
+        { class: 'ba-radios', role: 'radiogroup', 'aria-label': 'Save to' },
+        ...radios
+      ),
       ...(tabs
         ? [
             el(

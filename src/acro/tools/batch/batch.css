@@ -13,7 +13,11 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-bottom: 8px;
+  /* (as a tool panel's body: tp-body) */
+  padding: 6px 14px 16px;
+}
+.ba-left-body > .tp-group-title:first-child {
+  margin-top: 8px;
 }
 .ba-list {
   display: flex;
@@ -22,51 +26,102 @@
 }
 .ba-list-title {
   margin: 8px 0 2px;
+}
+.ba-list-title:first-child {
+  margin-top: 4px;
+}
+/* (a group's heading folds it away) */
+.ba-list-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 26px;
+  padding: 0 4px 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
   color: var(--text-3);
+  font: inherit;
   font-size: 12px;
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
 }
+.ba-list-toggle:hover {
+  color: var(--text);
+  background: var(--hover-soft);
+}
+.ba-list-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ba-list-name {
+  flex: 1;
+  min-width: 0;
+}
+.ba-list-count {
+  font-weight: 400;
+}
+.ba-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* An action's row is its card: the name and steps, and its ⋯ inside, as
+   a file's row (tp-file) holds its × */
 .ba-action-row {
   display: flex;
   align-items: center;
   gap: 2px;
+  padding-right: 6px;
+  border: 1px solid transparent;
   border-radius: 6px;
 }
 .ba-action-row:hover {
   background: var(--hover-soft);
+}
+.ba-action-row.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-tint);
 }
 .ba-action {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 1px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  padding: 6px 4px 6px 10px;
+  border: 0;
+  border-radius: 5px;
   background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.ba-action[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent-tint);
-}
 .ba-action:focus-visible,
 .ba-action-more:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.ba-action-name {
-  max-width: 100%;
+.ba-action-meta {
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* (a long name takes a second line in a narrow panel, then is cut short;
+   its whole name is its tooltip) */
+.ba-action-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 .ba-action-meta {
   color: var(--text-3);
@@ -75,11 +130,14 @@
 .ba-action-more {
   flex: none;
 }
+.ba-action-row.is-selected .ba-action-more:hover {
+  background: var(--hover);
+}
 .ba-btn-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 .ba-btn-row .pill-btn,
 .ba-step-adds .pill-btn {
@@ -87,21 +145,44 @@
   align-items: center;
   gap: 6px;
 }
+/* The left panel's buttons share each line out evenly, and go one to a
+   line when they don't fit side by side (a narrow panel), so their edges
+   line up with the cards above whatever the width */
+.ba-fill .pill-btn {
+  flex: 1 1 0;
+  min-width: max-content;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 13px;
+}
 .ba-files-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-top: 18px;
 }
+.ba-files-head .tp-group-title {
+  margin: 0;
+}
+/* (a link-like button: its words line up with the cards' right edge) */
 .ba-clear {
-  height: 26px;
+  height: 24px;
+  margin-right: -6px;
+  padding: 0 6px;
+  border-radius: 4px;
   font-size: 12px;
 }
+.ba-clear[hidden] {
+  display: none;
+}
 .ba-files {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .ba-files-note {
   margin: 2px 0 0;
+  overflow-wrap: anywhere;
 }
 .ba-more {
   padding: 4px 2px;
@@ -109,6 +190,11 @@
 }
 .ba-left .tp-file .tp-file-btn {
   grid-column: 2;
+}
+.ba-left .tp-file-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* The document area: a column that scrolls */
@@ -169,9 +255,18 @@
   padding-top: 4px;
   border-top: 1px solid var(--border);
 }
-.ba-section .tp-label {
+.ba-section > .tp-label {
   display: block;
   margin: 10px 0 6px;
+}
+/* In the editor's wide column a checkbox goes before its words (as
+   Prompt user's), not at the far end of the line as in a panel */
+.ba-editor .tp-check {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.ba-editor .tp-check input {
+  order: 0;
 }
 .ba-sub-title {
   margin: 14px 0 0;
@@ -251,7 +346,8 @@
   width: 22px;
 }
 .ba-step-toggle,
-.ba-step-text {
+.ba-step-text,
+.ba-step-grow {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -276,9 +372,21 @@
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.ba-step-toggle .ic {
-  margin-left: auto;
-  align-self: center;
+.ba-step-toggle {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+/* (the name and its summary wrap; the chevron stays at the end, centred) */
+.ba-step-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.ba-step-toggle > .ic {
+  flex: none;
   color: var(--text-3);
 }
 .ba-step-name {
@@ -294,17 +402,26 @@
 .ba-step-tools {
   flex: none;
   display: flex;
+  gap: 2px;
 }
 .ba-step-tools .tp-file-btn:disabled {
   opacity: 0.35;
   cursor: default;
 }
+/* A step's options and an instruction's text start under its name */
 .ba-step-body {
-  padding: 0 14px 10px 40px;
+  padding: 0 14px 12px 72px;
 }
 .ba-step-body.native-tool {
   border-top: 1px solid var(--border);
   padding-top: 4px;
+}
+/* (the tool's own panel: no padding of its own, and no wider than it
+   reads well) */
+.ba-step-body .tp-body {
+  max-width: 560px;
+  padding: 0;
+  overflow: visible;
 }
 .ba-step.is-note .ba-step-body {
   display: flex;
@@ -320,6 +437,8 @@
   cursor: pointer;
 }
 .ba-sub input {
+  width: 16px;
+  height: 16px;
   margin: 0;
   accent-color: var(--accent);
 }
