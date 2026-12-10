@@ -42,6 +42,7 @@ import {
   type SymbolPlace,
 } from './form-creator-scripts';
 import type { TabOrder } from './form-creator-build';
+import { keptList } from './form-creator-actions';
 
 /** The tab orders a form's pages can have (Acrobat's Fields panel ▸
  *  Order) */
@@ -544,6 +545,24 @@ export class PropsPanel {
         }).row
       );
     }
+    // Actions from the document there are no settings for: listed, and
+    // written back as they are
+    const kept = keptList(f);
+    if (kept.length)
+      parts.push(
+        el('hr', { class: 'ffp-rule' }),
+        el(
+          'div',
+          { class: 'ffp-kept', role: 'group', 'aria-label': 'Other actions' },
+          el('div', { class: 'ffp-kept-title' }, 'Other actions'),
+          el('ul', {}, ...kept.map((k) => el('li', {}, k))),
+          el(
+            'p',
+            { class: 'tp-hint' },
+            "Kept as they are. Paperwing can't edit these actions."
+          )
+        )
+      );
     const del = el(
       'button',
       { type: 'button', class: 'pill-btn ffp-delete', title: 'Delete' },

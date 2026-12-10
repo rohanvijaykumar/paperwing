@@ -38,6 +38,7 @@ import {
   parseValidate,
 } from './form-creator-scripts';
 import type { TabOrder } from './form-creator-build';
+import { actionKeys, readKept } from './form-creator-actions';
 
 export interface LoadedForm {
   fields: PrepField[];
@@ -139,7 +140,8 @@ function readButton(
     );
   f.label = caption || 'Button';
   f.action = 'none';
-  if (!action) return;
+  // (a chain of actions isn't one of the choices: it's kept as it is)
+  if (!action || action.get(PDFName.of('Next'))) return;
   const kind = action.get(PDFName.of('S'));
   const s = kind instanceof PDFName ? kind.decodeText() : '';
   if (s === 'ResetForm') f.action = 'reset';
@@ -199,11 +201,11 @@ function scriptsOf(
 }
 
 /** A field's Format, Validate and Calculate, from its scripts (a text
- *  field formatted as a date is a date field); its other scripts kept */
+ *  field formatted as a date is a date field) */
 function readScripts(pdfDoc: PDFDocument, field: PDFField, f: PrepField) {
   if (!(field instanceof PDFTextField) && !(field instanceof PDFDropdown))
     return;
-  const { F, K, V, C, ...others } = scriptsOf(pdfDoc, field);
+  const { F, K, V, C } = scriptsOf(pdfDoc, field);
   const format = parseFormat(F, K);
   if (format.kind === 'date' && field instanceof PDFTextField) {
     f.type = 'date';
@@ -213,7 +215,6 @@ function readScripts(pdfDoc: PDFDocument, field: PDFField, f: PrepField) {
   if (validate.kind !== 'none') f.validate = validate;
   const calculate = parseCalculate(C);
   if (calculate.kind !== 'none') f.calculate = calculate;
-  if (Object.keys(others).length) f.otherActions = others;
 }
 
 /** What BentoPDF's extraction drops, read from the field and its widget */
@@ -243,11 +244,29 @@ function enrich(
   if (field instanceof PDFButton) readButton(pdfDoc, field, widget, f);
   if (field instanceof PDFCheckBox)
     f.exportValue = widget.getOnValue()?.decodeText() || 'Yes';
-  if (field instanceof PDFRadioGroup) {
+  // (each of a checkbox's widgets can have its own export value: it's on
+  // when the field's value is that one)
+  if (field instanceof PDFRadioGroup || field instanceof PDFCheckBox) {
     const on = widget.getOnValue();
-    const state = widget.getAppearanceState();
+    // (by its appearance state, else the field's value)
+    const v = field.acroField.dict.get(PDFName.of('V'));
+    const state =
+      widget.getAppearanceState() ?? (v instanceof PDFName ? v : undefined);
     f.checked = !!on && !!state && on === state;
   }
+}
+
+/** The field's and this widget's actions, kept to be written back */
+function keep(
+  pdfDoc: PDFDocument,
+  field: PDFField,
+  widget: PDFWidgetAnnotation,
+  f: PrepField
+) {
+  f.keptActions = {
+    ...readKept(pdfDoc, field.acroField.dict, widget.dict),
+    seen: actionKeys(f),
+  };
 }
 
 /** Written with a border by pdf-lib, which grows its box (a signature's
@@ -313,6 +332,7 @@ export async function loadForm(
     const ref = pdfDoc.context.getObjectRef(widget.dict);
     if (ref) widgetRefs.set(f.id, String(ref));
     enrich(pdfDoc, field, widget, f);
+    keep(pdfDoc, field, widget, f);
     Object.assign(f, placeOf(pdfDoc, widget, f.pageIndex, grows(f)));
     fields.push(f);
     extracted.add(raw.name);
@@ -335,6 +355,9 @@ export async function loadForm(
         copy.borderColor = look.borderColor;
         copy.hideBorder = look.hideBorder;
         copy.transparentBackground = look.transparentBackground;
+        copy.exportValue = look.exportValue;
+        copy.checked = look.checked;
+        keep(pdfDoc, field, other, copy);
         Object.assign(copy, placeOf(pdfDoc, other, page, grows(copy)));
         const otherRef = pdfDoc.context.getObjectRef(other.dict);
         if (otherRef) widgetRefs.set(copy.id, String(otherRef));

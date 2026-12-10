@@ -12,6 +12,10 @@
  * - a field read from the document keeps its checkbox export value, and
  *   one shown in several places (linked widgets) is written once with all
  *   its widgets
+ * - a field read from the document keeps its actions: those Paperwing
+ *   has no settings for, and those it does while they're left alone, are
+ *   copied back as they were (form-creator-actions.ts); BentoPDF wrote
+ *   each field anew, without them
  */
 import {
   PDFArray,
@@ -38,6 +42,11 @@ import {
   type FieldFormat,
   type FieldValidate,
 } from './form-creator-scripts';
+import {
+  writeFieldAA,
+  writeWidgetActions,
+  type KeptActions,
+} from './form-creator-actions';
 
 export type BuildField = FormField & {
   /** Widgets of one field: written as one field with several widgets */
@@ -45,7 +54,7 @@ export type BuildField = FormField & {
   format?: FieldFormat;
   validate?: FieldValidate;
   calculate?: FieldCalculate;
-  otherActions?: Record<string, string>;
+  keptActions?: KeptActions;
 };
 
 /** A page's tab order (/Tabs): by row, by column, by structure, manually
@@ -82,23 +91,27 @@ function jsAction(pdfDoc: PDFDocument, js: string): PDFDict {
   }) as PDFDict;
 }
 
-/** The field's Format, Validate and Calculate scripts (and its others),
- *  in its additional actions (/AA), as Acrobat keeps them */
+/** The field's additional actions (/AA), as Acrobat keeps them: its
+ *  Format, Validate and Calculate scripts, and the actions read from the
+ *  document copied back (form-creator-actions.ts) */
 function writeActions(pdfDoc: PDFDocument, dict: PDFDict, field: BuildField) {
-  const format: FieldFormat | undefined =
-    field.type === 'date'
-      ? { kind: 'date', pattern: field.dateFormat || 'mm/dd/yyyy' }
-      : field.format;
-  const scripts: Record<string, string> = { ...(field.otherActions ?? {}) };
-  const { F, K } = formatScripts(format ?? { kind: 'none' });
-  const V = validateScript(field.validate ?? { kind: 'none' });
-  const C = calculateScript(field.calculate ?? { kind: 'none' });
-  Object.assign(scripts, { F, K, V, C });
-  const aa = pdfDoc.context.obj({}) as PDFDict;
-  for (const [key, js] of Object.entries(scripts))
-    if (js.trim()) aa.set(PDFName.of(key), jsAction(pdfDoc, js));
-  if (aa.keys().length) dict.set(PDFName.of('AA'), aa);
-  else dict.delete(PDFName.of('AA'));
+  writeFieldAA(
+    pdfDoc,
+    dict,
+    field,
+    () => {
+      const format: FieldFormat | undefined =
+        field.type === 'date'
+          ? { kind: 'date', pattern: field.dateFormat || 'mm/dd/yyyy' }
+          : field.format;
+      return {
+        ...formatScripts(format ?? { kind: 'none' }),
+        V: validateScript(field.validate ?? { kind: 'none' }),
+        C: calculateScript(field.calculate ?? { kind: 'none' }),
+      };
+    },
+    (js) => jsAction(pdfDoc, js)
+  );
 }
 
 type Bwip = typeof import('bwip-js/browser');
@@ -323,6 +336,8 @@ export async function buildForm(
       if (field.tooltip)
         w.dict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
       clearTransparentWidgetBackground(field, w.dict, pdfDoc);
+      // (a widget's own events go on it, as Acrobat keeps them)
+      writeWidgetActions(pdfDoc, w.dict, field);
     };
 
     if (field.type === 'text') {
@@ -365,10 +380,12 @@ export async function buildForm(
       const exportValue = field.exportValue || 'Yes';
       if (exportValue !== 'Yes')
         renameOnState(lastWidget(checkBox).dict, pdfDoc, exportValue);
+      // (on as its own export value: boxes of one name can differ)
+      if (field.checked) checkBox.acroField.setValue(PDFName.of(exportValue));
       if (!earlier) {
-        if (field.checked) checkBox.check();
         if (field.required) checkBox.enableRequired();
         if (field.readOnly) checkBox.enableReadOnly();
+        writeActions(pdfDoc, checkBox.acroField.dict, field);
       }
       tooltip(checkBox);
       if (linkKey) linked.set(linkKey, checkBox);
@@ -382,6 +399,8 @@ export async function buildForm(
             ? existing
             : form.createRadioGroup(groupName);
         radioGroups.set(groupName, radioGroup);
+        if (!(existing instanceof PDFRadioGroup))
+          writeActions(pdfDoc, radioGroup.acroField.dict, field);
       }
       radioGroup.addOptionToPage(field.exportValue || 'Yes', pdfPage, {
         ...look,
@@ -410,8 +429,7 @@ export async function buildForm(
         );
         if (field.required) choice.enableRequired();
         if (field.readOnly) choice.enableReadOnly();
-        if (field.type === 'dropdown')
-          writeActions(pdfDoc, choice.acroField.dict, field);
+        writeActions(pdfDoc, choice.acroField.dict, field);
       }
       tooltip(choice);
       if (linkKey) linked.set(linkKey, choice);
@@ -430,6 +448,7 @@ export async function buildForm(
             : background(field, 0.8, 0.8, 0.8)),
         }
       );
+      if (!earlier) writeActions(pdfDoc, button.acroField.dict, field);
       const widget = lastWidget(button);
       if (isImage) {
         // Clicking it picks an image, which replaces the prompt
@@ -488,6 +507,7 @@ export async function buildForm(
         }) as PDFDict;
         sigRef = context.register(sigDict);
         form.acroForm.addField(sigRef);
+        writeActions(pdfDoc, sigDict, field);
         if (linkKey) linked.set(linkKey, sigDict);
       }
       const widgetDict = context.obj({
@@ -513,6 +533,7 @@ export async function buildForm(
       pdfPage.node.addAnnot(widgetRef);
       if (field.tooltip)
         widgetDict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
+      writeWidgetActions(pdfDoc, widgetDict, field);
     } else if (field.type === 'barcode') {
       if (field.barcodeValue && bwip) {
         const canvas = drawBarcode(

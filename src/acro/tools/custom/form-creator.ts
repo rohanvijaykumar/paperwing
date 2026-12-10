@@ -47,8 +47,9 @@ import {
   type TabOrder,
 } from './form-creator-build';
 import { calculateScript } from './form-creator-scripts';
+import { actionKeys } from './form-creator-actions';
 import { tabSort } from '../../tab-order';
-import type { DataField } from '../../form-data';
+import { checkedBoxes, type DataField } from '../../form-data';
 import {
   exportFormData,
   mergeFormData,
@@ -921,11 +922,16 @@ class FormPrep {
   /** The calculated fields' names, in calculation order (new ones last) */
   private calcNames(): string[] {
     const calc: string[] = [];
+    // (a calculation kept from the document as it was counts too)
+    const kept = (f: PrepField) =>
+      !!f.keptActions?.field.C &&
+      f.keptActions.seen.calculate === actionKeys(f).calculate;
     for (const f of this.fields)
       if (
-        takesScripts(f.type) &&
-        f.calculate &&
-        calculateScript(f.calculate) &&
+        ((takesScripts(f.type) &&
+          f.calculate &&
+          calculateScript(f.calculate)) ||
+          kept(f)) &&
         !calc.includes(f.name)
       )
         calc.push(f.name);
@@ -1007,10 +1013,7 @@ class FormPrep {
       return;
     }
     if (!picked || this.disposed) return;
-    const before = this.fields.map((f) => ({
-      ...f,
-      options: f.options ? [...f.options] : undefined,
-    }));
+    const before = structuredClone(this.fields);
     let set = 0;
     for (const d of picked.fields) {
       const same = this.fields.filter((f) => f.name === d.name);
@@ -1027,13 +1030,11 @@ class FormPrep {
             used = true;
           }
         } else if (f.type === 'checkbox' || f.type === 'radio') {
-          const own = f.exportValue || 'Yes';
-          const off = value === 'Off' || value === '';
-          // (a lone checkbox takes any "on" value; boxes sharing a name,
-          // and radio buttons, their own)
-          f.checked =
-            !off &&
-            (value === own || (f.type === 'checkbox' && same.length === 1));
+          // (ticked by its own export value only: "No" or "0" leave it off)
+          f.checked = checkedBoxes(
+            value,
+            same.map((o) => o.exportValue)
+          )[same.indexOf(f)];
           used = true;
         }
       }
@@ -1046,12 +1047,21 @@ class FormPrep {
     this.dirty = true;
     this.props?.redrawProps();
     this.redrawAll();
+    // (Undo only while the fields are as the import left them: not after
+    // other changes, or Apply fields)
+    const after = JSON.stringify(this.fields);
     this.host.toast(
       `Imported ${set} value${set === 1 ? '' : 's'} from ${picked.file}. Apply fields to keep them.`,
       {
         label: 'Undo',
         onClick: () => {
           if (this.disposed) return;
+          if (JSON.stringify(this.fields) !== after) {
+            this.host.toast(
+              "The fields have changed since the import, so it can't be undone here."
+            );
+            return;
+          }
           this.fields = before;
           this.props?.redrawProps();
           this.redrawAll();

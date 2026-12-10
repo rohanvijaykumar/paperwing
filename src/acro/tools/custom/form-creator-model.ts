@@ -9,6 +9,7 @@
  */
 import type { FormCreatorFieldType, FormField } from '@/types';
 import type { IconName } from '../../icons';
+import type { KeptActions } from './form-creator-actions';
 import type {
   FieldCalculate,
   FieldFormat,
@@ -31,9 +32,9 @@ export interface PrepField extends FormField {
   format?: FieldFormat;
   validate?: FieldValidate;
   calculate?: FieldCalculate;
-  /** The field's other scripts (/AA: on focus, on blur…), kept as they
-   *  were when it's written again */
-  otherActions?: Record<string, string>;
+  /** Its actions as they were in the file (read from the document):
+   *  written back as they were, but for settings changed since */
+  keptActions?: KeptActions;
 }
 
 /** Field types with Format, Validate and Calculate (Acrobat: text fields
