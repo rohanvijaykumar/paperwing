@@ -85,46 +85,79 @@ async function open(
   }
 }
 
+/** A page's redaction marks (null: the engine can't list them) */
+async function marksOn(
+  engine: RedactEngine,
+  doc: unknown,
+  page: unknown
+): Promise<unknown[] | null> {
+  if (!engine.getPageAnnotations) return null;
+  return (await engine.getPageAnnotations(doc, page).toPromise()).filter(
+    (a) => a?.type === REDACT
+  );
+}
+
+/** Marks were left in, unapplied: the file isn't given back then (what's
+ *  under them would still be there, with nothing saying so) */
+export class MarksLeft extends Error {
+  constructor(readonly count: number) {
+    super(
+      count === 1
+        ? "a mark couldn't be applied, so nothing was changed"
+        : `${count} marks couldn't be applied, so nothing was changed`
+    );
+  }
+}
+
 /**
  * Applies a page's marks one at a time: all at once, PDFium takes the wrong
  * letters out when two marks share a line (see applyRedactionsOneByOne in
- * viewer.ts). False if the page has none.
+ * viewer.ts); any left after that, all at once (as the viewer does).
+ * Returns how many marks are still on the page.
  */
 async function applyPage(
   engine: RedactEngine,
   doc: unknown,
   page: unknown
-): Promise<boolean> {
-  if (!engine.getPageAnnotations) {
-    await engine.applyAllRedactions(doc, page).toPromise();
-    return true;
-  }
-  const marks = (await engine.getPageAnnotations(doc, page).toPromise()).filter(
-    (a) => a?.type === REDACT
-  );
-  if (!marks.length) return false;
-  if (!engine.applyRedaction)
-    await engine.applyAllRedactions(doc, page).toPromise();
-  else
+): Promise<number> {
+  const marks = await marksOn(engine, doc, page);
+  if (marks && !marks.length) return 0;
+  if (marks && engine.applyRedaction)
     for (const a of marks)
       await engine.applyRedaction(doc, page, a).toPromise();
-  return true;
+  const left = await marksOn(engine, doc, page);
+  if (!left || left.length) {
+    await engine.applyAllRedactions(doc, page).toPromise();
+    return (await marksOn(engine, doc, page))?.length ?? 0;
+  }
+  return 0;
 }
 
 /**
  * Applies every redaction mark (Redact annotation) in `bytes`, as Apply
  * all does in the viewer: what's under them is taken out of the pages, and
  * their fill and overlay text drawn in. The engine keeps a password the
- * file had.
+ * file had. Rejects (MarksLeft) if a mark is still there afterwards, or
+ * there are fewer than the `expect`ed (the list showed more than the file
+ * has: they'd vanish unapplied).
  */
 export async function applyMarks(
   engine: RedactEngine,
   bytes: ArrayBuffer | Uint8Array,
-  password?: string
+  password?: string,
+  expect = 0
 ): Promise<Uint8Array> {
   const doc = await open(engine, bytes, password);
   try {
-    for (const page of doc.pages) await applyPage(engine, doc, page);
+    if (expect && engine.getPageAnnotations) {
+      let have = 0;
+      for (const page of doc.pages)
+        have += (await marksOn(engine, doc, page))?.length ?? 0;
+      if (have < expect) throw new MarksLeft(expect - have);
+    }
+    let left = 0;
+    for (const page of doc.pages) left += await applyPage(engine, doc, page);
+    if (left) throw new MarksLeft(left);
     return new Uint8Array(await engine.saveAsCopy(doc).toPromise());
   } finally {
     engine.closeDocument(doc);
@@ -223,7 +256,8 @@ export interface RedactBytesResult {
  * Find text & redact on a file: everything `spec` finds is marked with
  * `props` and applied, then the document's data cleaned of it (and
  * sanitized if asked). Rejects with PasswordError (a password is needed),
- * TooSlow (the expression took too long) or the spec's own problem.
+ * TooSlow (the expression took too long), MarksLeft (a mark wouldn't
+ * apply) or the spec's own problem.
  */
 export async function redactPdfBytes(
   engine: RedactEngine,
@@ -271,7 +305,17 @@ export async function redactPdfBytes(
         .toPromise();
       pages.add(f.page);
     }
-    for (const p of pages) await applyPage(engine, doc, doc.pages[p]);
+    // (every find has its mark, and none is left after: else no file back,
+    // rather than one that keeps text it says it took out)
+    if (engine.getPageAnnotations) {
+      let have = 0;
+      for (const p of pages)
+        have += (await marksOn(engine, doc, doc.pages[p]))?.length ?? 0;
+      if (have < res.found.length) throw new MarksLeft(res.found.length - have);
+    }
+    let left = 0;
+    for (const p of pages) left += await applyPage(engine, doc, doc.pages[p]);
+    if (left) throw new MarksLeft(left);
     out = new Uint8Array(await engine.saveAsCopy(doc).toPromise());
   } finally {
     engine.closeDocument(doc);
