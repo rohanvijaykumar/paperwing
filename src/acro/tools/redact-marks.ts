@@ -12,7 +12,7 @@
 import type { Viewer } from '../viewer';
 import { el } from './dom';
 import { showModal } from '../modal';
-import { compileSpec, type Rect } from '../redact-find';
+import { compileSpec, coveredBy, type Rect } from '../redact-find';
 import { searchDocument, type Found } from '../redact-find-run';
 import { loadProps, markFields, type RedactProps } from '../redact-props';
 import {
@@ -58,6 +58,8 @@ export interface PendingMark {
   kind?: string;
   text?: string;
   rect?: Rect;
+  /** A text mark's boxes, one per line */
+  rects?: Rect[];
 }
 
 function scope(tabId: string): any {
@@ -158,29 +160,42 @@ export function markPages(
   return markFound(tabId, found, props);
 }
 
-const overlaps = (a: Rect, b: Rect) => {
-  const x = Math.max(
-    0,
-    Math.min(a.origin.x + a.size.width, b.origin.x + b.size.width) -
-      Math.max(a.origin.x, b.origin.x)
-  );
-  const y = Math.max(
-    0,
-    Math.min(a.origin.y + a.size.height, b.origin.y + b.size.height) -
-      Math.max(a.origin.y, b.origin.y)
-  );
-  return x * y >= 0.5 * a.size.width * a.size.height;
-};
+/** What a mark covers: a text mark's line boxes (its rect spans every line
+ *  it's on, and what's between), an area's rect */
+const markRects = (m: PendingMark): Rect[] =>
+  m.rects?.length ? m.rects : m.rect ? [m.rect] : [];
 
-/** A find already under a mark (marking it again would do nothing) */
+type Findish = Pick<Found, 'page' | 'rect'> & { rects?: Rect[] };
+
+/**
+ * Is a find already under marks (marking it again would do nothing)? Every
+ * line of it covered end to end: partly covered ("John" marked, "John
+ * Smith" found) isn't, as the rest would stay in. A test for many finds
+ * (the marks sorted by page once).
+ */
+export function markedTest(
+  tabId: string,
+  marks = pendingMarks(tabId)
+): (f: Findish) => boolean {
+  const byPage = new Map<number, Rect[]>();
+  for (const m of marks) {
+    const list = byPage.get(m.page) ?? [];
+    list.push(...markRects(m));
+    byPage.set(m.page, list);
+  }
+  return (f) => {
+    const on = byPage.get(f.page);
+    return !!on?.length && coveredBy(f.rects?.length ? f.rects : [f.rect], on);
+  };
+}
+
+/** A find already under marks (see markedTest) */
 export function alreadyMarked(
   tabId: string,
-  f: Pick<Found, 'page' | 'rect'>,
+  f: Findish,
   marks = pendingMarks(tabId)
-) {
-  return marks.some(
-    (m) => m.page === f.page && m.rect && overlaps(f.rect, m.rect)
-  );
+): boolean {
+  return markedTest(tabId, marks)(f);
 }
 
 /**
@@ -202,8 +217,8 @@ export async function markEveryInstance(
     doc: ed.doc,
     compiled: c.compiled,
   });
-  const marks = pendingMarks(tabId);
-  const fresh = res.found.filter((f) => !alreadyMarked(tabId, f, marks));
+  const marked = markedTest(tabId);
+  const fresh = res.found.filter((f) => !marked(f));
   const ids = markFound(tabId, fresh);
   hooks?.toast(
     ids.length
@@ -313,10 +328,11 @@ const busy = new Set<string>();
 /** Marks just made reach the engine a little later (the viewer writes them
  *  in batches); applied before then, they'd leave the list unapplied. So
  *  this waits until every mark is written (its commit() returns at once
- *  while a batch is under way, so it's asked, then watched) */
-async function flushMarks(tabId: string): Promise<void> {
+ *  while a batch is under way, so it's asked, then watched). False if
+ *  they weren't all written (it failed, or a minute went by) */
+async function flushMarks(tabId: string): Promise<boolean> {
   const id = viewer?.docIdOf(tabId);
-  if (!viewer || !id) return;
+  if (!viewer || !id) return false;
   try {
     const annots = viewer.cap('annotation').forDocument(id);
     const waiting = () =>
@@ -331,8 +347,59 @@ async function flushMarks(tabId: string): Promise<void> {
       await annots.commit?.()?.toPromise?.();
       if (waiting()) await new Promise((r) => setTimeout(r, 100));
     }
-  } catch {
-    /* nothing waiting */
+    return !waiting();
+  } catch (err) {
+    console.error('Redactions: writing the marks failed', err);
+    return false;
+  }
+}
+
+/** Redact annotations the engine has on these pages, by page */
+async function engineMarks(
+  tabId: string,
+  pages: Iterable<number>
+): Promise<Map<number, number> | null> {
+  const ed = viewer?.engineDoc(tabId);
+  if (!ed?.engine?.getPageAnnotations) return null;
+  const out = new Map<number, number>();
+  for (const p of new Set(pages)) {
+    const page = ed.doc.pages[p];
+    if (!page) continue;
+    const list = (await ed.engine
+      .getPageAnnotations(ed.doc, page)
+      .toPromise()) as { type?: number }[];
+    out.set(p, list.filter((a) => a?.type === REDACT).length);
+  }
+  return out;
+}
+
+/** Has the engine every mark the list shows (what Apply works from)? */
+async function marksWritten(
+  tabId: string,
+  marks: PendingMark[]
+): Promise<boolean> {
+  const want = new Map<number, number>();
+  for (const m of marks) want.set(m.page, (want.get(m.page) ?? 0) + 1);
+  try {
+    const have = await engineMarks(tabId, want.keys());
+    // (an engine that can't list them: Apply's own check after is all)
+    if (!have) return true;
+    return [...want].every(([p, n]) => (have.get(p) ?? 0) >= n);
+  } catch (err) {
+    console.error('Redactions: reading the marks failed', err);
+    return false;
+  }
+}
+
+/** Marks still in the engine on these pages, after applying (none, if
+ *  it worked: an applied mark goes) */
+async function marksLeft(tabId: string, pages: number[]): Promise<number> {
+  try {
+    const have = await engineMarks(tabId, pages);
+    return have ? [...have.values()].reduce((a, b) => a + b, 0) : 0;
+  } catch (err) {
+    console.error('Redactions: reading the marks failed', err);
+    return 1;
   }
 }
 
@@ -360,23 +427,36 @@ export async function applyAllMarks(
   busy.add(tabId);
   onBusy?.(true);
   try {
-    await flushMarks(tabId);
+    // Every mark in the engine first: one that isn't would vanish from the
+    // list on Apply with its text still there
+    const now = pendingMarks(tabId);
+    if (!(await flushMarks(tabId)) || !(await marksWritten(tabId, now))) {
+      hooks?.error(
+        "Some marks weren't ready to apply, so nothing was changed. Try Apply again."
+      );
+      return false;
+    }
     if (!choice.sanitize) {
+      const pages = [...new Set(now.map((m) => m.page))];
       await scope(tabId)?.commitAllPending().toPromise();
-      if (pendingMarks(tabId).length) {
-        hooks?.error("Some marks couldn't be applied.");
+      if (pendingMarks(tabId).length || (await marksLeft(tabId, pages))) {
+        hooks?.error(
+          "Some marks couldn't be applied: what's under them is still in the document."
+        );
         return false;
       }
       return true;
     }
     const engine = viewer.pdfEngine() as RedactEngine | null;
     if (!engine || !hooks) return false;
-    const texts = marks.map((m) => m.text ?? '');
+    const texts = now.map((m) => m.text ?? '');
     let skipped = false;
     const ok = await hooks.change(
       tabId,
       async (bytes) => {
-        const applied = await applyMarks(engine, bytes, password);
+        // (it fails, so nothing is sanitized or replaced, if a mark is
+        // missing from the bytes or one is still there after applying)
+        const applied = await applyMarks(engine, bytes, password, now.length);
         const done = await finishRedacted(applied, { texts, sanitize: true });
         skipped = done.skipped;
         const b = done.bytes;
