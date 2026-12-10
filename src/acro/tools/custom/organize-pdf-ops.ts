@@ -36,6 +36,14 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 import { extractPages, insertPagesFrom } from '../../pages';
+import {
+  copyPagesFrom,
+  forgetPages,
+  insertSlots,
+  relabel,
+  retargetPages,
+  type Slot,
+} from '../../page-structure';
 import { copyPageInDoc } from './organize-pdf-duplicate';
 import { parsePageRange } from '../page-select';
 
@@ -117,6 +125,11 @@ async function reorderDoc(doc: PDFDocument, order: number[]): Promise<void> {
       next.push(copyPageInDoc(doc, pages[i]));
     }
   }
+  // (pages left out: their widgets leave the form, links to them go)
+  forgetPages(
+    doc,
+    pages.filter((_, i) => !used.has(i)).map((p) => p.ref)
+  );
   for (let i = count - 1; i >= 0; i--) doc.removePage(i);
   next.forEach((p, k) => doc.insertPage(k, p));
 }
@@ -147,34 +160,8 @@ export async function duplicatePages(
  * after keep theirs.
  */
 export function shiftPageLabels(doc: PDFDocument, at: number, by: number) {
-  const root = doc.catalog.lookup(PDFName.of('PageLabels'));
-  if (!(root instanceof PDFDict) || by <= 0) return;
-  const rules: { at: number; d: PDFObject }[] = [];
-  const seen = new Set<PDFDict>();
-  const walk = (node: PDFDict) => {
-    if (seen.has(node)) return;
-    seen.add(node);
-    const pairs = node.lookup(PDFName.of('Nums'));
-    if (pairs instanceof PDFArray)
-      for (let i = 0; i + 1 < pairs.size(); i += 2) {
-        const k = pairs.lookup(i);
-        if (k instanceof PDFNumber)
-          rules.push({ at: k.asNumber(), d: pairs.get(i + 1) });
-      }
-    const kids = node.lookup(PDFName.of('Kids'));
-    if (kids instanceof PDFArray)
-      for (let i = 0; i < kids.size(); i++) {
-        const kid = kids.lookup(i);
-        if (kid instanceof PDFDict) walk(kid);
-      }
-  };
-  walk(root);
-  if (!rules.some((r) => r.at >= at)) return;
-  rules.sort((a, b) => a.at - b.at);
-  const ctx = doc.context;
-  const nums: PDFObject[] = [];
-  for (const r of rules) nums.push(ctx.obj(r.at >= at ? r.at + by : r.at), r.d);
-  doc.catalog.set(PDFName.of('PageLabels'), ctx.obj({ Nums: nums }));
+  if (by <= 0) return;
+  relabel(doc, insertSlots(doc.getPageCount() - by, at, by));
 }
 
 /** Last page first. Page labels no longer fit and are cleared, as in
@@ -204,7 +191,9 @@ export async function insertPdfAt(
   };
 }
 
-/** The first page of another PDF takes page `index`'s place */
+/** The first page of another PDF takes page `index`'s place: its page
+ *  label, and the bookmarks and links that went to the page (as in
+ *  Acrobat's Replace pages); the old page's form widgets leave the form */
 export async function replacePage(
   bytes: ArrayBuffer,
   index: number,
@@ -213,9 +202,17 @@ export async function replacePage(
   const doc = await load(bytes);
   const src = await load(other);
   if (!src.getPageCount()) throw new Error('that PDF has no pages');
-  const [page] = await doc.copyPages(src, [0]);
+  const count = doc.getPageCount();
+  const old = doc.getPage(index);
+  const [page] = await copyPagesFrom(doc, src, [0]);
   doc.insertPage(index + 1, page);
+  retargetPages(doc, new Map([[old.ref, page.ref]]));
+  forgetPages(doc, [old.ref]);
   doc.removePage(index);
+  const slots: Slot[] = [...Array(count).keys()].map((i) =>
+    i === index ? { like: i } : { keep: i }
+  );
+  relabel(doc, slots);
   return save(doc);
 }
 
@@ -231,7 +228,7 @@ export async function interleave(
   const r = doc.getPageCount();
   const s = src.getPageCount();
   if (!s) throw new Error('that PDF has no pages');
-  const copied = await doc.copyPages(src, src.getPageIndices());
+  const copied = await copyPagesFrom(doc, src, src.getPageIndices());
   copied.forEach((p) => doc.addPage(p));
   const n = Math.min(r, s);
   const order: number[] = [];
@@ -241,6 +238,11 @@ export async function interleave(
   for (let d = n; d < r; d++) order.push(d);
   for (let u = n; u < s; u++) order.push(r + u);
   await reorderDoc(doc, order);
+  // (the other PDF's pages carry on the page labels before them)
+  relabel(
+    doc,
+    order.map((i): Slot => (i < r ? { keep: i } : 'new'))
+  );
   return { bytes: await save(doc), count: s };
 }
 
@@ -279,7 +281,7 @@ export async function filesToPdf(files: File[]): Promise<{
         skipped.push(f.name);
         continue;
       }
-      const copied = await out.copyPages(src, src.getPageIndices());
+      const copied = await copyPagesFrom(out, src, src.getPageIndices());
       copied.forEach((p) => out.addPage(p));
     } catch (err) {
       console.error(err);

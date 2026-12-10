@@ -35,7 +35,7 @@ import {
 const N = PDFName.of;
 
 /** A field's own entries, moved off a widget when it's split from its field */
-const FIELD_KEYS = [
+export const FIELD_KEYS = [
   'FT',
   'T',
   'TU',
@@ -121,7 +121,11 @@ function replaceIn(list: PDFArray, from: PDFRef, to: PDFRef): boolean {
  * the calculation order's widgets point at it); the new field takes its
  * place in the form. Nothing changes when it isn't in the form.
  */
-function splitField(doc: PDFDocument, ref: PDFRef, widget: PDFDict): boolean {
+export function splitField(
+  doc: PDFDocument,
+  ref: PDFRef,
+  widget: PDFDict
+): boolean {
   const list = fieldList(doc, widget);
   if (!list || !list.asArray().includes(ref)) return false;
   const ctx = doc.context;
