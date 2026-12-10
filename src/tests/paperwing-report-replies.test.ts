@@ -4,11 +4,13 @@
 // told-about state that lasts across restarts, new-reply detection, and
 // offline or an older relay keeping what was known.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  describeStatus,
   repliesToNotify,
   replyCount,
   replyNotice,
@@ -52,6 +54,19 @@ describe('new replies', () => {
     expect(repliesToNotify(list).map((r) => r.reportId)).toEqual(['a', 'e']);
   });
 
+  it('says a deleted issue is no longer on GitHub (not "fixed")', () => {
+    expect(
+      describeStatus(
+        { gone: true } as Parameters<typeof describeStatus>[0],
+        '2.2.0'
+      )
+    ).toEqual({
+      label: 'No longer on GitHub',
+      kind: 'closed',
+      fixedHere: false,
+    });
+  });
+
   it('says "edited" only when the reply changed after it was posted', () => {
     expect(wasEdited(reply())).toBe(false);
     expect(wasEdited(reply({ updatedAt: '2026-12-04T09:00:00.000Z' }))).toBe(
@@ -60,8 +75,19 @@ describe('new replies', () => {
   });
 
   it('words the notice and the count', () => {
-    expect(replyNotice(1)).toBe('The maintainer replied to your report.');
-    expect(replyNotice(3)).toBe('The maintainer replied to 3 of your reports.');
+    expect(replyNotice([{ issue: 1 }])).toBe(
+      'The maintainer replied to your report.'
+    );
+    expect(replyNotice([{ issue: 1 }, { issue: 2 }, { issue: 3 }])).toBe(
+      'The maintainer replied to 3 of your reports.'
+    );
+    // Two reports on one issue share its reply: one report replied to
+    expect(replyNotice([{ issue: 7 }, { issue: 7 }])).toBe(
+      'The maintainer replied to your report.'
+    );
+    expect(replyNotice([{ issue: 7 }, { issue: 7 }, { issue: 8 }])).toBe(
+      'The maintainer replied to 2 of your reports.'
+    );
     expect(replyCount(1)).toBe('1 reply');
     expect(replyCount(2)).toBe('2 replies');
   });
@@ -144,33 +170,116 @@ describe('checking what the relay sends', () => {
         },
       })
     ).toBe(false);
-    // A deleted reply goes, and with it its seen mark
+    // A deleted reply goes; its seen mark stays (one that drops out of
+    // the relay's newest ten and comes back isn't new again)
     list[0].seen = [1, 2];
     mergeReplies(list, { 12: { replies: [reply({ id: 2 })] } });
     expect(list[0].replies.map((x: ReportReply) => x.id)).toEqual([2]);
-    expect(list[0].seen).toEqual([2]);
+    expect(list[0].seen).toEqual([1, 2]);
+    mergeReplies(list, {
+      12: { replies: [reply({ id: 1 }), reply({ id: 2 })] },
+    });
+    expect(unseenReplies(list[0])).toEqual([]);
     expect(mergeReplies(list, null)).toBe(false);
   });
 
-  it('a "Same problem" report only gets replies from after it was added', () => {
-    const sentAt = Date.parse('2026-12-05T12:00:00Z');
-    const list = [{ issue: 12, reportId: 'a', comment: true, sentAt }];
-    mergeReplies(list, {
-      12: {
-        replies: [
-          reply({ id: 1, createdAt: '2026-12-01T00:00:00Z' }),
-          reply({ id: 2, createdAt: '2026-12-05T11:30:00Z' }),
-          reply({ id: 3, createdAt: '2026-12-06T00:00:00Z' }),
-        ],
-        olderReplies: 4,
+  it('keeps at most the newest 500 seen and told-about marks per report', () => {
+    const list = [
+      {
+        issue: 12,
+        reportId: 'a',
+        comment: false,
+        sentAt: 0,
+        seen: Array.from({ length: 600 }, (_, i) => i + 1),
+        notified: [1, 1, 2, 'x'],
       },
+    ];
+    mergeReplies(list, { 12: { replies: [reply({ id: 601 })] } });
+    expect(list[0].seen).toHaveLength(500);
+    expect(list[0].seen.at(-1)).toBe(600);
+    expect(list[0].notified).toEqual([1, 2]);
+  });
+
+  it('says "may be on GitHub" only when earlier comments were not read', () => {
+    const list = [
+      { issue: 12, reportId: 'a', comment: false, sentAt: 0 },
+      { issue: 12, reportId: 'b', comment: true, sentAt: 0 },
+    ];
+    mergeReplies(list, {
+      12: { replies: [reply()], olderReplies: 0, earlierOnGithub: true },
     });
-    // (half an hour early is the computer's clock, not an older reply)
+    expect(list[0]).toMatchObject({ olderReplies: 0, earlierOnGithub: true });
+    // (a "Same problem" report's earlier replies were to someone else)
+    expect('earlierOnGithub' in list[1]).toBe(false);
+    mergeReplies(list, { 12: { replies: [reply()], olderReplies: 3 } });
+    expect(list[0]).toMatchObject({ olderReplies: 3 });
+    expect('earlierOnGithub' in list[0]).toBe(false);
+  });
+
+  it('marks reports whose issue is gone, keeps their replies, and clears it when the issue is back', () => {
+    const list = [
+      {
+        issue: 12,
+        reportId: 'a',
+        comment: false,
+        sentAt: 0,
+        replies: [reply()],
+      },
+      { issue: 13, reportId: 'b', comment: false, sentAt: 0 },
+    ];
+    expect(mergeReplies(list, { 13: { state: 'open' } }, [12])).toBe(true);
+    expect(list[0]).toMatchObject({ gone: true });
+    expect(list[0].replies).toHaveLength(1);
+    expect('gone' in list[1]).toBe(false);
+    expect(mergeReplies(list, {}, [12])).toBe(false);
+    // (a 404 that was only for a while: back, and the mark goes)
     expect(
-      (list[0] as unknown as { replies: ReportReply[] }).replies.map(
-        (x) => x.id
-      )
-    ).toEqual([2, 3]);
+      mergeReplies(list, { 12: { state: 'open', replies: [reply()] } })
+    ).toBe(true);
+    expect('gone' in list[0]).toBe(false);
+  });
+
+  it('a "Same problem" report only gets replies after its own comment, by its id, else by when GitHub posted it', () => {
+    const replies = [
+      reply({ id: 100, createdAt: '2026-12-05T11:59:00Z' }),
+      reply({ id: 150, createdAt: '2026-12-05T12:00:30Z' }),
+      reply({ id: 200, createdAt: '2026-12-05T12:01:00Z' }),
+    ];
+    const ids = (r: object) =>
+      (r as { replies: ReportReply[] }).replies.map((x) => x.id);
+    const sentAt = Date.parse('2026-12-05T13:00:00Z'); // (a clock an hour fast)
+    // Its comment's id is in its link: exact, whatever the clocks say
+    const byId = {
+      issue: 12,
+      reportId: 'a',
+      comment: true,
+      sentAt,
+      url: 'https://github.com/o/r/issues/12#issuecomment-120',
+    };
+    // A link without the id: when GitHub said it was posted, no slack
+    const byTime = {
+      issue: 12,
+      reportId: 'b',
+      comment: true,
+      sentAt,
+      url: 'https://github.com/o/r/issues/12',
+      commentedAt: '2026-12-05T12:00:00Z',
+    };
+    // Neither (sent before 2.2 by a relay without either): the clock, an
+    // hour's grace
+    const byClock = {
+      issue: 12,
+      reportId: 'c',
+      comment: true,
+      sentAt: Date.parse('2026-12-05T12:30:00Z'),
+      url: 'https://github.com/o/r/issues/12',
+    };
+    const list = [byId, byTime, byClock];
+    mergeReplies(list, { 12: { replies, olderReplies: 4 } });
+    expect(ids(byId)).toEqual([150, 200]);
+    expect(ids(byTime)).toEqual([150, 200]);
+    expect(ids(byClock)).toEqual([100, 150, 200]);
+    expect((byId as { olderReplies?: number }).olderReplies).toBe(0);
   });
 });
 
@@ -181,6 +290,27 @@ describe('My reports, kept across restarts', () => {
   let answers: (() => Response | Promise<Response>)[];
   let asked: string[];
 
+  /** A relay answering a sent report with `answer` (net.request's events) */
+  const posting = (answer: object) => () => {
+    const req = new EventEmitter() as EventEmitter & Record<string, unknown>;
+    Object.assign(req, {
+      setHeader: () => {},
+      getUploadProgress: () => ({ current: 1, total: 1 }),
+      abort: () => {},
+      end: () =>
+        setTimeout(() => {
+          const res = Object.assign(new EventEmitter(), {
+            statusCode: 201,
+            headers: {},
+          });
+          req.emit('response', res);
+          res.emit('data', Buffer.from(JSON.stringify(answer)));
+          res.emit('end');
+        }, 1),
+    });
+    return req;
+  };
+  let request: (() => unknown) | undefined;
   const reporting = () =>
     createReporting({
       app: { getPath: () => dir },
@@ -191,6 +321,7 @@ describe('My reports, kept across restarts', () => {
           if (!next) throw new Error('offline');
           return next();
         },
+        request: () => request!(),
       },
       version: '2.2.0',
       trace: () => {},
@@ -294,6 +425,45 @@ describe('My reports, kept across restarts', () => {
     expect((await app.status([12]))[12].state).toBe('open');
     const [r] = await app.history();
     expect(r.replies.map((x: ReportReply) => x.id)).toEqual([5]);
+  });
+
+  it('names issues no longer on GitHub (only ones asked about) and keeps their replies', async () => {
+    answers.push(ok({ 12: { state: 'open', replies: [reply({ id: 5 })] } }));
+    const app = reporting();
+    await app.status([12]);
+    answers.push(
+      () =>
+        new Response(JSON.stringify({ issues: {}, gone: [12, 999] }), {
+          status: 200,
+        })
+    );
+    const statuses = await app.status([12]);
+    expect(statuses).toEqual({ 12: { gone: true } });
+    const [r] = await app.history();
+    expect(r.gone).toBe(true);
+    expect(r.replies).toHaveLength(1);
+  });
+
+  it('keeps when GitHub posted a "Same problem" comment', async () => {
+    request = posting({
+      issue: 50,
+      url: 'https://github.com/o/paperwing/issues/50#issuecomment-77',
+      reportId: 'r-bbbbbb',
+      comment: true,
+      commentedAt: '2026-12-05T12:00:01Z',
+    });
+    const app = reporting();
+    const sent = await app.sendReport(
+      { summary: 'Same here', category: 'broken' },
+      []
+    );
+    expect(sent).toMatchObject({ ok: true, issue: 50, comment: true });
+    const [r] = await app.history();
+    expect(r).toMatchObject({
+      reportId: 'r-bbbbbb',
+      comment: true,
+      commentedAt: '2026-12-05T12:00:01.000Z',
+    });
   });
 
   it('a report sent while replies are saved keeps both', async () => {

@@ -1634,16 +1634,28 @@ function repliesBlock(
       el('span', {}, `${replyCount(replies.length)} from the maintainer`),
       badge
     ),
+    // (the issue was deleted: its replies stay, as they were, with no
+    // links to a page that's gone)
+    r.gone
+      ? el(
+          'p',
+          { class: 'rp-reply-more rp-gone' },
+          'This issue is no longer on GitHub. These are the replies as they were.'
+        )
+      : null,
     el(
       'ol',
       { class: 'rp-reply-list' },
-      ...replies.map((x) => replyItem(x, unseen.has(x.id)))
+      ...replies.map((x) => replyItem(x, unseen.has(x.id), !r.gone))
     ),
-    r.olderReplies
+    !r.gone && (r.olderReplies || r.earlierOnGithub)
       ? el(
           'p',
           { class: 'rp-reply-more' },
-          'Earlier replies are on GitHub. ',
+          // (only counted ones are "are"; pages not read "may be")
+          r.olderReplies
+            ? 'Earlier replies are on GitHub. '
+            : 'Earlier replies may be on GitHub. ',
           button('Open the issue', () => openGithub(r.url), 'rp-link-btn')
         )
       : null
@@ -1667,7 +1679,11 @@ function repliesBlock(
 }
 
 /** One reply: who and when (and "edited"), its words as text */
-function replyItem(x: ReportReply, isNew: boolean): HTMLElement {
+function replyItem(
+  x: ReportReply,
+  isNew: boolean,
+  linked: boolean
+): HTMLElement {
   return el(
     'li',
     { class: 'rp-reply', 'data-reply': x.id, 'data-new': isNew },
@@ -1684,7 +1700,7 @@ function replyItem(x: ReportReply, isNew: boolean): HTMLElement {
     ),
     // (text only: the reply is never read as markup)
     el('p', { class: 'rp-reply-text' }, x.text),
-    x.truncated && x.url
+    linked && x.truncated && x.url
       ? button(
           'Read the rest on GitHub',
           () => openGithub(x.url),
@@ -1878,7 +1894,7 @@ async function notifyReplies(sent: SentReport[]) {
   const ids = replied.map((r) => r.reportId);
   await bridge!.markNotified(ids);
   ctx.toast(
-    replyNotice(replied.length),
+    replyNotice(replied),
     { label: 'View', onClick: () => void showMyReports({ open: ids }) },
     12000
   );

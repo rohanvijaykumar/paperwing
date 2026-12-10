@@ -152,8 +152,25 @@ function multipart(fields, files) {
 const MAX_REPLIES = 10;
 const MAX_REPLY_CHARS = 2000;
 /** A "Same problem" report is a comment on someone else's issue: replies
- *  from before it aren't to its reporter (an hour's grace for the clock) */
+ *  from before it aren't to its reporter. Known from the comment itself;
+ *  only for one sent before 2.2 without either, the computer's clock, with
+ *  an hour's grace */
 const COMMENT_GRACE_MS = 3_600_000;
+/** Seen and told-about reply ids kept per report (a reply that drops out
+ *  of the relay's newest ten and comes back isn't new again) */
+const MAX_MARKS = 500;
+
+/** Where a "Same problem" report starts: replies after it are to its
+ *  reporter. GitHub's comment ids only grow, so the comment's id (in its
+ *  link) is exact; else when GitHub says it was posted */
+function commentStart(r) {
+  const id = /#issuecomment-(\d+)$/.exec(String(r.url ?? ''))?.[1];
+  if (id && Number.isSafeInteger(Number(id))) return (x) => x.id > Number(id);
+  const at = Date.parse(r.commentedAt);
+  if (Number.isFinite(at)) return (x) => Date.parse(x.createdAt) > at;
+  const since = (Number(r.sentAt) || 0) - COMMENT_GRACE_MS;
+  return (x) => Date.parse(x.createdAt) >= since;
+}
 
 /** Text as text: no control characters, no direction overrides, not too
  *  long (the page shows it with textContent, never as markup) */
@@ -205,20 +222,29 @@ function cleanReply(r) {
  * `list`; true if anything changed). An issue's replies replace those kept
  * (an edited reply is updated, a deleted one goes); an issue the relay
  * said nothing about keeps its own (offline, GitHub down, an older relay).
+ * `gone`: issues no longer on GitHub (deleted): their reports are marked,
+ * their replies kept, until the issue is back.
  */
-function mergeReplies(list, issues) {
+function mergeReplies(list, issues, gone = []) {
   if (!issues || typeof issues !== 'object') return false;
+  const goneSet = new Set(Array.isArray(gone) ? gone.map(Number) : []);
   let changed = false;
   for (const r of list) {
     const s = issues[r.issue];
+    if (goneSet.has(Number(r.issue))) {
+      if (!r.gone) changed = r.gone = true;
+      continue;
+    }
+    if (s && typeof s === 'object' && r.gone) {
+      delete r.gone;
+      changed = true;
+    }
     if (!s || typeof s !== 'object' || !Array.isArray(s.replies)) continue;
-    const since = r.comment
-      ? (Number(r.sentAt) || 0) - COMMENT_GRACE_MS
-      : -Infinity;
+    const after = r.comment ? commentStart(r) : () => true;
     const replies = s.replies
       .slice(-MAX_REPLIES * 2)
       .map(cleanReply)
-      .filter((x) => x && Date.parse(x.createdAt) >= since)
+      .filter((x) => x && after(x))
       .sort(
         (a, b) =>
           Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id
@@ -228,22 +254,32 @@ function mergeReplies(list, issues) {
       1000,
       Math.max(0, Math.floor(Number(s.olderReplies) || 0))
     );
-    const ids = new Set(replies.map((x) => x.id));
-    // (seen and told-about lists only keep replies that are still there)
-    const keep = (a) => (Array.isArray(a) ? a.filter((id) => ids.has(id)) : []);
+    // (a "Same problem" report's earlier replies were to someone else)
+    const earlier = !r.comment && s.earlierOnGithub === true;
+    // Seen and told-about marks stay (the newest), even for replies not
+    // in this answer: one that comes back isn't new again
+    const marks = (a) =>
+      Array.isArray(a)
+        ? [...new Set(a.filter((id) => Number.isSafeInteger(id)))].slice(
+            -MAX_MARKS
+          )
+        : [];
     const next = {
       replies,
       olderReplies: r.comment ? 0 : older,
-      seen: keep(r.seen),
-      notified: keep(r.notified),
+      ...(earlier ? { earlierOnGithub: true } : {}),
+      seen: marks(r.seen),
+      notified: marks(r.notified),
     };
     const before = JSON.stringify({
       replies: r.replies ?? null,
       olderReplies: r.olderReplies ?? 0,
+      ...(r.earlierOnGithub ? { earlierOnGithub: true } : {}),
       seen: r.seen ?? [],
       notified: r.notified ?? [],
     });
     if (before !== JSON.stringify(next)) {
+      delete r.earlierOnGithub;
       Object.assign(r, next);
       changed = true;
     }
@@ -263,7 +299,7 @@ function markReplies(list, reportIds, field) {
     const had = new Set(Array.isArray(r[field]) ? r[field] : []);
     const all = r.replies.map((x) => x.id);
     if (all.every((id) => had.has(id))) continue;
-    r[field] = [...new Set([...had, ...all])];
+    r[field] = [...new Set([...had, ...all])].slice(-MAX_MARKS);
     changed = true;
   }
   return changed;
@@ -792,6 +828,10 @@ function createReporting(o) {
         url: result.url,
         reportId: result.reportId,
         comment: !!result.comment,
+        // (when GitHub says the "Same problem" comment went up)
+        ...(result.comment && Number.isFinite(Date.parse(result.commentedAt))
+          ? { commentedAt: new Date(result.commentedAt).toISOString() }
+          : {}),
         summary: input.summary,
         category: input.category,
         sentAt: Date.now(),
@@ -839,13 +879,18 @@ function createReporting(o) {
     if (!list.length) return {};
     // (and the maintainer's replies, kept in My reports' list: offline,
     // the ones known last time stay)
+    const body = await getJson(`/v1/status?issues=${list.join(',')}&replies=1`);
     const issues =
-      (await getJson(`/v1/status?issues=${list.join(',')}&replies=1`))
-        ?.issues ?? null;
-    if (issues && typeof issues === 'object')
-      await changeHistory((all) => mergeReplies(all, issues)).catch((err) =>
-        o.trace(`report: replies not saved: ${err?.message ?? err}`)
-      );
+      body?.issues && typeof body.issues === 'object' ? body.issues : null;
+    if (!issues) return null;
+    // Issues no longer on GitHub (only those asked about)
+    const gone = (Array.isArray(body.gone) ? body.gone : [])
+      .map(Number)
+      .filter((n) => list.includes(n) && !issues[n]);
+    await changeHistory((all) => mergeReplies(all, issues, gone)).catch((err) =>
+      o.trace(`report: replies not saved: ${err?.message ?? err}`)
+    );
+    for (const n of gone) issues[n] = { gone: true };
     return issues;
   }
 
