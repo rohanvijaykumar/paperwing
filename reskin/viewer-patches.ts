@@ -540,6 +540,36 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Closing a document freed it in PDFium but left it in the engine's
+    // list, so a request still on its way for that document (the
+    // annotations of its pages, asked for as it opened) read freed memory
+    // and the engine crashed ("memory access out of bounds", "null
+    // function"): every page then stopped drawing. Organize pages swaps the
+    // document for a new version and closes the old one after each change,
+    // which made it likely on a slow computer. A closed document now leaves
+    // the list, so such a request is turned down instead ("Document is not
+    // open"). The worker engine (the viewer's) and the direct one alike.
+    name: 'closed document forgotten',
+    edits: [
+      [
+        'if (!ctx) return PdfTaskHelper.resolve(true);',
+        'if (!ctx) return PdfTaskHelper.resolve(true); this.cache.docs.delete(doc.id);',
+        1,
+      ],
+    ],
+  },
+  {
+    // (the same, in the engine that runs without a worker)
+    name: 'closed document forgotten, direct engine',
+    edits: [
+      [
+        '"CloseDocument","Begin",e.id);const n=this.cache.getContext(e.id);return n?(n.dispose(),',
+        '"CloseDocument","Begin",e.id);const n=this.cache.getContext(e.id);return n?(this.cache.docs.delete(e.id),n.dispose(),',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**
