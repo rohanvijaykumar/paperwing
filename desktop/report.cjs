@@ -7,7 +7,8 @@
  *   window floats over the app and isn't part of the recording.
  * - sending to the relay (relay/), with upload progress; reports that can't
  *   be sent wait in an outbox and go when the connection is back
- * - My reports (what was sent, and its issue), and the last crash
+ * - My reports (what was sent, its issue, and the maintainer's replies),
+ *   and the last crash
  * - a fallback: the report's pictures saved to a folder, for GitHub
  */
 const fs = require('node:fs');
@@ -142,6 +143,130 @@ function multipart(fields, files) {
     body: Buffer.concat(parts),
     type: `multipart/form-data; boundary=${boundary}`,
   };
+}
+
+/* The maintainer's replies (My reports) ---------------------------------- */
+
+/** Replies kept per report, and the most of one reply's text kept (the
+ *  relay sends at most 10 of 1,500 characters: relay/src/replies.ts) */
+const MAX_REPLIES = 10;
+const MAX_REPLY_CHARS = 2000;
+/** A "Same problem" report is a comment on someone else's issue: replies
+ *  from before it aren't to its reporter (an hour's grace for the clock) */
+const COMMENT_GRACE_MS = 3_600_000;
+
+/** Text as text: no control characters, no direction overrides, not too
+ *  long (the page shows it with textContent, never as markup) */
+function plainText(value, max) {
+  return Array.from(
+    String(value ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(
+        // eslint-disable-next-line no-control-regex
+        /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,
+        ''
+      )
+  )
+    .slice(0, max)
+    .join('')
+    .trim();
+}
+
+/** A reply from the relay, checked: only the fields expected, as text, a
+ *  link only to GitHub; null if it isn't one */
+function cleanReply(r) {
+  if (!r || typeof r !== 'object') return null;
+  const id = Number(r.id);
+  const created = Date.parse(r.createdAt);
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(created))
+    return null;
+  const text = plainText(r.text, MAX_REPLY_CHARS);
+  if (!text) return null;
+  const updated = Date.parse(r.updatedAt);
+  const url =
+    typeof r.url === 'string' && /^https:\/\/github\.com\/[^\s]*$/.test(r.url)
+      ? r.url.slice(0, 300)
+      : null;
+  return {
+    id,
+    author: plainText(r.author, 60).replace(/\s+/g, ' ') || 'Maintainer',
+    createdAt: new Date(created).toISOString(),
+    updatedAt: new Date(
+      Number.isFinite(updated) && updated > created ? updated : created
+    ).toISOString(),
+    text,
+    ...(r.truncated === true ? { truncated: true } : {}),
+    url,
+  };
+}
+
+/**
+ * Puts what the relay said about replies into My reports' list (changes
+ * `list`; true if anything changed). An issue's replies replace those kept
+ * (an edited reply is updated, a deleted one goes); an issue the relay
+ * said nothing about keeps its own (offline, GitHub down, an older relay).
+ */
+function mergeReplies(list, issues) {
+  if (!issues || typeof issues !== 'object') return false;
+  let changed = false;
+  for (const r of list) {
+    const s = issues[r.issue];
+    if (!s || typeof s !== 'object' || !Array.isArray(s.replies)) continue;
+    const since = r.comment
+      ? (Number(r.sentAt) || 0) - COMMENT_GRACE_MS
+      : -Infinity;
+    const replies = s.replies
+      .slice(-MAX_REPLIES * 2)
+      .map(cleanReply)
+      .filter((x) => x && Date.parse(x.createdAt) >= since)
+      .sort(
+        (a, b) =>
+          Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id
+      )
+      .slice(-MAX_REPLIES);
+    const older = Math.min(
+      1000,
+      Math.max(0, Math.floor(Number(s.olderReplies) || 0))
+    );
+    const ids = new Set(replies.map((x) => x.id));
+    // (seen and told-about lists only keep replies that are still there)
+    const keep = (a) => (Array.isArray(a) ? a.filter((id) => ids.has(id)) : []);
+    const next = {
+      replies,
+      olderReplies: r.comment ? 0 : older,
+      seen: keep(r.seen),
+      notified: keep(r.notified),
+    };
+    const before = JSON.stringify({
+      replies: r.replies ?? null,
+      olderReplies: r.olderReplies ?? 0,
+      seen: r.seen ?? [],
+      notified: r.notified ?? [],
+    });
+    if (before !== JSON.stringify(next)) {
+      Object.assign(r, next);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Marks a report's replies (all it has now) in `field` ("seen", or
+ *  "notified": the app told about them once); true if anything changed */
+function markReplies(list, reportIds, field) {
+  const wanted = new Set(
+    (Array.isArray(reportIds) ? reportIds : [reportIds]).map(String)
+  );
+  let changed = false;
+  for (const r of list) {
+    if (!wanted.has(String(r.reportId)) || !Array.isArray(r.replies)) continue;
+    const had = new Set(Array.isArray(r[field]) ? r[field] : []);
+    const all = r.replies.map((x) => x.id);
+    if (all.every((id) => had.has(id))) continue;
+    r[field] = [...new Set([...had, ...all])];
+    changed = true;
+  }
+  return changed;
 }
 
 /**
@@ -644,23 +769,52 @@ function createReporting(o) {
     await fsp.rename(tmp, historyFile());
   }
 
-  async function remember(input, result) {
-    const list = await history();
-    list.unshift({
-      issue: result.issue,
-      url: result.url,
-      reportId: result.reportId,
-      comment: !!result.comment,
-      summary: input.summary,
-      category: input.category,
-      sentAt: Date.now(),
+  let historyQueue = Promise.resolve();
+  /** Changes the list one change at a time (a report sent while replies
+   *  are being saved mustn't lose either). `change` edits the list, or
+   *  returns a new one; false: nothing to write */
+  function changeHistory(change) {
+    const run = historyQueue.then(async () => {
+      const list = await history();
+      const out = await change(list);
+      if (out === false) return false;
+      await writeHistory(Array.isArray(out) ? out : list);
+      return true;
     });
-    await writeHistory(list.slice(0, 200));
+    historyQueue = run.catch(() => {});
+    return run;
+  }
+
+  function remember(input, result) {
+    return changeHistory((list) => {
+      list.unshift({
+        issue: result.issue,
+        url: result.url,
+        reportId: result.reportId,
+        comment: !!result.comment,
+        summary: input.summary,
+        category: input.category,
+        sentAt: Date.now(),
+      });
+      return list.slice(0, 200);
+    });
   }
 
   async function forget(reportId) {
-    await writeHistory(
-      (await history()).filter((r) => r.reportId !== reportId)
+    await changeHistory((list) => list.filter((r) => r.reportId !== reportId));
+  }
+
+  /** The user opened a report in My reports: its replies are seen */
+  async function markSeen(reportId) {
+    await changeHistory((list) =>
+      markReplies(list, [reportId], 'seen') ? list : false
+    );
+  }
+
+  /** The app told the user about these reports' replies (once) */
+  async function markNotified(reportIds) {
+    await changeHistory((list) =>
+      markReplies(list, reportIds, 'notified') ? list : false
     );
   }
 
@@ -683,9 +837,16 @@ function createReporting(o) {
       .filter((n) => Number.isInteger(n) && n > 0)
       .slice(0, 20);
     if (!list.length) return {};
-    return (
-      (await getJson(`/v1/status?issues=${list.join(',')}`))?.issues ?? null
-    );
+    // (and the maintainer's replies, kept in My reports' list: offline,
+    // the ones known last time stay)
+    const issues =
+      (await getJson(`/v1/status?issues=${list.join(',')}&replies=1`))
+        ?.issues ?? null;
+    if (issues && typeof issues === 'object')
+      await changeHistory((all) => mergeReplies(all, issues)).catch((err) =>
+        o.trace(`report: replies not saved: ${err?.message ?? err}`)
+      );
+    return issues;
   }
 
   async function search(q) {
@@ -771,6 +932,8 @@ function createReporting(o) {
     startOutbox,
     history,
     forget,
+    markSeen,
+    markNotified,
     status,
     search,
     saveForGithub,
@@ -783,4 +946,13 @@ function createReporting(o) {
   };
 }
 
-module.exports = { createReporting, sniff, systemName, multipart, RELAY };
+module.exports = {
+  createReporting,
+  sniff,
+  systemName,
+  multipart,
+  cleanReply,
+  mergeReplies,
+  markReplies,
+  RELAY,
+};

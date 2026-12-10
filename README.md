@@ -419,7 +419,8 @@ goes online only for updates, a few one-time engine downloads and problem report
   in this repository. It never sends a document, its name or where it is. An email address, if you
   give one, goes privately to the maintainer and isn't posted. While update checks are on, the
   last step also sends your summary line to look for the same problem already reported, and
-  **My reports** asks what became of your own reports.
+  **My reports** asks what became of your own reports and fetches the maintainer's replies to them (when
+  Paperwing starts and when you open it).
 - **Scanning** talks only to your scanner: over USB, or on your local network for network scanners.
 - **OCR** in English works offline. Other languages download their Tesseract data (a few MB each) from
   jsDelivr on first use; for non-Latin scripts, the font for the text layer comes from a CDN.

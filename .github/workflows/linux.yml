@@ -97,7 +97,8 @@ jobs:
         run: |
           failed=""
           for b in shell edition controls links qol wording forms copy-text \
-                   scrollbars small-window zoom viewer report share ui12 \
+                   scrollbars small-window zoom viewer report report-replies \
+                   share ui12 \
                    policy open-running update crop-undo; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)

@@ -141,6 +141,10 @@ contextBridge.exposeInMainWorld('paperwing', {
     history: () => ipcRenderer.invoke('paperwing:report-history'),
     forget: (reportId) =>
       ipcRenderer.invoke('paperwing:report-forget', reportId),
+    markSeen: (reportId) =>
+      ipcRenderer.invoke('paperwing:report-seen', reportId),
+    markNotified: (reportIds) =>
+      ipcRenderer.invoke('paperwing:report-notified', reportIds),
     status: (numbers) => ipcRenderer.invoke('paperwing:report-status', numbers),
     search: (q) => ipcRenderer.invoke('paperwing:report-search', q),
     saveFiles: (files) =>

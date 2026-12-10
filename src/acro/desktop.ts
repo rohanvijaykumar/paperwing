@@ -279,6 +279,15 @@ export interface SentReport {
   summary: string;
   category: string;
   sentAt: number;
+  /** The maintainer's replies, oldest first, as last read (none yet:
+   *  never read, the online check is off or the relay is older) */
+  replies?: import('./report/logic').ReportReply[];
+  /** At least this many older replies are only on GitHub */
+  olderReplies?: number;
+  /** Replies (ids) the user has seen in My reports */
+  seen?: number[];
+  /** Replies (ids) the app has told the user about */
+  notified?: number[];
 }
 
 export interface WaitingReport {
@@ -328,6 +337,10 @@ export interface ReportBridge {
   ): () => void;
   history(): Promise<SentReport[]>;
   forget(reportId: string): Promise<void>;
+  /** The user opened the report: its replies are seen */
+  markSeen(reportId: string): Promise<void>;
+  /** The app told the user about these reports' replies */
+  markNotified(reportIds: string[]): Promise<void>;
   status(
     numbers: number[]
   ): Promise<Record<string, import('./report/logic').IssueStatus> | null>;
