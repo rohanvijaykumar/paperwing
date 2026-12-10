@@ -404,7 +404,25 @@ export function toolPanel(
         const s = el('select', { class: 'pref-select tp-control', id });
         s.append(...optionEls(f.options));
         s.value = String(bind.get());
-        s.addEventListener('change', () => bind.put(s.value));
+        // A long choice cut short with "…" shows in full on hover
+        const tip = () => {
+          const shown = s.querySelector('selectedcontent') ?? s;
+          const cut = shown.scrollWidth > shown.clientWidth + 1;
+          // (the tooltip moves a title into data-tip once it has shown it)
+          const attr = s.hasAttribute('data-tip') ? 'data-tip' : 'title';
+          if (cut)
+            s.setAttribute(
+              attr,
+              s.selectedOptions[0]?.textContent?.trim() ?? ''
+            );
+          else s.removeAttribute(attr);
+        };
+        requestAnimationFrame(tip);
+        s.addEventListener('pointerenter', tip);
+        s.addEventListener('change', () => {
+          bind.put(s.value);
+          tip();
+        });
         return s;
       }
       case 'segmented': {
