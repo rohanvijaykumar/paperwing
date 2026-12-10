@@ -79,9 +79,21 @@ export interface MadeFrom {
   path?: string;
   /** One file became several (Split): its own name is kept */
   several: boolean;
+  /** It had a password, taken off to process it */
+  unlocked?: boolean;
 }
 
 export type PasswordAnswer = string | 'skip' | 'skip-all';
+
+/** The action ends with Protect: what it saves has a password again */
+export function endsProtected(action: BatchAction): boolean {
+  const last = [...action.steps].reverse().find((s): s is ToolStep => s.type === 'tool');
+  return !!last && stepDef(last.tool)?.finish === 'protect';
+}
+
+/** Said for a file saved without the password its original had */
+export const NO_PASSWORD =
+  'Saved without its password (add Protect PDF as the last step to keep one).';
 
 export interface RunHooks {
   /** A tool's hidden page, kept for the run (disposed when it ends) */
@@ -131,6 +143,14 @@ export function plainError(err: unknown): string {
   return m || 'Something went wrong';
 }
 
+/** A stopped file's line: what it saved before Stop, if anything */
+function stoppedDetail(row: Row): string {
+  const n = row.outputs.length;
+  return n
+    ? `Stopped: ${n === 1 ? `${row.outputs[0].name} was` : `${n} files were`} saved before it stopped; the rest wasn't made.`
+    : 'Not processed: the action was stopped.';
+}
+
 export class BatchRun {
   readonly state: RunState = {
     rows: [],
@@ -147,6 +167,9 @@ export class BatchRun {
   /** The current file's password (a tool page asking for it again) */
   private current: string | null = null;
   private shown = new Set<string>();
+  /** Rows whose file had its password taken off */
+  private unlockedRows = new Set<number>();
+  private keepsPassword: boolean;
   private nextRow = 1;
   private units = 0;
   private done = 0;
@@ -160,6 +183,7 @@ export class BatchRun {
     private hooks: RunHooks
   ) {
     this.state.rows = inputs.map((f) => this.row(f.name));
+    this.keepsPassword = endsProtected(action);
   }
 
   private row(name: string): Row {
@@ -240,7 +264,12 @@ export class BatchRun {
         try {
           const file = await this.guard(input.load());
           const item = await this.open(file, input, stages[0].steps);
-          const items = await this.through(stages[0].steps, [item], row);
+          if (item.from.unlocked) this.unlockedRows.add(row.id);
+          let items = await this.through(stages[0].steps, [item], row);
+          // (a step on all the files takes PDFs: each converted here, so a
+          // file that can't be is said on its own line)
+          if (joined && !stepDef(stages[0].all!.tool)?.converts)
+            items = await this.pdfs(items, row);
           if (joined) carried.push(...items);
           else await this.saveAll(items, row);
           row.status = 'done';
@@ -249,6 +278,8 @@ export class BatchRun {
           this.ended(row, err);
           if (err instanceof Stopped) break;
         } finally {
+          if (row.outputs.length && this.unlockedRows.has(row.id) && !this.keepsPassword)
+            row.detail = row.detail ? `${row.detail} ${NO_PASSWORD}` : NO_PASSWORD;
           this.current = null;
           // (a file that failed early counts as done for the bar)
           this.done = before + Math.max(1, toolCount(stages[0].steps));
@@ -290,7 +321,7 @@ export class BatchRun {
           if (r.status === 'waiting' || r.status === 'running') {
             r.status = 'stopped';
             r.doing = '';
-            r.detail = r.detail || 'Not processed: the action was stopped.';
+            r.detail = r.detail || stoppedDetail(r);
           }
       const zipped = await this.hooks.finish?.();
       if (zipped?.length) {
@@ -300,6 +331,9 @@ export class BatchRun {
         this.state.rows.push(row);
       }
     } finally {
+      // (passwords given go with the run)
+      this.passwords = [];
+      this.current = null;
       this.state.running = false;
       this.state.doing = '';
       this.state.percent = this.stopping ? this.state.percent : 100;
@@ -312,7 +346,7 @@ export class BatchRun {
     row.doing = '';
     if (err instanceof Stopped) {
       row.status = 'stopped';
-      row.detail = 'Stopped before it was finished: nothing was saved for it.';
+      row.detail = stoppedDetail(row);
     } else if (err instanceof Skip) {
       row.status = 'skipped';
       row.detail = err.message;
@@ -350,7 +384,7 @@ export class BatchRun {
       const open = await this.guard(this.hooks.unlock(file, pw));
       if (open) {
         this.current = pw;
-        return { file: open, from };
+        return { file: open, from: { ...from, unlocked: true } };
       }
     }
     if (this.skipLocked)
@@ -367,7 +401,7 @@ export class BatchRun {
       if (open) {
         this.passwords.push(answer);
         this.current = answer;
-        return { file: open, from };
+        return { file: open, from: { ...from, unlocked: true } };
       }
       wrong = true;
     }
@@ -484,6 +518,7 @@ export class BatchRun {
           original: def.id === 'alternate-merge' ? 'Mixed.pdf' : 'Combined.pdf',
           path: from.path,
           several: false,
+          unlocked: items.some((i) => i.from.unlocked),
         },
       });
     else
@@ -494,18 +529,26 @@ export class BatchRun {
         });
     // (one file exported keeps the original's name, with its own type)
     const several = res.files.length > 1 || items.length > 1;
-    for (const f of res.files)
-      row.outputs.push(
-        await this.guard(this.hooks.save(f, { ...from, several }))
-      );
+    // (a save is waited for even after Stop: what's written is said)
+    for (const f of res.files) row.outputs.push(await this.hooks.save(f, { ...from, several }));
     if (res.files.length) this.update();
     return out;
   }
 
   private async saveAll(items: Item[], row: Row): Promise<void> {
     for (const item of items) {
-      row.outputs.push(await this.guard(this.hooks.save(item.file, item.from)));
+      if (item.from.unlocked) this.unlockedRows.add(row.id);
+      // (waited for even after Stop: a file written is said as saved)
+      row.outputs.push(await this.hooks.save(item.file, item.from));
       this.update();
+      if (this.stopping) throw new Stopped();
     }
+  }
+
+  /** Files that aren't PDFs made PDFs (before a step on all of them) */
+  private async pdfs(items: Item[], row: Row): Promise<Item[]> {
+    const out: Item[] = [];
+    for (const it of items) out.push(isPdfFile(it.file) ? it : await this.convert(it, row));
+    return out;
   }
 }

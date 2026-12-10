@@ -330,7 +330,7 @@ export class ActionEditor {
           type: 'button',
           class: 'pill-btn',
           onClick: async () => {
-            const dir = await desktop!.batch!.pickFolder('Add a folder to process');
+            const dir = await desktop!.batch!.pickFolder('source');
             if (!dir || s.folders.some((f) => f.path === dir.path)) return;
             s.folders.push({ path: dir.path, subfolders: true });
             this.touch();
@@ -700,7 +700,7 @@ export class ActionEditor {
                 type: 'button',
                 class: 'pill-btn',
                 onClick: async () => {
-                  const dir = await desktop!.batch!.pickFolder('Save the files in');
+                  const dir = await desktop!.batch!.pickFolder('output');
                   if (!dir) return;
                   o.folder = dir.path;
                   this.touch();

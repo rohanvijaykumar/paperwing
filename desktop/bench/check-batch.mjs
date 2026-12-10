@@ -13,6 +13,10 @@
  * - export, delete, import; a file from a newer version is refused
  * - the Workflow Builder's own steps (Crop, Redact) run, results in tabs
  * - a built-in action runs on an open document, saved beside it
+ * - Replace the originals: asked by the app itself; a locked original is
+ *   never replaced by an open copy (a number, and its line says so); a
+ *   made file never takes another input's name (Report.txt -> Report.pdf)
+ * - one ZIP of everything, written as the files come
  * - the keyboard adds a step; dark theme; a small window
  */
 import { execFileSync } from 'node:child_process';
@@ -388,6 +392,11 @@ check(
   /1 failed|failed/.test(await page.evaluate(() => document.querySelector('.ba-run')?.innerText ?? '')),
   'the summary says what failed'
 );
+check(
+  /without its password/.test(first.find((r) => r.name === 'locked.pdf')?.detail ?? ''),
+  'the unlocked file’s line says it was saved without its password',
+  first.find((r) => r.name === 'locked.pdf')?.detail
+);
 const outs = readdirSync(OUT).sort();
 check(
   ['heavy_bench.pdf', 'locked_bench.pdf', 'long_bench.pdf', 'turned_bench.pdf'].every((n) => outs.includes(n)) &&
@@ -651,6 +660,134 @@ if (existsSync(dist)) {
   check(f.pages === 2 && !f.title.includes('Bench'), 'its file has every page and no title');
 }
 check(readFileSync(redact).length > 0 && existsSync(redact), 'the original is left as it was');
+
+/* 7b. Replacing the originals; one ZIP ----------------------------------- */
+
+// The app asks Replace? itself (its own dialog, answered "Replace" here);
+// a locked original is never replaced by an open copy; a made file never
+// takes the name of another file of the run (Report.txt -> Report.pdf)
+const REPL = join(work, 'replace');
+mkdirSync(REPL, { recursive: true });
+const plain = join(REPL, 'plain.pdf');
+writeFileSync(plain, await textPdf(2, () => 'Plain words'));
+const lk = join(REPL, 'lk.pdf');
+copyFileSync(locked, lk);
+const report = join(REPL, 'Report.pdf');
+writeFileSync(report, await textPdf(1, () => 'Report as PDF'));
+const reportTxt = join(REPL, 'Report.txt');
+writeFileSync(reportTxt, 'Report as text\n');
+const lkBytes = readFileSync(lk);
+const plainBefore = readFileSync(plain);
+await app.close({ keepProfile: true });
+app = await launch({
+  profile,
+  env: {
+    ...env,
+    PAPERWING_TEST_BATCH_FILES: [plain, lk, report, reportTxt].join('|'),
+    PAPERWING_TEST_BATCH_REPLACE: 'yes',
+  },
+  args: [redact],
+});
+page = app.page;
+await until(() => [...document.querySelectorAll('#tabs .tab')].some((t) => /redact/.test(t.textContent)));
+await sleep(1500);
+check(await openBatch(), 'Batch actions opens again');
+const replaceAction = join(work, 'replace.pwaction');
+writeFileSync(
+  replaceAction,
+  JSON.stringify({
+    format: 'paperwing-batch-action',
+    version: 1,
+    action: {
+      name: 'Bench replace',
+      sources: { open: false, ask: true },
+      steps: [{ type: 'tool', tool: 'remove-metadata', values: {} }],
+      output: { saveTo: 'same', folder: '', prefix: '', suffix: '', overwrite: true, zip: false },
+    },
+  })
+);
+await (await page.$('.ba-left input[type=file][accept*=".pwaction"]')).uploadFile(replaceAction);
+await until(() =>
+  [...document.querySelectorAll('.ba-action .ba-action-name')].some((e) => e.textContent === 'Bench replace')
+);
+await click('.ba-clear');
+await clickText('.ba-left button', 'Add files…');
+await until(() => document.querySelectorAll('.ba-files .tp-file').length === 4);
+await click('.ba-start');
+const replaceAsked = await waitRun('secret', 300000);
+const replRows = await rows();
+check(
+  replaceAsked === 1 && replRows.filter((r) => r.status === 'done').length === 4,
+  'the replace run runs every file (no question in the page)',
+  JSON.stringify(replRows)
+);
+const replFiles = readdirSync(REPL).sort();
+const plainAfter = await facts(plain).catch(() => null);
+check(
+  !!plainAfter && !plainAfter.title.includes('Bench') && !readFileSync(plain).equals(plainBefore) &&
+    !replFiles.includes('plain (2).pdf'),
+  'an original is replaced when the app’s own Replace? says so',
+  replFiles.join(', ')
+);
+check(
+  readFileSync(lk).equals(lkBytes) && replFiles.includes('lk (2).pdf'),
+  'a locked original isn’t replaced by a copy without its password: it gets a number',
+  replFiles.join(', ')
+);
+check(
+  /without its password/.test(replRows.find((r) => r.name === 'lk.pdf')?.detail ?? ''),
+  'and its line says it was saved without its password',
+  replRows.find((r) => r.name === 'lk.pdf')?.detail
+);
+const reportAfter = await pdfText(readFileSync(report)).catch(() => []);
+const report2 = existsSync(join(REPL, 'Report (2).pdf'))
+  ? await pdfText(readFileSync(join(REPL, 'Report (2).pdf'))).catch(() => [])
+  : [];
+check(
+  reportAfter.join(' ').includes('Report as PDF') && report2.join(' ').includes('Report as text'),
+  'Report.txt made a PDF doesn’t replace the run’s Report.pdf',
+  `${replFiles.join(', ')} | ${reportAfter.join(' ').slice(0, 40)} | ${report2.join(' ').slice(0, 40)}`
+);
+check(
+  /without its password/.test(await page.evaluate(() => document.querySelector('.ba-run')?.innerText ?? '')),
+  'the run says a file was saved without its password'
+);
+
+// One ZIP, written as the files come, in the folder chosen
+await clickText('.ba-run-buttons button', 'Done');
+const zipAction = join(work, 'zip.pwaction');
+writeFileSync(
+  zipAction,
+  JSON.stringify({
+    format: 'paperwing-batch-action',
+    version: 1,
+    action: {
+      name: 'Bench zip',
+      sources: { open: false, ask: true },
+      steps: [{ type: 'tool', tool: 'remove-metadata', values: {} }],
+      output: { saveTo: 'ask', folder: '', prefix: '', suffix: '_z', overwrite: false, zip: true },
+    },
+  })
+);
+await (await page.$('.ba-left input[type=file][accept*=".pwaction"]')).uploadFile(zipAction);
+await until(() =>
+  [...document.querySelectorAll('.ba-action .ba-action-name')].some((e) => e.textContent === 'Bench zip')
+);
+await click('.ba-clear');
+await clickText('.ba-left button', 'Add files…');
+await until(() => document.querySelectorAll('.ba-files .tp-file').length === 4);
+await click('.ba-start');
+await waitRun('secret', 300000);
+const zipFile = join(OUT, 'Bench zip.zip');
+const zipBytes = existsSync(zipFile) ? readFileSync(zipFile) : Buffer.alloc(0);
+const zipNames = ['plain_z.pdf', 'lk_z.pdf', 'Report_z.pdf', 'Report_z (2).pdf'];
+check(
+  zipBytes.subarray(0, 2).toString() === 'PK' && zipNames.every((n) => zipBytes.includes(Buffer.from(n))),
+  'Save as one ZIP: one file with every file in it',
+  `${readdirSync(OUT).join(', ')} (${zipBytes.length} bytes)`
+);
+check(!readdirSync(OUT).some((n) => n.endsWith('.part')), 'and nothing half-written is left');
+await clickText('.ba-run-buttons button', 'Done');
 
 /* 8. Dark theme, a small window, no other app's name ---------------------- */
 
