@@ -1052,6 +1052,22 @@ export class Viewer {
     return !!ok;
   }
 
+  /** The page a thumbnail of the viewer's page thumbnails panel shows,
+   *  from its place in the list (`top`, its CSS top): its caption is the
+   *  page's label, which isn't its number in a document with page labels
+   *  (i, ii, 1, 2, A-1…). Null if no thumbnail is there */
+  thumbPage(tabId: string, top: number): number | null {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return null;
+    const thumbs = (this.registry as any)
+      .getPlugin?.('thumbnail')
+      ?.getDocumentState?.(id)?.thumbs as
+      | { pageIndex: number; top: number }[]
+      | undefined;
+    const t = thumbs?.find((x) => Math.abs(x.top - top) < 0.5);
+    return t ? t.pageIndex : null;
+  }
+
   /** Documents whose form fields the form layer shows (form-layer.ts):
    *  PDFium draws their pages without the fields, as Firefox draws its
    *  pages under its HTML fields */

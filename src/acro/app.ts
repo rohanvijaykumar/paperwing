@@ -5718,16 +5718,27 @@ for (const action of ['undo', 'redo'] as const) {
   });
 }
 
-/** Is this one of the viewer's page thumbnails: a box labelled with its
- *  page number, holding the page image */
+/** Is this one of the viewer's page thumbnails: a box holding the page
+ *  image, captioned with the page's label (its number, or i, ii, A-1… in
+ *  a document with page labels) */
 function isThumb(n: unknown): n is HTMLElement {
   // Cheapest tests first: this runs over the viewer's elements
   return (
     n instanceof HTMLElement &&
     n.style.position === 'absolute' &&
     !!n.querySelector(':scope > div > img, :scope > div > canvas') &&
-    /^\d+$/.test(n.textContent?.trim() ?? '')
+    !!n.querySelector(':scope > div > span')?.textContent?.trim()
   );
+}
+
+/** The page (0-based) a thumbnail shows: by its place in the list, as its
+ *  caption is a label ("1" may be the fourth page, after i, ii, iii) */
+function thumbPage(n: HTMLElement): number {
+  const tab = activeDoc();
+  const top = parseFloat(n.style.top);
+  const page =
+    tab && Number.isFinite(top) ? viewer.thumbPage(tab.id, top) : null;
+  return page ?? parseInt(n.textContent!.trim(), 10) - 1;
 }
 
 /** The thumbnail an event is on, in the viewer's page thumbnails panel */
@@ -5736,7 +5747,7 @@ function thumbFor(e: Event): { item: HTMLElement; page: number } | null {
     if (!(n instanceof HTMLElement) || n.id === 'viewer-host') break;
     if (isThumb(n)) {
       thumbRoot = n.getRootNode();
-      return { item: n, page: parseInt(n.textContent!.trim(), 10) - 1 };
+      return { item: n, page: thumbPage(n) };
     }
   }
   return null;
@@ -5781,7 +5792,7 @@ function dropSpot(
     const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
     if (d < dist) {
       dist = d;
-      best = { el, page: parseInt(el.textContent!.trim(), 10) - 1 };
+      best = { el, page: thumbPage(el) };
     }
   }
   if (!best) return null;
@@ -5872,8 +5883,7 @@ function paintPageSelection() {
   }
   for (const el of root.querySelectorAll('div[style*="position: absolute"]')) {
     if (!isThumb(el)) continue;
-    const page = parseInt(el.textContent!.trim(), 10) - 1;
-    const on = sel.has(page);
+    const on = sel.has(thumbPage(el));
     if (on !== el.hasAttribute('data-pw-selected'))
       el.toggleAttribute('data-pw-selected', on);
   }
