@@ -276,6 +276,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-viewer.mjs
 
+      - name: Form authoring (Format, Validate, Calculate, tab order, form data)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-authoring.mjs
+
       - name: Screenshots
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
