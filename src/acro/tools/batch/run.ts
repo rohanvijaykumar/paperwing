@@ -1,5 +1,5 @@
 /**
- * A batch action running (batch-actions.ts): where its files go (the
+ * A batch action running (actions.ts): where its files go (the
  * Saver), and the run's view in the document area, a line per file with
  * what's happening, then what each made or why it failed, as Acrobat's
  * list of files with their check marks, then its summary.

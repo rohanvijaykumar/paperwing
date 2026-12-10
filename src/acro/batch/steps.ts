@@ -5,8 +5,8 @@
  * again here: a step is a tool run on one file (or, for Combine files, on
  * all of them).
  *
- * Everything the Workflow Builder's nodes do has a step (CHECKLIST.md in
- * review/tier1/batch-actions maps them). Three of its nodes do something no
+ * Everything the Workflow Builder's nodes do has a step (batch-actions.test.ts
+ * fails for a node without one). Three of its nodes do something no
  * tool page does (redacting text or an area, cropping by margins, pages as
  * images at a resolution): those steps run the node's own code, in the
  * Workflow Builder's page (ToolEngine.node).

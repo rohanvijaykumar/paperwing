@@ -1,5 +1,5 @@
 /**
- * A batch action's editor, in the document area (batch-actions.ts):
+ * A batch action's editor, in the document area (actions.ts):
  * Acrobat's Create New Action / Edit Action as one page. Its name and
  * description, the files to process, the steps in order (each with the
  * tool's own options, drawn by panel.ts, and Prompt user), instructions,
@@ -36,7 +36,7 @@ import {
   type StepDef,
 } from '../../batch/steps';
 import { outputName } from '../../batch/naming';
-import { checkRow, dialog } from './batch-ui';
+import { checkRow, dialog } from './ui';
 
 let uid = 0;
 const nextId = (p: string) => `${p}-${++uid}`;
