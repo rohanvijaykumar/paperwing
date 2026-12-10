@@ -256,6 +256,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-report.mjs
 
+      - name: Batch actions (make, save, restart, run on 5 files, stop, export and import)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-batch.mjs
+
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}
         working-directory: desktop
@@ -300,6 +305,10 @@ jobs:
       # installed app starts
       - name: Packaged files
         run: node --test desktop/tests/packaging.test.mjs
+
+      # What batch actions' page may read, list and write
+      - name: Batch actions' files
+        run: node --test desktop/tests/batch.test.mjs
 
       # Found on the real multicast group, as on a home or office network
       - name: Network scanner found over multicast DNS

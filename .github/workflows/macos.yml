@@ -94,6 +94,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: node --test desktop/tests/certs.test.mjs
 
+      - name: Batch actions' files (what the page may read, list and write)
+        if: ${{ !cancelled() }}
+        run: node --test desktop/tests/batch.test.mjs
+
       - name: Test IDs in a keychain
         if: ${{ !cancelled() }}
         run: bash desktop/native/mac-certs/test-keychain.sh create "$RUNNER_TEMP/certs.json"
@@ -331,6 +335,11 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: node bench/check-report.mjs
+
+      - name: Batch actions (make, save, restart, run on 5 files, stop, export and import)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-batch.mjs
 
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}
