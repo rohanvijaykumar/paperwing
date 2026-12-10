@@ -373,12 +373,19 @@ async function open(files, profile) {
   u.tick = async (key, on) => {
     const sel = F(key);
     // (the panel may draw itself again just after it opens: until it holds)
+    // (scrolled into view first: on a small screen the panel's run bar can
+    // cover the box, and a click there misses it)
     for (let n = 0; n < 5; n++) {
-      if ((await page.$eval(sel, (e) => e.checked)) !== on)
-        await page.click(sel);
+      if ((await page.$eval(sel, (e) => e.checked)) !== on) {
+        await page.$eval(sel, (e) => e.scrollIntoView({ block: 'center' }));
+        await sleep(150);
+        if (n < 2) await page.click(sel);
+        else await page.$eval(sel, (e) => e.click());
+      }
       await sleep(400);
       if ((await page.$eval(sel, (e) => e.checked)) === on) return;
     }
+    throw new Error(`couldn’t ${on ? 'tick' : 'untick'} ${key}`);
   };
   u.runDisabled = () =>
     page.evaluate(
