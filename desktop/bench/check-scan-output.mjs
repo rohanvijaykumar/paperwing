@@ -618,6 +618,13 @@ if (part(2)) {
   await L.waitReady(page);
   await press(page, 'Preview');
   await L.waitIdle(page);
+  // (idle can be seen before the preview has started: wait for its picture)
+  await L.until(
+    page,
+    () => !document.querySelector('.dlg-scan .sp-image')?.hidden,
+    undefined,
+    30000
+  );
   const net = await page.evaluate(() => {
     const st = document
       .querySelector('.dlg-scan .sp-stage')

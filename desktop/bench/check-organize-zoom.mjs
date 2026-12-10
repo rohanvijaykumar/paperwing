@@ -212,7 +212,17 @@ check(
 await page.evaluate(() => document.querySelector('.og-scroll').scrollTo(0, 0));
 await sleep(300);
 await clickRail('Next pages');
-await sleep(400);
+// (the grid glides there: slow on a busy runner)
+await until(
+  page,
+  () => {
+    const s = document.querySelector('.og-scroll');
+    return s && s.scrollTop > 0;
+  },
+  undefined,
+  5000
+);
+await sleep(600);
 const afterNext = await topPage();
 s = await state();
 check(
@@ -221,7 +231,13 @@ check(
   `grid at ${afterNext}, rail says ${s.pageValue}`
 );
 await clickRail('Previous pages');
-await sleep(400);
+await until(
+  page,
+  () => document.querySelector('.og-scroll')?.scrollTop === 0,
+  undefined,
+  5000
+);
+await sleep(200);
 check((await topPage()) === 1, 'Previous pages: back to the first row');
 // Rotate: none on the rail; the grid's bar turns the selected page (then Undo)
 const rot = () =>
