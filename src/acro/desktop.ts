@@ -282,8 +282,15 @@ export interface SentReport {
   /** The maintainer's replies, oldest first, as last read (none yet:
    *  never read, the online check is off or the relay is older) */
   replies?: import('./report/logic').ReportReply[];
-  /** At least this many older replies are only on GitHub */
+  /** This many older replies are only on GitHub */
   olderReplies?: number;
+  /** Earlier comments weren't read: replies may be on GitHub too */
+  earlierOnGithub?: boolean;
+  /** The issue is no longer on GitHub (deleted): the replies are as they
+   *  were */
+  gone?: boolean;
+  /** When GitHub says a "Same problem" comment was posted */
+  commentedAt?: string;
   /** Replies (ids) the user has seen in My reports */
   seen?: number[];
   /** Replies (ids) the app has told the user about */

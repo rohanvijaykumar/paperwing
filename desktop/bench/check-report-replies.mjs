@@ -3,13 +3,17 @@
  * stand-in for the relay (PAPERWING_REPORT_URL, development builds only):
  *  - the app asks /v1/status with replies=1 at start (online check on)
  *  - no replies, one, several (oldest first, with dates), earlier ones on
- *    GitHub, one cut short, a "Same problem" report (only replies after it)
+ *    GitHub ("are" when counted, "may be" when not read), one cut short,
+ *    "Same problem" reports (only replies after their comment: by its id,
+ *    or when GitHub posted it)
  *  - hostile markup in a reply is shown as text, never run or drawn
- *  - "The maintainer replied…" once, View opens My reports at the replies
- *    (and marks them seen); not again after a restart; again for a new one
+ *  - "The maintainer replied…" once, counting issues (two reports on one
+ *    issue are one), View opens My reports at the replies (and marks them
+ *    seen); not again after a restart; again for a new one
  *  - "New reply" on a report until it's opened (by keyboard too); an
  *    edited reply is updated, marked "edited", and isn't new again
- *  - the relay down, failing or older: the replies known stay
+ *  - the relay down, failing or older: the replies known stay; an issue
+ *    deleted from GitHub: "No longer on GitHub", replies as they were
  *  - the online check off: no request at all, and My reports says why
  *  - dark theme, a 360×280 window: the replies fit
  *   node bench/check-report-replies.mjs
@@ -52,6 +56,8 @@ const relay = {
   /** ok | down (connection dropped) | error (502) | old (no replies) */
   mode: 'ok',
   asked: [],
+  /** Issues deleted from GitHub */
+  gone: [],
   issues: {
     101: { replies: [] },
     102: {
@@ -92,22 +98,26 @@ const server = createServer((req, res) => {
     return res.end('{}');
   }
   const issues = {};
+  const gone = [];
+  const withReplies =
+    relay.mode !== 'old' && url.searchParams.get('replies') === '1';
   for (const n of (url.searchParams.get('issues') ?? '').split(',')) {
     const i = relay.issues[n];
-    if (!i) continue;
+    if (relay.gone.includes(Number(n))) gone.push(Number(n));
+    if (!i || relay.gone.includes(Number(n))) continue;
     issues[n] = {
       state: 'open',
       reason: null,
       milestone: null,
       url: `${REPO}/${n}`,
       closedAt: null,
-      ...(relay.mode === 'old' || url.searchParams.get('replies') !== '1'
-        ? {}
-        : i),
+      ...(withReplies ? i : {}),
     };
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ issues }));
+  res.end(
+    JSON.stringify({ issues, ...(withReplies && gone.length ? { gone } : {}) })
+  );
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const relayUrl = `http://127.0.0.1:${server.address().port}`;
@@ -131,7 +141,16 @@ const sent = (issue, reportId, summary, more = {}) => ({
 writeFileSync(
   historyFile,
   JSON.stringify([
-    sent(104, 'r-bench4', 'Bench: same problem as #104', { comment: true }),
+    // "Same problem" reports: one knows when GitHub posted its comment,
+    // one has the comment's id in its link (a second report on #102)
+    sent(104, 'r-bench4', 'Bench: same problem as #104', {
+      comment: true,
+      commentedAt: '2026-12-05T12:00:00.000Z',
+    }),
+    sent(102, 'r-bench5', 'Bench: me too on #102', {
+      comment: true,
+      url: `${REPO}/102#issuecomment-150`,
+    }),
     sent(103, 'r-bench3', 'Bench: several replies'),
     sent(102, 'r-bench2', 'Bench: one reply'),
     sent(101, 'r-bench1', 'Bench: no replies yet'),
@@ -262,7 +281,8 @@ const shown = (reportId) =>
         isNew: li.hasAttribute('data-new'),
         more: !!li.querySelector('.rp-link-btn'),
       })),
-      older: d?.querySelector('.rp-reply-more')?.textContent ?? '',
+      older:
+        d?.querySelector('.rp-reply-more:not(.rp-gone)')?.textContent ?? '',
     };
   }, reportId);
 const close = async () => {
@@ -285,11 +305,11 @@ let notices = await toastText();
 check(
   notices.length === 1 &&
     notices[0].startsWith('The maintainer replied to 3 of your reports.'),
-  '"The maintainer replied to 3 of your reports." (not the one without replies)',
+  '"The maintainer replied to 3 of your reports." (4 reports, 3 issues; not the one without replies)',
   JSON.stringify(notices)
 );
 check(
-  ['r-bench2', 'r-bench3', 'r-bench4'].every(
+  ['r-bench2', 'r-bench3', 'r-bench4', 'r-bench5'].every(
     (id) => keptReport(id).notified?.length
   ) && !keptReport('r-bench1').notified?.length,
   'the replies are kept in the reports list, marked as told about',
@@ -299,7 +319,13 @@ check(
   keptReport('r-bench4')
     .replies?.map((x) => x.id)
     .join() === '402',
-  'a "Same problem" report keeps only replies from after it was added'
+  'a "Same problem" report keeps only replies after its comment (when GitHub posted it)'
+);
+check(
+  keptReport('r-bench5')
+    .replies?.map((x) => x.id)
+    .join() === '201',
+  '…or after its comment by the comment’s id'
 );
 
 await press('View', '.toast');
@@ -383,6 +409,8 @@ await close();
 relay.issues[101].replies = [
   reply(101, 'Which version are you on?', '2026-12-09T08:00:00Z'),
 ];
+// (the relay read only the newest comments of a long issue)
+relay.issues[101].earlierOnGithub = true;
 await openMyReports();
 await checked();
 await page.waitForFunction(
@@ -394,6 +422,11 @@ check(
   fresh?.hasReplies && !fresh.open && fresh.badge === 'New reply',
   'a new reply: "New reply" on its report, closed',
   JSON.stringify(fresh)
+);
+check(
+  fresh?.older.startsWith('Earlier replies may be on GitHub.'),
+  'comments not read: "Earlier replies may be on GitHub" (not "are")',
+  fresh?.older
 );
 if (process.env.REPLIES_SHOT)
   await page.screenshot({
@@ -469,7 +502,7 @@ notices = await toastText();
 check(
   notices.length === 1 &&
     notices[0].startsWith('The maintainer replied to your report.'),
-  'a new reply: "The maintainer replied to your report.", once',
+  'a new reply on #102 (two of the reports): "The maintainer replied to your report.", once',
   JSON.stringify(notices)
 );
 before = relay.asked.length;
@@ -498,6 +531,44 @@ check(
   keptReport('r-bench3').replies?.length === 3,
   'and stay in the reports list'
 );
+
+// An issue deleted from GitHub: said so, its replies as they were, no links
+relay.gone = [103];
+await openMyReports();
+await checked();
+await page.waitForFunction(
+  () => document.querySelector('.rp-item[data-report="r-bench3"] .rp-gone'),
+  { timeout: 10000 }
+);
+let deleted = await shown('r-bench3');
+check(
+  deleted.status === 'No longer on GitHub' &&
+    deleted.replies.length === 3 &&
+    deleted.replies.every((r) => !r.more) &&
+    deleted.older === '' &&
+    (await page.$eval(
+      '.rp-item[data-report="r-bench3"] .rp-gone',
+      (e) => e.textContent
+    )) ===
+      'This issue is no longer on GitHub. These are the replies as they were.',
+  'a deleted issue: "No longer on GitHub", its replies as they were, no links',
+  JSON.stringify(deleted)
+);
+check(keptReport('r-bench3').gone === true, 'marked in the reports list');
+await close();
+relay.gone = [];
+await openMyReports();
+await checked();
+await sleep(500);
+deleted = await shown('r-bench3');
+check(
+  deleted.status === 'Open' &&
+    !(await page.$('.rp-item[data-report="r-bench3"] .rp-gone')) &&
+    !keptReport('r-bench3').gone,
+  'back on GitHub (a 404 for a while): the mark goes',
+  deleted.status
+);
+await close();
 
 /* 6. The online check off: no requests, and My reports says why -------------- */
 

@@ -183,6 +183,8 @@ export function githubIssueUrl(
 /* My reports ----------------------------------------------------------- */
 
 export interface IssueStatus {
+  /** The issue is no longer on GitHub (deleted) */
+  gone?: boolean;
   state: 'open' | 'closed';
   reason: string | null;
   milestone: string | null;
@@ -221,6 +223,8 @@ export function describeStatus(
 } {
   if (!status)
     return { label: 'Status unknown', kind: 'unknown', fixedHere: false };
+  if (status.gone)
+    return { label: 'No longer on GitHub', kind: 'closed', fixedHere: false };
   if (status.state === 'open')
     return { label: 'Open', kind: 'open', fixedHere: false };
   if (status.reason === 'not_planned' || status.reason === 'duplicate')
@@ -277,11 +281,14 @@ export function repliesToNotify<T extends WithReplies>(list: T[]): T[] {
 export const wasEdited = (x: ReportReply): boolean =>
   Date.parse(x.updatedAt) - Date.parse(x.createdAt) > 1000;
 
-/** What the one-time notice says */
-export const replyNotice = (reports: number): string =>
-  reports === 1
+/** What the one-time notice says, for the reports with new replies (two
+ *  reports on one issue share its replies: that's one) */
+export function replyNotice(reports: { issue: number }[]): string {
+  const issues = new Set(reports.map((r) => r.issue)).size;
+  return issues === 1
     ? 'The maintainer replied to your report.'
-    : `The maintainer replied to ${reports} of your reports.`;
+    : `The maintainer replied to ${issues} of your reports.`;
+}
 
 /** "1 reply", "3 replies" */
 export const replyCount = (n: number): string =>
