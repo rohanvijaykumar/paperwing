@@ -45,6 +45,7 @@ import {
   type FormChange,
 } from './form-layer';
 import { fillable, type FieldState, type LiveField } from './form-model';
+import { takeFormStep } from './form-steps';
 import { exportFormData, mergeFormData, pickFormData } from './form-dialogs';
 import type { PrintBridge } from './print';
 import type { Presentation } from './present';
@@ -2042,15 +2043,13 @@ let formBatchIds = 0;
  *  once). False if there was none. */
 async function stepForm(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
   const from = action === 'undo' ? tab.formUndo : tab.formRedo;
-  const change = from?.pop();
   const session = tab.formSession;
-  if (!change || !session || !from) return false;
-  const changes = [change];
-  while (change.group !== undefined && from.at(-1)?.group === change.group)
-    changes.push(from.pop()!);
+  if (!from || !session) return false;
+  const step = takeFormStep(from, action);
+  if (!step) return false;
   const to = action === 'undo' ? 'formRedo' : 'formUndo';
   let done = false;
-  for (const c of changes) {
+  for (const c of step.apply) {
     const value = action === 'undo' ? c.before : c.after;
     const f = session.field(c.name);
     // A radio button or an option can't be unchosen (in the document
@@ -2058,11 +2057,18 @@ async function stepForm(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
     if (!f || (value === -1 && f.kind !== 'text' && f.kind !== 'checkbox'))
       continue;
     // As if filled in again, so what the scripts work out from it follows
-    session.fill(c.name, value, 'undo');
+    // (boxes sharing a name: the one that was ticked)
+    const box = c.boxes && (action === 'undo' ? c.boxes.before : c.boxes.after);
+    session.fill(
+      c.name,
+      value,
+      'undo',
+      box !== undefined && box >= 0 ? box : undefined
+    );
     done = true;
   }
   // (kept in the order they were made, for the other way)
-  if (done) tab[to] = [...(tab[to] ?? []), ...changes.reverse()];
+  if (done) tab[to] = [...(tab[to] ?? []), ...step.keep];
   return done;
 }
 
