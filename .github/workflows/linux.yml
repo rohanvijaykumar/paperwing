@@ -98,7 +98,7 @@ jobs:
           failed=""
           for b in shell edition controls links qol wording forms copy-text \
                    scrollbars small-window zoom viewer report share ui12 \
-                   policy open-running update crop-undo; do
+                   policy open-running update crop-undo form-authoring; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }

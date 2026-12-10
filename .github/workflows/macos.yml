@@ -204,6 +204,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-forms.mjs
 
+      - name: Form authoring bench (Format, Validate, Calculate, tab order, form data)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-authoring.mjs
+
       - name: Full screen, What's new and keyboard layouts
         if: ${{ !cancelled() }}
         working-directory: desktop
