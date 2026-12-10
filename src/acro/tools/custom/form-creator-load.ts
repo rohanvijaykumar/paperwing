@@ -9,6 +9,7 @@
  * the signature.
  */
 import {
+  PDFArray,
   PDFButton,
   PDFCheckBox,
   PDFDict,
@@ -31,6 +32,12 @@ import {
   resolveWidgetPageIndex,
 } from '../../../js/logic/form-creator-extraction';
 import { IMAGE_PROMPT, colorToHex, type PrepField } from './form-creator-model';
+import {
+  parseCalculate,
+  parseFormat,
+  parseValidate,
+} from './form-creator-scripts';
+import type { TabOrder } from './form-creator-build';
 
 export interface LoadedForm {
   fields: PrepField[];
@@ -42,6 +49,11 @@ export interface LoadedForm {
   radioGroups: Set<string>;
   /** For new fields' names (Text_7…) */
   counter: number;
+  /** The calculated fields' names, in the form's calculation order */
+  calcOrder: string[];
+  /** The pages' tab order, when they all have the same (null: they
+   *  differ) */
+  tabOrder: TabOrder | null;
 }
 
 /** Text from a PDF string or stream (a JavaScript action's) */
@@ -162,20 +174,46 @@ function readButton(
   }
 }
 
-/** A text field with a date format action is a date field */
-function readDate(pdfDoc: PDFDocument, field: PDFTextField, f: PrepField) {
+/** The scripts a field's additional actions (/AA) run, by event */
+function scriptsOf(
+  pdfDoc: PDFDocument,
+  field: PDFField
+): Record<string, string> {
   const aa = pdfDoc.context.lookupMaybe(
     field.acroField.dict.get(PDFName.of('AA')),
     PDFDict
   );
-  const format = aa
-    ? pdfDoc.context.lookupMaybe(aa.get(PDFName.of('F')), PDFDict)
-    : undefined;
-  const js = format ? textOf(format.lookup(PDFName.of('JS'))) : '';
-  const m = /AFDate_FormatEx\(\s*"([^"]*)"\s*\)/.exec(js);
-  if (!m) return;
-  f.type = 'date';
-  f.dateFormat = m[1] || 'mm/dd/yyyy';
+  const out: Record<string, string> = {};
+  for (const [key, value] of aa?.entries() ?? []) {
+    const action = pdfDoc.context.lookupMaybe(value, PDFDict);
+    const kind = action?.get(PDFName.of('S'));
+    if (
+      !action ||
+      !(kind instanceof PDFName) ||
+      kind.decodeText() !== 'JavaScript'
+    )
+      continue;
+    out[key.decodeText()] = textOf(action.lookup(PDFName.of('JS')));
+  }
+  return out;
+}
+
+/** A field's Format, Validate and Calculate, from its scripts (a text
+ *  field formatted as a date is a date field); its other scripts kept */
+function readScripts(pdfDoc: PDFDocument, field: PDFField, f: PrepField) {
+  if (!(field instanceof PDFTextField) && !(field instanceof PDFDropdown))
+    return;
+  const { F, K, V, C, ...others } = scriptsOf(pdfDoc, field);
+  const format = parseFormat(F, K);
+  if (format.kind === 'date' && field instanceof PDFTextField) {
+    f.type = 'date';
+    f.dateFormat = format.pattern;
+  } else if (format.kind !== 'none') f.format = format;
+  const validate = parseValidate(V);
+  if (validate.kind !== 'none') f.validate = validate;
+  const calculate = parseCalculate(C);
+  if (calculate.kind !== 'none') f.calculate = calculate;
+  if (Object.keys(others).length) f.otherActions = others;
 }
 
 /** What BentoPDF's extraction drops, read from the field and its widget */
@@ -201,7 +239,7 @@ function enrich(
       widget.getDefaultAppearance() ?? field.acroField.getDefaultAppearance(),
       f
     );
-  if (field instanceof PDFTextField) readDate(pdfDoc, field, f);
+  readScripts(pdfDoc, field, f);
   if (field instanceof PDFButton) readButton(pdfDoc, field, widget, f);
   if (field instanceof PDFCheckBox)
     f.exportValue = widget.getOnValue()?.decodeText() || 'Yes';
@@ -246,6 +284,8 @@ export async function loadForm(
   });
 
   const fields: PrepField[] = [];
+  /** Each field's widget, to put them in page order */
+  const widgetRefs = new Map<string, string>();
   const extracted = new Set<string>();
   /** A radio group's widgets taken so far (they come in order) */
   const radioCursor = new Map<string, number>();
@@ -270,6 +310,8 @@ export async function loadForm(
       widget = widgets[0];
     }
     if (!widget) continue;
+    const ref = pdfDoc.context.getObjectRef(widget.dict);
+    if (ref) widgetRefs.set(f.id, String(ref));
     enrich(pdfDoc, field, widget, f);
     Object.assign(f, placeOf(pdfDoc, widget, f.pageIndex, grows(f)));
     fields.push(f);
@@ -294,6 +336,8 @@ export async function loadForm(
         copy.hideBorder = look.hideBorder;
         copy.transparentBackground = look.transparentBackground;
         Object.assign(copy, placeOf(pdfDoc, other, page, grows(copy)));
+        const otherRef = pdfDoc.context.getObjectRef(other.dict);
+        if (otherRef) widgetRefs.set(copy.id, String(otherRef));
         fields.push(copy);
       }
     }
@@ -306,12 +350,55 @@ export async function loadForm(
         (t) => t.name === f.targetFieldName && t !== f
       )?.id;
 
+  // In each page's widget order (its tab order when ordered manually):
+  // Apply writes them back in this order
+  const annotIndex = new Map<string, number>();
+  for (const page of pdfDoc.getPages())
+    page.node
+      .Annots()
+      ?.asArray()
+      .forEach((ref, i) => annotIndex.set(String(ref), i));
+  const at = (f: PrepField) => {
+    const ref = widgetRefs.get(f.id);
+    return ref ? (annotIndex.get(ref) ?? Infinity) : Infinity;
+  };
+  const sorted = fields
+    .map((f, i) => ({ f, i }))
+    .sort(
+      (a, b) => a.f.pageIndex - b.f.pageIndex || at(a.f) - at(b.f) || a.i - b.i
+    )
+    .map((x) => x.f);
+
+  // The calculation order, by name
+  const calcOrder: string[] = [];
+  const co = pdfDoc.context.lookupMaybe(
+    form.acroForm.dict.get(PDFName.of('CO')),
+    PDFArray
+  );
+  for (const ref of co?.asArray() ?? []) {
+    const field = all.find((x) => x.ref === ref);
+    if (field && !calcOrder.includes(field.getName()))
+      calcOrder.push(field.getName());
+  }
+
+  // The pages' tab order
+  const orders = pdfDoc.getPages().map((p) => {
+    const tabs = p.node.get(PDFName.of('Tabs'));
+    const v = tabs instanceof PDFName ? tabs.decodeText() : '';
+    return (['R', 'C', 'S', 'W'].includes(v) ? v : '') as TabOrder;
+  });
+  const tabOrder = orders.every((o) => o === orders[0])
+    ? (orders[0] ?? '')
+    : null;
+
   const reserved = new Set([...names].filter((n) => !extracted.has(n)));
   return {
-    fields,
+    fields: sorted,
     extracted,
     reserved,
     radioGroups,
     counter: result.nextFieldCounter,
+    calcOrder,
+    tabOrder,
   };
 }

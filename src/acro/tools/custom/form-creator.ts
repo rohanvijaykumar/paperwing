@@ -34,6 +34,7 @@ import {
   minSize,
   newField,
   syncLinked,
+  takesScripts,
   type FieldType,
   type PrepField,
 } from './form-creator-model';
@@ -43,7 +44,17 @@ import {
   drawBarcode,
   loadBwip,
   type BuildField,
+  type TabOrder,
 } from './form-creator-build';
+import { calculateScript } from './form-creator-scripts';
+import { tabSort } from '../../tab-order';
+import type { DataField } from '../../form-data';
+import {
+  exportFormData,
+  mergeFormData,
+  orderDialog,
+  pickFormData,
+} from '../../form-dialogs';
 import { loadForm } from './form-creator-load';
 import { FieldLayer, type GridOptions } from './form-creator-page';
 import { PropsPanel } from './form-creator-props';
@@ -214,6 +225,15 @@ class FormPrep {
   private panel: ToolPanel | null = null;
   private clearBtn: HTMLButtonElement | null = null;
   private barcodes = new Map<string, string | null>();
+  /** The calculated fields' names, in the order they're worked out (the
+   *  form's /CO), and whether it was changed here */
+  private calcOrderNames: string[] = [];
+  private calcOrderChanged = false;
+  /** The pages' tab order (null: they differ), and whether it was set
+   *  here (Apply writes it only then) */
+  private tabOrderValue: TabOrder | null = '';
+  private tabOrderChanged = false;
+  private showTabNumbers = false;
   private bwip: Awaited<ReturnType<typeof loadBwip>> | null = null;
   private offDoc: () => void;
 
@@ -293,6 +313,22 @@ class FormPrep {
       nameError: (f, name) => this.nameError(f, name),
       radioGroups: (f) => this.radioGroupsFor(f),
       popover: (a, c) => this.host.popover(a, c),
+      ordered: () => this.ordered(),
+      tabOrder: () => this.tabOrderValue,
+      setTabOrder: (o) => this.setTabOrder(o),
+      tabNumbers: () => this.showTabNumbers,
+      setTabNumbers: (on) => {
+        this.showTabNumbers = on;
+        this.layer?.refresh();
+      },
+      move: (f, dir) => this.move(f, dir),
+      renamed: (from, to) => {
+        this.calcOrderNames = this.calcOrderNames.map((n) =>
+          n === from ? to : n
+        );
+      },
+      fieldNames: (f) => this.fieldNames(f),
+      calcOrder: () => void this.openCalcOrder(),
     });
     this.layer = new FieldLayer(this.host.viewer, this.tabId, {
       fields: () => this.fields,
@@ -307,6 +343,8 @@ class FormPrep {
       },
       grid: () => this.grid(),
       barcode: (format, value) => this.barcode(format, value),
+      tabNumber: (id) =>
+        this.showTabNumbers ? this.tabNumbers().get(id) : undefined,
     });
     instances.set(this.tabId, this);
     setQuickMode(this.tabId, this.quickMode());
@@ -372,6 +410,28 @@ class FormPrep {
           el('div', { class: 'tp-tool-grid' }, ...types)
         ),
         el('div', { class: 'tp-field' }, this.countEl),
+        el(
+          'div',
+          { class: 'tp-field ffc-form-actions' },
+          el('span', { class: 'tp-label' }, 'Form'),
+          ...(
+            [
+              ['Calculation order…', (): void => void this.openCalcOrder()],
+              ['Import data…', (): void => void this.importData()],
+              ['Export data…', (): void => void this.exportData()],
+              [
+                'Merge data files into spreadsheet…',
+                (): void => void this.mergeData(),
+              ],
+            ] as const
+          ).map(([label, run]) =>
+            el(
+              'button',
+              { type: 'button', class: 'quiet-btn ffc-action', onClick: run },
+              label
+            )
+          )
+        ),
         el(
           'div',
           { class: 'tp-field' },
@@ -643,7 +703,11 @@ class FormPrep {
       loaded = await loadForm(bytes, nextId);
     } catch (err) {
       console.error(err);
-      this.host.toast("Couldn't read this PDF's form.");
+      this.host.toast(
+        /encrypt/i.test(String(err))
+          ? "This PDF is password-protected, so its form can't be changed here. Remove its password first (Protect ▸ Remove password)."
+          : "Couldn't read this PDF's form."
+      );
     }
     if (this.disposed || gen !== this.loadGen) return;
     const pages = this.host.pageCount() || this.host.pageSizes().length;
@@ -656,7 +720,11 @@ class FormPrep {
     this.reserved = loaded?.reserved ?? new Set();
     this.docRadioGroups = loaded?.radioGroups ?? new Set();
     this.counter = Math.max(this.counter, loaded?.counter ?? 0);
-    this.dirty = kept.length > 0;
+    // (an order set here and not applied yet stays)
+    if (!this.calcOrderChanged) this.calcOrderNames = loaded?.calcOrder ?? [];
+    if (!this.tabOrderChanged) this.tabOrderValue = loaded?.tabOrder ?? '';
+    this.dirty =
+      kept.length > 0 || this.calcOrderChanged || this.tabOrderChanged;
     // The same field selected, if it's still there
     this.selectedId =
       (before &&
@@ -751,8 +819,15 @@ class FormPrep {
     this.panel?.busy('Adding fields…');
     let ok: boolean;
     try {
+      const options = {
+        calcOrder: this.calcNames(),
+        tabOrder:
+          this.tabOrderChanged && this.tabOrderValue !== null
+            ? this.tabOrderValue
+            : undefined,
+      };
       ok = await this.host.apply(
-        (bytes) => buildForm(bytes, fields, replace),
+        (bytes) => buildForm(bytes, fields, replace, options),
         n ? `Added ${n} field${n === 1 ? '' : 's'}` : 'Removed the fields',
         "Couldn't add the fields"
       );
@@ -765,9 +840,238 @@ class FormPrep {
     if (ok) {
       // They're the document's now: read back from it
       for (const f of written) f.origin = 'doc';
+      this.calcOrderChanged = this.tabOrderChanged = false;
       await this.load();
     }
     this.syncButtons();
+  }
+
+  // ---- tab order and calculation order ----
+
+  /** The fields in tab order, page by page (by row or column, or in the
+   *  list's own order: the order they're written in, which is the tab
+   *  order when it's manual) */
+  private ordered(): PrepField[] {
+    const pages = [...new Set(this.fields.map((f) => f.pageIndex))].sort(
+      (a, b) => a - b
+    );
+    return pages.flatMap((p) =>
+      tabSort(
+        this.fields.filter((f) => f.pageIndex === p),
+        (f) => f,
+        this.tabOrderValue
+      )
+    );
+  }
+
+  /** Each field's place in its page's tab order, from 1 */
+  private tabNumbers(): Map<string, number> {
+    const out = new Map<string, number>();
+    let page = -1;
+    let n = 0;
+    for (const f of this.ordered()) {
+      if (f.pageIndex !== page) {
+        page = f.pageIndex;
+        n = 0;
+      }
+      out.set(f.id, ++n);
+    }
+    return out;
+  }
+
+  private setTabOrder(order: TabOrder) {
+    // (ordering by hand starts from the order shown)
+    if (order === 'W') this.fields = this.ordered();
+    this.tabOrderValue = order;
+    this.tabOrderChanged = true;
+    this.dirty = true;
+    this.redrawAll();
+  }
+
+  /** Moves a field before or after its neighbour on the page: the tab
+   *  order becomes manual (as dragging in Acrobat's Fields panel does) */
+  private move(f: PrepField, dir: -1 | 1) {
+    const order = this.ordered();
+    const at = order.indexOf(f);
+    const other = order[at + dir];
+    if (at < 0 || !other || other.pageIndex !== f.pageIndex) return;
+    order[at] = other;
+    order[at + dir] = f;
+    this.fields = order;
+    this.tabOrderValue = 'W';
+    this.tabOrderChanged = true;
+    this.dirty = true;
+    this.redrawAll();
+  }
+
+  /** The other fields that hold a value, by name (once each), for a
+   *  calculation */
+  private fieldNames(f: PrepField): string[] {
+    const out: string[] = [];
+    for (const o of this.ordered())
+      if (
+        o.name !== f.name &&
+        !['button', 'signature', 'image', 'barcode'].includes(o.type) &&
+        !out.includes(o.name)
+      )
+        out.push(o.name);
+    return out;
+  }
+
+  /** The calculated fields' names, in calculation order (new ones last) */
+  private calcNames(): string[] {
+    const calc: string[] = [];
+    for (const f of this.fields)
+      if (
+        takesScripts(f.type) &&
+        f.calculate &&
+        calculateScript(f.calculate) &&
+        !calc.includes(f.name)
+      )
+        calc.push(f.name);
+    return [
+      ...this.calcOrderNames.filter((n) => calc.includes(n)),
+      ...calc.filter((n) => !this.calcOrderNames.includes(n)),
+    ];
+  }
+
+  /** Set field calculation order (Acrobat's Prepare form ▸ More) */
+  private async openCalcOrder() {
+    const order = await orderDialog(
+      'Calculation order',
+      'Fields are worked out in this order. Put a field after the fields it uses.',
+      this.calcNames()
+    );
+    if (!order || this.disposed) return;
+    this.calcOrderNames = order;
+    this.calcOrderChanged = true;
+    this.dirty = true;
+    this.syncButtons();
+  }
+
+  // ---- form data ----
+
+  /** The values the fields will have once applied, by name */
+  private data(): DataField[] {
+    const out: DataField[] = [];
+    const seen = new Set<string>();
+    for (const f of this.ordered()) {
+      if (seen.has(f.name)) continue;
+      const same = this.fields.filter((o) => o.name === f.name);
+      switch (f.type) {
+        case 'text':
+        case 'date':
+        case 'dropdown':
+        case 'optionlist':
+          out.push({ name: f.name, value: f.defaultValue });
+          break;
+        case 'checkbox':
+        case 'radio': {
+          const on = same.find((o) => o.checked);
+          out.push({
+            name: f.name,
+            value: on ? on.exportValue || 'Yes' : 'Off',
+            isName: true,
+          });
+          break;
+        }
+        default:
+          continue;
+      }
+      seen.add(f.name);
+    }
+    return out;
+  }
+
+  private async exportData() {
+    const fields = this.data();
+    if (!fields.length) {
+      this.host.toast('There are no fields with values to export yet.');
+      return;
+    }
+    await exportFormData(fields, this.host.docName(), (b, n) =>
+      this.host.saveFile(b, n)
+    );
+  }
+
+  /** Import data: the file's values go into the fields (Apply puts them
+   *  in the document) */
+  private async importData() {
+    let picked: Awaited<ReturnType<typeof pickFormData>>;
+    try {
+      picked = await pickFormData();
+    } catch (err) {
+      this.host.toast(
+        `Couldn't read the data file: ${(err as Error).message ?? err}`
+      );
+      return;
+    }
+    if (!picked || this.disposed) return;
+    const before = this.fields.map((f) => ({
+      ...f,
+      options: f.options ? [...f.options] : undefined,
+    }));
+    let set = 0;
+    for (const d of picked.fields) {
+      const same = this.fields.filter((f) => f.name === d.name);
+      if (!same.length) continue;
+      const value = Array.isArray(d.value) ? (d.value[0] ?? '') : d.value;
+      let used = false;
+      for (const f of same) {
+        if (f.type === 'text' || f.type === 'date') {
+          f.defaultValue = value;
+          used = true;
+        } else if (f.type === 'dropdown' || f.type === 'optionlist') {
+          if (!value || f.options?.includes(value)) {
+            f.defaultValue = value;
+            used = true;
+          }
+        } else if (f.type === 'checkbox' || f.type === 'radio') {
+          const own = f.exportValue || 'Yes';
+          const off = value === 'Off' || value === '';
+          // (a lone checkbox takes any "on" value; boxes sharing a name,
+          // and radio buttons, their own)
+          f.checked =
+            !off &&
+            (value === own || (f.type === 'checkbox' && same.length === 1));
+          used = true;
+        }
+      }
+      if (used) set++;
+    }
+    if (!set) {
+      this.host.toast(`None of the fields in ${picked.file} are in this form.`);
+      return;
+    }
+    this.dirty = true;
+    this.props?.redrawProps();
+    this.redrawAll();
+    this.host.toast(
+      `Imported ${set} value${set === 1 ? '' : 's'} from ${picked.file}. Apply fields to keep them.`,
+      {
+        label: 'Undo',
+        onClick: () => {
+          if (this.disposed) return;
+          this.fields = before;
+          this.props?.redrawProps();
+          this.redrawAll();
+        },
+      }
+    );
+  }
+
+  private async mergeData() {
+    try {
+      const n = await mergeFormData((b, name) => this.host.saveFile(b, name));
+      if (n)
+        this.host.toast(
+          `Merged ${n} file${n === 1 ? '' : 's'} into a spreadsheet.`
+        );
+    } catch (err) {
+      this.host.toast(
+        `Couldn't merge the files: ${(err as Error).message ?? err}`
+      );
+    }
   }
 
   // ---- keys: Escape, Delete, arrows ----

@@ -9,17 +9,54 @@
  */
 import { colorPicker, normalizeHex } from '../../color-picker';
 import { icon } from '../../icons';
+import { pickFieldsDialog } from '../../form-dialogs';
 import {
   BARCODE_FORMATS,
   BARCODE_HINTS,
   BARCODE_SAMPLES,
   DATE_FORMATS,
   TYPES,
-  formatDateExample,
   takesLook,
   takesRequired,
+  takesScripts,
   type PrepField,
 } from './form-creator-model';
+import {
+  CURRENCIES,
+  FORMAT_KINDS,
+  SEPARATORS,
+  SIMPLE_OPS,
+  SPECIALS,
+  SYMBOL_PLACES,
+  TIME_FORMATS,
+  defaultFormat,
+  formatExample,
+  sfnToJs,
+  type FieldCalculate,
+  type FieldFormat,
+  type FieldValidate,
+  type FormatKind,
+  type SepStyle,
+  type SimpleOp,
+  type Special,
+  type SymbolPlace,
+} from './form-creator-scripts';
+import type { TabOrder } from './form-creator-build';
+
+/** The tab orders a form's pages can have (Acrobat's Fields panel ▸
+ *  Order) */
+export const TAB_ORDERS: { value: TabOrder; label: string }[] = [
+  { value: '', label: 'Unspecified' },
+  { value: 'R', label: 'By row' },
+  { value: 'C', label: 'By column' },
+  { value: 'S', label: 'By structure' },
+  { value: 'W', label: 'Manually' },
+];
+
+type PropTab = 'general' | 'format' | 'validate' | 'calculate';
+/** The properties tab last shown (kept for the next field, as Acrobat's
+ *  Properties dialog keeps it) */
+let lastTab: PropTab = 'general';
 
 export interface PropsControl {
   fields(): PrepField[];
@@ -34,6 +71,23 @@ export interface PropsControl {
   /** Radio groups this radio could join */
   radioGroups(f: PrepField): string[];
   popover(anchor: HTMLElement, content: HTMLElement): void;
+  /** The fields in tab order, page by page */
+  ordered(): PrepField[];
+  /** The pages' tab order (null: they differ) */
+  tabOrder(): TabOrder | null;
+  setTabOrder(order: TabOrder): void;
+  /** Tab numbers shown on the fields */
+  tabNumbers(): boolean;
+  setTabNumbers(on: boolean): void;
+  /** Moves a field before or after the one beside it on its page (the
+   *  tab order becomes manual) */
+  move(f: PrepField, dir: -1 | 1): void;
+  /** A field was renamed (what refers to it by name follows) */
+  renamed(from: string, to: string): void;
+  /** The other fields' names, for a calculation */
+  fieldNames(f: PrepField): string[];
+  /** Opens Set field calculation order */
+  calcOrder(): void;
 }
 
 type Attrs = Record<string, string | boolean | undefined>;
@@ -61,9 +115,81 @@ export class PropsPanel {
   private list = el('ul', { class: 'ffp-list', 'aria-label': 'Fields' });
   private props = el('div', { class: 'ffp-props' });
   private shownId: string | null | undefined = undefined;
+  private order = el('select', {
+    class: 'pref-select tp-control ffp-order',
+    id: 'ffp-tab-order',
+  });
+  private numbers = el('input', { type: 'checkbox', id: 'ffp-tab-numbers' });
+  private up = el(
+    'button',
+    {
+      type: 'button',
+      class: 'tb-btn ffp-move',
+      title: 'Move up in the tab order (Alt+↑)',
+      'aria-label': 'Move up in the tab order',
+    },
+    icon('chevronUp', 16)
+  );
+  private down = el(
+    'button',
+    {
+      type: 'button',
+      class: 'tb-btn ffp-move',
+      title: 'Move down in the tab order (Alt+↓)',
+      'aria-label': 'Move down in the tab order',
+    },
+    icon('chevronDown', 16)
+  );
 
   constructor(private ctl: PropsControl) {
-    this.el = el('div', { class: 'ffp' }, this.count, this.list, this.props);
+    for (const o of TAB_ORDERS)
+      this.order.append(el('option', { value: o.value }, o.label));
+    this.order.append(
+      el('option', { value: 'mixed', disabled: true }, 'Differs by page')
+    );
+    this.order.addEventListener('change', () => {
+      if (this.order.value === 'mixed') return;
+      this.ctl.setTabOrder(this.order.value as TabOrder);
+    });
+    this.numbers.addEventListener('change', () =>
+      this.ctl.setTabNumbers(this.numbers.checked)
+    );
+    const move = (dir: -1 | 1) => {
+      const f = this.ctl.selected();
+      if (f) this.ctl.move(f, dir);
+    };
+    this.up.addEventListener('click', () => move(-1));
+    this.down.addEventListener('click', () => move(1));
+    // Alt+↑ and Alt+↓ on a field in the list move it, as bookmarks move
+    this.list.addEventListener('keydown', (e) => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      move(e.key === 'ArrowUp' ? -1 : 1);
+    });
+    const head = el(
+      'div',
+      { class: 'ffp-order-row' },
+      el('label', { class: 'tp-label', for: 'ffp-tab-order' }, 'Tab order'),
+      this.order,
+      this.up,
+      this.down
+    );
+    const numbersRow = el(
+      'label',
+      { class: 'tp-field tp-check ffp-numbers', for: 'ffp-tab-numbers' },
+      this.numbers,
+      el('span', {}, el('span', { class: 'tp-label' }, 'Show tab numbers'))
+    );
+    this.el = el(
+      'div',
+      { class: 'ffp' },
+      this.count,
+      head,
+      numbersRow,
+      this.list,
+      this.props
+    );
   }
 
   /** Draws the list again, and the properties if another field is chosen */
@@ -88,9 +214,17 @@ export class PropsPanel {
       ? `${fields.length} field${fields.length === 1 ? '' : 's'}`
       : 'No fields yet';
     this.list.hidden = !fields.length;
-    const order = [...fields].sort(
-      (a, b) => a.pageIndex - b.pageIndex || a.y - b.y || a.x - b.x
-    );
+    // In tab order (as Acrobat's Fields panel lists them)
+    const order = this.ctl.ordered();
+    const tabOrder = this.ctl.tabOrder();
+    if (document.activeElement !== this.order)
+      this.order.value = tabOrder === null ? 'mixed' : tabOrder;
+    this.numbers.checked = this.ctl.tabNumbers();
+    const at = sel ? order.indexOf(sel) : -1;
+    const samePage = (i: number) =>
+      i >= 0 && i < order.length && order[i].pageIndex === sel?.pageIndex;
+    this.up.disabled = !samePage(at - 1);
+    this.down.disabled = !samePage(at + 1);
     this.list.replaceChildren(
       ...order.map((f) => {
         const on = f.id === sel?.id;
@@ -321,7 +455,9 @@ export class PropsPanel {
       name.classList.toggle('is-invalid', !!problem);
       name.setAttribute('aria-invalid', String(!!problem));
       if (problem) return;
+      const before = f.name;
       f.name = v.trim();
+      if (before !== f.name) this.ctl.renamed(before, f.name);
       changed(true);
     });
     // (a name that can't be used goes back to the last good one)
@@ -417,7 +553,576 @@ export class PropsPanel {
     del.addEventListener('click', () => this.ctl.remove(f));
     parts.push(el('div', { class: 'ffp-actions' }, del));
 
-    this.props.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
+    const general = parts.filter((p): p is HTMLElement => !!p);
+    if (!takesScripts(f.type)) {
+      this.props.replaceChildren(...general);
+      return;
+    }
+    // Text fields, dates and dropdowns: Acrobat's tabs for the rest
+    const pages: Record<PropTab, HTMLElement> = {
+      general: el('div', { class: 'ffp-page' }, ...general),
+      format: el('div', { class: 'ffp-page' }, ...this.formatRows(f, changed)),
+      validate: el(
+        'div',
+        { class: 'ffp-page' },
+        ...this.validateRows(f, changed)
+      ),
+      calculate: el(
+        'div',
+        { class: 'ffp-page' },
+        ...this.calculateRows(f, changed)
+      ),
+    };
+    const show = (t: PropTab) => {
+      lastTab = t;
+      for (const [k, page] of Object.entries(pages)) page.hidden = k !== t;
+    };
+    const tabs = this.seg(
+      'Properties',
+      [
+        { value: 'general', label: 'General' },
+        { value: 'format', label: 'Format' },
+        { value: 'validate', label: 'Validate' },
+        { value: 'calculate', label: 'Calculate' },
+      ],
+      lastTab,
+      (v) => show(v as PropTab)
+    );
+    tabs.classList.add('ffp-tabs');
+    show(lastTab);
+    this.props.replaceChildren(
+      tabs,
+      pages.general,
+      pages.format,
+      pages.validate,
+      pages.calculate
+    );
+  }
+
+  /** A choice of a few, as radio buttons (Validate's and Calculate's) */
+  private radios<T extends string>(
+    label: string,
+    options: { value: T; label: string; extra?: HTMLElement }[],
+    value: T,
+    onChange: (v: T) => void
+  ): HTMLElement {
+    const name = nextId();
+    const group = el('div', {
+      class: 'ffp-radios',
+      role: 'radiogroup',
+      'aria-label': label,
+    });
+    for (const o of options) {
+      const id = nextId();
+      const input = el('input', { type: 'radio', name, id, value: o.value });
+      input.checked = o.value === value;
+      input.addEventListener('change', () => {
+        if (input.checked) onChange(o.value);
+      });
+      group.append(
+        el(
+          'div',
+          { class: 'ffp-radio' },
+          el(
+            'label',
+            { class: 'tp-check', for: id },
+            input,
+            el('span', {}, o.label)
+          ),
+          o.extra ?? null
+        )
+      );
+    }
+    return group;
+  }
+
+  private code(value: string, onInput: (v: string) => void, label: string) {
+    const area = el('textarea', {
+      class: 'pref-select tp-control tp-textarea ffp-code',
+      rows: '4',
+      spellcheck: 'false',
+      'aria-label': label,
+    });
+    area.value = value;
+    area.addEventListener('input', () => onInput(area.value));
+    return area;
+  }
+
+  // ---- Format ----
+
+  private formatRows(
+    f: PrepField,
+    changed: (redraw?: boolean) => void
+  ): HTMLElement[] {
+    if (f.type === 'date') return this.dateRows(f, changed);
+    const options = el('div', { class: 'ffp-sub' });
+    const example = el('span', { class: 'ffp-example-value' });
+    const exampleRow = el(
+      'p',
+      { class: 'ffp-example' },
+      el('span', { class: 'tp-label' }, 'Example: '),
+      example
+    );
+    const current = (): FieldFormat => f.format ?? { kind: 'none' };
+    const showExample = () => {
+      const ex = formatExample(current());
+      exampleRow.hidden = !ex || !ex.text;
+      example.textContent = ex?.text ?? '';
+      example.classList.toggle('is-red', !!ex?.red);
+    };
+    const update = () => {
+      showExample();
+      changed();
+    };
+    const draw = () => {
+      options.replaceChildren(...this.formatOptions(f, current(), update));
+      showExample();
+    };
+    const category = this.select(
+      FORMAT_KINDS.map((k) => ({ value: k.value, label: k.label })),
+      current().kind,
+      (v) => {
+        f.format = v === 'none' ? undefined : defaultFormat(v as FormatKind);
+        draw();
+        changed();
+      }
+    );
+    draw();
+    return [
+      this.row(
+        'Format category',
+        category,
+        'How the value shows, and what can be typed.'
+      ),
+      options,
+      exampleRow,
+    ];
+  }
+
+  private formatOptions(
+    f: PrepField,
+    fmt: FieldFormat,
+    update: () => void
+  ): HTMLElement[] {
+    const decimals = (value: number, set: (n: number) => void) =>
+      this.row(
+        'Decimal places',
+        this.select(
+          Array.from({ length: 11 }, (_, i) => ({
+            value: String(i),
+            label: String(i),
+          })),
+          String(Math.min(10, value)),
+          (v) => {
+            set(Number(v));
+            update();
+          }
+        )
+      );
+    const separator = (value: SepStyle, set: (s: SepStyle) => void) =>
+      this.row(
+        'Separator style',
+        this.select(
+          SEPARATORS.map((s) => ({ value: String(s.value), label: s.label })),
+          String(value),
+          (v) => {
+            set(Number(v) as SepStyle);
+            update();
+          }
+        )
+      );
+    switch (fmt.kind) {
+      case 'number': {
+        const currencies = [...CURRENCIES];
+        if (!currencies.some((c) => c.value === fmt.currency))
+          currencies.push({ value: fmt.currency, label: fmt.currency });
+        const place = this.select(SYMBOL_PLACES, fmt.place, (v) => {
+          fmt.place = v as SymbolPlace;
+          update();
+        });
+        place.disabled = !fmt.currency;
+        const parens = this.check(
+          'Show parentheses',
+          fmt.neg === 2 || fmt.neg === 3,
+          (v) => {
+            fmt.neg = ((v ? 2 : 0) + (fmt.neg % 2)) as 0 | 1 | 2 | 3;
+            update();
+          }
+        );
+        const red = this.check(
+          'Use red text',
+          fmt.neg === 1 || fmt.neg === 3,
+          (v) => {
+            fmt.neg = ((fmt.neg >= 2 ? 2 : 0) + (v ? 1 : 0)) as 0 | 1 | 2 | 3;
+            update();
+          }
+        );
+        return [
+          decimals(fmt.decimals, (n) => (fmt.decimals = n)),
+          separator(fmt.sep, (s) => (fmt.sep = s)),
+          this.row(
+            'Currency symbol',
+            this.select(currencies, fmt.currency, (v) => {
+              fmt.currency = v;
+              place.disabled = !v;
+              update();
+            })
+          ),
+          this.row('Symbol location', place),
+          el(
+            'div',
+            { class: 'tp-field' },
+            el('span', { class: 'tp-label' }, 'Negative number style'),
+            parens.row,
+            red.row
+          ),
+        ];
+      }
+      case 'percent':
+        return [
+          decimals(fmt.decimals, (n) => (fmt.decimals = n)),
+          separator(fmt.sep, (s) => (fmt.sep = s)),
+        ];
+      case 'date':
+      case 'time':
+        return this.patternRows(
+          fmt.kind === 'date' ? DATE_FORMATS : TIME_FORMATS,
+          fmt.pattern,
+          fmt.kind === 'date' ? 'Date format' : 'Time format',
+          fmt.kind === 'date'
+            ? 'For example dd/mm/yyyy'
+            : 'For example HH:MM:ss',
+          (v) => {
+            fmt.pattern = v;
+            update();
+          }
+        );
+      case 'special': {
+        const mask = this.text(
+          fmt.mask,
+          (v) => {
+            fmt.mask = v;
+            update();
+          },
+          'For example (999) 999-9999'
+        );
+        const maskRow = this.row(
+          'Mask',
+          mask,
+          'A: a letter. 9: a digit. O: a letter or digit. X: any character. Anything else is typed as it is.'
+        );
+        maskRow.hidden = fmt.special !== 'mask';
+        return [
+          this.row(
+            'Special option',
+            this.select(SPECIALS, fmt.special, (v) => {
+              fmt.special = v as Special;
+              maskRow.hidden = v !== 'mask';
+              update();
+            })
+          ),
+          maskRow,
+        ];
+      }
+      case 'custom':
+        return [
+          this.row(
+            'Custom format script',
+            this.code(
+              fmt.format,
+              (v) => {
+                fmt.format = v;
+                update();
+              },
+              'Custom format script'
+            )
+          ),
+          this.row(
+            'Custom keystroke script',
+            this.code(
+              fmt.keystroke,
+              (v) => {
+                fmt.keystroke = v;
+                update();
+              },
+              'Custom keystroke script'
+            )
+          ),
+        ];
+      default:
+        void f;
+        return [];
+    }
+  }
+
+  /** A date or time format: Acrobat's list, or a pattern of one's own */
+  private patternRows(
+    presets: string[],
+    value: string,
+    label: string,
+    placeholder: string,
+    set: (v: string) => void
+  ): HTMLElement[] {
+    const isCustom = !presets.includes(value);
+    const custom = this.text(
+      isCustom ? value : '',
+      (v) => {
+        if (v) set(v);
+      },
+      placeholder
+    );
+    const customRow = this.row(
+      'Custom format',
+      custom,
+      'd, m and y for the date; H or h, MM and ss for the time; tt for am or pm.'
+    );
+    customRow.hidden = !isCustom;
+    const pick = this.select(
+      [
+        ...presets.map((d) => ({ value: d, label: d })),
+        { value: 'custom', label: 'Custom' },
+      ],
+      isCustom ? 'custom' : value,
+      (v) => {
+        customRow.hidden = v !== 'custom';
+        if (v !== 'custom') set(v);
+        else if (custom.value) set(custom.value);
+        else custom.focus();
+      }
+    );
+    return [this.row(label, pick), customRow];
+  }
+
+  // ---- Validate ----
+
+  private validateRows(f: PrepField, changed: () => void): HTMLElement[] {
+    const v0: FieldValidate = f.validate ?? { kind: 'none' };
+    const range: { min: number | null; max: number | null } =
+      v0.kind === 'range'
+        ? { min: v0.min, max: v0.max }
+        : { min: null, max: null };
+    let script = v0.kind === 'custom' ? v0.script : '';
+    const error = el('small', { class: 'ffp-error', role: 'alert' });
+    error.hidden = true;
+    const bound = (value: number | null, set: (n: number | null) => void) => {
+      const input = el('input', {
+        class: 'pref-select tp-control tp-text ffp-bound',
+        type: 'text',
+        inputmode: 'decimal',
+        autocomplete: 'off',
+      });
+      input.value = value === null ? '' : String(value);
+      input.addEventListener('input', () => {
+        const t = input.value.trim();
+        const n = t === '' ? null : Number(t);
+        const bad = n !== null && !Number.isFinite(n);
+        input.classList.toggle('is-invalid', bad);
+        input.setAttribute('aria-invalid', String(bad));
+        error.textContent = bad ? 'Type a number, or leave it empty.' : '';
+        error.hidden = !bad;
+        if (bad) return;
+        set(n);
+        commit();
+      });
+      return input;
+    };
+    const from = bound(range.min, (n) => (range.min = n));
+    const to = bound(range.max, (n) => (range.max = n));
+    const rangeBox = el(
+      'div',
+      { class: 'ffp-range' },
+      el('label', {}, 'From', from),
+      el('label', {}, 'To', to)
+    );
+    const area = this.code(
+      script,
+      (v) => {
+        script = v;
+        commit();
+      },
+      'Custom validation script'
+    );
+    let kind = v0.kind;
+    const commit = () => {
+      f.validate =
+        kind === 'range'
+          ? { kind, min: range.min, max: range.max }
+          : kind === 'custom'
+            ? { kind, script }
+            : undefined;
+      changed();
+    };
+    const enable = () => {
+      from.disabled = to.disabled = kind !== 'range';
+      area.disabled = kind !== 'custom';
+    };
+    enable();
+    return [
+      this.radios(
+        'Validation',
+        [
+          { value: 'none', label: 'Field value is not validated' },
+          {
+            value: 'range',
+            label: 'Field value is in range',
+            extra: el('div', {}, rangeBox, error),
+          },
+          {
+            value: 'custom',
+            label: 'Run custom validation script',
+            extra: area,
+          },
+        ],
+        kind,
+        (v) => {
+          kind = v;
+          enable();
+          commit();
+        }
+      ),
+      el(
+        'p',
+        { class: 'tp-hint' },
+        'A value outside the range is refused, with a message saying why.'
+      ),
+    ];
+  }
+
+  // ---- Calculate ----
+
+  private calculateRows(f: PrepField, changed: () => void): HTMLElement[] {
+    const cur = (): FieldCalculate => f.calculate ?? { kind: 'none' };
+    const c0 = cur();
+    let op: SimpleOp = c0.kind === 'simple' ? c0.op : 'SUM';
+    let list: string[] = c0.kind === 'simple' ? [...c0.fields] : [];
+    let expr = c0.kind === 'sfn' ? c0.expr : '';
+    let script = c0.kind === 'custom' ? c0.script : '';
+    let kind = c0.kind;
+    const commit = () => {
+      f.calculate =
+        kind === 'simple'
+          ? { kind, op, fields: [...list] }
+          : kind === 'sfn'
+            ? { kind, expr }
+            : kind === 'custom'
+              ? { kind, script }
+              : undefined;
+      changed();
+    };
+    const opSelect = this.select(SIMPLE_OPS, op, (v) => {
+      op = v as SimpleOp;
+      commit();
+    });
+    opSelect.setAttribute('aria-label', 'Calculation');
+    const fields = this.text(
+      list.join(', '),
+      (v) => {
+        list = v
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean);
+        commit();
+      },
+      'Pick the fields'
+    );
+    fields.setAttribute('aria-label', 'Fields to calculate from');
+    const pick = el(
+      'button',
+      { type: 'button', class: 'pill-btn ffp-pick' },
+      'Pick…'
+    );
+    pick.addEventListener('click', async () => {
+      const chosen = await pickFieldsDialog(this.ctl.fieldNames(f), list);
+      if (!chosen) return;
+      list = chosen;
+      fields.value = list.join(', ');
+      commit();
+    });
+    const simpleBox = el(
+      'div',
+      { class: 'ffp-simple' },
+      el(
+        'div',
+        { class: 'ffp-inline' },
+        opSelect,
+        el('span', {}, 'of the fields')
+      ),
+      el('div', { class: 'ffp-inline' }, fields, pick)
+    );
+    const sfnError = el('small', { class: 'ffp-error', role: 'alert' });
+    sfnError.hidden = true;
+    const checkSfn = () => {
+      const res = expr.trim() ? sfnToJs(expr) : null;
+      const problem = res && 'error' in res ? res.error : '';
+      sfnError.textContent = problem;
+      sfnError.hidden = !problem;
+      sfnArea.classList.toggle('is-invalid', !!problem);
+      sfnArea.setAttribute('aria-invalid', String(!!problem));
+    };
+    const sfnArea = this.code(
+      expr,
+      (v) => {
+        expr = v;
+        checkSfn();
+        commit();
+      },
+      'Simplified field notation'
+    );
+    sfnArea.rows = 2;
+    sfnArea.placeholder = 'For example (Price * Quantity) - Discount';
+    checkSfn();
+    const area = this.code(
+      script,
+      (v) => {
+        script = v;
+        commit();
+      },
+      'Custom calculation script'
+    );
+    const enable = () => {
+      opSelect.disabled = fields.disabled = pick.disabled = kind !== 'simple';
+      sfnArea.disabled = kind !== 'sfn';
+      area.disabled = kind !== 'custom';
+    };
+    enable();
+    const orderBtn = el(
+      'button',
+      { type: 'button', class: 'quiet-btn ffp-calc-order' },
+      'Calculation order…'
+    );
+    orderBtn.addEventListener('click', () => this.ctl.calcOrder());
+    return [
+      this.radios(
+        'Calculation',
+        [
+          { value: 'none', label: 'Value is not calculated' },
+          { value: 'simple', label: 'Value is the', extra: simpleBox },
+          {
+            value: 'sfn',
+            label: 'Simplified field notation',
+            extra: el('div', {}, sfnArea, sfnError),
+          },
+          {
+            value: 'custom',
+            label: 'Custom calculation script',
+            extra: area,
+          },
+        ],
+        kind,
+        (v) => {
+          kind = v;
+          enable();
+          checkSfn();
+          commit();
+        }
+      ),
+      el(
+        'p',
+        { class: 'tp-hint' },
+        'Put a backslash before spaces and punctuation in field names: Unit\\ price.'
+      ),
+      orderBtn,
+    ];
   }
 
   private typeRows(
@@ -474,7 +1179,8 @@ export class PropsPanel {
           ),
         ];
       case 'date':
-        return this.dateRows(f, changed);
+        // (its format is on the Format tab)
+        return [];
       case 'image':
         return [
           this.row(
@@ -720,43 +1426,24 @@ export class PropsPanel {
   }
 
   private dateRows(f: PrepField, changed: () => void): HTMLElement[] {
-    const isCustom = !DATE_FORMATS.includes(f.dateFormat || 'mm/dd/yyyy');
     const example = el('span', { class: 'ffp-example-value' });
     const showExample = () =>
-      (example.textContent = formatDateExample(f.dateFormat || 'mm/dd/yyyy'));
-    const custom = this.text(
-      isCustom ? (f.dateFormat ?? '') : '',
-      (v) => {
-        f.dateFormat = v || 'mm/dd/yyyy';
-        showExample();
-        changed();
-      },
-      'For example dd/mm/yyyy HH:MM:ss'
-    );
-    const customRow = this.row('Custom format', custom);
-    customRow.hidden = !isCustom;
-    const format = this.select(
-      [
-        ...DATE_FORMATS.map((d) => ({ value: d, label: d })),
-        { value: 'custom', label: 'Custom' },
-      ],
-      isCustom ? 'custom' : f.dateFormat || 'mm/dd/yyyy',
-      (v) => {
-        if (v === 'custom') {
-          customRow.hidden = false;
-          if (custom.value) f.dateFormat = custom.value;
-        } else {
-          customRow.hidden = true;
-          f.dateFormat = v;
-        }
-        showExample();
-        changed();
-      }
-    );
+      (example.textContent =
+        formatExample({ kind: 'date', pattern: f.dateFormat || 'mm/dd/yyyy' })
+          ?.text ?? '');
     showExample();
     return [
-      this.row('Date format', format),
-      customRow,
+      ...this.patternRows(
+        DATE_FORMATS,
+        f.dateFormat || 'mm/dd/yyyy',
+        'Date format',
+        'For example dd/mm/yyyy HH:MM:ss',
+        (v) => {
+          f.dateFormat = v;
+          showExample();
+          changed();
+        }
+      ),
       el(
         'p',
         { class: 'ffp-example' },

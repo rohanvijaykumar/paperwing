@@ -9,6 +9,11 @@
  */
 import type { FormCreatorFieldType, FormField } from '@/types';
 import type { IconName } from '../../icons';
+import type {
+  FieldCalculate,
+  FieldFormat,
+  FieldValidate,
+} from './form-creator-scripts';
 
 export type FieldType = FormCreatorFieldType;
 
@@ -21,7 +26,20 @@ export interface PrepField extends FormField {
   /** A button's Show or hide target, kept by the field (BentoPDF kept the
    *  name, which broke when the target was renamed) */
   targetFieldId?: string;
+  /** Format, Validate and Calculate (text fields and dropdowns; a date
+   *  field's format is its dateFormat) */
+  format?: FieldFormat;
+  validate?: FieldValidate;
+  calculate?: FieldCalculate;
+  /** The field's other scripts (/AA: on focus, on blur…), kept as they
+   *  were when it's written again */
+  otherActions?: Record<string, string>;
 }
+
+/** Field types with Format, Validate and Calculate (Acrobat: text fields
+ *  and combo boxes) */
+export const takesScripts = (type: FieldType) =>
+  type === 'text' || type === 'date' || type === 'dropdown';
 
 /** BentoPDF's canvas zoom: its sizes in px, as points */
 const PX = 1 / 1.333;
@@ -185,7 +203,9 @@ export function syncLinked(fields: PrepField[], from: PrepField): void {
       if (!OWN_KEYS.has(k as keyof PrepField))
         (f as unknown as Record<string, unknown>)[k] = Array.isArray(v)
           ? [...v]
-          : v;
+          : v && typeof v === 'object'
+            ? structuredClone(v)
+            : v;
   }
 }
 
