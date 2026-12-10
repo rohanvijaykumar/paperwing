@@ -57,6 +57,17 @@ import cambriaBI from './fonts/fallback/Caladea-BoldItalic.ttf?url';
 import { getThemePref, onThemeChange } from '../reskin/theme';
 import { initScrollbars } from '../reskin/scrollbars';
 import { getPrefs } from './prefs';
+import {
+  DEFAULT_DISPLAY,
+  PageTurner,
+  documentLayout,
+  isLayout,
+  pageAtATime,
+  spreadMode,
+  type PageDisplay,
+  type PageLayoutMode,
+  type Row,
+} from './page-display';
 
 /** Zoom level for the viewer from the "Default zoom" preference */
 const zoomLevel = () => {
@@ -202,6 +213,9 @@ export interface DocView {
   /** Where it was scrolled to at that zoom (see scrollPos), rather than the
    *  top of the page */
   scroll?: { x: number; y: number };
+  /** Its page display (page-display.ts) */
+  layout?: PageLayoutMode;
+  cover?: boolean;
 }
 
 /** PDFium's error code for a document that needs a password */
@@ -360,6 +374,34 @@ export class Viewer {
   private pendingView = new Map<string, DocView | null>();
   /** The view each document being opened should start at */
   private startViews = new Map<string, DocView>();
+  /** Each tab's page display (page-display.ts) */
+  private displays = new Map<string, PageDisplay>();
+  private displayListeners = new Set<(tabId: string) => void>();
+  /** A page (or spread) at a time, in the document shown */
+  private turner = new PageTurner({
+    area: () => this.scrollArea(),
+    root: () => this.shadow(),
+    rows: () => (this.current ? this.rowsOf(this.current) : null),
+    currentPage: () => {
+      const id = this.current && this.docIds.get(this.current);
+      try {
+        return id ? this.cap('scroll').forDocument(id).getCurrentPage() : 1;
+      } catch {
+        return 1;
+      }
+    },
+    turned: () => {
+      if (this.current) this.emitPage(this.current);
+    },
+  });
+  /** The document the turner works in, and its layout as last seen (a
+   *  zoom or a rotation lays the pages out again) */
+  private turnerDoc: string | null = null;
+  private turnerShape = '';
+  private turnerFrame = 0;
+  /** The Automatic zoom each tab was given, while it still has it (it
+   *  follows the layout: two pages side by side fit the width too) */
+  private autoLevels = new Map<string, number>();
 
   constructor(private host: HTMLElement) {}
 
@@ -600,6 +642,7 @@ export class Viewer {
       this.cap('scroll').onLayoutReady?.((e: any) => {
         const tabId = this.tabFor(e.documentId);
         if (!tabId) return;
+        this.applyDisplay(tabId);
         if (this.pendingView.has(tabId)) {
           const view = this.pendingView.get(tabId);
           this.pendingView.delete(tabId);
@@ -608,6 +651,29 @@ export class Viewer {
         }
         this.emitPage(tabId);
       });
+      this.cap('scroll').onLayoutChange?.((e: any) => {
+        if (this.tabFor(e?.documentId) === this.current) this.layoutMoved();
+      });
+      // Page Up / Down, the arrows, Home / End: a page at a time when the
+      // display shows one
+      this.host.addEventListener(
+        'keydown',
+        (e) => {
+          if (!this.turner.active || e.defaultPrevented) return;
+          const t = e.composedPath()[0] as HTMLElement | undefined;
+          if (
+            t?.closest?.(
+              'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
+            )
+          )
+            return;
+          if (this.turner.key(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        },
+        true
+      );
     })();
     return this.ready;
   }
@@ -680,14 +746,8 @@ export class Viewer {
     if (!id) return;
     performance.mark('pw:zoom');
     let level: number | string = zoomLevel();
-    if (level === 'automatic') {
-      const info = this.docInfo(tabId);
-      const width = this.host.clientWidth - 96; // breathing room either side
-      level =
-        info?.width && width > 0
-          ? Math.min(width / info.width, 1.5)
-          : 'fit-width';
-    }
+    if (level === 'automatic') level = this.automaticZoom(tabId);
+    else this.autoLevels.delete(tabId);
     this.cap('zoom').forDocument(id).requestZoom(level);
     // Zooming keeps the centre in place, which can leave a document zoomed in
     // past its first page; new documents start at the top. (Only when needed:
@@ -701,6 +761,30 @@ export class Viewer {
         /* document closed meanwhile */
       }
     });
+  }
+
+  /** The Automatic zoom: the widest row (a page, or a spread) fits the
+   *  width, but never above 150% */
+  private automaticZoom(tabId: string): number | string {
+    const info = this.docInfo(tabId);
+    const width = this.host.clientWidth - 96; // breathing room either side
+    let content = info?.width ?? 0;
+    const id = this.docIds.get(tabId);
+    try {
+      const items: any[] =
+        (id && this.cap('scroll').forDocument(id).getLayout()?.virtualItems) ||
+        [];
+      for (const it of items) content = Math.max(content, it.width ?? 0);
+    } catch {
+      /* not laid out yet: the first page */
+    }
+    if (!content || width <= 0) {
+      this.autoLevels.delete(tabId);
+      return 'fit-width';
+    }
+    const level = Math.min(width / content, 1.5);
+    this.autoLevels.set(tabId, level);
+    return level;
   }
 
   /** Reopen a document where it was left: its zoom, then its page */
@@ -1547,6 +1631,8 @@ export class Viewer {
     show = true
   ): Promise<void> {
     await this.init();
+    if (!this.displays.has(tabId))
+      this.displays.set(tabId, this.startDisplay(buffer, view));
     if (view) this.startViews.set(tabId, view);
     const docId = `pw-${++this.seq}`;
     await new Promise<void>((resolve, reject) => {
@@ -1650,6 +1736,7 @@ export class Viewer {
     await this.init();
     const id = this.docIds.get(tabId);
     if (id) this.cap('document-manager').setActiveDocument(id);
+    this.layoutMoved();
   }
 
   /** Swaps a tab's document for a new version of it (after its pages
@@ -1677,6 +1764,7 @@ export class Viewer {
       if (old) this.formsShownElsewhere.delete(old);
       this.docIds.delete(tabId);
       this.passwords.delete(tabId);
+      this.displays.delete(tabId);
       return;
     }
     const id = this.docIds.get(tabId);
@@ -1685,6 +1773,7 @@ export class Viewer {
     this.formsShownElsewhere.delete(id);
     this.docIds.delete(tabId);
     this.passwords.delete(tabId);
+    this.displays.delete(tabId);
   }
 
   command(tabId: string, commandId: string) {
@@ -2073,6 +2162,171 @@ export class Viewer {
     return () => this.sidebarListeners.delete(fn);
   }
 
+  /* Page display (page-display.ts) --------------------------------- */
+
+  /** How a document opens: as it was left, or as the Page layout
+   *  preference says (Automatic: as the document asks, if it does) */
+  private startDisplay(buffer: ArrayBuffer, view?: DocView): PageDisplay {
+    if (view && isLayout(view.layout))
+      return { layout: view.layout, cover: !!view.cover };
+    const pref = getPrefs().pageLayout;
+    if (isLayout(pref)) return { layout: pref, cover: false };
+    try {
+      return documentLayout(buffer) ?? { ...DEFAULT_DISPLAY };
+    } catch {
+      return { ...DEFAULT_DISPLAY };
+    }
+  }
+
+  pageDisplay(tabId: string): PageDisplay {
+    return this.displays.get(tabId) ?? { ...DEFAULT_DISPLAY };
+  }
+
+  setPageDisplay(tabId: string, d: Partial<PageDisplay>) {
+    const next = { ...this.pageDisplay(tabId), ...d };
+    this.displays.set(tabId, next);
+    this.applyDisplay(tabId);
+    this.displayListeners.forEach((fn) => fn(tabId));
+  }
+
+  /** Fires when a document's page display changes */
+  onPageDisplay(fn: (tabId: string) => void): Unsub {
+    this.displayListeners.add(fn);
+    return () => this.displayListeners.delete(fn);
+  }
+
+  /** The viewer's spreads for a document's display, and a page at a time
+   *  if it shows one */
+  private applyDisplay(tabId: string) {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return;
+    const d = this.pageDisplay(tabId);
+    try {
+      const spread = this.cap('spread').forDocument(id);
+      const mode = spreadMode(d);
+      if (spread.getSpreadMode() !== mode) {
+        // (the page being read stays in view: the spreads move it)
+        const page = this.pageInfo(tabId)?.current ?? 1;
+        const auto = this.autoLevels.get(tabId);
+        const was = this.zoom(tabId);
+        spread.setSpreadMode(mode);
+        // (still at the Automatic zoom: it fits the new rows)
+        if (auto !== undefined && was !== null && Math.abs(was - auto) < 0.005)
+          setTimeout(() => {
+            if (this.docIds.get(tabId) !== id) return;
+            const level = this.automaticZoom(tabId);
+            try {
+              this.cap('zoom').forDocument(id).requestZoom(level);
+            } catch {
+              /* closed meanwhile */
+            }
+          });
+        if (!(this.turner.active && this.turnerDoc === id) && page > 1)
+          setTimeout(() => {
+            try {
+              this.cap('scroll')
+                .forDocument(id)
+                .scrollToPage({ pageNumber: page, behavior: 'instant' });
+            } catch {
+              /* closed meanwhile */
+            }
+          });
+      }
+    } catch {
+      /* not loaded yet: done when its layout is ready */
+    }
+    this.layoutMoved();
+  }
+
+  /** The pages were laid out again, or another document shows: the
+   *  turner follows (once a frame) */
+  private layoutMoved() {
+    if (this.turnerFrame) return;
+    this.turnerFrame = requestAnimationFrame(() => {
+      this.turnerFrame = 0;
+      this.updateTurner();
+    });
+  }
+
+  private updateTurner() {
+    const tabId = this.current;
+    const id = tabId && this.docIds.get(tabId);
+    let shown: string | null = null;
+    try {
+      shown = this.cap('document-manager').getActiveDocumentId?.() ?? null;
+    } catch {
+      /* not started */
+    }
+    const d = tabId ? this.displays.get(tabId) : undefined;
+    if (!tabId || !id || id !== shown || !d || !pageAtATime(d.layout)) {
+      this.turner.disable();
+      this.turnerDoc = null;
+      return;
+    }
+    const rows = this.rowsOf(tabId);
+    if (!rows?.length) return;
+    const shape = rows
+      .map(
+        (r) =>
+          `${Math.round(r.top)}:${Math.round(r.height)}:${r.pages.join('.')}`
+      )
+      .join(',');
+    if (!this.turner.active || this.turnerDoc !== id) {
+      this.turnerDoc = id;
+      this.turnerShape = shape;
+      this.turner.disable();
+      this.turner.enable();
+      this.emitPage(tabId);
+    } else if (shape !== this.turnerShape) {
+      // (zoomed, rotated, spreads changed: back to the page being read)
+      const page = this.turner.page() ?? undefined;
+      this.turnerShape = shape;
+      this.turner.sync('top', page);
+      this.emitPage(tabId);
+    }
+  }
+
+  /** The layout's rows (a page, or a spread) in the scroll area's pixels */
+  private rowsOf(tabId: string): Row[] | null {
+    const id = this.docIds.get(tabId);
+    const area = this.scrollArea();
+    if (!id || !area || !this.registry) return null;
+    try {
+      const layout = this.cap('scroll').forDocument(id).getLayout();
+      const items: any[] = layout?.virtualItems ?? [];
+      if (!items.length) return null;
+      const scale =
+        this.cap('document-manager').getDocumentState?.(id)?.scale ??
+        this.zoom(tabId) ??
+        1;
+      // Where the layout starts in the scroll area: measured on a page
+      // that's drawn
+      let offset = 0;
+      const el = this.shadow()?.querySelector<HTMLElement>(
+        `[data-document-id="${CSS.escape(id)}"][data-page-index]`
+      );
+      if (el) {
+        const index = Number(el.dataset.pageIndex);
+        for (const it of items)
+          for (const p of it.pageLayouts ?? [])
+            if (p.pageIndex === index) {
+              const top =
+                el.getBoundingClientRect().top -
+                area.getBoundingClientRect().top +
+                area.scrollTop;
+              offset = top - (it.y + p.y) * scale;
+            }
+      }
+      return items.map((it) => ({
+        top: it.y * scale + offset,
+        height: it.height * scale,
+        pages: (it.pageLayouts ?? []).map((p: any) => p.pageIndex as number),
+      }));
+    } catch {
+      return null;
+    }
+  }
+
   /** The viewer's scroll area: where its wheel handler listens */
   scrollArea(): HTMLElement | null {
     return this.shadow()?.querySelector<HTMLElement>('.bg-bg-app') ?? null;
@@ -2388,7 +2642,14 @@ export class Viewer {
     if (!id || !this.registry) return null;
     try {
       const s = this.cap('scroll').forDocument(id);
-      return { current: s.getCurrentPage(), total: s.getTotalPages() };
+      const turned =
+        tabId === this.current && this.turnerDoc === id
+          ? this.turner.page()
+          : null;
+      return {
+        current: turned ?? s.getCurrentPage(),
+        total: s.getTotalPages(),
+      };
     } catch {
       return null;
     }
@@ -2399,9 +2660,22 @@ export class Viewer {
   goToPage(tabId: string, page: number) {
     const id = this.docIds.get(tabId);
     if (!id) return;
+    if (this.turner.active && this.turnerDoc === id && tabId === this.current)
+      return this.turner.sync('top', page);
     this.cap('scroll')
       .forDocument(id)
       .scrollToPage({ pageNumber: page, behavior: 'instant' });
+  }
+
+  /** The next page (1) or the previous (-1): the next spread in two-page
+   *  view, the next page shown on its own in single page view */
+  stepPage(tabId: string, dir: 1 | -1) {
+    const id = this.docIds.get(tabId);
+    if (this.turner.active && this.turnerDoc === id && tabId === this.current) {
+      this.turner.turn(dir);
+      return;
+    }
+    this.command(tabId, dir > 0 ? 'scroll:next-page' : 'scroll:previous-page');
   }
 
   /** Current document bytes, including annotations made in the viewer */

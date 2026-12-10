@@ -22,6 +22,9 @@ export interface Prefs {
   recentToolNames: Record<string, string>;
   /** Zoom new documents open at */
   defaultZoom: 'automatic' | 'fit-width' | 'fit-page' | '100';
+  /** Page layout new documents open in (Automatic: the document's own,
+   *  or Enable scrolling; page-display.ts) */
+  pageLayout: 'automatic' | 'single' | 'scroll' | 'two' | 'twoScroll';
   /** Where the floating quick toolbar was left */
   quickbarPos: { x: number; y: number } | null;
   /** The tool each quick toolbar button was last set to (button -> tool) */
@@ -51,6 +54,7 @@ const DEFAULTS: Prefs = {
   quickbarPos: null,
   quickbarTools: {},
   defaultZoom: 'automatic',
+  pageLayout: 'automatic',
   seenVersion: '',
   scan: {},
   readAloud: {},

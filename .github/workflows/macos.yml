@@ -274,6 +274,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-organize-zoom.mjs
 
+      - name: Page display (single, two-page, cover page; a page at a time)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-display.mjs
+
       - name: Home and About look (edition)
         if: ${{ !cancelled() }}
         working-directory: desktop

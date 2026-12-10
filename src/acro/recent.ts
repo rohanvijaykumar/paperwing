@@ -1,4 +1,5 @@
 import { desktop } from './desktop';
+import type { PageLayoutMode } from './page-display';
 
 /**
  * Recent / starred files, kept in IndexedDB on this machine only.
@@ -20,7 +21,13 @@ export interface RecentFile {
   thumb?: Blob;
   thumbAt?: number;
   /** Where the document was left: page and zoom (1 = 100%) */
-  view?: { page: number; zoom: number };
+  view?: {
+    page: number;
+    zoom: number;
+    /** Its page display (page-display.ts) */
+    layout?: PageLayoutMode;
+    cover?: boolean;
+  };
 }
 
 const DB_NAME = 'bentopdf-desktop';

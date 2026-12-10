@@ -3,6 +3,7 @@ import {
   createElement,
   ArrowLeft,
   Bookmark,
+  BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -158,6 +159,7 @@ import {
 const ICONS = {
   arrowLeft: ArrowLeft,
   bookmark: Bookmark,
+  pageDisplay: BookOpen,
   chevronDown: ChevronDown,
   chevronLeft: ChevronLeft,
   chevronRight: ChevronRight,

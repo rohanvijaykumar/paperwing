@@ -510,6 +510,36 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Two-page view with a cover page (spread mode "even"): the cover sits
+    // alone on the right, where a book's first page is (Acrobat: "the first
+    // page appears alone on the right side"), not centred over the spreads.
+    // The row keeps a spread's width, and its row is drawn with the room on
+    // its left (rows are centred: without it, the page would be too).
+    name: 'cover page on the right',
+    edits: [
+      [
+        'class Pi extends Mi{constructor(e){super(e)}createVirtualItems(e){let t=0;return e.map((e,n)=>{let o=0;',
+        'class Pi extends Mi{constructor(e){super(e)}createVirtualItems(e){let t=0;const __pwRows=e;return e.map((e,n)=>{let o=0===n&&1===e.length&&0===e[0].index&&__pwRows.length>1&&2===__pwRows[1].length?__pwRows[1][0].rotatedSize.width+this.pageGap:0;',
+        1,
+      ],
+      [
+        ',s={id:`item-${n}`,x:0,y:t,offset:t,width:r,',
+        ',s={id:`item-${n}`,x:0,y:t,offset:t,width:r+(i[0]?i[0].x:0),',
+        1,
+      ],
+      [
+        'pageLayouts:o.virtualItems[e].pageLayouts.map(e=>({...e,rotatedWidth:e.rotatedWidth*i,',
+        'pageLayouts:o.virtualItems[e].pageLayouts.map(e=>({...e,__pwPad:e.x*i,rotatedWidth:e.rotatedWidth*i,',
+        1,
+      ],
+      [
+        'style:{display:"flex",justifyContent:"center",gap:a.pageGap},children:e.pageLayouts.map(',
+        'style:{display:"flex",justifyContent:"center",gap:a.pageGap,paddingLeft:1===e.pageLayouts.length&&e.pageLayouts[0].__pwPad?e.pageLayouts[0].__pwPad+"px":void 0},children:e.pageLayouts.map(',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**
