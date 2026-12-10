@@ -178,6 +178,17 @@ function withoutFields(
   };
 }
 
+/** A text the tool fills from the document says what blank does */
+const blankHint = (f: Field): Field =>
+  f.fromPage
+    ? {
+        ...f,
+        hint: [f.hint, 'Blank leaves what each file has.']
+          .filter(Boolean)
+          .join(' '),
+      }
+    : f;
+
 /** The step's options as the action editor shows them: what's saved */
 export function editSpec(def: StepDef): ToolSpec | undefined {
   const spec = def.spec;
@@ -187,15 +198,7 @@ export function editSpec(def: StepDef): ToolSpec | undefined {
   const out = withoutFields(
     spec,
     (f) => f === own || asksEachRun(f) || docNote(f) || fixed.includes(f.key),
-    (f) =>
-      f.fromPage
-        ? {
-            ...f,
-            hint: [f.hint, 'Blank leaves what each file has.']
-              .filter(Boolean)
-              .join(' '),
-          }
-        : f
+    blankHint
   );
   return { ...out, blocked: undefined, perPage: undefined, preview: undefined };
 }
@@ -209,7 +212,8 @@ export function runSpec(def: StepDef): ToolSpec | undefined {
   const fixed = Object.keys(def.fixed ?? {});
   const out = withoutFields(
     spec,
-    (f) => f === own || docNote(f) || fixed.includes(f.key)
+    (f) => f === own || docNote(f) || fixed.includes(f.key),
+    blankHint
   );
   return { ...out, blocked: undefined, perPage: undefined, preview: undefined };
 }

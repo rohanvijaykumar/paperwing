@@ -281,6 +281,106 @@ describe('the action model', () => {
           );
     }
   });
+
+  it('built-in actions are jobs of several steps, each its own', () => {
+    const list = builtInActions();
+    expect(list.map((a) => a.id)).toEqual([
+      'builtin:combine-numbered',
+      'builtin:combine-scans-searchable',
+      'builtin:send-confidential-copy',
+      'builtin:draft-for-review',
+      'builtin:prepare-for-court',
+      'builtin:prepare-for-distribution',
+      'builtin:archive-documents',
+      'builtin:optimize-scanned-documents',
+      'builtin:optimize-for-web',
+      'builtin:publish-sensitive-information',
+    ]);
+    const tools = (a: BatchAction) =>
+      a.steps.flatMap((s) => (s.type === 'tool' ? [s.tool] : []));
+    for (const a of list) {
+      // (a one-step job is the tool itself: no built-in action for it)
+      expect(tools(a).length, a.name).toBeGreaterThanOrEqual(2);
+      expect(new Set(a.steps.map((s) => s.id)).size, a.name).toBe(
+        a.steps.length
+      );
+      expect(a.description.length, a.name).toBeGreaterThan(40);
+    }
+    // (no two do the same: names and step lists apart)
+    expect(new Set(list.map((a) => a.name)).size).toBe(list.length);
+    expect(new Set(list.map((a) => tools(a).join())).size).toBe(list.length);
+    // What changes from run to run is asked when it starts
+    const asked = (id: string) =>
+      list
+        .find((a) => a.id === `builtin:${id}`)!
+        .steps.flatMap((s) => (s.type === 'tool' && s.prompt ? [s.tool] : []));
+    expect(asked('send-confidential-copy')).toEqual(['add-watermark']);
+    expect(asked('draft-for-review')).toEqual(['add-watermark']);
+    expect(asked('prepare-for-court')).toEqual(['bates-numbering']);
+    expect(asked('archive-documents')).toEqual(['edit-metadata']);
+    // (its description asked when it starts says what blank does)
+    const title = fieldsOf(runSpec(stepDef('edit-metadata')!)!).find(
+      (f) => f.key === 'title'
+    );
+    expect(title?.hint).toMatch(/Blank leaves what each file has/);
+    // (Protect asks its password every run, Prompt user or not)
+    for (const id of [
+      'send-confidential-copy',
+      'publish-sensitive-information',
+    ])
+      expect(
+        list
+          .find((a) => a.id === `builtin:${id}`)!
+          .steps.some(
+            (s) =>
+              s.type === 'tool' &&
+              askedFields(stepDef(s.tool)!, s.values).some(
+                (f) => f.kind === 'password'
+              )
+          ),
+        id
+      ).toBe(true);
+  });
+
+  it('a copy of a built-in action that is no longer built in stays', () => {
+    // (2.2.0's test builds had one-step built-ins, Reduce file size among
+    // them: a copy made of one is the person's own, kept as it is)
+    localStorage.setItem(
+      'paperwing:batch-actions',
+      JSON.stringify({
+        version: VERSION,
+        actions: [
+          {
+            id: 'k3h1x0a9',
+            name: 'Copy of Reduce file size',
+            description: 'Make the files smaller.',
+            sources: { open: false, ask: true, files: [], folders: [] },
+            steps: [
+              {
+                id: 'q1',
+                type: 'tool',
+                tool: 'compress-pdf',
+                values: { level: 'high' },
+                prompt: false,
+              },
+            ],
+            output: { saveTo: 'same', suffix: '_compressed' },
+            created: 1,
+            modified: 2,
+          },
+        ],
+      })
+    );
+    const back = loadActions(catalog);
+    expect(back.map((a) => a.name)).toEqual(['Copy of Reduce file size']);
+    expect(back[0].builtIn).toBeUndefined();
+    expect(back[0].steps).toMatchObject([
+      { tool: 'compress-pdf', values: { level: 'high' } },
+    ]);
+    expect(builtInActions().some((a) => a.name === 'Reduce file size')).toBe(
+      false
+    );
+  });
 });
 
 describe('the step registry', () => {

@@ -4,10 +4,12 @@
  * can't: Make accessible needs tagging and an accessibility check). They
  * can be run, copied and exported, not changed.
  *
- * First the jobs people batch most (make files smaller or searchable,
- * combine, number, watermark, lock or unlock them), then Acrobat's own
+ * Only jobs of several steps: a one-step job is the tool itself, run on
+ * many files by an action of one step. First the jobs people repeat most
+ * (one numbered PDF of many files, scans made one searchable PDF, a
+ * confidential or draft copy, documents for court), then Acrobat's own
  * guided actions. A step with Prompt user shows its options when the
- * action starts (a watermark's words, where the numbers go), so one
+ * action starts (a watermark's words, the Bates numbers' style), so one
  * built-in action does for every choice.
  */
 import {
@@ -41,7 +43,8 @@ function builtIn(
     name,
     description,
     sources: defaultSources(),
-    steps,
+    // (ids apart even when a tool comes twice: a run's answers go by id)
+    steps: steps.map((s, i) => ({ ...s, id: `${s.id}-${i + 1}` })),
     output: { ...defaultOutput(), suffix },
     builtIn: true,
     created: 0,
@@ -52,81 +55,60 @@ function builtIn(
 export function builtInActions(): BatchAction[] {
   return [
     builtIn(
-      'reduce-file-size',
-      'Reduce file size',
-      'Make the files smaller (medium compression: they look as they did).',
-      [step('compress-pdf')],
-      '_compressed'
-    ),
-    builtIn(
-      'make-searchable',
-      'Make scanned files searchable',
-      'Recognize the text of scanned pages (OCR), so it can be searched and copied. Asks for the language when it starts.',
-      [step('ocr-pdf', {}, true)],
-      '_searchable'
-    ),
-    builtIn(
-      'convert-to-pdf',
-      'Convert files to PDF',
-      'Make a PDF of each file: Word, Excel, PowerPoint, images, text and more. PDFs are copied as they are.',
-      [step('convert-to-pdf')],
+      'combine-numbered',
+      'Combine files into one numbered PDF',
+      'Put all the files into one PDF, in the order they’re listed (Word, Excel, pictures and other files are converted first), number its pages “1 / 12”, then make it smaller.',
+      [
+        step('merge-pdf'),
+        step('page-numbers', { format: 'page_x_of_y' }),
+        step('compress-pdf'),
+      ],
       ''
     ),
     builtIn(
-      'combine-files',
-      'Combine files into one PDF',
-      'Put all the files into one PDF, in the order they’re listed (files that aren’t PDFs are converted first).',
-      [step('merge-pdf')],
+      'combine-scans-searchable',
+      'Combine scans into one searchable PDF',
+      'Put scanned pages or photos of pages into one PDF, in the order they’re listed, straighten them, recognize their text (OCR) so it can be searched and copied, then make the file smaller.',
+      [
+        step('merge-pdf'),
+        step('deskew-pdf'),
+        step('ocr-pdf'),
+        step('compress-pdf'),
+      ],
       ''
     ),
     builtIn(
-      'split-pages',
-      'Split into single pages',
-      'Save every page of each file as a PDF of its own.',
-      [step('split-pdf', { mode: 'all' })],
-      ''
+      'send-confidential-copy',
+      'Send a confidential copy',
+      'Put CONFIDENTIAL across every page, make form fields and comments part of the page, then protect the files with a password. Asks for the words and the password when it starts.',
+      [
+        step('add-watermark', { text: 'CONFIDENTIAL' }, true),
+        step('flatten-pdf'),
+        step('protect-pdf'),
+      ],
+      '_confidential'
     ),
     builtIn(
-      'add-page-numbers',
-      'Add page numbers',
-      'Number the pages of each file. Asks where and how when it starts.',
-      [step('page-numbers', {}, true)],
-      '_numbered'
+      'draft-for-review',
+      'Mark as draft for review',
+      'Put DRAFT across every page and “Page 1 of 12” at the foot of each, so reviewers can say which page they mean. Asks for the words when it starts.',
+      [
+        step('add-watermark', { text: 'DRAFT' }, true),
+        step('header-footer', { footerCenter: 'Page {page} of {total}' }),
+      ],
+      '_draft'
     ),
     builtIn(
-      'add-watermark',
-      'Add a watermark',
-      'Put words such as CONFIDENTIAL or DRAFT across every page. Asks for the words and look when it starts.',
-      [step('add-watermark', { text: 'CONFIDENTIAL' }, true)],
-      '_watermarked'
-    ),
-    builtIn(
-      'add-bates-numbers',
-      'Add Bates numbers',
-      'Number every page of every file, the numbers running on from one file to the next. Asks for the style when it starts.',
-      [step('bates-numbering', {}, true)],
+      'prepare-for-court',
+      'Prepare documents for court',
+      'Make form fields and comments part of the page, remove the document properties, add Bates numbers that run on from one file to the next, then convert to PDF/A-2b for filing. Asks for the Bates style and first number when it starts.',
+      [
+        step('flatten-pdf'),
+        step('remove-metadata'),
+        step('bates-numbering', {}, true),
+        step('pdf-to-pdfa', { level: 'PDF/A-2b' }),
+      ],
       '_bates'
-    ),
-    builtIn(
-      'protect-with-password',
-      'Protect with a password',
-      'Encrypt the files, so a password is needed to open them (asked for when it starts).',
-      [step('protect-pdf')],
-      '_protected'
-    ),
-    builtIn(
-      'remove-passwords',
-      'Remove passwords',
-      'Save copies of password-protected files that open without one. The password is asked for when it starts.',
-      [step('unlock-pdf')],
-      '_unlocked'
-    ),
-    builtIn(
-      'flatten-forms-comments',
-      'Flatten forms and comments',
-      'Make form fields and comments part of the page, so they can’t be changed.',
-      [step('flatten-pdf')],
-      '_flattened'
     ),
     builtIn(
       'prepare-for-distribution',
@@ -138,8 +120,12 @@ export function builtInActions(): BatchAction[] {
     builtIn(
       'archive-documents',
       'Archive documents',
-      'Convert the files to PDF/A-2b, for keeping for the long term.',
-      [step('pdf-to-pdfa', { level: 'PDF/A-2b' })],
+      'Add a description (author, subject, keywords: asked when it starts; blank keeps each file’s own), make form fields and comments part of the page, then convert to PDF/A-2b, for keeping for the long term.',
+      [
+        step('edit-metadata', {}, true),
+        step('flatten-pdf'),
+        step('pdf-to-pdfa', { level: 'PDF/A-2b' }),
+      ],
       '_archived'
     ),
     builtIn(
@@ -155,18 +141,6 @@ export function builtInActions(): BatchAction[] {
       'Make the files smaller, then save them for fast web view (the first page shows while the rest downloads).',
       [step('compress-pdf'), step('linearize-pdf')],
       '_web'
-    ),
-    builtIn(
-      'remove-hidden-information',
-      'Remove hidden information',
-      'Remove everything that isn’t on the page: document properties, scripts, attached files, layers, links, comments and form data (flattened).',
-      [
-        step('flatten-pdf'),
-        // (every kind of hidden content: the tool's defaults)
-        step('sanitize-pdf'),
-        step('remove-metadata'),
-      ],
-      '_clean'
     ),
     builtIn(
       'publish-sensitive-information',

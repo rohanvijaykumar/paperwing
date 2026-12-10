@@ -7,15 +7,16 @@
  *   heavy file, a scanned page, a form with comments, a password-protected
  *   file, one with only limits on printing and copying, a damaged one, a
  *   text file and a picture (converted), a hidden file (left out)
- * - each built-in action: compressed smaller, text found by OCR, PDFs made
- *   from other files, one combined file, single pages, page numbers,
- *   a watermark, Bates numbers running on from file to file, a password
- *   really needed, passwords taken off (asked once), forms and comments
- *   flattened, no metadata, PDF/A, fast web view
+ * - each built-in action, every step of it checked: one PDF of every file,
+ *   numbered and smaller; scans combined and their text recognized; a
+ *   watermark and a password really needed; a watermark and "Page 1 of 3";
+ *   flattened, no metadata, Bates numbers running on from file to file and
+ *   PDF/A; no metadata; a description and PDF/A; OCR; fast web view
  * - custom actions, made in the editor (steps added, options set, moved,
  *   removed, Prompt user, an instruction) or imported: scan clean-up,
  *   client delivery, archive, split into a ZIP, rotate, flatten, Bates,
- *   greyscale and N-up, export to Word, open in tabs
+ *   greyscale and N-up, export to Word, open in tabs, convert to PDF,
+ *   remove passwords (asked once)
  * - names: text before and after, numbers when two files would take one
  *   name, nothing of the run put over another
  */
@@ -109,6 +110,19 @@ function encrypt(bytes, user, owner, extra = []) {
     '/out.pdf',
   ]);
   if (rc !== 0) throw new Error(`qpdf ${rc}`);
+  return qpdf.FS.readFile('/out.pdf');
+}
+/** A protected PDF opened with its password (pdf-lib can't read one whose
+ *  objects are encrypted in object streams) */
+function decrypt(bytes, password) {
+  qpdf.FS.writeFile('/in.pdf', bytes);
+  const rc = qpdf.callMain([
+    `--password=${password}`,
+    '--decrypt',
+    '/in.pdf',
+    '/out.pdf',
+  ]);
+  if (rc !== 0 && rc !== 3) throw new Error(`qpdf ${rc}`);
   return qpdf.FS.readFile('/out.pdf');
 }
 
@@ -653,9 +667,28 @@ const builtins = await page.evaluate(() =>
 );
 console.log(`built-in actions: ${builtins.map((b) => b.name).join(', ')}`);
 check(
-  builtins.length >= 17,
-  'the common jobs are built in',
+  builtins.length === 10,
+  'ten built-in actions, each of several steps',
   String(builtins.length)
+);
+// (2.2.0's test builds had one-step ones: a tool on many files is an action
+// of one step, made in the editor)
+check(
+  ![
+    'Reduce file size',
+    'Make scanned files searchable',
+    'Convert files to PDF',
+    'Combine files into one PDF',
+    'Split into single pages',
+    'Add page numbers',
+    'Add a watermark',
+    'Add Bates numbers',
+    'Protect with a password',
+    'Remove passwords',
+    'Flatten forms and comments',
+    'Remove hidden information',
+  ].some((n) => builtins.some((b) => b.name === n)),
+  'no one-step built-in actions'
 );
 check(
   await page.evaluate(() => {
@@ -690,321 +723,342 @@ const CASES = [];
 const builtin = (id, opts) =>
   CASES.push({ name: id, builtin: `builtin:${id}`, ...opts });
 
-builtin('reduce-file-size', {
+/** Fills a run's password boxes (Protect asks them every run) */
+const typePasswords = (pw) =>
+  page.evaluate((pw) => {
+    for (const i of document.querySelectorAll(
+      '.dlg-backdrop input[type=password]'
+    )) {
+      i.value = pw;
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      i.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }, pw);
+/** Every input that a run takes from the folder, but the damaged and the
+ *  hidden file: what a combined file is compared with */
+const folderBytes = () =>
+  listAll(SRC)
+    .filter((rel) => !/damaged|\.hidden/.test(rel))
+    .reduce((n, rel) => n + statSync(join(SRC, rel)).size, 0);
+/** The numbers of a Bates style ("Case XYZ 000001") on every page made */
+async function batesNumbers(made, re) {
+  const all = [];
+  for (const [k, v] of Object.entries(made).sort()) {
+    if (!k.endsWith('.pdf')) continue;
+    for (const t of await pdfText(v).catch(() => [])) {
+      const m = t.match(re);
+      if (m) all.push(Number(m[1]));
+    }
+  }
+  return all.sort((a, b) => a - b);
+}
+
+builtin('combine-numbered', {
   input: 'folder',
   async verify(r, made) {
-    const s = status(r.rows);
     check(
-      GOOD.every((n) => s[n] === 'done'),
-      'reduce: the good files are done',
-      short(s)
+      r.seen.options.length === 0,
+      'combine numbered: nothing asked when it starts',
+      short(r.seen.options)
     );
     check(
-      s['damaged.pdf'] === 'failed' &&
+      r.seen.locked === 1,
+      'combine numbered: the locked file’s password is asked once',
+      String(r.seen.locked)
+    );
+    check(
+      status(r.rows)['damaged.pdf'] === 'failed' &&
         /damaged|isn.t a PDF/.test(detail(r.rows, 'damaged.pdf')),
-      'reduce: the damaged file fails with a reason',
+      'combine numbered: the damaged file is left out, the reason on its line',
       detail(r.rows, 'damaged.pdf')
     );
     check(
       !r.rows.some((x) => /hidden/.test(x.name)),
-      'reduce: a hidden file is left out'
+      'combine numbered: a hidden file is left out'
     );
-    check(
-      r.seen.locked === 1,
-      'reduce: the locked file’s password is asked once',
-      String(r.seen.locked)
-    );
-    const heavy = made['heavy_compressed.pdf'];
-    check(
-      !!heavy && heavy.length < statSync(F.heavy).size * 0.8,
-      'reduce: the heavy file is smaller',
-      `${statSync(F.heavy).size} -> ${heavy?.length}`
-    );
-    check(
-      !!made['sub/Report_compressed.pdf'] && !!made['Report_compressed.pdf'],
-      'reduce: each file is saved beside its original, in its subfolder',
-      Object.keys(made).join(', ')
-    );
-    check(
-      Object.keys(made).some((k) => k.startsWith('sub/deeper/Ünïcode')),
-      'reduce: the long unicode name is kept'
-    );
-    const pdfOfText = made['notes_compressed.pdf'];
-    check(
-      !!pdfOfText &&
-        (await pdfText(pdfOfText)).join(' ').includes('Notes from a text file'),
-      'reduce: the text file is made a PDF first'
-    );
-    check(
-      /without its password/.test(detail(r.rows, 'locked.pdf')),
-      'reduce: the unlocked file says it was saved without its password',
-      detail(r.rows, 'locked.pdf')
-    );
-    const rf =
-      made['Report_compressed.pdf'] &&
-      (await facts(made['Report_compressed.pdf']));
-    check(
-      rf &&
-        JSON.stringify(rf.rotations) ===
-          JSON.stringify(inputs[F.report].rotations),
-      'reduce: a turned page stays turned',
-      short(rf?.rotations)
-    );
-  },
-});
-builtin('make-searchable', {
-  input: 'picked',
-  async verify(r, made) {
-    check(
-      r.seen.options.length === 1,
-      'OCR: asks its options (the language) once',
-      short(r.seen.options)
-    );
-    const scan = made['out/scan_searchable.pdf'] ?? made['scan_searchable.pdf'];
-    const text = scan ? (await pdfText(scan)).join(' ') : '';
-    check(
-      /INVOICE|Scanned|amount/i.test(text),
-      'OCR: the scanned page has text now',
-      text.slice(0, 80)
-    );
-  },
-});
-builtin('convert-to-pdf', {
-  input: 'folder',
-  async verify(r, made) {
-    const s = status(r.rows);
-    const txt = made['notes.pdf'];
-    check(
-      !!txt && (await pdfText(txt)).join(' ').includes('Second line of notes'),
-      'convert: the text file is a PDF',
-      Object.keys(made).join(', ')
-    );
-    check(
-      !!made['picture.pdf'] && (await facts(made['picture.pdf'])).pages === 1,
-      'convert: the picture is a PDF'
-    );
-    check(
-      s['Report.pdf'] === 'done' &&
-        /Already a PDF/.test(detail(r.rows, 'Report.pdf')) &&
-        !Object.keys(made).some((k) => /^Report/.test(k)),
-      'convert: a PDF is left as it is (no copy)',
-      detail(r.rows, 'Report.pdf')
-    );
-    check(
-      r.seen.locked === 0,
-      'convert: a locked PDF isn’t asked for (nothing to do to it)',
-      String(r.seen.locked)
-    );
-  },
-});
-builtin('combine-files', {
-  input: 'folder',
-  async verify(r, made) {
-    const combined = made['Combined.pdf'];
+    const combined = Object.entries(made).find(([k]) =>
+      k.endsWith('Combined.pdf')
+    )?.[1];
     const f = combined && (await facts(combined));
     // Report 3 + sub/Report 2 + unicode 1 + heavy 4 + form 1 + scan 1 +
     // locked 2 + restricted 1 + notes 1 + picture 1 = 17
     check(
       f?.pages === 17,
-      'combine: one PDF of every page (converted files too)',
+      'combine numbered: one PDF of every page (the text file and the picture converted)',
       `${f?.pages} pages; ${Object.keys(made).join(', ')}`
     );
+    const text = combined ? await pdfText(combined) : [];
     check(
-      status(r.rows)['damaged.pdf'] === 'failed',
-      'combine: the damaged file is left out, said on its line'
+      /1\s*\/\s*17/.test(text[0] ?? '') && /17\s*\/\s*17/.test(text[16] ?? ''),
+      'combine numbered: numbered "1 / 17" … "17 / 17"',
+      `${(text[0] ?? '').slice(-40)} | ${(text[16] ?? '').slice(-20)}`
+    );
+    check(
+      text.some((t) => /Notes from a text file/.test(t)),
+      'combine numbered: the text file’s words are in it'
+    );
+    const all = folderBytes();
+    check(
+      !!combined && combined.length < all * 0.8,
+      'combine numbered: smaller than the files that went in',
+      `${all} -> ${combined?.length}`
+    );
+    check(
+      Object.keys(made).length === 1,
+      'combine numbered: one file made, nothing else',
+      Object.keys(made).join(', ')
     );
   },
 });
-builtin('split-pages', {
+builtin('combine-scans-searchable', {
   input: 'picked',
   async verify(r, made) {
-    const names = Object.keys(made);
-    const report = names.filter((n) => /Report/.test(n));
     check(
-      report.length === 3,
-      'split: Report’s 3 pages are 3 files',
-      names.join(', ')
+      r.seen.options.length === 0 && r.seen.locked === 1,
+      'combine scans: nothing asked but the locked file’s password, once',
+      short(r.seen)
+    );
+    const combined = made['Combined.pdf'] ?? made['out/Combined.pdf'];
+    const f = combined && (await facts(combined));
+    // scan 1 + Report 3 + locked 2
+    check(
+      f?.pages === 6,
+      'combine scans: one PDF of every page',
+      `${f?.pages}; ${Object.keys(made).join(', ')}`
+    );
+    const text = combined ? await pdfText(combined) : [];
+    check(
+      /INVOICE|Scanned|amount/i.test(text[0] ?? ''),
+      'combine scans: the scanned page’s text is recognized (OCR)',
+      (text[0] ?? '').slice(0, 80)
     );
     check(
-      names.filter((n) => /locked/i.test(n)).length === 2,
-      'split: the locked file’s 2 pages too'
+      /Report/i.test(text[1] ?? ''),
+      'combine scans: in list order (the scan, then Report)',
+      (text[1] ?? '').slice(0, 60)
     );
-    const one = report[0] && (await facts(made[report[0]]));
-    check(one?.pages === 1, 'split: each has one page');
   },
 });
-builtin('add-page-numbers', {
+builtin('send-confidential-copy', {
   input: 'picked',
   async onOptions() {
-    await setField('.dlg-backdrop', 'page-numbers', 'format', 'page_x_of_y');
-    await setField('.dlg-backdrop', 'page-numbers', 'position', 'top-right');
+    await setField('.dlg-backdrop', 'add-watermark', 'text', 'BENCH SECRET');
+    await typePasswords('confpw');
   },
   async verify(r, made) {
-    const f = made['out/Report_numbered.pdf'] ?? made['Report_numbered.pdf'];
-    const text = f ? await pdfText(f) : [];
     check(
-      /1\s*\/\s*3/.test(text[0] ?? '') && /3\s*\/\s*3/.test(text[2] ?? ''),
-      'page numbers: "1 / 3" … "3 / 3" (the format asked for)',
-      text.map((t) => t.slice(-30)).join(' | ')
+      r.seen.options.length === 2 &&
+        /watermark/i.test(r.seen.options[0]) &&
+        /Protect/i.test(r.seen.options[1]),
+      'confidential: asks the words, then the password, when it starts',
+      short(r.seen.options)
     );
-  },
-});
-builtin('add-watermark', {
-  input: 'picked',
-  async onOptions() {
-    await setField('.dlg-backdrop', 'add-watermark', 'text', 'BENCH MARK');
-  },
-  async verify(r, made) {
     const f =
-      made['Report_watermarked.pdf'] ?? made['out/Report_watermarked.pdf'];
-    const x = f && (await facts(f));
+      made['Report_confidential.pdf'] ?? made['out/Report_confidential.pdf'];
+    check(
+      !!f && (await opens(f)) === 'password',
+      'confidential: a password is needed to open it',
+      Object.keys(made).join(', ')
+    );
+    const t = f ? await pdfText(f, 'confpw').catch(() => []) : [];
+    check(
+      t.length === 3 && t[0].includes('Report page 1'),
+      'confidential: the password opens it, every page there'
+    );
+    const x = f && (await facts(decrypt(f, 'confpw')));
     const before = inputs[F.report].images;
     check(
       !!x && x.images.every((n, i) => n > before[i]),
-      'watermark: on every page (drawn as a picture)',
+      'confidential: the watermark on every page (drawn as a picture)',
       short(x?.images)
+    );
+    const lk =
+      made['locked_confidential.pdf'] ?? made['out/locked_confidential.pdf'];
+    check(
+      !!lk &&
+        (await opens(lk)) === 'password' &&
+        !/without its password/.test(detail(r.rows, 'locked.pdf')),
+      'confidential: the locked file is saved with the new password, nothing said about losing one'
     );
   },
 });
-builtin('add-bates-numbers', {
+builtin('draft-for-review', {
   input: 'folder',
+  async onOptions() {
+    await setField('.dlg-backdrop', 'add-watermark', 'text', 'BENCH DRAFT');
+  },
+  async verify(r, made) {
+    const s = status(r.rows);
+    check(
+      GOOD.every((n) => s[n] === 'done'),
+      'draft: the good files are done',
+      short(s)
+    );
+    check(
+      r.seen.options.length === 1 && /watermark/i.test(r.seen.options[0]),
+      'draft: asks the words once, when it starts',
+      short(r.seen.options)
+    );
+    check(
+      s['damaged.pdf'] === 'failed' &&
+        /damaged|isn.t a PDF/.test(detail(r.rows, 'damaged.pdf')),
+      'draft: the damaged file fails with a reason',
+      detail(r.rows, 'damaged.pdf')
+    );
+    check(
+      !r.rows.some((x) => /hidden/.test(x.name)),
+      'draft: a hidden file is left out'
+    );
+    check(
+      r.seen.locked === 1,
+      'draft: the locked file’s password is asked once',
+      String(r.seen.locked)
+    );
+    check(
+      !!made['sub/Report_draft.pdf'] && !!made['Report_draft.pdf'],
+      'draft: each file is saved beside its original, in its subfolder',
+      Object.keys(made).join(', ')
+    );
+    check(
+      Object.keys(made).some((k) => k.startsWith('sub/deeper/Ünïcode')),
+      'draft: the long unicode name is kept'
+    );
+    const pdfOfText = made['notes_draft.pdf'];
+    check(
+      !!pdfOfText &&
+        (await pdfText(pdfOfText)).join(' ').includes('Notes from a text file'),
+      'draft: the text file is made a PDF first'
+    );
+    check(
+      /without its password/.test(detail(r.rows, 'locked.pdf')),
+      'draft: the unlocked file says it was saved without its password',
+      detail(r.rows, 'locked.pdf')
+    );
+    const rp = made['Report_draft.pdf'];
+    const rf = rp && (await facts(rp));
+    check(
+      rf &&
+        JSON.stringify(rf.rotations) ===
+          JSON.stringify(inputs[F.report].rotations),
+      'draft: a turned page stays turned',
+      short(rf?.rotations)
+    );
+    const before = inputs[F.report].images;
+    check(
+      !!rf && rf.images.every((n, i) => n > before[i]),
+      'draft: the watermark on every page (drawn as a picture)',
+      short(rf?.images)
+    );
+    const text = rp ? await pdfText(rp) : [];
+    check(
+      /Page 1 of 3/.test(text[0] ?? '') && /Page 3 of 3/.test(text[2] ?? ''),
+      'draft: "Page 1 of 3" … "Page 3 of 3" at the foot',
+      text.map((t) => t.slice(-24)).join(' | ')
+    );
+  },
+});
+builtin('prepare-for-court', {
+  input: 'folder',
+  timeout: 900000,
   async onOptions() {
     await setField('.dlg-backdrop', 'bates-numbering', 'style', 'case-6');
   },
   async verify(r, made) {
-    const all = [];
-    for (const [k, v] of Object.entries(made).sort()) {
-      if (!k.endsWith('.pdf')) continue;
-      const t = await pdfText(v).catch(() => []);
-      all.push(
-        ...t
-          .map((x) => (x.match(/Case XYZ\s*(\d{6})/) ?? [])[1])
-          .filter(Boolean)
-      );
-    }
-    const nums = all.map(Number).sort((a, b) => a - b);
+    check(
+      r.seen.options.length === 1 && /Bates/i.test(r.seen.options[0]),
+      'court: asks the Bates style once, when it starts',
+      short(r.seen.options)
+    );
+    const nums = await batesNumbers(made, /Case XYZ\s*(\d{6})/);
     check(
       nums.length >= 15 && nums[0] === 1 && nums.every((n, i) => n === i + 1),
-      'Bates: "Case XYZ 000001" on, running on across the files',
+      'court: "Case XYZ 000001" on, running on across the files',
       `${nums.length}: ${nums.slice(0, 20).join(',')}`
     );
     check(
       ['Report_bates.pdf', 'sub/Report_bates.pdf', 'picture_bates.pdf'].every(
         (n) => !!made[n]
       ),
-      'Bates: each file keeps its own name and folder (two Report.pdf too)',
+      'court: each file keeps its own name and folder (two Report.pdf too)',
       Object.keys(made).join(', ')
     );
-  },
-});
-builtin('protect-with-password', {
-  input: 'picked',
-  async onOptions() {
-    await page.evaluate(() => {
-      for (const i of document.querySelectorAll(
-        '.dlg-backdrop input[type=password]'
-      )) {
-        i.value = 'benchpw';
-        i.dispatchEvent(new Event('input', { bubbles: true }));
-        i.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    });
-  },
-  async verify(r, made) {
-    const f = made['Report_protected.pdf'] ?? made['out/Report_protected.pdf'];
+    const form =
+      made['form_bates.pdf'] && (await facts(made['form_bates.pdf']));
     check(
-      !!f && (await opens(f)) === 'password',
-      'protect: a password is needed to open it'
+      !!form && form.fields === 0 && form.annots.every((n) => n === 0),
+      'court: no form fields or comments left',
+      short(form && { fields: form.fields, annots: form.annots })
     );
-    const t = f ? await pdfText(f, 'benchpw').catch(() => []) : [];
-    check(
-      t.length === 3 && t[0].includes('Report page 1'),
-      'protect: and the password opens it, every page there'
-    );
-    const lk = made['locked_protected.pdf'] ?? made['out/locked_protected.pdf'];
-    check(
-      !!lk &&
-        (await opens(lk)) === 'password' &&
-        !/without its password/.test(detail(r.rows, 'locked.pdf')),
-      'protect: the locked file is saved with the new password, nothing said about losing one'
-    );
-  },
-});
-builtin('remove-passwords', {
-  input: 'folder',
-  async onOptions() {
-    await page.evaluate((pw) => {
-      const i = document.querySelector('.dlg-backdrop input[type=password]');
-      i.value = pw;
-      i.dispatchEvent(new Event('input', { bubbles: true }));
-      i.dispatchEvent(new Event('change', { bubbles: true }));
-    }, LOCKED_PW);
-  },
-  async verify(r, made) {
-    check(
-      r.seen.options.length === 1 && r.seen.locked === 0,
-      'remove passwords: the password is asked once, when it starts (not again per file)',
-      short(r.seen)
-    );
-    const lk = made['locked_unlocked.pdf'];
-    check(
-      !!lk && (await opens(lk)) === 'open' && !isEncrypted(lk),
-      'remove passwords: the locked file opens without one',
-      lk ? await opens(lk) : 'missing'
-    );
-    const rs = made['restricted_unlocked.pdf'];
-    check(
-      !!rs && !isEncrypted(rs),
-      'remove passwords: a file with limits (printing, copying) has them taken off'
-    );
-    check(
-      !/without its password/.test(detail(r.rows, 'locked.pdf')),
-      'remove passwords: no warning about saving without a password',
-      detail(r.rows, 'locked.pdf')
-    );
-    const rp = made['Report_unlocked.pdf'];
-    check(
-      !!rp && (await facts(rp)).pages === 3,
-      'remove passwords: a file without one passes as it is'
-    );
-  },
-});
-builtin('flatten-forms-comments', {
-  input: 'folder',
-  async verify(r, made) {
-    const f =
-      made['form_flattened.pdf'] && (await facts(made['form_flattened.pdf']));
-    check(
-      !!f && f.fields === 0 && f.annots.every((n) => n === 0),
-      'flatten: no fields or comments left',
-      short(f && { fields: f.fields, annots: f.annots })
-    );
-    const t = made['form_flattened.pdf']
-      ? (await pdfText(made['form_flattened.pdf'])).join(' ')
+    const ft = made['form_bates.pdf']
+      ? (await pdfText(made['form_bates.pdf'])).join(' ')
       : '';
     check(
-      /Filled value/.test(t),
-      'flatten: the field’s value is part of the page',
-      t.slice(0, 80)
+      /Filled value/.test(ft),
+      'court: the field’s value is part of the page',
+      ft.slice(0, 80)
+    );
+    const rp =
+      made['Report_bates.pdf'] && (await facts(made['Report_bates.pdf']));
+    check(
+      !!rp &&
+        !rp.title.includes('Bench') &&
+        !rp.author.includes('Bench') &&
+        !/Bench (secret title|author)/.test(rp.xmp),
+      'court: no title or author',
+      short(rp && { t: rp.title, a: rp.author })
+    );
+    check(
+      !!rp &&
+        /pdfaid:part[^0-9]*2/.test(rp.xmp) &&
+        /pdfaid:conformance[^A-Z]*B/i.test(rp.xmp),
+      'court: PDF/A-2b in its metadata',
+      rp?.xmp.match(/pdfaid[^>]{0,60}/g)?.join(' ') ?? 'no XMP'
     );
   },
 });
 builtin('prepare-for-distribution', {
   input: 'picked',
   async verify(r, made) {
+    check(
+      r.seen.options.length === 0,
+      'distribution: nothing asked when it starts',
+      short(r.seen.options)
+    );
     const f =
       made['Report_distributed.pdf'] ?? made['out/Report_distributed.pdf'];
     const x = f && (await facts(f));
     check(
-      !!x && !x.title.includes('Bench') && !x.author.includes('Bench'),
-      'distribution: no title or author',
-      short(x && { t: x.title, a: x.author })
+      !!x &&
+        x.pages === 3 &&
+        !x.title.includes('Bench') &&
+        !x.author.includes('Bench'),
+      'distribution: every page, no title or author',
+      short(x && { p: x.pages, t: x.title, a: x.author })
     );
   },
 });
 builtin('archive-documents', {
   input: 'picked',
+  async onOptions() {
+    await setField(
+      '.dlg-backdrop',
+      'edit-metadata',
+      'author',
+      'Records office'
+    );
+    await setField(
+      '.dlg-backdrop',
+      'edit-metadata',
+      'subject',
+      'Bench archive'
+    );
+  },
   async verify(r, made) {
+    check(
+      r.seen.options.length === 1 && /metadata/i.test(r.seen.options[0]),
+      'archive: asks the description once, when it starts',
+      short(r.seen.options)
+    );
     const f = made['Report_archived.pdf'] ?? made['out/Report_archived.pdf'];
     const x = f && (await facts(f));
     check(
@@ -1013,6 +1067,16 @@ builtin('archive-documents', {
         /pdfaid:conformance[^A-Z]*B/i.test(x.xmp),
       'archive: PDF/A-2b in its metadata',
       x?.xmp.match(/pdfaid[^>]{0,60}/g)?.join(' ') ?? 'no XMP'
+    );
+    check(
+      !!x && (x.author === 'Records office' || /Records office/.test(x.xmp)),
+      'archive: the author given',
+      x?.author
+    );
+    check(
+      !!x && (x.title === META.title || x.xmp.includes(META.title)),
+      'archive: a title left blank keeps the file’s own',
+      x?.title
     );
   },
 });
@@ -1038,37 +1102,21 @@ builtin('optimize-for-web', {
     );
   },
 });
-builtin('remove-hidden-information', {
-  input: 'folder',
-  async verify(r, made) {
-    const f = made['form_clean.pdf'] && (await facts(made['form_clean.pdf']));
-    check(
-      !!f &&
-        f.fields === 0 &&
-        f.annots.every((n) => n === 0) &&
-        !f.title.includes('Bench'),
-      'hidden information: no fields, comments or metadata',
-      short(f && { fields: f.fields, annots: f.annots, t: f.title })
-    );
-  },
-});
 builtin('publish-sensitive-information', {
   input: 'picked',
   async onOptions() {
-    await page.evaluate(() => {
-      for (const i of document.querySelectorAll(
-        '.dlg-backdrop input[type=password]'
-      )) {
-        i.value = 'pubpw';
-        i.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
+    await typePasswords('pubpw');
   },
   async verify(r, made) {
     const f = made['Report_protected.pdf'] ?? made['out/Report_protected.pdf'];
     check(
       !!f && (await opens(f)) === 'password',
       'publish sensitive: a password is needed'
+    );
+    const t = f ? await pdfText(f, 'pubpw').catch(() => []) : [];
+    check(
+      t.length === 3 && t[0].includes('Report page 1'),
+      'publish sensitive: the password opens it, every page there'
     );
   },
 });
@@ -1389,6 +1437,94 @@ custom(
         ),
         'open documents, combined and numbered, open in a tab',
         short(r.rows)
+      );
+    },
+  }
+);
+
+// (what were one-step built-ins in 2.2.0's test builds, made as people
+// make them now: an action of one step)
+const beside = (suffix) => ({
+  saveTo: 'same',
+  folder: '',
+  prefix: '',
+  suffix,
+  overwrite: false,
+  zip: false,
+});
+custom(
+  'Convert files to PDF',
+  {
+    steps: [{ type: 'tool', tool: 'convert-to-pdf', values: {} }],
+    output: beside(''),
+  },
+  {
+    input: 'folder',
+    async verify(r, made) {
+      const s = status(r.rows);
+      const txt = made['notes.pdf'];
+      check(
+        !!txt &&
+          (await pdfText(txt)).join(' ').includes('Second line of notes'),
+        'convert: the text file is a PDF',
+        Object.keys(made).join(', ')
+      );
+      check(
+        !!made['picture.pdf'] && (await facts(made['picture.pdf'])).pages === 1,
+        'convert: the picture is a PDF'
+      );
+      check(
+        s['Report.pdf'] === 'done' &&
+          /Already a PDF/.test(detail(r.rows, 'Report.pdf')) &&
+          !Object.keys(made).some((k) => /^Report/.test(k)),
+        'convert: a PDF is left as it is (no copy)',
+        detail(r.rows, 'Report.pdf')
+      );
+      check(
+        r.seen.locked === 0,
+        'convert: a locked PDF isn’t asked for (nothing to do to it)',
+        String(r.seen.locked)
+      );
+    },
+  }
+);
+custom(
+  'Remove passwords',
+  {
+    steps: [{ type: 'tool', tool: 'unlock-pdf', values: {} }],
+    output: beside('_unlocked'),
+  },
+  {
+    input: 'folder',
+    async onOptions() {
+      await typePasswords(LOCKED_PW);
+    },
+    async verify(r, made) {
+      check(
+        r.seen.options.length === 1 && r.seen.locked === 0,
+        'remove passwords: the password is asked once, when it starts (not again per file)',
+        short(r.seen)
+      );
+      const lk = made['locked_unlocked.pdf'];
+      check(
+        !!lk && (await opens(lk)) === 'open' && !isEncrypted(lk),
+        'remove passwords: the locked file opens without one',
+        lk ? await opens(lk) : 'missing'
+      );
+      const rs = made['restricted_unlocked.pdf'];
+      check(
+        !!rs && !isEncrypted(rs),
+        'remove passwords: a file with limits (printing, copying) has them taken off'
+      );
+      check(
+        !/without its password/.test(detail(r.rows, 'locked.pdf')),
+        'remove passwords: no warning about saving without a password',
+        detail(r.rows, 'locked.pdf')
+      );
+      const rp = made['Report_unlocked.pdf'];
+      check(
+        !!rp && (await facts(rp)).pages === 3,
+        'remove passwords: a file without one passes as it is'
       );
     },
   }

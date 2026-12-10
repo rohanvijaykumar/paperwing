@@ -715,7 +715,34 @@ app = await launch({
 page = app.page;
 await until(() => [...document.querySelectorAll('#tabs .tab')].some((t) => /redact/.test(t.textContent)));
 await sleep(1500);
+// A copy made of a one-step built-in action of 2.2.0's test builds (gone
+// now), and that built-in picked last: the copy stays, the list opens on
+// another (stored before Batch actions opens in this run of the app)
+await page.evaluate(() => {
+  const store = JSON.parse(localStorage.getItem('paperwing:batch-actions') || '{"version":1,"actions":[]}');
+  store.actions.push({
+    id: 'oldcopy1',
+    name: 'Copy of Reduce file size',
+    description: 'Make the files smaller (medium compression: they look as they did).',
+    sources: { open: false, ask: true, files: [], folders: [] },
+    steps: [{ id: 'oldstep1', type: 'tool', tool: 'compress-pdf', values: {}, prompt: false }],
+    output: { saveTo: 'same', folder: '', prefix: '', suffix: '_compressed', overwrite: false, zip: false },
+    created: 1,
+    modified: 1,
+  });
+  localStorage.setItem('paperwing:batch-actions', JSON.stringify(store));
+  localStorage.setItem('paperwing:batch-actions:last', 'builtin:reduce-file-size');
+});
 check(await openBatch(), 'Batch actions opens again');
+const gone = await page.evaluate(() => {
+  const mine = document.querySelector('.ba-group[aria-label="My actions"]');
+  const built = document.querySelector('.ba-group[aria-label="Built-in actions"]');
+  const names = (g) => [...(g?.querySelectorAll('.ba-action-name') ?? [])].map((e) => e.textContent);
+  const picked = document.querySelector('.ba-action[aria-pressed="true"]');
+  const ok = names(mine).includes('Copy of Reduce file size') && !names(built).includes('Reduce file size') && !!picked;
+  return ok || JSON.stringify({ mine: names(mine), built: names(built), picked: picked?.textContent });
+});
+check(gone === true, 'a copy of a built-in that’s gone stays in My actions; the list opens on another', String(gone));
 const replaceAction = join(work, 'replace.pwaction');
 writeFileSync(
   replaceAction,
