@@ -38,6 +38,7 @@ const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
 const { createSharing, sharePath } = require('./share.cjs');
 const { readPolicies } = require('./policy.cjs');
+const { registerBatch } = require('./batch.cjs');
 const { execFile } = require('node:child_process');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
@@ -1561,6 +1562,21 @@ ipcMain.handle('paperwing:save-files', async (e, dir, files) => {
   }
   if (saved[0]) rememberFolder(saved[0].path);
   return saved;
+});
+
+// Batch actions: their files and folders (batch.cjs)
+registerBatch({
+  ipcMain,
+  dialog,
+  app,
+  shell,
+  window: () => mainWindow,
+  senderIsApp,
+  pathKey,
+  knownPaths,
+  chosenFolders,
+  writeAtomic,
+  lastFolder,
 });
 
 // Home ▸ Clear recent also clears the OS's list

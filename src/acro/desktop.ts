@@ -512,6 +512,8 @@ export interface DesktopBridge {
     dir: string,
     files: { name: string; data: Uint8Array }[]
   ): Promise<{ path: string; name: string }[] | null>;
+  /** Batch actions' files and folders (desktop/batch.cjs) */
+  batch?: BatchBridge;
   /** Report a problem */
   report?: ReportBridge;
   onOpenFile(callback: (file: DesktopFile) => void): () => void;
@@ -526,6 +528,46 @@ export interface DesktopBridge {
   onEngineProgress?(
     callback: (progress: { percent?: number; error?: boolean }) => void
   ): () => void;
+}
+
+/** A file a batch action may process (desktop/batch.cjs) */
+export interface BatchFileInfo {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export interface BatchBridge {
+  /** Add files… (any file a step takes) */
+  pickFiles(): Promise<BatchFileInfo[]>;
+  /** Add folder… / A specific folder (remembered across restarts) */
+  pickFolder(title?: string): Promise<{ path: string; name: string } | null>;
+  /** The files in a picked folder (and its subfolders) */
+  listFolder(
+    dir: string,
+    subfolders: boolean
+  ): Promise<{ ok: boolean; files?: BatchFileInfo[]; error?: string } | null>;
+  /** Which of a saved action's files are still there (null: gone, or not
+   *  one it may read) */
+  checkFiles(paths: string[]): Promise<(BatchFileInfo | null)[]>;
+  read(path: string): Promise<Uint8Array | null>;
+  /** Saves a made file into a folder it may write to; a number is added
+   *  to the name unless overwrite */
+  write(
+    dir: string,
+    name: string,
+    data: Uint8Array,
+    overwrite: boolean
+  ): Promise<{
+    ok: boolean;
+    path?: string;
+    name?: string;
+    replaced?: boolean;
+    error?: string;
+    message?: string;
+  }>;
+  /** Shows a saved file in its folder */
+  show(path: string): Promise<boolean>;
 }
 
 export const desktop: DesktopBridge | undefined = (window as any).paperwing;

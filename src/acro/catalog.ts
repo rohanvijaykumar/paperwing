@@ -164,6 +164,7 @@ const NAMES: Record<string, string> = {
   'pdf-to-webp': 'PDF to WebP',
   'pdf-to-word': 'PDF to Word',
   'pdf-to-zip': 'PDFs to ZIP',
+  'pdf-workflow': 'Batch actions',
   'png-to-pdf': 'PNG to PDF',
   'posterize-pdf': 'Posterize PDF',
   'powerpoint-to-pdf': 'PowerPoint to PDF',
@@ -228,6 +229,26 @@ export const groups: ToolGroup[] = categories
       }),
     };
   });
+
+// Batch actions (src/acro/batch/): BentoPDF's Workflow Builder made a
+// native tool, Acrobat's guided actions as a list of steps; its page is
+// the engine for the steps only a workflow node does
+const workflowHref = categories
+  .flatMap((c) => c.tools)
+  .find((t) => slug(t.href) === 'pdf-workflow')?.href;
+if (workflowHref) {
+  const batch: AppTool = {
+    id: 'pdf-workflow',
+    name: 'Batch actions',
+    icon: 'list-checks',
+    color: C.organize,
+    desc: 'Run saved steps (guided actions) on many files at once: compress, protect, number, convert and more.',
+    href: workflowHref,
+    full: true,
+  };
+  byId.set(batch.id, batch);
+  groups.find((g) => g.name === 'Organize & manage')?.tools.push(batch);
+}
 
 const viewerTools: AppTool[] = [
   {
@@ -429,6 +450,8 @@ export const quickTools = (): AppTool[] => [
     'Compare files',
     'See the differences between two PDFs.'
   ),
+  // (Acrobat's "Use guided actions")
+  ...(byId.has('pdf-workflow') ? [byId.get('pdf-workflow')!] : []),
 ];
 
 /** Left panel lists for the Edit / Convert / E-Sign global tabs */
