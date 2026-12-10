@@ -11,6 +11,10 @@
  *  - All open documents; a password-protected file (no sanitizing; still
  *    redacted); the dark theme (a screenshot); a 360×280 window, by
  *    keyboard
+ *  - partly marked results stay open, Marked follows Undo and Redo,
+ *    patterns broken at a line end, straight and curly apostrophes, a
+ *    name after an emoji, the search in its worker, a closed document's
+ *    results, plain Apply; the saved text checked
  *   node bench/check-redact-find.mjs
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -922,6 +926,299 @@ try {
       all.includes('Rotated page mentions'),
     'saved: the name is gone, the rest is there',
     needsPassword ? '(still protected)' : '(no longer protected)'
+  );
+} catch (e) {
+  failed++;
+  console.log(`FAIL ${e?.stack ?? e}`);
+} finally {
+  await app.close();
+}
+
+/* Review fixes: partly marked results, Marked that follows the marks,
+   patterns broken at a line end, quotes, characters outside the BMP, the
+   search in its worker, a closed document's results, plain Apply --------- */
+
+const REVIEW_GONE = [
+  'Smith',
+  '4111',
+  '123-45',
+  '6789',
+  'jane.doe',
+  'example.com',
+  'Brien',
+  'Jane Roe',
+];
+const REVIEW_KEPT = [
+  'Client',
+  'signed.',
+  'Card',
+  'on file.',
+  'SSN',
+  'Mail',
+  'today.',
+  'Mr',
+  'met.',
+  '= 2',
+  'owes.',
+  'Kestrel',
+];
+
+async function makeReview() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const p = doc.addPage([612, 792]);
+  const lines = [
+    'Client John Smith signed.',
+    'Card 4111 1111',
+    '1111 1111 on file.',
+    'SSN 123-45-',
+    '6789 on file.',
+    'Mail jane.doe@',
+    'example.com today.',
+    "Mr O\u2019Brien and Mr O'Brien met.",
+    'Agent Kestrel waved.',
+  ];
+  lines.forEach((t, i) =>
+    p.drawText(t, { x: 54, y: 730 - i * 22, size: 12, font })
+  );
+  // A line whose "~" reads as the math letter x (U+1D465) and "^" as an
+  // emoji (U+1F600): two UTF-16 units for one glyph each, before the name
+  const odd = await doc.embedFont(StandardFonts.Helvetica);
+  p.drawText('~ = 2 ^ Jane Roe owes.', { x: 54, y: 500, size: 12, font: odd });
+  await odd.embed();
+  const hex = (n, w) => n.toString(16).toUpperCase().padStart(w, '0');
+  const pairs = [];
+  for (let c = 0x20; c <= 0x7e; c++)
+    pairs.push(
+      `<${hex(c, 2)}> <${c === 0x7e ? 'D835DC65' : c === 0x5e ? 'D83DDE00' : hex(c, 4)}>`
+    );
+  const cmap = [
+    '/CIDInit /ProcSet findresource begin',
+    '12 dict begin',
+    'begincmap',
+    '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def',
+    '/CMapName /Adobe-Identity-UCS def',
+    '/CMapType 2 def',
+    '1 begincodespacerange',
+    '<00> <FF>',
+    'endcodespacerange',
+    `${pairs.length} beginbfchar`,
+    ...pairs,
+    'endbfchar',
+    'endcmap',
+    'CMapName currentdict /CMap defineresource pop',
+    'end',
+    'end',
+  ].join('\n');
+  const dict = doc.context.lookup(odd.ref, PDFDict);
+  dict.set(
+    PDFName.of('ToUnicode'),
+    doc.context.register(doc.context.stream(cmap))
+  );
+  return doc.save();
+}
+async function makeOther() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc
+    .addPage([400, 300])
+    .drawText('Agent Kestrel is elsewhere.', { x: 30, y: 200, size: 14, font });
+  return doc.save();
+}
+const REVIEW = join(src, 'Review.pdf');
+const OTHER = join(src, 'Other.pdf');
+writeFileSync(REVIEW, await makeReview());
+writeFileSync(OTHER, await makeOther());
+
+await start([REVIEW]);
+try {
+  check(!!(await ready()), 'review: the document opened');
+  const odd = flat((await pdfText(REVIEW)).join(' '));
+  check(
+    odd.includes('\u{1D465} = 2 \u{1F600} Jane Roe'),
+    'review: the fixture reads a math letter and an emoji before the name',
+    odd.slice(-60)
+  );
+  await sleep(1500);
+  check(await openTool('Redact a PDF'), 'review: Redact a PDF opens');
+  await page.evaluate(() => rfSeg('Word or phrase'));
+
+  // "John" marked; "John Smith" found: not Marked (Smith would stay)
+  await page.evaluate(() => rfType('input[type=search]', 'John'));
+  let r = await search();
+  check(r.rows.length === 1, 'review: John is found', r.summary);
+  check(
+    (await page.evaluate(() => panel().dataset.searchIn)) === 'worker',
+    'review: the search ran in its worker (the built app)',
+    await page.evaluate(() => panel().dataset.searchIn)
+  );
+  check((await markChecked(1)) === '1', 'review: John is marked');
+  await page.evaluate(() => rfType('input[type=search]', 'John Smith'));
+  r = await search();
+  check(
+    r.rows.length === 1 && r.rows[0].checked && !r.rows[0].tag,
+    'review: John Smith, only partly marked, can be marked',
+    JSON.stringify(r.rows)
+  );
+  check((await markChecked(2)) === '2', 'review: and is marked whole');
+
+  // Searched again it's Marked; Undo takes its mark away: open again;
+  // Redo: Marked again
+  r = await search();
+  check(
+    r.rows.length === 1 && r.rows[0].tag === 'Marked',
+    'review: searched again, it says Marked',
+    JSON.stringify(r.rows)
+  );
+  await sleep(500);
+  await clickUndo();
+  check(
+    !!(await until(async () => (await marks()) === 1)) &&
+      !!(await until(() =>
+        page.evaluate(() => {
+          const row = rfRows()[0];
+          return row && !row.tag && row.checked;
+        })
+      )),
+    'review: its mark undone, the result can be marked again',
+    JSON.stringify(await page.evaluate(() => rfRows()))
+  );
+  await sleep(500);
+  await clickUndo('redo-btn');
+  check(
+    !!(await until(async () => (await marks()) === 2)) &&
+      !!(await until(() => page.evaluate(() => rfRows()[0]?.tag === 'Marked'))),
+    'review: redone, Marked again'
+  );
+
+  // Patterns broken at a line end
+  await page.evaluate(() => rfSeg('Patterns'));
+  const LABELS = [
+    'Phone numbers',
+    'Credit card numbers',
+    'Social security numbers',
+    'Email addresses',
+    'Dates',
+  ];
+  await page.evaluate(
+    (all) =>
+      all.forEach((l) =>
+        rfCheck(l, /Credit card|Social security|Email/.test(l))
+      ),
+    LABELS
+  );
+  r = await search();
+  const wrapped = r.rows.map((x) => x.text.replace(/\s+/g, ' '));
+  check(
+    ['4111 1111 1111 1111', '123-45- 6789', 'jane.doe@ example.com'].every(
+      (w) => wrapped.includes(w)
+    ) && wrapped.length === 3,
+    'review: a card number, SSN and email broken at a line end are found',
+    wrapped.join(' | ')
+  );
+  check((await markChecked(5)) === '5', 'review: and marked');
+
+  // Straight and curly apostrophes find each other
+  await page.evaluate(() => {
+    rfSeg('Word or phrase');
+    rfType('input[type=search]', "O'Brien");
+  });
+  r = await search();
+  check(
+    r.rows.length === 2,
+    "review: O'Brien finds both O\u2019Brien and O'Brien",
+    r.rows.map((x) => x.text).join(' | ')
+  );
+  check((await markChecked(7)) === '7', 'review: both marked');
+
+  // After a math letter and an emoji: marked exactly
+  await page.evaluate(() => rfType('input[type=search]', 'Jane Roe'));
+  r = await search();
+  check(
+    r.rows.length === 1 && r.rows[0].text === 'Jane Roe',
+    'review: a name after an emoji is found',
+    r.rows.map((x) => x.text).join(' | ') || r.summary
+  );
+  check((await markChecked(8)) === '8', 'review: and marked');
+
+  // All open documents; one closed: its results go, with a word
+  await app.openFile(OTHER);
+  check(
+    !!(await until(async () => (await activeName()) === 'Other.pdf', 30000)) &&
+      !!(await ready()),
+    'review: a second document opens'
+  );
+  await sleep(1000);
+  await page.evaluate(() =>
+    [...document.querySelectorAll('#tabs .tab')]
+      .find((t) => /Review\.pdf/.test(t.textContent))
+      ?.click()
+  );
+  await until(async () => (await activeName()) === 'Review.pdf');
+  await sleep(800);
+  check(await openTool('Redact a PDF'), 'review: Redact a PDF, back on Review');
+  await page.evaluate(() => {
+    rfSeg('Word or phrase');
+    rfType('input[type=search]', 'Kestrel');
+    rfSelect('Search in', 'all');
+  });
+  r = await search();
+  check(r.rows.length === 2, 'review: Kestrel in both documents', r.summary);
+  await page.evaluate(() =>
+    [...document.querySelectorAll('#tabs .tab')]
+      .find((t) => /Other\.pdf/.test(t.textContent))
+      ?.querySelector('.tab-close, [aria-label^="Close"]')
+      ?.click()
+  );
+  const closed = await until(() =>
+    page.evaluate(() =>
+      rfRows().length === 1 &&
+      /Other\.pdf was closed, so its results were cleared/.test(
+        panel().textContent
+      )
+        ? panel().querySelector('.rf-results').textContent
+        : null
+    )
+  );
+  check(
+    !!closed,
+    'review: the closed document’s results go, with a word',
+    closed ?? ''
+  );
+  await page.evaluate(() => rfSelect('Search in', 'this'));
+
+  // Apply without sanitizing (the viewer's own), checked afterwards
+  await page.evaluate(() => panel().querySelector('.rf-apply').click());
+  check(!!(await confirmApply(false)), 'review: Apply asks first');
+  check(
+    !!(await until(async () => (await marks()) === 0, 60000)),
+    'review: the marks are applied'
+  );
+  await sleep(500);
+  check(
+    !/couldn't be applied|weren't ready/i.test(await toasts()),
+    'review: and nothing says they weren’t',
+    (await toasts()).slice(-160)
+  );
+  await sleep(500);
+  await saveAs();
+  check(
+    !!(await until(async () => /Saved Review/.test(await toasts()), 30000)),
+    'review: Save As saves it',
+    (await toasts()).slice(-160)
+  );
+  const all = flat((await pdfText(join(out, 'Review.pdf'))).join(' '));
+  const left = REVIEW_GONE.filter((w) => all.includes(w));
+  check(
+    !left.length,
+    'review: the saved text has none of them',
+    left.join(' | ')
+  );
+  const lost = REVIEW_KEPT.filter((w) => !all.includes(w));
+  check(
+    !lost.length,
+    'review: and every other word',
+    `${lost.join(' | ')} in: ${all}`
   );
 } catch (e) {
   failed++;
