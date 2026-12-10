@@ -395,6 +395,7 @@ export class Viewer {
     turned: () => {
       if (this.current) this.emitPage(this.current);
     },
+    zooming: () => this.zoomPreviewing(),
   });
   /** The document the turner works in, and its layout as last seen (a
    *  zoom or a rotation lays the pages out again) */
@@ -2305,6 +2306,21 @@ export class Viewer {
     });
   }
 
+  /** A wheel or pinch zoom under way: its live preview stretches the pages
+   *  with a transform (they can't be measured meanwhile), or the viewer is
+   *  still scrolling to match the zoom it has just done ('zoom lands in one
+   *  frame', reskin/viewer-patches.ts) */
+  private zoomPreviewing(): boolean {
+    const area = this.scrollArea();
+    if (!area) return false;
+    if ((area as { __pwHold?: boolean }).__pwHold) return true;
+    for (const el of area.querySelectorAll<HTMLElement>(
+      ':scope > *, :scope > * > *'
+    ))
+      if (/scale\(/.test(el.style.transform)) return true;
+    return false;
+  }
+
   private updateTurner() {
     const tabId = this.current;
     const id = tabId && this.docIds.get(tabId);
@@ -2318,6 +2334,11 @@ export class Viewer {
     if (!tabId || !id || id !== shown || !d || !pageAtATime(d.layout)) {
       this.turner.disable();
       this.turnerDoc = null;
+      return;
+    }
+    // (measured once the zoom's preview is gone)
+    if (this.turner.active && this.turnerDoc === id && this.zoomPreviewing()) {
+      this.layoutMoved();
       return;
     }
     const rows = this.rowsOf(tabId);
@@ -2335,10 +2356,11 @@ export class Viewer {
       this.turner.enable();
       this.emitPage(tabId);
     } else if (shape !== this.turnerShape) {
-      // (zoomed, rotated, spreads changed: back to the page being read)
+      // (zoomed or rotated: the view stays on the page being read, where
+      // the zoom put it; spreads changed: back to the page being read)
       const page = this.turner.page() ?? undefined;
       this.turnerShape = shape;
-      this.turner.sync('top', page);
+      this.turner.relayout(page);
       this.emitPage(tabId);
     }
   }

@@ -10,6 +10,7 @@ import {
   pageAtATime,
   readRow,
   rowAt,
+  rowFits,
   rowRange,
   rowScroll,
   spreadMode,
@@ -124,6 +125,13 @@ describe('rows', () => {
     expect(rowScroll(ROWS[1], 500, 'top')).toBe(810);
     expect(rowScroll(ROWS[1], 500, 'bottom')).toBe(820 + 800 - 500 + 10);
     expect(rowRange(ROWS[1], 500)).toEqual([810, 1130]);
+  });
+  it('a row as tall as the window less its edges: where both ways meet', () => {
+    const r = { top: 100, height: 980, pages: [0] };
+    expect(rowFits(r, 1000)).toBe(true);
+    expect(rowRange(r, 1000)).toEqual([90, 90]);
+    expect(rowFits({ ...r, height: 981 }, 1000)).toBe(false);
+    expect(rowRange({ ...r, height: 981 }, 1000)).toEqual([90, 91]);
   });
 });
 
@@ -303,6 +311,66 @@ describe('the page being read, as the rows change', () => {
     t.h.area.dispatchEvent(new Event('scroll'));
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     expect(t.turner.page()).toBe(6); // (in the spread 5-6)
+  });
+
+  it('zoomed (the same rows, bigger): the view stays where the zoom put it, the page read stays', () => {
+    const t = changing(single);
+    t.turner.enable();
+    t.turner.sync('top', 3);
+    // Twice the size: page 3 is taller than the window now, and the viewer
+    // scrolled to keep the point under the mouse still, partway down it
+    const big = single.map((r, i) => ({
+      ...r,
+      top: 10 + i * 1040,
+      height: 1000 + 20,
+    }));
+    t.set(big);
+    t.h.area.scrollTop = big[2].top + 300;
+    t.turner.relayout();
+    expect(t.turner.page()).toBe(3);
+    expect(t.h.top()).toBe(big[2].top + 300); // (not back to the page's top)
+    expect(t.turner.shownRow()).toEqual(big[2]);
+  });
+
+  it('zoomed out past the window: put back within the page once it settles', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = changing(single);
+      t.turner.enable();
+      t.turner.sync('top', 3);
+      t.h.area.scrollTop = 99; // (somewhere off the page)
+      t.turner.relayout();
+      expect(t.turner.page()).toBe(3);
+      vi.advanceTimersByTime(200);
+      // (page 3 fits: in the middle)
+      expect(t.h.top()).toBe(single[2].top - (1000 - 500) / 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('other rows (the spreads): back to the page read, at its top', () => {
+    const t = changing(single);
+    t.turner.enable();
+    t.turner.sync('top', 4);
+    t.set(pairs);
+    t.turner.relayout();
+    expect(t.turner.page()).toBe(4);
+    expect(t.turner.shownRow()?.pages).toEqual([2, 3]);
+  });
+
+  it('off: no row for the zoom preview to keep to', () => {
+    const t = changing(single);
+    expect(t.turner.shownRow()).toBeNull();
+    t.turner.enable();
+    const keep = (
+      t.h.area as unknown as {
+        __pwRow: () => { top: number; height: number; edge: number } | null;
+      }
+    ).__pwRow;
+    expect(keep()).toEqual({ top: 10, height: 500, edge: 10 });
+    t.turner.disable();
+    expect(keep()).toBeNull();
   });
 
   it('Shift with an arrow, Home or End is left for selecting text', () => {

@@ -295,6 +295,8 @@ catch that:
 - `desktop/bench/check-zoom.mjs`: Ctrl/⌘ + wheel and pinch zoom, which use the viewer's own
   wheel handler and zoom preview, and the centred pages and zoom preview patches (where the
   page is painted, frame by frame).
+- `desktop/bench/check-page-display.mjs`: zooming in Single page view and Two-page view, frame
+  by frame (the 'zoom keeps to the page shown' patch).
 
 Every update:
 

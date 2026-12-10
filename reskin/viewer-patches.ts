@@ -290,6 +290,38 @@ export const VIEWER_PATCHES: CodePatch[] = [
     ],
   },
   {
+    // Single page view and Two-page view (src/acro/page-display.ts) show the
+    // page (or spread) being read over the viewer's continuous column, kept
+    // in the middle while it fits the window and within its top and bottom
+    // when it's taller. The live preview of a wheel or pinch zoom knew only
+    // the whole column: it kept the point under the mouse still wherever
+    // that took the page (off the middle, past its edge into the blank where
+    // the hidden pages are), and each time the zoom was done the page was
+    // put back, a leap every 100 ms. The preview now keeps to the page the
+    // same way (the scroll area's __pwRow, set by the page turner, says
+    // where it is; null in a continuous layout), so with the zoom done
+    // about the point the preview kept still ('zoom preview centre') it
+    // lands where it was shown and stays.
+    name: 'zoom keeps to the page shown',
+    edits: [
+      [
+        'let pwWant=null,pwHeld=0,pwOff=null;',
+        'let pwWant=null,pwHeld=0,pwOff=null,pwRow=null;',
+        1,
+      ],
+      [
+        'N=(n,o)=>{pwSettle();const r=t.getBoundingClientRect(),a=e.getBoundingClientRect();',
+        'N=(n,o)=>{pwSettle();const r=t.getBoundingClientRect(),a=e.getBoundingClientRect();{const pwR=t.__pwRow?.();pwRow=pwR?{t:pwR.top-(a.top-r.top+t.scrollTop),h:pwR.height,e:pwR.edge,v:t.clientHeight}:null}',
+        1,
+      ],
+      [
+        'o=pwC+(o-pwC)*pwB}return n>x-2*M&&',
+        'o=pwC+(o-pwC)*pwB}if(pwRow){const pwT=pwRow.h*e,pwV=pwRow.v,pwE=pwRow.e;let pwY=b+o+pwRow.t*e;pwY=pwT<=pwV-2*pwE?(pwV-pwT)/2:D(pwY,pwV-pwE-pwT,pwE);o=pwY-b-pwRow.t*e}return n>x-2*M&&',
+        1,
+      ],
+    ],
+  },
+  {
     // When the tiles of a new zoom came in, the old zoom's finished tiles
     // were kept on show until the new ones were drawn, but the older tiles
     // kept for the same reason were dropped: zooms done in quick succession

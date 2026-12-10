@@ -11,6 +11,14 @@
  *   page taller than the window scrolls to its edge first
  * - zooming and rotating keep the page being read; Find takes the view to
  *   the page with the match
+ * - zooming in Single page view and Two-page view is as smooth as in a
+ *   continuous layout, measured frame by frame: Ctrl + wheel, a trackpad
+ *   pinch, Ctrl+= / Ctrl+-, the zoom buttons: the page never goes missing
+ *   or jumps, the page read stays, in a tall page the point under the mouse
+ *   stays under it; Fit page and Fit width; Home / End / Page Down zoomed;
+ *   the window resized; with Split view on
+ * - at 100% a page taller than the window can be scrolled to its bottom in
+ *   every layout (with and without the cover page), and in Split view's pane
  * - each document keeps its own display; Enable scrolling shows every page
  * - Preferences ▸ Page layout: Automatic opens a document as it asks
  *   (/PageLayout), another choice opens every new document that way; a
@@ -665,6 +673,485 @@ check(
   'then, at its bottom, the next page',
   trail.join(' ')
 );
+
+/* Zooming a page at a time: as smooth as in a continuous layout --------- */
+// Where page `index` is painted, every frame (after layout and the viewer's
+// own frame callbacks), with the page being read and whether it shows
+const recordFrames = (index, mx, my) =>
+  page.evaluate(
+    ({ index, mx, my }) => {
+      const v = window.__acro.viewer;
+      window.__zf = [];
+      window.__zfStop = false;
+      const dummy = document.body.appendChild(document.createElement('div'));
+      dummy.style.cssText =
+        'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none';
+      const ro = new ResizeObserver(() => {
+        const a = v.scrollArea().getBoundingClientRect();
+        const el = v.shadow().querySelector(`[data-page-index="${index}"]`);
+        const pg = v.pageInfo(v.current)?.current;
+        if (!el) return window.__zf.push({ missing: true, pg });
+        const r = el.getBoundingClientRect();
+        window.__zf.push({
+          l: r.left,
+          t: r.top,
+          w: r.width,
+          h: r.height,
+          shown:
+            getComputedStyle(el).visibility !== 'hidden' &&
+            r.bottom > a.top &&
+            r.top < a.bottom,
+          pg,
+          fx: (mx - r.left) / r.width,
+          fy: (my - r.top) / r.height,
+        });
+      });
+      ro.observe(dummy);
+      let flip = false;
+      const loop = () => {
+        flip = !flip;
+        dummy.style.width = flip ? '2px' : '1px';
+        if (!window.__zfStop && window.__zf.length < 900)
+          requestAnimationFrame(loop);
+        else {
+          ro.disconnect();
+          dummy.remove();
+        }
+      };
+      requestAnimationFrame(loop);
+    },
+    { index, mx, my }
+  );
+/** The frames recorded: how many had the page missing or hidden, the
+ *  biggest move in a frame where it didn't change size (a jump: the zoom's
+ *  preview changes its size every frame it moves it), how far the point
+ *  first under the mouse got from it up and down, and the pages read */
+async function smoothness(mx, my) {
+  await sleep(1200);
+  const fs = await page.evaluate(() => {
+    window.__zfStop = true;
+    return window.__zf.splice(0);
+  });
+  const f0 = fs.find((f) => !f.missing) ?? {};
+  let missing = 0;
+  let jump = 0;
+  let jumpX = 0;
+  let dy = 0;
+  for (let i = 0; i < fs.length; i++) {
+    const f = fs[i];
+    if (f.missing || !f.shown) {
+      missing++;
+      continue;
+    }
+    dy = Math.max(dy, Math.abs(f.t + f0.fy * f.h - my));
+    const p = fs[i - 1];
+    if (p && !p.missing && p.shown && Math.abs(f.w - p.w) < 1.5) {
+      jump = Math.max(jump, Math.abs(f.t - p.t));
+      jumpX = Math.max(jumpX, Math.abs(f.l - p.l));
+    }
+  }
+  return {
+    frames: fs.length,
+    missing,
+    jump: Math.round(jump),
+    jumpX: Math.round(jumpX),
+    dy: Math.round(dy),
+    pages: [...new Set(fs.map((f) => f.pg))],
+  };
+}
+/** Smooth: never missing, no jump up or down (a few pixels allowed: a
+ *  scroll bar coming or going moves the middle of the window), the page
+ *  read stays. (Page display used to put the page back after every step of
+ *  a zoom: leaps of 50-300 px.) Across, the viewer's own easing of a page
+ *  growing past the window's width can land a frame late on a busy
+ *  computer, in Enable scrolling too: up to 20 px there */
+const smoothOk = (m, pg) =>
+  m.frames > 20 &&
+  m.missing === 0 &&
+  m.jump <= 6 &&
+  m.jumpX <= 20 &&
+  m.pages.length === 1 &&
+  m.pages[0] === pg;
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+async function zoomWheel(n, dir, gap = 50) {
+  await page.keyboard.down(MOD);
+  for (let i = 0; i < n; i++) {
+    await page.mouse.wheel({ deltaY: 100 * dir });
+    await sleep(gap);
+  }
+  await page.keyboard.up(MOD);
+}
+/** A trackpad pinch: ctrlKey set, the Ctrl key not held */
+async function pinch(n, dy, at) {
+  for (let i = 0; i < n; i++) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseWheel',
+      x: at.x,
+      y: at.y,
+      deltaX: 0,
+      deltaY: dy,
+      modifiers: 2,
+    });
+    await sleep(16);
+  }
+}
+const setZoomTo = async (z) => {
+  await page.evaluate((z) => {
+    const v = window.__acro.viewer;
+    v.setZoom(v.current, z);
+  }, z);
+  await sleep(1000);
+};
+const goTo = async (n) => {
+  await page.evaluate(
+    (n) => window.__acro.viewer.goToPage(window.__acro.viewer.current, n),
+    n
+  );
+  await settle();
+};
+/** The scroll area, and page `index`'s box, in the window's pixels */
+const boxes = (index) =>
+  page.evaluate((index) => {
+    const v = window.__acro.viewer;
+    const a = v.scrollArea();
+    const ar = a.getBoundingClientRect();
+    const el = v.shadow().querySelector(`[data-page-index="${index}"]`);
+    const r = el?.getBoundingClientRect();
+    return {
+      area: {
+        x: ar.left,
+        y: ar.top,
+        w: a.clientWidth,
+        h: a.clientHeight,
+        bottom: ar.top + a.clientHeight,
+      },
+      page: r && {
+        l: r.left,
+        t: r.top,
+        w: r.width,
+        h: r.height,
+        b: r.bottom,
+        shown: getComputedStyle(el).visibility !== 'hidden',
+      },
+    };
+  }, index);
+/** A point over page `index`, `fx` across and `fy` down it, kept well
+ *  inside the scroll area (off its floating bars) */
+async function over(index, fx, fy) {
+  const { area, page: p } = await boxes(index);
+  const x = Math.round(
+    Math.max(area.x + 120, Math.min(area.x + area.w - 120, p.l + p.w * fx))
+  );
+  const y = Math.round(
+    Math.max(area.y + 120, Math.min(area.y + area.h - 120, p.t + p.h * fy))
+  );
+  await page.mouse.move(x, y);
+  await sleep(150);
+  return { x, y };
+}
+const cdp = await page.createCDPSession();
+const ZOOMDOC = await make('zoom.pdf', 7);
+await open(ZOOMDOC);
+for (const layout of ['single', 'two']) {
+  const name = layout === 'single' ? 'Single page view' : 'Two-page view';
+  const alone = layout === 'single' ? [3] : [3, 4];
+  await choose(name);
+  // Ctrl + wheel in, from a page that fits to one taller than the window
+  await setZoomTo(0.8);
+  await goTo(3);
+  let at = await over(2, 0.3, 0.3);
+  await recordFrames(2, at.x, at.y);
+  await zoomWheel(5, -1);
+  let m = await smoothness(at.x, at.y);
+  check(
+    smoothOk(m, 3) && same(await seen(), alone),
+    `${name}: Ctrl + wheel zooms in smoothly (no jump, never missing, the page stays)`,
+    JSON.stringify({ ...m, seen: await seen() })
+  );
+  // In the middle of a page taller than the window: the point under the
+  // mouse stays under it, in and out, as in Enable scrolling
+  await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const a = v.scrollArea();
+    const r = v.rowsOf(v.current).find((r) => r.pages.includes(2));
+    a.scrollTop = r.top + r.height / 2 - a.clientHeight / 2;
+  });
+  await settle();
+  const { area } = await boxes(2);
+  at = {
+    x: Math.round(area.x + area.w / 2),
+    y: Math.round(area.y + area.h / 2),
+  };
+  await page.mouse.move(at.x, at.y);
+  await recordFrames(2, at.x, at.y);
+  await zoomWheel(3, -1);
+  m = await smoothness(at.x, at.y);
+  check(
+    smoothOk(m, 3) && m.dy <= 3,
+    `${name}: zooming in within a tall page, the point under the mouse stays under it`,
+    JSON.stringify(m)
+  );
+  await recordFrames(2, at.x, at.y);
+  await zoomWheel(2, 1);
+  m = await smoothness(at.x, at.y);
+  check(
+    smoothOk(m, 3) && m.dy <= 3,
+    `${name}: and zooming out`,
+    JSON.stringify(m)
+  );
+  // A pinch out, to a page that fits: it eases to the middle
+  at = await over(2, 0.3, 0.3);
+  await recordFrames(2, at.x, at.y);
+  await pinch(40, 3, at);
+  m = await smoothness(at.x, at.y);
+  let b = await boxes(2);
+  const cy = b.page.t + b.page.h / 2 - (b.area.y + b.area.h / 2);
+  check(
+    smoothOk(m, 3) &&
+      b.page.h < b.area.h &&
+      Math.abs(cy) <= 2 &&
+      same(await seen(), alone),
+    `${name}: a pinch out follows the fingers smoothly, and the page ends in the middle`,
+    JSON.stringify({ ...m, zoom: (await info()).zoom, cy: Math.round(cy) })
+  );
+  // A pinch in
+  at = await over(2, 0.3, 0.3);
+  await recordFrames(2, at.x, at.y);
+  await pinch(30, -3, at);
+  m = await smoothness(at.x, at.y);
+  check(
+    smoothOk(m, 3) && same(await seen(), alone),
+    `${name}: a pinch in, smoothly`,
+    JSON.stringify(m)
+  );
+  // The keyboard and the rail's buttons
+  await setZoomTo(0.8);
+  at = await over(2, 0.5, 0.5);
+  await recordFrames(2, at.x, at.y);
+  await page.evaluate(() => window.__acro.viewer.scrollArea().focus());
+  await key('Equal', [MOD]);
+  await key('Equal', [MOD]);
+  await key('Minus', [MOD]);
+  await rail('Zoom in');
+  await sleep(400);
+  await rail('Zoom in');
+  await sleep(400);
+  m = await smoothness(at.x, at.y);
+  check(
+    smoothOk(m, 3) && same(await seen(), alone),
+    `${name}: Ctrl+= / Ctrl+- and the zoom buttons, smoothly`,
+    JSON.stringify({ ...m, zoom: (await info()).zoom })
+  );
+  // Fit page: all of it, in the middle; Fit width: the page (or spread)
+  // across the window
+  await key('0', [MOD]);
+  await sleep(600);
+  b = await boxes(2);
+  check(
+    b.page.t >= b.area.y - 1 &&
+      b.page.b <= b.area.bottom + 1 &&
+      Math.abs(b.page.t + b.page.h / 2 - (b.area.y + b.area.h / 2)) <= 2 &&
+      same(await seen(), alone),
+    `${name}: Fit page (Ctrl+0) shows the whole page, in the middle`,
+    JSON.stringify(b)
+  );
+  await key('2', [MOD]);
+  await sleep(600);
+  const across = await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const a = v.scrollArea();
+    const ar = a.getBoundingClientRect();
+    const r = [...v.shadow().querySelectorAll('[data-page-index]')]
+      .filter((e) => getComputedStyle(e).visibility !== 'hidden')
+      .map((e) => e.getBoundingClientRect());
+    return {
+      l: Math.min(...r.map((x) => x.left)) - ar.left,
+      r: Math.max(...r.map((x) => x.right)) - ar.left,
+      w: a.clientWidth,
+    };
+  });
+  check(
+    across.l >= 0 &&
+      across.r <= across.w + 1 &&
+      across.r - across.l > across.w - 80,
+    `${name}: Fit width (Ctrl+2) fits the ${layout === 'single' ? 'page' : 'spread'} across the window`,
+    JSON.stringify(across)
+  );
+  // Turning the page keeps the zoom; Home / End / Page Down after zooming
+  await setZoomTo(1.3);
+  await goTo(3);
+  const z0 = (await info()).zoom;
+  await page.evaluate(() => window.__acro.viewer.scrollArea().focus());
+  await key('End');
+  s = await info();
+  check(
+    Math.abs(s.zoom - z0) < 0.001 && same(await seen(), [7]),
+    `${name}: zoomed, End goes to the last page, at the same zoom`,
+    `zoom ${z0} → ${s.zoom} seen ${JSON.stringify(await seen())}`
+  );
+  await key('Home');
+  s = await info();
+  const first = await boxes(0);
+  check(
+    Math.abs(s.zoom - z0) < 0.001 &&
+      (await seen())[0] === 1 &&
+      first.page.t >= first.area.y - 1 &&
+      first.page.t <= first.area.y + 30,
+    `${name}: Home, the first page at its top`,
+    `zoom ${s.zoom} seen ${JSON.stringify(await seen())} top ${Math.round(first.page.t - first.area.y)}`
+  );
+  const pd = [];
+  for (let i = 0; i < 6 && (await info()).page === 1; i++) {
+    await key('PageDown');
+    pd.push(`${(await info()).page}@${Math.round((await info()).top)}`);
+  }
+  check(
+    (await info()).page === (layout === 'single' ? 2 : 3) &&
+      Math.abs((await info()).zoom - z0) < 0.001,
+    `${name}: Page Down through the zoomed page, then the next, the zoom kept`,
+    pd.join(' ')
+  );
+  // A window resized: a page that fits goes back to the middle
+  await setZoomTo(0.6);
+  await goTo(3);
+  await page.setViewport({ width: 1300, height: 760 });
+  await sleep(900);
+  b = await boxes(2);
+  check(
+    Math.abs(b.page.t + b.page.h / 2 - (b.area.y + b.area.h / 2)) <= 2 &&
+      same(await seen(), alone),
+    `${name}: the window resized, the page stays, in the middle`,
+    JSON.stringify(b)
+  );
+  await page.setViewport({ width: 1400, height: 900 });
+  await sleep(900);
+}
+
+// 100% (actual size): a Letter page is taller than the window (a laptop's
+// window, here), so its bottom is out of sight at first, but it can be
+// scrolled to in every layout (in Single page view and Two-page view it
+// scrolls before the page turns), and the page isn't cut off
+const LAYOUT = {
+  single: 'Single page view',
+  scroll: 'Enable scrolling',
+  two: 'Two-page view',
+  twoScroll: 'Two-page scrolling',
+};
+await page.setViewport({ width: 1400, height: 720 });
+await sleep(900);
+for (const [layout, cover] of [
+  ['single', false],
+  ['scroll', false],
+  ['two', false],
+  ['two', true],
+  ['twoScroll', false],
+  ['twoScroll', true],
+]) {
+  await page.evaluate(
+    (d) => window.__acro.viewer.setPageDisplay(window.__acro.viewer.current, d),
+    { layout, cover }
+  );
+  await settle();
+  await page.evaluate(() => window.__acro.viewer.scrollArea().focus());
+  await key('1', [MOD]);
+  await sleep(600);
+  await goTo(3);
+  const start = await boxes(2);
+  await page.mouse.move(
+    start.area.x + start.area.w / 2,
+    start.area.y + start.area.h / 2
+  );
+  let reached = null;
+  for (let i = 0; i < 30 && !reached; i++) {
+    const now = await boxes(2);
+    if (now.page && now.page.shown && now.page.b <= now.area.bottom + 1)
+      reached = now;
+    else {
+      await page.mouse.wheel({ deltaY: 80 });
+      await sleep(120);
+    }
+  }
+  const zNow = (await info()).zoom;
+  check(
+    Math.abs(zNow - 1) < 0.001 &&
+      start.page.h > start.area.h &&
+      Math.abs(start.page.h - 792) <= 1 &&
+      reached !== null &&
+      reached.page.t < reached.area.bottom,
+    `100% in ${LAYOUT[layout]}${cover ? ' with the cover page' : ''}: the page is taller than the window, and its bottom can be scrolled to`,
+    JSON.stringify({
+      zoom: zNow,
+      h: Math.round(start.page.h),
+      areaH: start.area.h,
+      reached: !!reached,
+    })
+  );
+}
+
+await page.setViewport({ width: 1400, height: 900 });
+await sleep(900);
+
+// Zooming with Split view on (the pane below takes half the room)
+await choose('Single page view');
+await choose('Split view');
+await until(
+  page,
+  () => document.querySelector('.split-pane .split-img'),
+  undefined,
+  10000
+);
+await setZoomTo(0.5);
+await goTo(3);
+let at = await over(2, 0.3, 0.3);
+await recordFrames(2, at.x, at.y);
+await zoomWheel(5, -1);
+let m = await smoothness(at.x, at.y);
+check(
+  smoothOk(m, 3) && same(await seen(), [3]),
+  'Split view on: Ctrl + wheel in Single page view, smoothly',
+  JSON.stringify(m)
+);
+// The pane at 100%: its last page's bottom can be scrolled to
+for (let i = 0; i < 12; i++) {
+  const label = await page.evaluate(
+    () => document.querySelector('.split-pane .split-zoom').textContent
+  );
+  if (label === '100%') break;
+  const dir = parseInt(label) > 100 ? 'Zoom out' : 'Zoom in';
+  await page.evaluate(
+    (d) => document.querySelector(`.split-pane [aria-label="${d}"]`).click(),
+    dir
+  );
+  await sleep(300);
+}
+await page.evaluate(() => {
+  const b = document.querySelector('.split-body');
+  b.scrollTop = b.scrollHeight;
+});
+await sleep(600);
+const paneEnd = await page.evaluate(() => {
+  const b = document.querySelector('.split-body');
+  const br = b.getBoundingClientRect();
+  const boxes = [...b.querySelectorAll('.split-page-box')];
+  const last = boxes.at(-1).getBoundingClientRect();
+  return {
+    zoom: document.querySelector('.split-pane .split-zoom').textContent,
+    h: Math.round(last.height),
+    bottom: Math.round(last.bottom - br.top),
+    room: b.clientHeight,
+  };
+});
+check(
+  paneEnd.zoom === '100%' &&
+    Math.abs(paneEnd.h - 792) <= 1 &&
+    paneEnd.bottom <= paneEnd.room,
+  'Split view pane at 100%: scrolled to the end, the last page shows to its bottom',
+  JSON.stringify(paneEnd)
+);
+await page.evaluate(() =>
+  document.querySelector('.split-pane [aria-label="Close split view"]').click()
+);
+await sleep(400);
 
 /* Split view ------------------------------------------------------------ */
 await open(SEVEN);
