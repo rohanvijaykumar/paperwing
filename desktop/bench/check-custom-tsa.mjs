@@ -366,8 +366,8 @@ async function open(files, profile) {
       () => !!document.querySelector('#left-panel .tp-run')?.disabled
     );
   /** Add timestamp; resolves with the toast it gives */
-  /** Add timestamp; resolves with the toast this run gives (a toast
-   *  already shown, or one going away, isn't it) */
+  /** Add timestamp; resolves with every toast this run gives (a toast
+   *  already shown, or one going away, isn't one), once its result is in */
   u.run = async () => {
     await page.evaluate(() =>
       document
@@ -375,16 +375,20 @@ async function open(files, profile) {
         .forEach((t) => (t.dataset.seen = '1'))
     );
     await page.click('#left-panel .tp-run');
-    return until(
-      () =>
-        page.evaluate(
-          () =>
-            [...document.querySelectorAll('#toasts .toast:not([data-seen])')]
-              .map((t) => t.textContent.trim())
-              .find(Boolean) ?? null
-        ),
-      60000
-    );
+    const said = [];
+    await until(async () => {
+      const now = await page.evaluate(() =>
+        [...document.querySelectorAll('#toasts .toast:not([data-seen])')].map(
+          (t) => {
+            t.dataset.seen = '1';
+            return t.textContent.trim();
+          }
+        )
+      );
+      said.push(...now.filter(Boolean));
+      return said.some((t) => /Added a timestamp|Couldn.t add/.test(t));
+    }, 60000);
+    return said.join(' / ');
   };
 
   /* Signing */
@@ -728,9 +732,8 @@ try {
   await u.fill('customUrl', `${tsa.base}/tsr`);
   await u.fill('password', PASSWORD);
   await u.tick('rememberPassword', true);
-  const before = await u.text('#toasts');
   said = await u.run();
-  const toasts = (await u.text('#toasts')).replace(before, '');
+  const toasts = said;
   check(
     /Added a timestamp/.test(said ?? ''),
     'Remember ticked: the timestamp is added',
@@ -769,7 +772,17 @@ try {
     !!(await u.toastSince(beforeSave, /Saved/)),
     'saved, timestamps and all'
   );
-  await sleep(1500);
+  // (the panel's settings written to disk before quitting)
+  const kept = await until(
+    () =>
+      u.page.evaluate(() => {
+        const v = localStorage.getItem('paperwing:tool-options:timestamp-pdf');
+        return v && JSON.parse(v).rememberPassword === true ? v : null;
+      }),
+    5000
+  );
+  note(`panel settings: ${kept}`);
+  await sleep(5000);
 } finally {
   await u.app.close();
 }

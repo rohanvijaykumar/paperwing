@@ -20,6 +20,7 @@ files:
   - report.cjs
   - share.cjs
   - batch.cjs
+  - tsa-logins.cjs
   - policy.cjs
   - engines.json
   - package.json
