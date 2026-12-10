@@ -567,7 +567,14 @@ export function toolPanel(
           id,
         });
         input.value = String(bind.get() ?? '');
-        input.addEventListener('change', () => bind.put(input.value));
+        // (empty, its mm/dd/yyyy reads as a placeholder, as other fields')
+        const empty = () => input.classList.toggle('is-empty', !input.value);
+        empty();
+        input.addEventListener('input', empty);
+        input.addEventListener('change', () => {
+          empty();
+          bind.put(input.value);
+        });
         return input;
       }
       case 'textarea': {
@@ -979,6 +986,11 @@ export function toolPanel(
     'button',
     { type: 'button', class: 'tp-reset' },
     'Reset to defaults'
+  );
+  // (a tool with nothing to set, only notes and files to add, has no
+  // defaults to go back to: no lone link under its note)
+  reset.hidden = !fieldsOf(spec).some(
+    (f) => f.kind !== 'note' && f.kind !== 'files'
   );
   reset.addEventListener('click', () => {
     if (!host.embedded) localStorage.removeItem(storeKey(spec.id));

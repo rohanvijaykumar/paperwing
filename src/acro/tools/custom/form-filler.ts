@@ -444,7 +444,7 @@ function formSummary(host: CustomToolHost, fields: FieldObjects): HTMLElement {
 const tool: CustomTool = {
   id: 'form-filler',
   mount(host: CustomToolHost): MountedTool {
-    const note = el('p', { class: 'tp-note' }, 'Reading the form…');
+    const note = el('p', { class: 'tp-field tp-note' }, 'Reading the form…');
     const body = el('div', { class: 'tp-body' }, note);
     const root = el('div', { class: 'tp' }, body);
     let view: XfaView | null = null;

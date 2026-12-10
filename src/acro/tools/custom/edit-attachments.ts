@@ -466,8 +466,8 @@ class AttachmentsSession {
         )
       ),
       el(
-        'small',
-        { class: 'tp-hint' },
+        'p',
+        { class: 'tp-hint at-left-tip' },
         'In the Attachments panel, save or remove each file; click a page attachment to go to its page. Ctrl+Z undoes a removal.'
       )
     );

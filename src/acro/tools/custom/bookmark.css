@@ -337,10 +337,19 @@
 .bm-left .tp-note {
   padding-top: 10px;
 }
+.bm-left-hint {
+  display: block;
+}
 .bm-left-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+/* (a row's buttons share its width: CSV and JSON side by side, the same
+   size; those too long to pair up take a line each, all as wide) */
+.bm-left-row > .pill-btn {
+  flex: 1 1 auto;
+  justify-content: center;
 }
 .bm-left-tips {
   margin: 0;

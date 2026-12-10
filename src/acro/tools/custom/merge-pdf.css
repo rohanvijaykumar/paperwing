@@ -40,9 +40,17 @@
 .mgf-handle:hover {
   color: var(--text);
 }
-.mgf-list:not(.is-page-mode) .mgf-name,
-.mgf-list:not(.is-page-mode) .mgf-meta {
+.mgf-list:not(.is-page-mode) .mgf-name {
   grid-column: 2;
+}
+/* (the details take the row's width under the buttons: in a narrow panel
+   "Open document · 3 pages" kept to the name's width broke onto a third
+   line) */
+.mgf-list:not(.is-page-mode) .mgf-meta {
+  grid-column: 2 / -1;
+}
+.mgf-list:not(.is-page-mode) .mgf-row > .tp-file-btn {
+  grid-row: 1;
 }
 .mgf-meta {
   display: flex;
