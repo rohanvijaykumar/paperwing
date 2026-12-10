@@ -66,6 +66,7 @@ async function make(name, pages, { layout, size = [612, 792], sizes } = {}) {
 }
 const SEVEN = await make('seven.pdf', 7);
 const OTHER = await make('other.pdf', 5);
+const TWIN = await make('twin.pdf', 7);
 const BOOK = await make('book.pdf', 9, { layout: 'TwoPageRight' });
 const SINGLE = await make('single.pdf', 4, { layout: 'SinglePage' });
 const PLAIN = await make('plain.pdf', 4);
@@ -372,15 +373,30 @@ await page.evaluate(() => {
 await settle();
 s = await info();
 check(
-  same(await seen(), [6, 7]) && s.rail === '6',
-  'page number 7: the spread with page 7',
+  same(await seen(), [6, 7]) && s.rail === '7',
+  'page number 7: the spread with page 7 (and the rail says 7)',
   `${JSON.stringify(await seen())} rail ${s.rail}`
 );
 
 await choose('Show cover page');
 check(
-  same(await seen(), [5, 6]) || same(await seen(), [7]),
-  'cover page off: the spreads are 1-2, 3-4…, and the page being read stays',
+  same(await seen(), [7]),
+  'cover page off: the spreads are 1-2, 3-4…, and the page being read (7) stays',
+  JSON.stringify(await seen())
+);
+await key('PageUp');
+// (the layouts swapped while a page at a time shows: the page read stays)
+await choose('Single page view');
+check(
+  same(await seen(), [5]),
+  'Two-page view on 5-6, then Single page view: page 5',
+  JSON.stringify(await seen())
+);
+await key('PageDown');
+await choose('Two-page view');
+check(
+  same(await seen(), [5, 6]),
+  'Single page view on page 6, then Two-page view: the spread with page 6',
   JSON.stringify(await seen())
 );
 await key('Home');
@@ -836,6 +852,69 @@ await until(
   5000
 );
 check((await split()).on, 'back to the first: its split is there');
+// Two documents with as many pages, both split: each pane its own pages
+await until(
+  page,
+  () => document.querySelector('.split-pane [data-index="0"] img'),
+  undefined,
+  8000
+);
+const srcSeven = (await split()).src1;
+await open(TWIN);
+await choose('Split view');
+await until(
+  page,
+  () => document.querySelector('.split-pane [data-index="0"] img'),
+  undefined,
+  10000
+);
+await sleep(600);
+const srcTwin = (await split()).src1;
+await page.evaluate(() =>
+  [...document.querySelectorAll('.tab')]
+    .find((e) => e.querySelector('.tab-label')?.textContent === 'seven.pdf')
+    ?.click()
+);
+await until(
+  page,
+  (t) => {
+    const s = document.querySelector('.split-pane [data-index="0"] img')?.src;
+    return !!s && s !== t;
+  },
+  srcTwin,
+  8000
+);
+const back = await split();
+check(
+  back.on && back.src1 && back.src1 !== srcTwin && srcTwin !== srcSeven,
+  'two documents as long, both split: switching shows its own pages in the pane',
+  JSON.stringify({
+    seven: srcSeven.slice(-8),
+    twin: srcTwin.slice(-8),
+    now: back.src1.slice(-8),
+  })
+);
+// A full tool over the document hides the pane: it comes back where it was
+await page.evaluate(() => {
+  const b = document.querySelector('.split-body');
+  b.scrollTop = b.querySelectorAll('.split-page-box')[3].offsetTop;
+});
+await sleep(400);
+const placeBefore = (await split()).label;
+await page.evaluate(() =>
+  document.querySelector('#doc-stage').classList.add('has-full-tool')
+);
+await sleep(500);
+await page.evaluate(() =>
+  document.querySelector('#doc-stage').classList.remove('has-full-tool')
+);
+await sleep(800);
+const placeAfter = (await split()).label;
+check(
+  placeAfter === placeBefore && /Page [3-5] of 7/.test(placeAfter ?? ''),
+  'hidden under a full tool and shown again: the pane is where it was',
+  `${placeBefore} → ${placeAfter}`
+);
 await page.evaluate(() =>
   document.querySelector('.split-pane [aria-label="Close split view"]').click()
 );

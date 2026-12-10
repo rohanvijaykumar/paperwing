@@ -662,9 +662,11 @@ export class Viewer {
         (e) => {
           if (!this.turner.active || e.defaultPrevented) return;
           const t = e.composedPath()[0] as HTMLElement | undefined;
+          // (typing, or a control of the viewer's own that uses these
+          // keys: its tabs, lists, menus, buttons)
           if (
             t?.closest?.(
-              'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
+              'input, textarea, select, [contenteditable=""], [contenteditable="true"], button, a[href], summary, [role="tab"], [role="tablist"], [role="option"], [role="listbox"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="slider"], [role="spinbutton"], [role="tree"], [role="treeitem"], [role="grid"], [role="gridcell"], [role="radio"], [role="radiogroup"], [role="checkbox"], [role="switch"], [role="combobox"], [role="button"]'
             )
           )
             return;
@@ -675,6 +677,17 @@ export class Viewer {
         },
         true
       );
+      // (nothing has the focus, after a menu or a dialog closed: the keys
+      // still turn the pages, as they would scroll a document)
+      document.addEventListener('keydown', (e) => {
+        if (!this.turner.active || e.defaultPrevented) return;
+        const f = document.activeElement;
+        if (f && f !== document.body && f !== document.documentElement) return;
+        if (!document.querySelector('#view-doc.is-active')) return;
+        if (document.querySelector('.menu, dialog[open], .dlg-backdrop'))
+          return;
+        if (this.turner.key(e)) e.preventDefault();
+      });
     })();
     return this.ready;
   }
@@ -1768,6 +1781,7 @@ export class Viewer {
       this.docIds.delete(tabId);
       this.passwords.delete(tabId);
       this.displays.delete(tabId);
+      this.autoLevels.delete(tabId);
       return;
     }
     const id = this.docIds.get(tabId);
@@ -1777,6 +1791,7 @@ export class Viewer {
     this.docIds.delete(tabId);
     this.passwords.delete(tabId);
     this.displays.delete(tabId);
+    this.autoLevels.delete(tabId);
   }
 
   command(tabId: string, commandId: string) {

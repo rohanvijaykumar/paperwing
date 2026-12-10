@@ -57,14 +57,32 @@ export function spreadMode(d: PageDisplay): 'none' | 'odd' | 'even' {
   return d.cover ? 'even' : 'odd';
 }
 
+/** How much of a file's start and end documentLayout reads */
+const LAYOUT_SCAN = 4 * 1024 * 1024;
+
 /** The layout a document asks for (its catalog's /PageLayout), if it says
  *  so where it can be read without parsing it (not in a compressed object
- *  stream); PDF 32000-1, 7.7.2 */
+ *  stream); PDF 32000-1, 7.7.2. Only the file's last and first few MB are
+ *  read (the catalog is near one end, an update to it at the end), so a
+ *  huge file, or one made to be slow, opens without a wait. */
 export function documentLayout(bytes: ArrayBuffer): PageDisplay | null {
-  const data = new Uint8Array(bytes);
+  const all = new Uint8Array(bytes);
+  const tail = all.subarray(Math.max(0, all.length - LAYOUT_SCAN));
+  const found =
+    lastLayoutName(tail) ??
+    (all.length > LAYOUT_SCAN
+      ? lastLayoutName(
+          all.subarray(0, Math.min(LAYOUT_SCAN, all.length - tail.length))
+        )
+      : null);
+  return layoutFor(found);
+}
+
+/** The name after the last /PageLayout in `data` */
+function lastLayoutName(data: Uint8Array): string | null {
   const key = [47, 80, 97, 103, 101, 76, 97, 121, 111, 117, 116]; // /PageLayout
   let found: string | null = null;
-  // (from slash to slash: a big file is read in a moment)
+  // (from slash to slash)
   outer: for (let i = data.indexOf(47); i >= 0; i = data.indexOf(47, i + 1)) {
     for (let k = 1; k < key.length; k++)
       if (data[i + k] !== key[k]) continue outer;
@@ -85,6 +103,10 @@ export function documentLayout(bytes: ArrayBuffer): PageDisplay | null {
     found = name;
     // (the last one wins: an incremental update may change it)
   }
+  return found;
+}
+
+function layoutFor(found: string | null): PageDisplay | null {
   switch (found) {
     case 'SinglePage':
       return { layout: 'single', cover: false };
@@ -128,6 +150,8 @@ export interface TurnerHost {
 
 /** Room kept above and below a page taller than the window */
 const EDGE = 10;
+/** How long after the rows change a scroll isn't taken for a move */
+const HOLD_MS = 500;
 /** A wheel gesture turns one page: further events of the same gesture
  *  (a trackpad's momentum) are let go until it pauses this long… */
 const GESTURE_GAP = 140;
@@ -148,6 +172,33 @@ export function rowAt(rows: Row[], y: number): number {
     }
   }
   return best;
+}
+
+/**
+ * The row being read at a scroll position: one whose top is at the top of
+ * the view (a jump to a page, a link or a bookmark, puts it there: with
+ * small pages the middle of the view is already a later one), else the one
+ * at the middle of the view (dragged with the scrollbar, a tall page)
+ */
+export function readRow(rows: Row[], top: number, view: number): number {
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i].top;
+    if (t >= top - 2 && t <= top + 2 * EDGE + 4) return i;
+    if (t > top + 2 * EDGE + 4) break;
+  }
+  return rowAt(rows, top + view / 2);
+}
+
+/** Which pages make up each row and how big they are (not where the
+ *  layout starts: that's measured, a pixel either way) */
+function rowsKey(rows: Row[]): string {
+  const t0 = rows[0]?.top ?? 0;
+  return rows
+    .map(
+      (r) =>
+        `${r.pages.join('.')}:${Math.round(r.height / 4)}:${Math.round((r.top - t0) / 4)}`
+    )
+    .join(',');
 }
 
 /** Where the view goes to show a row: a row that fits is centred, a taller
@@ -173,6 +224,14 @@ export function rowRange(row: Row, view: number): [number, number] {
 export class PageTurner {
   private on = false;
   private row = -1;
+  /** The page being read (1-based), and the rows it was found in: when
+   *  the rows change (Single ⇄ Two-page view, the cover page), it's found
+   *  again by its number, not by the old row's place */
+  private pageNo = 0;
+  private shownKey = '';
+  /** Until then, after the rows changed, a scroll is the viewer putting
+   *  back where it was in the old rows: the page read stays */
+  private holdUntil = 0;
   private style: HTMLStyleElement | null = null;
   private styleRoot: ShadowRoot | null = null;
   private boundArea: HTMLElement | null = null;
@@ -190,10 +249,7 @@ export class PageTurner {
 
   /** The page being read (1-based): the row's first page */
   page(): number | null {
-    if (!this.on) return null;
-    const rows = this.host.rows();
-    const r = rows?.[this.row];
-    return r ? r.pages[0] + 1 : null;
+    return this.on && this.pageNo ? this.pageNo : null;
   }
 
   enable() {
@@ -206,6 +262,8 @@ export class PageTurner {
     if (!this.on) return;
     this.on = false;
     this.row = -1;
+    this.pageNo = 0;
+    this.shownKey = '';
     clearTimeout(this.snapTimer);
     cancelAnimationFrame(this.scrollFrame);
     this.style?.remove();
@@ -221,17 +279,25 @@ export class PageTurner {
     const rows = this.host.rows();
     const area = this.host.area();
     if (!rows?.length || !area) return;
+    if (this.shownKey && rowsKey(rows) !== this.shownKey)
+      this.holdUntil = performance.now() + HOLD_MS;
     const i = Math.max(
       0,
       rows.findIndex((r) => r.pages.includes(page - 1))
     );
-    this.show(i, at);
+    this.show(i, at, page);
   }
 
   /** The next row (1) or the previous (-1) */
   turn(dir: 1 | -1): boolean {
     const rows = this.host.rows();
     if (!this.on || !rows?.length) return false;
+    // (the rows changed and the turner hasn't caught up: from the page
+    // being read, found in the new rows)
+    if (rowsKey(rows) !== this.shownKey && this.pageNo) {
+      const at = rows.findIndex((r) => r.pages.includes(this.pageNo - 1));
+      if (at >= 0) this.row = at;
+    }
     const i = Math.min(rows.length - 1, Math.max(0, this.row + dir));
     if (i === this.row) return false;
     this.show(i, dir > 0 ? 'top' : 'bottom');
@@ -250,6 +316,8 @@ export class PageTurner {
   /** A key that pages: turned here when the page fits, or at its edge */
   key(e: KeyboardEvent): boolean {
     if (!this.on || e.ctrlKey || e.metaKey || e.altKey) return false;
+    // (Shift with an arrow, Home or End selects text; Shift+Space pages up)
+    if (e.shiftKey && e.key !== ' ') return false;
     const area = this.host.area();
     const rows = this.host.rows();
     const r = rows?.[this.row];
@@ -322,16 +390,21 @@ export class PageTurner {
     }
   }
 
-  private show(i: number, at: 'top' | 'bottom') {
+  /** Shows row i; `page` is the page read in it (its first otherwise) */
+  private show(i: number, at: 'top' | 'bottom', page?: number) {
     const rows = this.host.rows();
     const area = this.host.area();
     const r = rows?.[i];
     if (!r || !area) return;
-    const changed = i !== this.row;
+    const read =
+      page !== undefined && r.pages.includes(page - 1) ? page : r.pages[0] + 1;
+    const changed = i !== this.row || read !== this.pageNo;
     this.row = i;
+    this.pageNo = read;
+    this.shownKey = rowsKey(rows);
     this.paint();
     this.scrollTo(rowScroll(r, area.clientHeight, at));
-    if (changed) this.host.turned(r.pages[0] + 1);
+    if (changed) this.host.turned(read);
   }
 
   private scrollTo(y: number) {
@@ -391,12 +464,22 @@ export class PageTurner {
       if (!area || !rows?.length) return;
       // (dragged with the scrollbar, a jump to a page, Page Down past the
       // end: the page in the middle of the view is the one read now)
+      // (the rows changed under it, or just did: the page being read,
+      // found again)
+      if (
+        rowsKey(rows) !== this.shownKey ||
+        performance.now() < this.holdUntil
+      ) {
+        this.sync('top', this.pageNo || undefined);
+        return;
+      }
       if (!this.settingScroll) {
-        const i = rowAt(rows, area.scrollTop + area.clientHeight / 2);
+        const i = readRow(rows, area.scrollTop, area.clientHeight);
         if (i !== this.row) {
           this.row = i;
+          this.pageNo = rows[i].pages[0] + 1;
           this.paint();
-          this.host.turned(rows[i].pages[0] + 1);
+          this.host.turned(this.pageNo);
         }
       }
       // Once it stops: back within that page
