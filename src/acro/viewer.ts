@@ -562,6 +562,7 @@ export class Viewer {
 
       // Applying redactions: the document as it was just before, for Undo
       this.hookRedactionApply();
+      applyRedactionsOneByOne(this.pdfEngine());
 
       // Any undoable edit (annotations, redactions...) marks the doc changed
       this.cap('history').onHistoryChange((e: any) => {
@@ -716,6 +717,22 @@ export class Viewer {
   private printFrame(): HTMLIFrameElement | null {
     const root = (this.container as any)?.shadowRoot ?? this.host;
     return root.querySelector('iframe[title="Print Document"]');
+  }
+
+  /** The PDF engine (PDFium) and this tab's document in it, for work
+   *  on the open document's pages (Find text & redact); null before it's
+   *  loaded */
+  engineDoc(tabId: string): { engine: any; doc: any } | null {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return null;
+    const doc = this.cap('document-manager').getDocument(id);
+    const engine = (this.registry as any).getEngine?.();
+    return doc?.pages && engine ? { engine, doc } : null;
+  }
+
+  /** The PDF engine, to open a copy of a document of its own */
+  pdfEngine(): any {
+    return (this.registry as any)?.getEngine?.() ?? null;
   }
 
   /** The viewer's document in this tab */
@@ -3161,4 +3178,49 @@ function sentenceCaseWords(root: ShadowRoot) {
     subtree: true,
     characterData: true,
   });
+}
+
+/**
+ * Applying all of a page's redaction marks in one go (PDFium's
+ * EPDFPage_ApplyRedactions) goes wrong when two marks share a line of text:
+ * the second takes out the letters where its own used to be before the
+ * first moved them, so the wrong words go and its own stay. Applied one at
+ * a time (EPDFAnnot_ApplyRedaction, the page written out after each), every
+ * mark takes out exactly what's under it. The engine's apply-all is
+ * replaced with that for every Apply in the viewer (redact-bytes.ts does
+ * the same for the copies it opens).
+ */
+export function applyRedactionsOneByOne(engine: any): void {
+  if (!engine?.applyRedaction || !engine.getPageAnnotations) return;
+  if (engine.__applyAllAtOnce) return;
+  const atOnce = engine.applyAllRedactions?.bind(engine);
+  engine.__applyAllAtOnce = atOnce;
+  // (28: PdfAnnotationSubtype.REDACT)
+  const marksOn = async (doc: any, page: any) =>
+    ((await engine.getPageAnnotations(doc, page).toPromise()) as any[]).filter(
+      (x) => x?.type === 28
+    );
+  engine.applyAllRedactions = (doc: any, page: any) => {
+    const read = engine.getPageAnnotations(doc, page);
+    // (a task of the engine's own kind, which the viewer waits on)
+    const task = new read.constructor();
+    read
+      .toPromise()
+      .then(async (list: { type: number }[]) => {
+        const marks = list.filter((x) => x?.type === 28);
+        for (const a of marks)
+          await engine.applyRedaction(doc, page, a).toPromise();
+        // (any the engine wouldn't apply one at a time: all at once after all)
+        if (marks.length && atOnce && (await marksOn(doc, page)).length)
+          await atOnce(doc, page).toPromise();
+        task.resolve(true);
+      })
+      .catch((err: unknown) =>
+        task.reject({
+          code: 0,
+          message: String((err as Error)?.message ?? err),
+        })
+      );
+    return task;
+  };
 }
