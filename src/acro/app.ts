@@ -1834,6 +1834,12 @@ async function showSignedVersion(
   tab.diskChanged = tab.diskDismissed = undefined;
   tab.savedVersion = tab.version;
   resetUndo(tab, bytes.slice().buffer);
+  // The signed bytes are the document now (signing again, Validate): not
+  // what an earlier signature tool left (a timestamp added before signing)
+  tab.asOpened = {
+    version: tab.version,
+    file: new File([bytes.slice()], saved.name, { type: 'application/pdf' }),
+  };
   cancelRecoveryCopy(tab);
   if (tab.recoveryId) {
     void desktop?.recovery?.delete(tab.recoveryId);
@@ -3815,6 +3821,30 @@ async function runNativeTool(
   nt.running = true;
   nt.panel.busy(busy);
   const work = async (bytes: ArrayBuffer | null) => {
+    // (the app's own part first: a timestamp server's login)
+    if (!extra && spec.prepare) {
+      const ready = await spec.prepare(values);
+      if (ready.error) throw new ToolSaid(ready.error);
+      if (ready.note) toast(ready.note);
+    }
+    const explained = async () =>
+      !extra && spec.explain ? await spec.explain(values) : null;
+    let made: Awaited<ReturnType<typeof runPage>>;
+    try {
+      made = await runPage(bytes);
+    } catch (err) {
+      const better = await explained();
+      if (better) throw new ToolSaid(better);
+      throw err;
+    }
+    // (the page said what went wrong instead of making something)
+    if (!made.files.length && made.messages.some((m) => m.kind === 'error')) {
+      const better = await explained();
+      if (better) throw new ToolSaid(better);
+    }
+    return made;
+  };
+  const runPage = async (bytes: ArrayBuffer | null) => {
     const engine = await nt.engine();
     const file = bytes
       ? new File([bytes], tab.name, { type: 'application/pdf' })
@@ -5161,7 +5191,9 @@ async function changePages(
   } catch (err) {
     console.error(err);
     toast(
-      /encrypt/i.test(String(err))
+      // (a tool's own words are said as they are: "unencrypted" isn't a
+      // password-protected PDF)
+      !(err instanceof ToolSaid) && /encrypt/i.test(String(err))
         ? "Pages of a password-protected PDF can't be changed here. Remove its password first (Protect ▸ Remove password)."
         : `${failed}: ${(err as Error).message ?? err}`
     );

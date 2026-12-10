@@ -108,6 +108,37 @@ export interface CertsBridge {
   saveId?(name: string, data: Uint8Array): Promise<boolean>;
 }
 
+/** A custom timestamp server and its login, as the page may know it (the
+ *  password stays in the main process: desktop/tsa-logins.cjs) */
+export interface TimestampServer {
+  url: string;
+  username: string;
+  hasPassword: boolean;
+  remembered: boolean;
+}
+
+export interface TimestampServersBridge {
+  /** Use this server (and login) from now on; a blank password keeps the
+   *  saved one for the same username */
+  set(login: {
+    url: string;
+    username: string;
+    password: string | null;
+    remember: boolean;
+    allowHttp: boolean;
+  }): Promise<
+    | (TimestampServer & { ok: true; notRemembered?: boolean })
+    | { ok: false; error: string; needsPassword?: boolean }
+  >;
+  get(url: string): Promise<TimestampServer | null>;
+  forget(url: string): Promise<boolean>;
+  /** How the server last answered: an HTTP status, 'redirect' or
+   *  'unreachable' (null: not asked yet) */
+  status(url: string): Promise<number | 'redirect' | 'unreachable' | null>;
+  /** Whether the system can encrypt a saved password */
+  canRemember(): Promise<boolean>;
+}
+
 /** How a scanner is reached (desktop/scan.cjs) */
 export type ScanDriver = 'twain' | 'wia' | 'escl' | 'twain32' | 'wia1' | 'ica';
 
@@ -493,6 +524,7 @@ export interface DesktopBridge {
   }>;
   /** Certificates installed on this computer (Windows and macOS) */
   certs?: CertsBridge;
+  timestampServers?: TimestampServersBridge;
   /** The scanners connected or on the network, one entry each */
   scanners?(): Promise<{
     ok: boolean;

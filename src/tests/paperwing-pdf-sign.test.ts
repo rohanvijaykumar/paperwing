@@ -327,6 +327,16 @@ describe('signing a PDF with an external key', () => {
     ).rejects.toThrow(/timestamp server/);
   });
 
+  it('a timestamp server that wants a login says so', async () => {
+    const fetcher: Fetcher = async () => ({
+      status: 401,
+      body: new Uint8Array(),
+    });
+    await expect(
+      signWith('rsa', { tsaUrl: 'https://tsa.example/tsr', fetcher })
+    ).rejects.toThrow(/tsa\.example.*asks for a login.*username or password/);
+  });
+
   it('self-signed IDs need no certificate checks (nothing is fetched)', async () => {
     let fetched = 0;
     const fetcher: Fetcher = async () => {

@@ -38,6 +38,9 @@ older version, everything new in 2.1 and 2.0 is listed below too.
   checked along with your reports' status, only while "Check for updates" is on. You can answer
   from My reports too: Reply (or Add details) posts your words on the report's page on GitHub,
   without your name, so the conversation stays in one place.
+- **Your organisation's timestamp server.** Add a timestamp and the Sign dialog take a custom
+  timestamp server, with a username and password if it needs one. Paperwing sends the login only
+  to that server, and can remember the password, encrypted by your system.
 
 ### Fixed in 2.2
 

@@ -72,6 +72,15 @@ All notable changes to Paperwing are documented here. Paperwing follows
   report id, nothing stored) that stays in the main process. Closed issues take replies for 30
   days; locked or deleted ones say so; offline, the words stay. Reports sent before 2.2 can't be
   replied to. The report window's buttons now stay in view while a long list scrolls.
+- **Custom timestamp servers, with a login** (Add a timestamp and the Sign dialog's timestamp
+  server, "Custom server…"): an organisation's own RFC 3161 server, with a username and password
+  when it asks for one (HTTP Basic) ([#81](https://github.com/rohanvijaykumar/paperwing/issues/81)).
+  The login stays in the main process: the tool page and the signing code get only the address,
+  and it's sent only to that exact address, never through a redirect, and over http:// only after
+  you agree. **Remember the password** keeps it encrypted by the system (Windows DPAPI, the macOS
+  Keychain, the Linux Secret Service); where the system can't encrypt it, Paperwing says so and
+  forgets it when it quits. A refused login, a missing one, a redirect or an unreachable server
+  each say what happened.
 
 ### Fixed
 
@@ -85,13 +94,17 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - **Prepare a form** keeps the actions it can't edit (Submit form, menu items, chained actions,
   mouse and focus events, checkbox and list box scripts) exactly as they were, listed under Other
   actions. Same-name checkboxes keep their own export values.
+- **Signing right after Add a timestamp:** the tab showed the signed document, but Validate
+  signatures, and signing it again, used the version from before the signature (signing again
+  would have left the first signature out). The signed document is now what they use.
 - **Importing form data** ticks only the checkbox whose export value matches ("No", "0" and
   "false" leave it clear).
 
 ### Tests and build
 
 - New benches, in CI on Windows, macOS and Linux: `check-page-display`, `check-redact-find`,
-  `check-form-authoring`, `check-batch` and `check-report-replies`; `check-viewer` checks the
+  `check-form-authoring`, `check-batch`, `check-report-replies` and `check-custom-tsa` (a
+  login-protected timestamp server on the runner); `check-viewer` checks the
   engine's closed-document fix.
 - Benches print the address of any request the server refuses; the cert-sign bench waits for the
   Configure dialog's buttons, and the zoom bench's long fast spin allows a few pixels for a frame

@@ -282,6 +282,14 @@ export interface ToolSpec {
   /** Before the button: values the page needs set first, in order, with a
    *  pause after each (a choice that makes other controls appear) */
   sequence?: string[];
+  /**
+   * Work the app does before the page runs, with what it shouldn't see (a
+   * custom timestamp server's login goes to the app, never to the page).
+   * `error` stops the run and is said instead; `note` is said beside it.
+   */
+  prepare?: (v: Values) => Promise<{ error?: string | null; note?: string }>;
+  /** A failed run in better words, for these values (null: as it is) */
+  explain?: (v: Values) => Promise<string | null>;
 }
 
 /** Two values the same: lists item by item (files by identity), the rest

@@ -100,6 +100,13 @@ contextBridge.exposeInMainWorld('paperwing', {
     saveId: (name, data) =>
       ipcRenderer.invoke('paperwing:certs-save-id', name, data),
   },
+  timestampServers: {
+    set: (login) => ipcRenderer.invoke('paperwing:tsa-login-set', login),
+    get: (url) => ipcRenderer.invoke('paperwing:tsa-login-get', url),
+    forget: (url) => ipcRenderer.invoke('paperwing:tsa-login-forget', url),
+    status: (url) => ipcRenderer.invoke('paperwing:tsa-status', url),
+    canRemember: () => ipcRenderer.invoke('paperwing:tsa-can-remember'),
+  },
   scanners: () => ipcRenderer.invoke('paperwing:scanners'),
   addScanner: (address) => ipcRenderer.invoke('paperwing:scanner-add', address),
   scannerCaps: (id) => ipcRenderer.invoke('paperwing:scanner-caps', id),

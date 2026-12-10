@@ -356,6 +356,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-report-replies.mjs
 
+      - name: Custom timestamp servers with a login (a timestamp server on the runner)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-custom-tsa.mjs
+
       - name: Batch actions (make, save, restart, run on 5 files, stop, export and import)
         if: ${{ !cancelled() }}
         working-directory: desktop

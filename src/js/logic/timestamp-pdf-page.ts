@@ -209,6 +209,9 @@ function updateProcessButton(): void {
 }
 
 function getTsaUrl(): string | null {
+  // Paperwing: a custom server's address, when the desktop app gives one
+  const custom = getElement<HTMLInputElement>('tsa-custom-url')?.value.trim();
+  if (custom) return custom;
   const tsaPreset = getElement<HTMLSelectElement>('tsa-preset');
   if (!tsaPreset) return null;
 

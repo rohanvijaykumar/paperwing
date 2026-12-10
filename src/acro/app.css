@@ -3348,6 +3348,16 @@ body.is-dragging-page * {
 .sas-id {
   margin-top: 10px !important;
 }
+.sas-tsa-custom {
+  margin: -2px 0 6px;
+  padding: 10px 12px 4px;
+  border-left: 2px solid var(--border);
+}
+.sas-tsa-custom[hidden],
+.sas-tsa-login[hidden],
+.sas-tsa-http[hidden] {
+  display: none;
+}
 .app-columns {
   display: grid;
   grid-template-columns: 1fr 1fr;

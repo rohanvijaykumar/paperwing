@@ -15,6 +15,7 @@ const {
   nativeTheme,
   net,
   protocol,
+  safeStorage,
   screen,
   session,
   shell,
@@ -39,6 +40,7 @@ const { createReporting } = require('./report.cjs');
 const { createSharing, sharePath } = require('./share.cjs');
 const { readPolicies } = require('./policy.cjs');
 const { registerBatch } = require('./batch.cjs');
+const { createTsaLogins } = require('./tsa-logins.cjs');
 const { execFile } = require('node:child_process');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
@@ -519,6 +521,16 @@ const RELAY_TIMEOUT_MS = 30000;
 const relayLocalForTests =
   !app.isPackaged && process.env.PAPERWING_TEST_RELAY_LOCAL === '1';
 
+// Custom timestamp servers' logins (tsa-logins.cjs): added by the relay to
+// requests for exactly that address, never logged
+const tsaLoginsFile = () =>
+  path.join(app.getPath('userData'), 'timestamp-servers.json');
+const tsaLogins = createTsaLogins({
+  read: () => fsp.readFile(tsaLoginsFile(), 'utf8').catch(() => null),
+  write: (text) => writeAtomic(tsaLoginsFile(), text),
+  safeStorage,
+});
+
 function isRelayRequest(url) {
   try {
     const u = new URL(url);
@@ -549,15 +561,24 @@ async function relayFetch(url, method, contentType, body) {
     return { error: 'Method not allowed', status: 405 };
   if (body && body.length > RELAY_MAX_BYTES)
     return { error: 'Too large', status: 413 };
-  trace(`relay ${method} ${target.href}`);
+  // A custom timestamp server (the user's own): its login, if it has one.
+  // Not followed through a redirect, which could take the login elsewhere
+  const custom = await tsaLogins.forRequest(target.href);
+  trace(
+    `relay ${method} ${target.href}${custom?.headers ? ' (with login)' : ''}`
+  );
   try {
     const res = await net.fetch(target.href, {
       method,
-      headers: contentType ? { 'Content-Type': contentType } : {},
+      headers: {
+        ...(contentType ? { 'Content-Type': contentType } : {}),
+        ...(custom?.headers ?? {}),
+      },
       body: method === 'POST' ? body : null,
-      redirect: 'follow',
+      redirect: custom ? 'error' : 'follow',
       signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
     });
+    if (custom) tsaLogins.noteStatus(target.href, res.status);
     // Read up to the limit (not a whole endless response first)
     const parts = [];
     let size = 0;
@@ -574,6 +595,14 @@ async function relayFetch(url, method, contentType, body) {
       body: Buffer.concat(parts),
     };
   } catch (err) {
+    // (a redirect, refused: the login could have gone elsewhere)
+    if (custom)
+      tsaLogins.noteStatus(
+        target.href,
+        /redirect/i.test(String(err?.message ?? err))
+          ? 'redirect'
+          : 'unreachable'
+      );
     return { error: `Relay failed: ${err?.message ?? err}`, status: 502 };
   }
 }
@@ -1375,6 +1404,32 @@ ipcMain.handle('paperwing:certs-fetch', async (e, url, init) => {
     ? { error: res.error, status: res.status }
     : { status: res.status, contentType: res.contentType, body: res.body };
 });
+
+// Custom timestamp servers (tsa-logins.cjs): the app page gives the
+// server and its login before a timestamp; tool pages never see them
+ipcMain.handle('paperwing:tsa-login-set', (e, input) =>
+  senderIsApp(e) && input && typeof input === 'object'
+    ? tsaLogins.set({
+        url: input.url,
+        username: typeof input.username === 'string' ? input.username : '',
+        password: typeof input.password === 'string' ? input.password : null,
+        remember: input.remember === true,
+        allowHttp: input.allowHttp === true,
+      })
+    : { ok: false, error: 'Not allowed' }
+);
+ipcMain.handle('paperwing:tsa-login-get', (e, url) =>
+  senderIsApp(e) ? tsaLogins.get(url) : null
+);
+ipcMain.handle('paperwing:tsa-login-forget', (e, url) =>
+  senderIsApp(e) ? tsaLogins.forget(url) : false
+);
+ipcMain.handle('paperwing:tsa-status', (e, url) =>
+  senderIsApp(e) ? tsaLogins.lastStatus(url) : null
+);
+ipcMain.handle('paperwing:tsa-can-remember', (e) =>
+  senderIsApp(e) ? tsaLogins.canRemember() : false
+);
 
 // Scanning (see scan.cjs): the page's scan dialog lists the scanners and
 // what each can do, previews and scans; each page comes back as it's scanned
