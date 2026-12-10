@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PAGE_LIMIT,
   checkRegex,
   cleanTerms,
   compileSpec,
+  coveredBy,
   findAll,
   findInText,
+  findPage,
   looksSlow,
   luhn,
   parseWordList,
@@ -17,6 +20,7 @@ import {
   type PatternId,
 } from '../acro/redact-find';
 import {
+  NoWorker,
   PageFinder,
   TooSlow,
   readPageText,
@@ -615,7 +619,8 @@ describe('PageFinder', () => {
     const c = compileSpec({ terms: ['x'] });
     if (!c.ok) throw new Error();
     const f = new PageFinder(c.compiled, 1000, () => null);
-    expect(await f.find('a x b x', 0)).toHaveLength(2);
+    expect((await f.find('a x b x', 0)).hits).toHaveLength(2);
+    expect(f.mode).toBe('here');
     f.dispose();
   });
 
@@ -728,5 +733,247 @@ describe('readPageText and searchDocument', () => {
       finder: new PageFinder(c.compiled, 1000, () => null),
     });
     expect(res.textless).toEqual([0]);
+  });
+});
+
+/* -- review fixes -------------------------------------------------- */
+
+const R = (x: number, y: number, w: number, h: number) => ({
+  origin: { x, y },
+  size: { width: w, height: h },
+});
+
+describe('coveredBy (is a find under marks already?)', () => {
+  it('needs every bit of every line covered', () => {
+    // a mark over half of it isn't enough, nor over most of it
+    expect(coveredBy([R(10, 100, 60, 16)], [R(10, 100, 25, 16)])).toBe(false);
+    expect(coveredBy([R(10, 100, 60, 16)], [R(10, 100, 55, 16)])).toBe(false);
+    expect(coveredBy([R(10, 100, 60, 16)], [R(9, 99, 62, 18)])).toBe(true);
+  });
+
+  it('pieces that meet cover it together', () => {
+    const find = [R(10, 100, 60, 16)];
+    expect(coveredBy(find, [R(10, 100, 30, 16), R(40, 100, 30, 16)])).toBe(
+      true
+    );
+    expect(coveredBy(find, [R(10, 100, 28, 16), R(42, 100, 28, 16)])).toBe(
+      false
+    );
+  });
+
+  it('a find on two lines needs both: one line marked, or a mark on another line, is not it', () => {
+    const find = [R(60, 100, 40, 16), R(10, 120, 30, 16)];
+    expect(coveredBy(find, [R(0, 100, 200, 16)])).toBe(false);
+    // a mark one line down, over where the first line would be
+    expect(coveredBy([R(60, 100, 40, 16)], [R(60, 120, 40, 16)])).toBe(false);
+    expect(coveredBy(find, [R(0, 100, 200, 16), R(0, 120, 50, 16)])).toBe(true);
+  });
+
+  it('a whole-page area covers anything on it', () => {
+    expect(
+      coveredBy([R(60, 100, 40, 16), R(10, 120, 30, 16)], [R(0, 0, 612, 792)])
+    ).toBe(true);
+  });
+
+  it('nothing to cover is not covered', () => {
+    expect(coveredBy([], [R(0, 0, 612, 792)])).toBe(false);
+  });
+});
+
+describe('quotes (straight and curly find each other)', () => {
+  it('a curly apostrophe finds a straight one and the other way round', () => {
+    expect(found('Mr O’Brien called', { terms: ["O'Brien"] })).toEqual([
+      'O’Brien',
+    ]);
+    expect(found("Mr O'Brien called", { terms: ['O’Brien'] })).toEqual([
+      "O'Brien",
+    ]);
+    expect(found('it is ‘quoted’ here', { terms: ["'quoted'"] })).toEqual([
+      '‘quoted’',
+    ]);
+  });
+
+  it('curly double quotes find straight ones', () => {
+    expect(found('the “Client” agrees', { terms: ['"Client"'] })).toEqual([
+      '“Client”',
+    ]);
+    expect(found('the "Client" agrees', { terms: ['“Client”'] })).toEqual([
+      '"Client"',
+    ]);
+  });
+
+  it('keeps every character mapped', () => {
+    const p = prepareText('O’B');
+    expect(p.text).toBe("O'B");
+    expect(p.map).toEqual([0, 1, 2]);
+  });
+});
+
+describe('patterns broken at a line end', () => {
+  it('a card number wrapped after a group, with or without its hyphen', () => {
+    expect(pattern('Card 4111 1111\r\n1111 1111 on file', 'card')).toEqual([
+      '4111 1111\r\n1111 1111',
+    ]);
+    expect(pattern('Card 4111-1111-\r\n1111-1111 on file', 'card')).toEqual([
+      '4111-1111-\r\n1111-1111',
+    ]);
+    expect(pattern('Card 41111111\r\n11111111 on file', 'card')).toEqual([
+      '41111111\r\n11111111',
+    ]);
+    // still Luhn-checked and grouped as before
+    expect(pattern('Card 4111 1111\r\n1111 1112 on file', 'card')).toEqual([]);
+    expect(pattern('Card 4111 1111\r\n1111-1111 on file', 'card')).toEqual([]);
+  });
+
+  it('a social security number wrapped', () => {
+    expect(pattern('SSN 123-45-\r\n6789 on file', 'ssn')).toEqual([
+      '123-45-\r\n6789',
+    ]);
+    expect(pattern('SSN 123\r\n45 6789 on file', 'ssn')).toEqual([
+      '123\r\n45 6789',
+    ]);
+    expect(pattern('SSN 123-45\r\n6789 on file', 'ssn')).toEqual([
+      '123-45\r\n6789',
+    ]);
+    expect(pattern('SSN 123-45 6789 on file', 'ssn')).toEqual([]);
+  });
+
+  it('an email address wrapped after the @ or a dot', () => {
+    expect(pattern('Mail jane.doe@\r\nexample.com today', 'email')).toEqual([
+      'jane.doe@\r\nexample.com',
+    ]);
+    expect(pattern('Mail jane.\r\ndoe@example.com today', 'email')).toEqual([
+      'jane.\r\ndoe@example.com',
+    ]);
+    expect(pattern('Mail jane@example.\r\ncom today', 'email')).toEqual([
+      'jane@example.\r\ncom',
+    ]);
+  });
+
+  it('a sentence ending in an address is not run on into the next line', () => {
+    expect(pattern('Mail jane@example.com.\r\nThe end', 'email')).toEqual([
+      'jane@example.com',
+    ]);
+  });
+});
+
+describe('findPage (a page with too many finds)', () => {
+  it('says the page had more than were given', () => {
+    const c = compileSpec({ terms: ['x'] });
+    if (!c.ok) throw new Error();
+    const many = findPage('x '.repeat(PAGE_LIMIT + 10), c.compiled);
+    expect(many.hits).toHaveLength(PAGE_LIMIT);
+    expect(many.capped).toBe(true);
+    const few = findPage('x '.repeat(PAGE_LIMIT), c.compiled);
+    expect(few.hits).toHaveLength(PAGE_LIMIT);
+    expect(few.capped).toBe(false);
+  });
+});
+
+describe('PageFinder without a worker', () => {
+  const silent = (): WorkerLike & { fail(): void; answer(): void } => {
+    const w: any = {
+      sent: [] as any[],
+      postMessage(m: any) {
+        w.sent.push(m);
+      },
+      terminate() {},
+      onmessage: null,
+      onerror: null,
+      fail() {
+        w.onerror?.({ message: 'could not load' });
+      },
+      answer() {
+        for (const m of w.sent.filter((x: any) => x.type === 'page'))
+          w.onmessage?.({ data: { id: m.id, hits: [], capped: false } });
+      },
+    };
+    return w;
+  };
+
+  it('a custom pattern is never searched on this thread', async () => {
+    const c = compileSpec({ regex: 'J\\w+' });
+    if (!c.ok) throw new Error();
+    const f = new PageFinder(c.compiled, 1000, () => null);
+    await expect(f.find('John', 0)).rejects.toBeInstanceOf(NoWorker);
+  });
+
+  it('a worker that fails to start: words are searched here, a custom pattern is not', async () => {
+    const words = compileSpec({ terms: ['john'] });
+    const regex = compileSpec({ regex: 'J\\w+' });
+    if (!words.ok || !regex.ok) throw new Error();
+    const w1 = silent();
+    const f1 = new PageFinder(words.compiled, 1000, () => w1);
+    const p1 = f1.find('John', 0);
+    w1.fail();
+    expect((await p1).hits).toHaveLength(1);
+    expect(f1.mode).toBe('here');
+    const w2 = silent();
+    const f2 = new PageFinder(regex.compiled, 1000, () => w2);
+    const p2 = f2.find('John', 0);
+    w2.fail();
+    await expect(p2).rejects.toBeInstanceOf(NoWorker);
+  });
+
+  it('a worker that has answered and then fails stops the search', async () => {
+    const c = compileSpec({ terms: ['john'] });
+    if (!c.ok) throw new Error();
+    const w = silent();
+    const f = new PageFinder(c.compiled, 1000, () => w);
+    const p1 = f.find('John', 0);
+    w.answer();
+    await p1;
+    expect(f.mode).toBe('worker');
+    const p2 = f.find('John', 1);
+    w.fail();
+    await expect(p2).rejects.not.toBeInstanceOf(NoWorker);
+  });
+});
+
+/** A page whose characters are code points (PDFium's: one glyph, one
+ *  character index, two UTF-16 units outside the BMP) */
+function codePointEngine(text: string) {
+  const cps = [...text];
+  const glyphs = cps.map((_, k) => ({
+    origin: { x: 10 + k * 6, y: 100 },
+    size: { width: 6, height: 16 },
+  }));
+  return {
+    getPageGlyphs: () => ({ toPromise: async () => glyphs }),
+    getTextSlices: (
+      _d: unknown,
+      slices: { charIndex: number; charCount: number }[]
+    ) => ({
+      toPromise: async () =>
+        slices.map((s) =>
+          cps.slice(s.charIndex, s.charIndex + s.charCount).join('')
+        ),
+    }),
+  };
+}
+
+describe('characters outside the BMP (emoji, math letters)', () => {
+  it('keep the text and the boxes in line', async () => {
+    const engine = codePointEngine('𝑥😀 John Smith');
+    const pt = await readPageText(engine, { pages: [{ index: 0 }] }, 0);
+    expect(pt.text).toBe('𝑥😀 John Smith');
+    expect(pt.boxes).toHaveLength(pt.text.length);
+    // J is the fourth glyph
+    expect(pt.boxes[pt.text.indexOf('J')].x).toBe(10 + 3 * 6);
+  });
+
+  it('a find after them is marked exactly', async () => {
+    const engine = codePointEngine('𝑥 = 2 😀 John Smith 𝑦');
+    const c = compileSpec({ terms: ['john smith'] });
+    if (!c.ok) throw new Error();
+    const res = await searchDocument({
+      engine,
+      doc: { pages: [{ index: 0 }] },
+      compiled: c.compiled,
+      finder: new PageFinder(c.compiled, 1000, () => null),
+    });
+    expect(res.found.map((f) => f.text)).toEqual(['John Smith']);
+    const k = [...'𝑥 = 2 😀 '].length;
+    expect(res.found[0].rect).toEqual(R(10 + k * 6, 100, 10 * 6, 16));
   });
 });

@@ -3,7 +3,7 @@
  * talks to it): a user's own expression can take long on a page, and the
  * window must stay usable (and the search stoppable) meanwhile.
  */
-import { findInText, fromSource, type Compiled } from './redact-find';
+import { findPage, fromSource, type Compiled } from './redact-find';
 import type { FindReply, FindRequest } from './redact-find-run';
 
 let compiled: Compiled | null = null;
@@ -16,10 +16,11 @@ self.onmessage = (event: MessageEvent<FindRequest>) => {
       return;
     }
     if (!compiled) throw new Error('No search to run');
-    const hits = findInText(msg.text, compiled);
+    const { hits, capped } = findPage(msg.text, compiled);
     (self as unknown as Worker).postMessage({
       id: msg.id,
       hits,
+      capped,
     } satisfies FindReply);
   } catch (err) {
     (self as unknown as Worker).postMessage({

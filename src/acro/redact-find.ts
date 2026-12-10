@@ -7,7 +7,7 @@
  * glyph box, with the line breaks and spaces PDFium adds. Searching works on
  * a tidied copy of it (prepareText): runs of spaces are one space, a line
  * break is "\n", ligatures are their letters (ﬁ is "fi"), a soft hyphen at
- * a line's end is a hyphen; and every character of the copy knows the
+ * a line's end is a hyphen, dashes are "-" and curly quotes straight ones; and every character of the copy knows the
  * character of the page it came from, so a find is always a range of the
  * page's own characters (and so of its boxes).
  *
@@ -70,6 +70,10 @@ const LINE = new RegExp('[\\n\\r\\u000b\\f\\u2028\\u2029\\u0085]');
 const SPACE = /[\s\u00a0\u2000-\u200a\u202f\u205f\u3000]/;
 const INVISIBLE = /[\u200b-\u200d\u2060\ufeff]/;
 const DASH = /[\u2010-\u2015\u2212\ufe58\ufe63\uff0d]/;
+/** Curly and other apostrophes and quotes, read as straight ones (O’Brien
+ *  is O'Brien, either way round) */
+const APOSTROPHE = /[\u2018\u2019\u201a\u201b\u2032\u02bc\uff07]/;
+const QUOTE = /[\u201c\u201d\u201e\u201f\u2033\uff02]/;
 /** A soft hyphen, or the mark PDFium leaves for a hyphen it found at a
  *  line's end */
 const SOFT = /[\u00ad\u0002]/;
@@ -121,6 +125,10 @@ export function prepareText(src: string, ignoreAccents = false): Prepared {
     }
     if (DASH.test(c)) {
       push('-', at);
+      continue;
+    }
+    if (APOSTROPHE.test(c) || QUOTE.test(c)) {
+      push(APOSTROPHE.test(c) ? "'" : '"', at);
       continue;
     }
     let n = c.normalize('NFKC');
@@ -287,13 +295,17 @@ function phones(text: string): Span[] {
   return out;
 }
 
-/** 13 to 19 digits, in groups or not (one kind of separator) */
-const CARD = /(?<![\p{N}-])\d(?:[ -]?\d){12,18}(?![\p{N}]|-\d)/gu;
+/** 13 to 19 digits, in groups or not (one kind of separator; a line may
+ *  end between groups, with or without its separator) */
+const CARD = /(?<![\p{N}-])\d(?:(?:[ -]|-?\n)?\d){12,18}(?![\p{N}]|-\d)/gu;
 
 function cards(text: string): Span[] {
   const out: Span[] = [];
   for (const m of matches(CARD, text)) {
-    const s = m[0];
+    // (a line's end is whichever separator the rest use)
+    const s = m[0].replace(/-?\n/g, (w) =>
+      w.length === 2 ? '-' : (/[ -]/.exec(m[0])?.[0] ?? '')
+    );
     const seps = new Set(s.replace(/\d/g, ''));
     if (seps.size > 1) continue;
     const d = digitsOf(s);
@@ -313,13 +325,17 @@ function cards(text: string): Span[] {
         (g[2] === 5 || g[2] === 4);
       if (!fours && !amex) continue;
     }
-    out.push([m.index, m.index + s.length]);
+    out.push([m.index, m.index + m[0].length]);
   }
   return out;
 }
 
-/** 123-45-6789 or 123 45 6789 (the same separator twice) */
-const SSN = /(?<![\p{N}-])(\d{3})([ -])(\d{2})\2(\d{4})(?![\p{N}]|-\d)/gu;
+/** 123-45-6789 or 123 45 6789 (the same separator twice; a line may end at
+ *  either, with or without it) */
+const SSN =
+  /(?<![\p{N}-])(\d{3})([ -]|-?\n)(\d{2})([ -]|-?\n)(\d{4})(?![\p{N}]|-\d)/gu;
+/** A separator as written: a line's end alone could be either */
+const ssnSep = (s: string) => (s === '\n' ? '*' : s[0]);
 /** Nine digits together, only right after saying it's one */
 const SSN_NAMED =
   /(?:\bSSN|\bSS#|\bsocial security(?: number| no\.?| #)?)[ \n]?[:#]?[ \n]?(\d{9})(?!\p{N})/giu;
@@ -332,8 +348,11 @@ const ssnValid = (area: string, group: string, serial: string) =>
 
 function ssns(text: string): Span[] {
   const out: Span[] = [];
-  for (const m of matches(SSN, text))
-    if (ssnValid(m[1], m[3], m[4])) out.push([m.index, m.index + m[0].length]);
+  for (const m of matches(SSN, text)) {
+    const [a, b] = [ssnSep(m[2]), ssnSep(m[4])];
+    if (a !== b && a !== '*' && b !== '*') continue;
+    if (ssnValid(m[1], m[3], m[5])) out.push([m.index, m.index + m[0].length]);
+  }
   for (const m of matches(SSN_NAMED, text)) {
     const d = m[1];
     if (!ssnValid(d.slice(0, 3), d.slice(3, 5), d.slice(5))) continue;
@@ -343,8 +362,10 @@ function ssns(text: string): Span[] {
   return out;
 }
 
+/** An email address; one may wrap after its @ or a dot (where the next line
+ *  goes on in lower case, as addresses are written, not a new sentence) */
 const EMAIL =
-  /(?<![\p{L}\p{N}\p{M}._%+@-])[\p{L}\p{N}\p{M}_%+-]+(?:\.[\p{L}\p{N}\p{M}_%+-]+)*@(?:[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}-]{0,61}[\p{L}\p{N}\p{M}])?\.)+\p{L}{2,24}(?![\p{L}\p{N}\p{M}@]|\.[\p{L}\p{N}])/gu;
+  /(?<![\p{L}\p{N}\p{M}._%+@-])[\p{L}\p{N}\p{M}_%+-]+(?:\.(?:\n(?=[\p{Ll}\p{N}]))?[\p{L}\p{N}\p{M}_%+-]+)*@\n?(?:[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}-]{0,61}[\p{L}\p{N}\p{M}])?\.(?:\n(?=[\p{Ll}\p{N}]))?)+\p{L}{2,24}(?![\p{L}\p{N}\p{M}@]|\.[\p{L}\p{N}])/gu;
 
 function emails(text: string): Span[] {
   const out: Span[] = [];
@@ -776,7 +797,22 @@ export const PAGE_LIMIT = 5000;
  * (for the first).
  */
 export function findInText(src: string, c: Compiled): Hit[] {
+  return findPage(src, c).hits;
+}
+
+/** findInText, saying too whether the page had more than PAGE_LIMIT finds
+ *  (only the first PAGE_LIMIT are given) */
+export function findPage(
+  src: string,
+  c: Compiled
+): { hits: Hit[]; capped: boolean } {
   const hits: Hit[] = [];
+  let capped = false;
+  const count = <T>(it: Iterable<T>): T[] => {
+    const all = [...it];
+    if (all.length > PAGE_LIMIT) capped = true;
+    return all;
+  };
   const seen = new Set<string>();
   const add = (p: Prepared, s: number, e: number, by: string) => {
     if (e <= s) return;
@@ -790,14 +826,14 @@ export function findInText(src: string, c: Compiled): Hit[] {
   if (c.terms.length || c.regex) {
     const p = prepareText(src, c.ignoreAccents);
     for (const t of c.terms)
-      for (const m of matches(t.re, p.text, PAGE_LIMIT)) {
+      for (const m of count(matches(t.re, p.text, PAGE_LIMIT + 1))) {
         const s = m.index;
         const e = s + m[0].length;
         if (c.wholeWords && !wholeAt(p.text, s, e)) continue;
         add(p, s, e, t.by);
       }
     if (c.regex)
-      for (const m of matches(c.regex, p.text, PAGE_LIMIT)) {
+      for (const m of count(matches(c.regex, p.text, PAGE_LIMIT + 1))) {
         const s = m.index;
         const e = s + m[0].length;
         if (c.wholeWords && !wholeAt(p.text, s, e)) continue;
@@ -812,7 +848,8 @@ export function findInText(src: string, c: Compiled): Hit[] {
         add(p, s, e, `pattern:${id}`);
   }
   hits.sort((a, b) => a.start - b.start || b.end - a.end);
-  return hits.slice(0, PAGE_LIMIT);
+  if (hits.length > PAGE_LIMIT) capped = true;
+  return { hits: hits.slice(0, PAGE_LIMIT), capped };
 }
 
 /** For tests and callers with a spec at hand */
@@ -917,6 +954,44 @@ export function rectsFor(
     y2: Math.max(...segs.map((s) => s.y2)),
   };
   return { rect: toRect(all), rects: segs.map(toRect) };
+}
+
+/**
+ * Is a find under marks already, all of it? Each of its line boxes must be
+ * covered across its whole width by marks that reach over the middle of
+ * its height (a mark may be in pieces: their widths add up). A find only
+ * partly under a mark ("John" marked, "John Smith" found), or a find on
+ * two lines with a mark on one, isn't: it's marked again, or the rest of
+ * it would stay. `tolerance` (points) forgives rounding at the ends.
+ */
+export function coveredBy(
+  find: Rect[],
+  marks: Rect[],
+  tolerance = 0.75
+): boolean {
+  const lines = find.filter((r) => r.size.width > 0 && r.size.height > 0);
+  if (!lines.length) return false;
+  return lines.every((r) => {
+    const top = r.origin.y + r.size.height * 0.25;
+    const bottom = r.origin.y + r.size.height * 0.75;
+    const spans = marks
+      .filter(
+        (m) =>
+          m.size.width > 0 &&
+          m.origin.y <= top &&
+          m.origin.y + m.size.height >= bottom
+      )
+      .map((m) => [m.origin.x, m.origin.x + m.size.width] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let x = r.origin.x + tolerance;
+    const end = r.origin.x + r.size.width - tolerance;
+    for (const [a, b] of spans) {
+      if (a > x) break;
+      x = Math.max(x, b);
+      if (x >= end) return true;
+    }
+    return x >= end;
+  });
 }
 
 /** A find's text with some of what's around it, for the results list:
