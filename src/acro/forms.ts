@@ -48,6 +48,8 @@ export interface FormInfo {
   fields: FieldMeta[];
   /** Encrypted: pdf-lib can't read its fields (PDFium still can) */
   locked: boolean;
+  /** Each page's tab order (/Tabs: R, C, S, W, or '' for none) */
+  tabs?: string[];
 }
 
 /** The document's form (null if it has no fields) and whether it carries
@@ -103,10 +105,15 @@ function readForm(doc: PDFDocument, locked: boolean): FormInfo | null {
   if (!doc.catalog.getAcroForm()) return null;
   const all = doc.getForm().getFields();
   if (!all.length) return null;
-  // Encrypted strings (names, values) can't be read without the key
-  if (locked) return { fields: [], locked };
-
   const pages = doc.getPages();
+  // (a name: readable even when the document is encrypted)
+  const tabs = pages.map((p) => {
+    const t = p.node.get(PDFName.of('Tabs'));
+    return t instanceof PDFName ? t.decodeText() : '';
+  });
+  // Encrypted strings (names, values) can't be read without the key
+  if (locked) return { fields: [], locked, tabs };
+
   const pageOf = new Map<string, number>();
   pages.forEach((p, i) =>
     p.node
@@ -123,6 +130,7 @@ function readForm(doc: PDFDocument, locked: boolean): FormInfo | null {
 
   return {
     locked,
+    tabs,
     fields: all.map((f) => {
       const kind = kindOf(f);
       const meta: FieldMeta = {

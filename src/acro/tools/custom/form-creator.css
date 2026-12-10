@@ -157,3 +157,140 @@
 .ffc-count {
   margin: 0;
 }
+
+/* Tab order, above the list: the order, and Up and Down for the selected
+   field */
+.ffp-order-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+.ffp-order-row .tp-label {
+  flex: none;
+  margin-right: 4px;
+}
+.ffp-order-row .ffp-order {
+  flex: 1;
+  min-width: 0;
+}
+.ffp-move {
+  flex: none;
+}
+.ffp-move:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ffp-numbers {
+  padding: 4px 0 8px;
+}
+
+/* General / Format / Validate / Calculate */
+.ffp-tabs {
+  padding-top: 10px;
+}
+.ffp-tabs .tp-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ffp-tabs .tp-seg-btn {
+  padding: 5px 2px;
+  font-size: 12px;
+}
+.ffp-page[hidden] {
+  display: none;
+}
+.ffp-example-value.is-red {
+  color: #d1242f;
+}
+
+/* Validate's and Calculate's choices: a radio button each, its own
+   controls under it */
+.ffp-radios {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+}
+.ffp-radio {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ffp-radio > .tp-check {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.ffp-radio > .tp-check input {
+  order: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.ffp-radio > :not(.tp-check) {
+  margin-left: 24px;
+}
+.ffp-radio textarea:disabled,
+.ffp-radio input:disabled,
+.ffp-radio select:disabled,
+.ffp-radio button:disabled {
+  opacity: 0.5;
+}
+.ffp-range {
+  display: flex;
+  gap: 8px;
+}
+.ffp-range label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.ffp-bound.is-invalid,
+.ffp .ffp-code.is-invalid {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+.ffp-simple {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ffp-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.ffp-inline > select,
+.ffp-inline > input {
+  flex: 1;
+  min-width: 0;
+}
+.ffp-pick {
+  flex: none;
+}
+.ffp-calc-order {
+  align-self: flex-start;
+  margin: 4px 0 0 -12px;
+}
+
+/* The left panel's form actions */
+.ffc-form-actions {
+  align-items: flex-start;
+  gap: 2px;
+}
+.ffc-action {
+  margin-left: -12px;
+  text-align: left;
+}

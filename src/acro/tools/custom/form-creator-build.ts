@@ -17,6 +17,7 @@ import {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFRadioGroup,
   PDFRef,
@@ -29,11 +30,76 @@ import {
 } from 'pdf-lib';
 import type { FormField } from '@/types';
 import { hexToRgb } from './form-creator-model';
+import {
+  calculateScript,
+  formatScripts,
+  validateScript,
+  type FieldCalculate,
+  type FieldFormat,
+  type FieldValidate,
+} from './form-creator-scripts';
 
 export type BuildField = FormField & {
   /** Widgets of one field: written as one field with several widgets */
   linkId?: string;
+  format?: FieldFormat;
+  validate?: FieldValidate;
+  calculate?: FieldCalculate;
+  otherActions?: Record<string, string>;
 };
+
+/** A page's tab order (/Tabs): by row, by column, by structure, manually
+ *  (the widgets' order), or '' for unspecified */
+export type TabOrder = 'R' | 'C' | 'S' | 'W' | '';
+
+export interface BuildOptions {
+  /** The calculated fields' names, in the order they're worked out (the
+   *  form's /CO); undefined leaves it as it was */
+  calcOrder?: string[];
+  /** Every page's tab order; undefined leaves each page's as it was */
+  tabOrder?: TabOrder;
+}
+
+/** A script as a PDF string: literal (escaped) when it's plain ASCII, as
+ *  Acrobat writes them, else UTF-16 (pdf-lib writes literals unescaped) */
+export function scriptString(js: string): PDFString | PDFHexString {
+  return /^[\x20-\x7e\t\r\n]*$/.test(js)
+    ? PDFString.of(
+        js
+          .replace(/\\/g, '\\\\')
+          .replace(/\(/g, '\\(')
+          .replace(/\)/g, '\\)')
+          .replace(/\r/g, '\\r')
+      )
+    : PDFHexString.fromText(js);
+}
+
+function jsAction(pdfDoc: PDFDocument, js: string): PDFDict {
+  return pdfDoc.context.obj({
+    Type: 'Action',
+    S: 'JavaScript',
+    JS: scriptString(js),
+  }) as PDFDict;
+}
+
+/** The field's Format, Validate and Calculate scripts (and its others),
+ *  in its additional actions (/AA), as Acrobat keeps them */
+function writeActions(pdfDoc: PDFDocument, dict: PDFDict, field: BuildField) {
+  const format: FieldFormat | undefined =
+    field.type === 'date'
+      ? { kind: 'date', pattern: field.dateFormat || 'mm/dd/yyyy' }
+      : field.format;
+  const scripts: Record<string, string> = { ...(field.otherActions ?? {}) };
+  const { F, K } = formatScripts(format ?? { kind: 'none' });
+  const V = validateScript(field.validate ?? { kind: 'none' });
+  const C = calculateScript(field.calculate ?? { kind: 'none' });
+  Object.assign(scripts, { F, K, V, C });
+  const aa = pdfDoc.context.obj({}) as PDFDict;
+  for (const [key, js] of Object.entries(scripts))
+    if (js.trim()) aa.set(PDFName.of(key), jsAction(pdfDoc, js));
+  if (aa.keys().length) dict.set(PDFName.of('AA'), aa);
+  else dict.delete(PDFName.of('AA'));
+}
 
 type Bwip = typeof import('bwip-js/browser');
 let bwipLoad: Promise<Bwip> | null = null;
@@ -148,7 +214,7 @@ function buttonAction(
     return pdfDoc.context.obj({
       Type: 'Action',
       S: 'JavaScript',
-      JS: PDFString.of('print();'),
+      JS: scriptString('print();'),
     });
   if (field.action === 'url' && field.actionUrl) {
     let url = field.actionUrl.trim();
@@ -169,7 +235,7 @@ function buttonAction(
     return pdfDoc.context.obj({
       Type: 'Action',
       S: 'JavaScript',
-      JS: PDFString.of(field.jsScript),
+      JS: scriptString(field.jsScript),
     });
   if (field.action === 'showHide' && field.targetFieldName) {
     const target = field.targetFieldName
@@ -188,7 +254,7 @@ function buttonAction(
     return pdfDoc.context.obj({
       Type: 'Action',
       S: 'JavaScript',
-      JS: PDFString.of(script),
+      JS: scriptString(script),
     });
   }
   return undefined;
@@ -201,12 +267,14 @@ function buttonAction(
 export async function buildForm(
   pdfBytes: ArrayBuffer,
   fields: BuildField[],
-  replace: Iterable<string> = []
+  replace: Iterable<string> = [],
+  options: BuildOptions = {}
 ): Promise<ArrayBuffer> {
   const pdfDoc = await PDFDocument.load(pdfBytes, { updateMetadata: false });
   const form = pdfDoc.getForm();
+  const replaced = [...replace];
 
-  for (const fieldName of replace) {
+  for (const fieldName of replaced) {
     try {
       const existing = form.getFieldMaybe(fieldName);
       if (existing) removeField(pdfDoc, existing);
@@ -285,6 +353,7 @@ export async function buildForm(
         else textField.enableMultiline();
         if (field.required) textField.enableRequired();
         if (field.readOnly) textField.enableReadOnly();
+        writeActions(pdfDoc, textField.acroField.dict, field);
       }
       tooltip(textField);
       if (linkKey) linked.set(linkKey, textField);
@@ -341,6 +410,8 @@ export async function buildForm(
         );
         if (field.required) choice.enableRequired();
         if (field.readOnly) choice.enableReadOnly();
+        if (field.type === 'dropdown')
+          writeActions(pdfDoc, choice.acroField.dict, field);
       }
       tooltip(choice);
       if (linkKey) linked.set(linkKey, choice);
@@ -397,25 +468,9 @@ export async function buildForm(
         : form.createTextField(field.name);
       dateField.addToPage(pdfPage, { ...look, ...background(field, 1, 1, 1) });
       if (!earlier) {
-        // Its format and keystroke actions, on the field
-        const dateFormat = (field.dateFormat || 'mm/dd/yyyy').replace(
-          /[^a-zA-Z0-9/:.,\- ]/g,
-          ''
-        );
-        const formatAction = pdfDoc.context.obj({
-          Type: 'Action',
-          S: 'JavaScript',
-          JS: PDFString.of(`AFDate_FormatEx("${dateFormat}");`),
-        });
-        const keystrokeAction = pdfDoc.context.obj({
-          Type: 'Action',
-          S: 'JavaScript',
-          JS: PDFString.of(`AFDate_KeystrokeEx("${dateFormat}");`),
-        });
-        dateField.acroField.dict.set(
-          PDFName.of('AA'),
-          pdfDoc.context.obj({ F: formatAction, K: keystrokeAction })
-        );
+        // Its format and keystroke actions (and any check or
+        // calculation), on the field
+        writeActions(pdfDoc, dateField.acroField.dict, field);
         if (field.required) dateField.enableRequired();
         if (field.readOnly) dateField.enableReadOnly();
       }
@@ -483,12 +538,57 @@ export async function buildForm(
     }
   }
 
+  if (options.calcOrder) writeCalcOrder(pdfDoc, options.calcOrder, replaced);
+  if (options.tabOrder !== undefined)
+    for (const page of pdfDoc.getPages())
+      if (options.tabOrder)
+        page.node.set(PDFName.of('Tabs'), PDFName.of(options.tabOrder));
+      else page.node.delete(PDFName.of('Tabs'));
+
   form.updateFieldAppearances(helveticaFont);
   const out = await pdfDoc.save();
   return out.buffer.slice(
     out.byteOffset,
     out.byteOffset + out.byteLength
   ) as ArrayBuffer;
+}
+
+/**
+ * The form's calculation order (/CO): the fields that weren't written
+ * again first, as they were, then `names` in order. Only fields with a
+ * calculation are listed (Acrobat's "Set field calculation order").
+ */
+function writeCalcOrder(
+  pdfDoc: PDFDocument,
+  names: string[],
+  replaced: Iterable<string>
+) {
+  const acro = pdfDoc.getForm().acroForm.dict;
+  const { context } = pdfDoc;
+  const gone = new Set(replaced);
+  const refs: PDFRef[] = [];
+  const seen = new Set<string>();
+  const old = context.lookupMaybe(acro.get(PDFName.of('CO')), PDFArray);
+  for (const r of old?.asArray() ?? []) {
+    if (!(r instanceof PDFRef) || !context.lookup(r)) continue;
+    const field = pdfDoc
+      .getForm()
+      .getFields()
+      .find((f) => f.ref === r);
+    // (a field written again is placed by `names`)
+    if (!field || gone.has(field.getName()) || names.includes(field.getName()))
+      continue;
+    refs.push(r);
+    seen.add(r.toString());
+  }
+  for (const name of names) {
+    const field = pdfDoc.getForm().getFieldMaybe(name);
+    if (!field || seen.has(field.ref.toString())) continue;
+    refs.push(field.ref);
+    seen.add(field.ref.toString());
+  }
+  if (refs.length) acro.set(PDFName.of('CO'), context.obj(refs));
+  else acro.delete(PDFName.of('CO'));
 }
 
 /** A new PDF with one blank page of this size (BentoPDF's Create Blank

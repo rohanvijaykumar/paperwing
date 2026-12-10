@@ -45,6 +45,7 @@ import {
   type FormChange,
 } from './form-layer';
 import { fillable, type FieldState, type LiveField } from './form-model';
+import { exportFormData, mergeFormData, pickFormData } from './form-dialogs';
 import type { PrintBridge } from './print';
 import type { Presentation } from './present';
 import { ReadAloud } from './read-aloud';
@@ -2002,11 +2003,21 @@ function onFormChange(tab: Tab, change: FormChange) {
       last.after = change.after;
       staleUndoCopy(tab);
     } else if (change.origin === 'user') {
+      const batch = formBatches.get(tab);
+      if (batch) change.group = batch.id;
+      const first = !batch || !batch.pushed;
       tab.formUndo = [...(tab.formUndo ?? []), change].slice(-200);
       tab.formRedo = [];
-      const field = change.name.split('.').pop() || change.name;
-      pushStep(tab, { kind: 'form', name: `Fill in “${field}”` });
-      renderUndo();
+      // (an import's changes are one step)
+      if (first) {
+        const field = change.name.split('.').pop() || change.name;
+        pushStep(tab, {
+          kind: 'form',
+          name: batch ? batch.name : `Fill in “${field}”`,
+        });
+        if (batch) batch.pushed = true;
+        renderUndo();
+      }
     } else {
       // (the document's scripts, or undo: what follows from the step)
       staleUndoCopy(tab);
@@ -2020,23 +2031,104 @@ function onFormChange(tab: Tab, change: FormChange) {
   if (activeId === tab.id) renderFormPanel();
 }
 
-/** Ctrl+Z / Ctrl+Shift+Z for a form change. False if there was none. */
+/** Changes being made together in each tab (Import data): one step */
+const formBatches = new WeakMap<
+  Tab,
+  { id: number; name: string; pushed: boolean }
+>();
+let formBatchIds = 0;
+
+/** Ctrl+Z / Ctrl+Shift+Z for a form change (an import's changes all at
+ *  once). False if there was none. */
 async function stepForm(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
   const from = action === 'undo' ? tab.formUndo : tab.formRedo;
   const change = from?.pop();
   const session = tab.formSession;
-  if (!change || !session) return false;
-  const value = action === 'undo' ? change.before : change.after;
+  if (!change || !session || !from) return false;
+  const changes = [change];
+  while (change.group !== undefined && from.at(-1)?.group === change.group)
+    changes.push(from.pop()!);
   const to = action === 'undo' ? 'formRedo' : 'formUndo';
-  const f = session.field(change.name);
-  // A radio button or an option can't be unchosen (in the document PDFium
-  // keeps, as in Acrobat): passed over
-  if (!f || (value === -1 && f.kind !== 'text' && f.kind !== 'checkbox'))
-    return false;
-  // As if filled in again, so what the scripts work out from it follows
-  session.fill(change.name, value, 'undo');
-  tab[to] = [...(tab[to] ?? []), change];
-  return true;
+  let done = false;
+  for (const c of changes) {
+    const value = action === 'undo' ? c.before : c.after;
+    const f = session.field(c.name);
+    // A radio button or an option can't be unchosen (in the document
+    // PDFium keeps, as in Acrobat): passed over
+    if (!f || (value === -1 && f.kind !== 'text' && f.kind !== 'checkbox'))
+      continue;
+    // As if filled in again, so what the scripts work out from it follows
+    session.fill(c.name, value, 'undo');
+    done = true;
+  }
+  // (kept in the order they were made, for the other way)
+  if (done) tab[to] = [...(tab[to] ?? []), ...changes.reverse()];
+  return done;
+}
+
+/** Import data (the Form fields panel's More): a data file's values
+ *  filled in, as one change Ctrl+Z takes back */
+async function importFormData(tab: Tab) {
+  const session = tab.formSession;
+  if (!session) return;
+  if (!session.allowed) {
+    toast("This document doesn't allow its form to be filled in.");
+    return;
+  }
+  let picked: Awaited<ReturnType<typeof pickFormData>>;
+  try {
+    picked = await pickFormData();
+  } catch (err) {
+    toast(`Couldn't read the data file: ${(err as Error).message ?? err}`);
+    return;
+  }
+  if (!picked || tab.formSession !== session) return;
+  await settleForms([tab]);
+  formBatches.set(tab, {
+    id: ++formBatchIds,
+    name: `Import data from ${picked.file}`,
+    pushed: false,
+  });
+  let result: { set: number; missing: string[] };
+  try {
+    result = session.importData(picked.fields);
+    // (what the scripts work out from it comes in after)
+    await new Promise((r) => setTimeout(r, 0));
+  } finally {
+    formBatches.delete(tab);
+  }
+  const { set, missing } = result;
+  toast(
+    !set
+      ? `None of the fields in ${picked.file} are in this form.`
+      : `Imported ${set} value${set === 1 ? '' : 's'} from ${picked.file}` +
+          (missing.length
+            ? ` (${missing.length} field${missing.length === 1 ? '' : 's'} not in this form)`
+            : '')
+  );
+}
+
+/** Export data (the Form fields panel's More) */
+async function exportFormDataOf(tab: Tab) {
+  const session = tab.formSession;
+  if (!session) return;
+  await settleForms([tab]);
+  const fields = session.data();
+  if (!fields.length) {
+    toast('This form has no fields with values to export.');
+    return;
+  }
+  await exportFormData(fields, tab.name, saveBlob);
+}
+
+/** Merge data files into spreadsheet (the Form fields panel's More) */
+async function mergeFormDataFiles() {
+  try {
+    const n = await mergeFormData(saveBlob);
+    if (n) toast(`Merged ${n} file${n === 1 ? '' : 's'} into a spreadsheet.`);
+  } catch (err) {
+    toast(`Couldn't merge the files: ${(err as Error).message ?? err}`);
+  }
 }
 
 /* Form scripts ----------------------------------------------------------- */
@@ -2278,6 +2370,24 @@ function renderFormPanel(): void {
     setPrefs({ highlightFields: highlight.checked });
     formLayer.setHighlight(highlight.checked);
   });
+  // Acrobat's form data commands (Prepare form ▸ More)
+  const more: HTMLElement = iconBtn('more', 'More', () =>
+    showMenu(more, [
+      {
+        label: 'Import data…',
+        disabled: !allowed,
+        onClick: () => void importFormData(tab),
+      },
+      { label: 'Export data…', onClick: () => void exportFormDataOf(tab) },
+      { divider: true },
+      {
+        label: 'Merge data files into spreadsheet…',
+        onClick: () => void mergeFormDataFiles(),
+      },
+    ])
+  );
+  more.setAttribute('aria-haspopup', 'menu');
+  more.classList.add('fp-more');
   const next = h(
     'aside',
     { id: 'form-panel', 'aria-label': 'Form fields' },
@@ -2285,7 +2395,12 @@ function renderFormPanel(): void {
       'div',
       { class: 'fp-head' },
       h('h2', {}, 'Form fields'),
-      iconBtn('close', 'Close', () => toggleFormPanel(tab, false))
+      h(
+        'div',
+        { class: 'fp-actions' },
+        more,
+        iconBtn('close', 'Close', () => toggleFormPanel(tab, false))
+      )
     ),
     h(
       'div',

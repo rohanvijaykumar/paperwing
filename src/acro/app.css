@@ -1213,6 +1213,11 @@ body.is-dragging .drop-inner {
   font-size: 15px;
   font-weight: 700;
 }
+#form-panel .fp-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
 #form-panel .fp-body {
   flex: 1;
   min-height: 0;

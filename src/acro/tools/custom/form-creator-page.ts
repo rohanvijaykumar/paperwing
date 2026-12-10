@@ -44,6 +44,8 @@ export interface PageControl {
   /** A barcode's picture: a data URL, null if the value doesn't fit the
    *  format, undefined while it's being made */
   barcode(format: string, value: string): string | null | undefined;
+  /** The field's place in the tab order, when tab numbers are shown */
+  tabNumber(id: string): number | undefined;
 }
 
 const CSS = `
@@ -138,6 +140,14 @@ const CSS = `
   max-width: 100%; }
 .ffc-cue .ic { flex: none; }
 .ffc-barcode { max-width: 100%; max-height: 100%; object-fit: contain; }
+.ffc-tab {
+  /* (left of the field, clear of its handles) */
+  position: absolute; z-index: 3; left: 0; top: 50%;
+  min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  border-radius: 8px; background: #e8590c; color: #fff;
+  font: 700 10px/16px var(--font, sans-serif); text-align: center;
+  pointer-events: none; transform: translate(calc(-100% - 7px), -50%);
+}
 .ffc-muted { color: #9ca3af; font-style: italic; }
 /* The document's own fields: this tool draws them while it's open */
 div:has(> .ffc-layer) > .pwf-layer { visibility: hidden; }
@@ -554,6 +564,7 @@ export class FieldLayer {
     el.classList.toggle('is-selected', selected);
     el.setAttribute('aria-label', `${f.name}, ${TYPES[f.type].label}`);
     el.setAttribute('aria-pressed', String(selected));
+    const tab = this.ctl.tabNumber(f.id);
     const barcode =
       f.type === 'barcode' && f.barcodeValue
         ? this.ctl.barcode(f.barcodeFormat || 'qrcode', f.barcodeValue)
@@ -581,6 +592,7 @@ export class FieldLayer {
       barcode,
       selected,
       s,
+      tab,
     ]);
     if (st.keys.get(f.id) === key) return;
     st.keys.set(f.id, key);
@@ -591,6 +603,7 @@ export class FieldLayer {
     if (f.type === 'radio') box.style.borderRadius = '50%';
     this.content(box, f, s, barcode);
     const kids: Node[] = [div('ffc-name', f.name), box];
+    if (tab !== undefined) kids.push(div('ffc-tab', String(tab)));
     if (selected)
       for (const p of HANDLES) {
         const h = div('ffc-h');

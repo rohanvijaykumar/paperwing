@@ -23,6 +23,8 @@ import {
   type LiveField,
 } from './form-model';
 import { FormScripts, type SandboxUpdate } from './form-scripts';
+import type { DataField } from './form-data';
+import { tabSort } from './tab-order';
 import { loadPdfjs } from './thumbnails';
 
 /** Who changed a field: the person filling in, Ctrl+Z/Ctrl+Shift+Z, the
@@ -37,6 +39,8 @@ export interface FormChange {
   origin: ChangeOrigin;
   /** More typing in the same field: the same change, not a new one */
   merge: boolean;
+  /** Changes made together (Import data): undone and redone as one */
+  group?: number;
 }
 
 /** pdf.js's description of a widget (getFieldObjects) */
@@ -83,6 +87,8 @@ export class FormSession {
   private saved: LiveField[] = [];
   private pages: PageWidget[][] = [];
   private meta = new Map<string, FieldMeta>();
+  /** Each page's tab order (/Tabs) */
+  private tabs: string[] = [];
   /** pdf.js's copy of the document, whose fields are on the page */
   pdf: PDFDocumentProxy | null = null;
   objects: Record<string, FieldObject[]> | null = null;
@@ -187,6 +193,7 @@ export class FormSession {
    */
   async load(info: FormInfo | null, bytes: ArrayBuffer): Promise<void> {
     this.meta = new Map((info?.fields ?? []).map((f) => [f.name, f]));
+    this.tabs = info?.tabs ?? [];
     this.pages = (await this.viewer.formWidgets(this.tabId)) ?? [];
     this.fields = buildFields(this.pages, this.meta);
     this.saved = buildFields(this.pages, this.meta);
@@ -351,6 +358,133 @@ export class FormSession {
   /** The field a widget on the page belongs to */
   nameOf(id: string): string | undefined {
     return this.names.get(id);
+  }
+
+  /** A page's tab order (/Tabs: 'R' by row, 'C' by column; anything else
+   *  is the widgets' own order) */
+  tabOrder(page: number): string {
+    return this.tabs[page] ?? '';
+  }
+
+  /** The form's values, field by field, as Export data writes them: text,
+   *  a checkbox's or radio button's export value ("Off" when none), a
+   *  list's choices */
+  data(): DataField[] {
+    const out: DataField[] = [];
+    const storage = this.pdf?.annotationStorage;
+    for (const f of this.fields) {
+      const ids = this.ids.get(f.name) ?? [];
+      const objects = this.objects?.[f.name] ?? [];
+      const own = (i: number) => {
+        const v = objects.find((o) => o.id === ids[i])?.exportValues;
+        return typeof v === 'string' ? v : undefined;
+      };
+      switch (f.kind) {
+        case 'text':
+          out.push({ name: f.name, value: String(f.value ?? '') });
+          break;
+        case 'checkbox': {
+          const kept = this.keptOn(f);
+          const on = f.widgets.findIndex((w, i) =>
+            kept[i] === undefined ? !!w.field.isChecked : kept[i]
+          );
+          out.push({
+            name: f.name,
+            value: f.value === true && on >= 0 ? (own(on) ?? 'Yes') : 'Off',
+            isName: true,
+          });
+          break;
+        }
+        case 'radio': {
+          const at = typeof f.value === 'number' ? f.value : -1;
+          out.push({
+            name: f.name,
+            value: at >= 0 ? (f.options[at] ?? own(at) ?? 'Off') : 'Off',
+            isName: true,
+          });
+          break;
+        }
+        case 'dropdown':
+        case 'list': {
+          const items = this.items(f.name);
+          const raw = ids[0]
+            ? (storage?.getRawValue(ids[0]) as { value?: unknown } | undefined)
+                ?.value
+            : undefined;
+          if (
+            f.kind === 'list' &&
+            this.multiple(f.name) &&
+            Array.isArray(raw)
+          ) {
+            out.push({ name: f.name, value: raw.map(String) });
+            break;
+          }
+          const at = typeof f.value === 'number' ? f.value : -1;
+          out.push({
+            name: f.name,
+            value:
+              at >= 0 ? (items[at]?.exportValue ?? f.options[at] ?? '') : '',
+          });
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Import data: each value filled in as if typed or chosen (the
+   * document's scripts format, check and work out from it). Gives the
+   * number of fields filled in and the names not in this form.
+   */
+  importData(entries: DataField[]): { set: number; missing: string[] } {
+    let set = 0;
+    const missing: string[] = [];
+    for (const d of entries) {
+      const f = this.field(d.name);
+      if (!f) {
+        missing.push(d.name);
+        continue;
+      }
+      const value = Array.isArray(d.value) ? (d.value[0] ?? '') : d.value;
+      const ids = this.ids.get(f.name) ?? [];
+      const objects = this.objects?.[f.name] ?? [];
+      const own = (i: number) =>
+        objects.find((o) => o.id === ids[i])?.exportValues;
+      let want: FieldState | undefined;
+      switch (f.kind) {
+        case 'text':
+          want = value;
+          break;
+        case 'checkbox':
+          want = value !== '' && value !== 'Off';
+          break;
+        case 'radio': {
+          if (value === 'Off' || value === '') break;
+          let at = f.options.indexOf(value);
+          if (at < 0) at = f.widgets.findIndex((_, i) => own(i) === value);
+          if (at >= 0) want = at;
+          break;
+        }
+        case 'dropdown':
+        case 'list': {
+          const items = this.items(f.name);
+          let at = items.findIndex((o) => o.exportValue === value);
+          if (at < 0) at = items.findIndex((o) => o.displayValue === value);
+          if (at < 0) at = f.options.indexOf(value);
+          if (at >= 0) want = at;
+          break;
+        }
+        default:
+          break;
+      }
+      if (want === undefined) continue;
+      if (want !== f.value) this.fill(f.name, want);
+      set++;
+    }
+    return { set, missing };
   }
 
   /**
@@ -838,6 +972,8 @@ interface PageLayer {
   /** PDFium's drawings of fields pdf.js leaves to the page */
   patches: { canvas: HTMLCanvasElement; rect: PageWidget['rect'] }[];
   scale: number;
+  /** Each widget's place in the page's /Annots, by pdf.js's id */
+  annots: Map<string, number>;
 }
 
 /** pdf.js looks up a radio button's or checkbox's siblings in `document`;
@@ -1101,6 +1237,7 @@ export class FormLayer {
       width: 0,
       ready: Promise.resolve(),
       patches: [],
+      annots: new Map(),
       scale: 0,
     };
     layer.ready = this.render(s, layer).catch((err) =>
@@ -1119,6 +1256,7 @@ export class FormLayer {
       (a) => a.annotationType === WIDGET
     );
     if (this.session !== s || !layer.div.isConnected) return;
+    layer.annots = new Map(annotations.map((a, i) => [a.id, i]));
     // The page as the viewer's box holds it, unrotated: the viewer turns
     // the box itself for the page's /Rotate (and the view's rotation)
     const viewport = page.getViewport({ scale: 1, rotation: 0 });
@@ -1165,6 +1303,7 @@ export class FormLayer {
       const box = placeOf(a.rect, viewport);
       const wrap = document.createElement('div');
       wrap.className = 'pwf-sig';
+      wrap.dataset.annot = a.id;
       Object.assign(wrap.style, box.style);
       if (!a.hasOwnCanvas) {
         const canvas = document.createElement('canvas');
@@ -1190,7 +1329,7 @@ export class FormLayer {
     if (this.pendingFocus?.page === layer.index) {
       const { last } = this.pendingFocus;
       this.pendingFocus = undefined;
-      const list = focusables(layer.div);
+      const list = this.ordered(s, layer);
       (last ? list.at(-1) : list[0])?.focus();
     }
   }
@@ -1257,18 +1396,56 @@ export class FormLayer {
       c.tabIndex = this.interactive ? 0 : -1;
   }
 
-  /** Tab and Shift+Tab go on to the next page's fields when that page
-   *  isn't shown yet (when it is, they're next on the page already) */
+  /** A page's fields in its tab order: by row or by column when the page
+   *  asks for it (/Tabs), else as the document lists them (/Annots: pdf.js
+   *  puts them in the page by where they are, so that's not the order) */
+  private ordered(s: FormSession, layer: PageLayer): HTMLElement[] {
+    const list = focusables(layer.div);
+    const order = s.tabOrder(layer.index);
+    if (order !== 'R' && order !== 'C') {
+      const at = (c: HTMLElement) =>
+        layer.annots.get(
+          c.closest('section')?.getAttribute('data-annotation-id') ??
+            c.closest<HTMLElement>('.pwf-sig')?.dataset.annot ??
+            ''
+        ) ?? Infinity;
+      // (stable: a field's own controls keep their order)
+      return list
+        .map((c, i) => ({ c, i, n: at(c) }))
+        .sort((a, b) => a.n - b.n || a.i - b.i)
+        .map((x) => x.c);
+    }
+    // (by where each field is on the page, unrotated, as Prepare a form
+    // numbers them)
+    const box = (c: HTMLElement) => {
+      const sec = c.closest<HTMLElement>('section') ?? c;
+      const pct = (v: string) => parseFloat(v) || 0;
+      return {
+        x: pct(sec.style.left),
+        y: pct(sec.style.top),
+        width: pct(sec.style.width),
+        height: pct(sec.style.height),
+      };
+    };
+    return tabSort(list, box, order);
+  }
+
+  /** Tab and Shift+Tab: through the page's fields in its tab order, then
+   *  on to the next page's fields (shown, or once shown) */
   private onKey(e: KeyboardEvent, index: number) {
     const s = this.session;
     if (e.key !== 'Tab' || !s) return;
     const layer = this.layers.get(index);
     if (!layer) return;
-    const list = focusables(layer.div);
+    const list = this.ordered(s, layer);
     const at = list.indexOf(e.target as HTMLElement);
     if (at < 0) return;
     const back = e.shiftKey;
-    if (back ? at > 0 : at < list.length - 1) return;
+    if (back ? at > 0 : at < list.length - 1) {
+      e.preventDefault();
+      list[at + (back ? -1 : 1)].focus();
+      return;
+    }
     const pages = s.fieldPages;
     const next = back
       ? pages.filter((p) => p < index).at(-1)
@@ -1277,7 +1454,7 @@ export class FormLayer {
     const shownNext = this.layers.get(next);
     if (shownNext && focusables(shownNext.div).length) {
       e.preventDefault();
-      const l = focusables(shownNext.div);
+      const l = this.ordered(s, shownNext);
       (back ? l.at(-1) : l[0])?.focus();
       return;
     }

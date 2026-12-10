@@ -1,0 +1,80 @@
+/* Form dialogs (form-dialogs.ts): Pick…, Calculation order, Export data,
+   Import data's row. Tokens only, so both themes come free. */
+.fd-dialog .dlg-body > p {
+  margin: 0 0 10px;
+}
+.fd-list,
+.fd-order {
+  max-height: min(320px, calc(100vh - 260px));
+  margin: 0 0 10px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  list-style: none;
+}
+.fd-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.fd-check:hover {
+  background: var(--hover-soft);
+}
+.fd-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.fd-check span,
+.fd-order li span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fd-order:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.fd-order li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.fd-order li:hover {
+  background: var(--hover-soft);
+}
+.fd-order li.is-on {
+  background: var(--accent-tint);
+  font-weight: 600;
+}
+.fd-num {
+  flex: none;
+  min-width: 18px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.fd-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.fd-move {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fd-select {
+  width: 100%;
+  margin: 6px 0 4px;
+}
