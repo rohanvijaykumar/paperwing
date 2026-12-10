@@ -458,8 +458,9 @@ try {
   const listed = r.rows.map((x) => x.text.replace(/\s+/g, ' '));
   check(
     r.rows.length === 6 &&
-      ['Acme Corporation', 'confiden-tial', 'Osprey'].every((w) =>
-        listed.some((t) => t.replace(/-? /, '-') === w || t === w)
+      // (the hyphenated word reads whole: PDFium hides its hyphen)
+      ['Acme Corporation', 'confidential', 'Osprey'].every((w) =>
+        listed.includes(w)
       ),
     'a list finds every word, across lines and hyphens',
     listed.join(' | ')
