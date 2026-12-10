@@ -11,6 +11,15 @@
  *  - All open documents; a password-protected file (no sanitizing; still
  *    redacted); the dark theme (a screenshot); a 360×280 window, by
  *    keyboard
+ *  - redaction properties: Use for all marks (no fill, a redaction code in
+ *    Times 9pt, repeated, right-aligned, the outline colour), the
+ *    selected mark, Undo and Redo; drawn in the saved file as set
+ *  - the checked results highlighted on the pages, a clicked one scrolled
+ *    to (on a turned page too); Area mode over text and a picture, Text
+ *    mode over a word; a scanned page (no text; an area wiped); month-and-
+ *    year dates; part of a card number; an imported list; sanitizing
+ *    (comments, attachments, scripts, metadata, a bookmark's words); a
+ *    document whose permissions allow no changes
  *  - partly marked results stay open, Marked follows Undo and Redo,
  *    patterns broken at a line end, straight and curly apostrophes, a
  *    name after an emoji, the search in its worker, a closed document's
@@ -18,6 +27,7 @@
  *   node bench/check-redact-find.mjs
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { dirname } from 'node:path';
@@ -30,8 +40,10 @@ const {
   PDFDocument,
   StandardFonts,
   degrees,
+  rgb,
   PDFName,
   PDFDict,
+  PDFHexString,
 } = require('../../node_modules/pdf-lib');
 const pdfjs = await import(
   pathToFileURL(
@@ -1241,6 +1253,947 @@ try {
     !lost.length,
     'review: and every other word',
     `${lost.join(' | ')} in: ${all}`
+  );
+} catch (e) {
+  failed++;
+  console.log(`FAIL ${e?.stack ?? e}`);
+} finally {
+  await app.close();
+}
+
+/* Redaction properties, results on the page, areas, partial marks, an
+   imported list, month-and-year dates, a scanned page, sanitizing and a
+   document whose permissions rule out changes ------------------------- */
+
+/** A w×h RGB PNG, px(x, y) giving each pixel's [r, g, b] */
+function png(w, h, px) {
+  const table = new Int32Array(256).map((_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c;
+  });
+  const crc = (buf) => {
+    let c = -1;
+    for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ -1) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const o = y * (w * 3 + 1) + 1 + x * 3;
+      [raw[o], raw[o + 1], raw[o + 2]] = px(x, y);
+    }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const GREEN = [0, 160, 0];
+const INK = [20, 20, 20];
+const PAPER = [250, 250, 245];
+const PROPS_LINES = [
+  'Alpha Bravo Charlie Delta',
+  'Echo Foxtrot Golf Hotel',
+  'India Juliett Kilo Lima',
+  'Card 5555 5555 5555 4444 on file.',
+  'Started Jan 2026 and ended Sept. 2026, not in 2026 alone.',
+  'Résumé of Zoë.',
+];
+let propsFont;
+
+async function makeProps() {
+  const doc = await PDFDocument.create();
+  doc.setTitle('Bravo report');
+  doc.setAuthor('Bravo team');
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  propsFont = font;
+  const p1 = doc.addPage([612, 792]);
+  PROPS_LINES.forEach((t, i) =>
+    p1.drawText(t, { x: 54, y: 740 - i * 30, size: 12, font })
+  );
+  // A picture with words on it, and a drawing (top left 100,292 to 300,492)
+  const img = await doc.embedPng(png(100, 100, () => GREEN));
+  p1.drawImage(img, { x: 100, y: 300, width: 200, height: 200 });
+  p1.drawText('Caption over picture', { x: 110, y: 450, size: 12, font });
+  p1.drawRectangle({
+    x: 350,
+    y: 300,
+    width: 150,
+    height: 200,
+    color: rgb(0, 0, 1),
+  });
+  p1.drawText('Falcon lands near the bottom.', {
+    x: 54,
+    y: 60,
+    size: 12,
+    font,
+  });
+  // A scanned page: a picture of a line of ink, no text
+  const scan = await doc.embedPng(
+    png(120, 160, (x, y) =>
+      y > 40 && y < 50 && x > 10 && x < 110 ? INK : PAPER
+    )
+  );
+  doc
+    .addPage([612, 792])
+    .drawImage(scan, { x: 0, y: 0, width: 612, height: 792 });
+  // Turned a quarter
+  const p3 = doc.addPage([612, 792]);
+  p3.setRotation(degrees(90));
+  p3.drawText('Rotated Falcon line.', { x: 72, y: 600, size: 14, font });
+  // Hidden information: a comment, an attachment, a script, a bookmark
+  const note = doc.context.obj({
+    Type: 'Annot',
+    Subtype: 'Text',
+    Rect: [500, 700, 520, 720],
+    Contents: PDFHexString.fromText('Bravo note'),
+  });
+  p1.node.addAnnot(doc.context.register(note));
+  await doc.attach(Buffer.from('Bravo secrets'), 'notes.txt', {
+    mimeType: 'text/plain',
+  });
+  doc.addJavaScript('hello', 'var codename = "Bravo";');
+  const outlines = doc.context.nextRef();
+  const item = doc.context.nextRef();
+  doc.context.assign(
+    item,
+    doc.context.obj({
+      Title: PDFHexString.fromText('Secret Charlie plan'),
+      Parent: outlines,
+      Dest: [p1.ref, 'Fit'],
+    })
+  );
+  doc.context.assign(
+    outlines,
+    doc.context.obj({ Type: 'Outlines', First: item, Last: item, Count: 1 })
+  );
+  doc.catalog.set(PDFName.of('Outlines'), outlines);
+  return doc.save();
+}
+const PROPS = join(src, 'Props.pdf');
+const LIST = join(src, 'list.txt');
+writeFileSync(PROPS, await makeProps());
+writeFileSync(LIST, 'Charlie\r\nGolf\r\n');
+
+/** A point of a page (PDF points from its top left, unrotated) on the
+ *  screen */
+const toScreen = (index, x, y) =>
+  page.evaluate(
+    (index, x, y) => {
+      const v = window.__acro.viewer;
+      const box = window.__acro.pageBox(v.current, index);
+      const r = box.getBoundingClientRect();
+      const s = r.width / v.pageSizes(v.current)[index].width;
+      return { x: r.left + x * s, y: r.top + y * s };
+    },
+    index,
+    x,
+    y
+  );
+async function drag(a, b) {
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(
+      a.x + ((b.x - a.x) * i) / 8,
+      a.y + ((b.y - a.y) * i) / 8
+    );
+    await sleep(30);
+  }
+  await page.mouse.up();
+  await sleep(500);
+}
+/** The marks (Redact annotations) as the viewer has them */
+const markObjects = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const a = v.cap('annotation').forDocument(v.docIdOf(v.current));
+    return Object.values(a.getState().byUid ?? {})
+      .map((x) => x.object)
+      .filter((o) => o?.type === 28)
+      .map((o) => ({ ...o, created: undefined, keys: Object.keys(o) }));
+  });
+/** The results' highlights on the pages */
+const highlights = () =>
+  page.evaluate(() => {
+    const area = window.__acro.viewer.scrollArea().getBoundingClientRect();
+    return [...window.__acro.viewer.shadow().querySelectorAll('.rf-hl')].map(
+      (d) => {
+        const r = d.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        return {
+          active: d.classList.contains('is-active'),
+          page: Number(d.parentElement.dataset.page),
+          w: r.width,
+          h: r.height,
+          inView:
+            cx > area.left &&
+            cx < area.right &&
+            cy > area.top &&
+            cy < area.bottom,
+        };
+      }
+    );
+  });
+const activeMode = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    return v
+      .cap('interaction-manager')
+      .forDocument(v.docIdOf(v.current))
+      .getActiveMode();
+  });
+/** Types a colour into a colour field's picker */
+async function pickColour(label, hex) {
+  await page.evaluate((label) => {
+    const l = [...panel().querySelectorAll('.tp-field > label.tp-label')].find(
+      (x) => x.textContent.trim() === label
+    );
+    document.getElementById(l.htmlFor).click();
+  }, label);
+  await until(() => page.evaluate(() => !!document.querySelector('.cp-hex')));
+  await page.evaluate((hex) => {
+    const i = document.querySelector('.cp-hex');
+    i.value = hex;
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  }, hex);
+  await page.keyboard.press('Escape');
+  await sleep(200);
+}
+/** The images of a saved file's page, decoded (Flate, 8-bit RGB) */
+async function pageImages(file, index) {
+  const doc = await PDFDocument.load(readFileSync(file), {
+    updateMetadata: false,
+  });
+  const xo = doc.getPage(index).node.Resources()?.lookup(PDFName.of('XObject'));
+  const found = [];
+  for (const [, ref] of xo?.entries() ?? []) {
+    const s = doc.context.lookup(ref);
+    const d = s?.dict;
+    if (d?.get(PDFName.of('Subtype'))?.toString() !== '/Image') continue;
+    const w = d.get(PDFName.of('Width')).asNumber();
+    const h = d.get(PDFName.of('Height')).asNumber();
+    let raw;
+    try {
+      raw = inflateSync(s.contents);
+    } catch {
+      continue;
+    }
+    const n = raw.length / (w * h);
+    found.push({
+      w,
+      h,
+      at: (x, y) => [...raw.subarray((y * w + x) * n, (y * w + x) * n + 3)],
+    });
+  }
+  return found;
+}
+const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
+
+await start([PROPS]);
+let propMarks = [];
+try {
+  check(!!(await ready()), 'props: the document opened');
+  await sleep(1500);
+  check(await openTool('Redact a PDF'), 'props: Redact a PDF opens');
+
+  // The results on the pages: the checked ones highlighted
+  await page.evaluate(() => {
+    rfSeg('Word or phrase');
+    rfType('input[type=search]', 'Falcon');
+  });
+  let r = await search();
+  check(r.rows.length === 2, 'props: Falcon is found twice', r.summary);
+  check(
+    /No text to search on 1 page/.test(
+      await page.evaluate(
+        () => panel().querySelector('.rf-results').textContent
+      )
+    ),
+    'props: the scanned page is said to have no text'
+  );
+  let hl = await until(async () => {
+    const h = await highlights();
+    return h.length ? h : null;
+  });
+  check(
+    !!hl?.length && hl.every((h) => !h.active),
+    'props: checked results are highlighted on their pages',
+    JSON.stringify(hl)
+  );
+  await page.evaluate(() =>
+    [...panel().querySelectorAll('.rf-link')]
+      .find((b) => b.textContent === 'Uncheck all')
+      .click()
+  );
+  check(!(await highlights()).length, 'props: unchecked, they aren’t');
+  await page.evaluate(() =>
+    [...panel().querySelectorAll('.rf-link')]
+      .find((b) => b.textContent === 'Check all')
+      .click()
+  );
+  // Clicking a result shows it on its page, highlighted more
+  await page.evaluate(() => panel().querySelectorAll('.rf-snip')[0].click());
+  hl = await until(async () => {
+    const h = (await highlights()).filter((x) => x.active);
+    return h.length && h[0].inView ? h : null;
+  });
+  check(
+    !!hl,
+    'props: a result clicked is scrolled to and highlighted',
+    JSON.stringify(await highlights())
+  );
+  await page.evaluate(() => panel().querySelectorAll('.rf-snip')[1].click());
+  hl = await until(async () => {
+    const h = (await highlights()).filter((x) => x.active);
+    return h.length && h[0].inView && h[0].page === 2 ? h : null;
+  });
+  check(
+    !!hl && hl[0].h > hl[0].w,
+    'props: one on the turned page too, turned with it',
+    JSON.stringify(await highlights())
+  );
+  check(
+    await page.evaluate(() =>
+      panel().querySelectorAll('.rf-row')[1].classList.contains('is-active')
+    ),
+    'props: and its row is picked out in the list'
+  );
+  // Marked: their marks show them, not highlights
+  check((await markChecked(2)) === '2', 'props: both marked');
+  check(
+    !(await highlights()).length,
+    'props: marked results lose their highlights'
+  );
+  await sleep(500);
+  await clickUndo();
+  check(
+    !!(await until(
+      async () => (await marks()) === 0 && (await highlights()).length > 0
+    )),
+    'props: Undo: highlighted again'
+  );
+  await sleep(500);
+  await clickUndo('redo-btn');
+  check(
+    !!(await until(async () => (await marks()) === 2)),
+    'props: Redo: marked again'
+  );
+
+  // Whole words only; Ignore accents
+  await page.evaluate(() => rfType('input[type=search]', 'lta'));
+  r = await search();
+  check(r.rows.length === 1, 'props: part of a word is found', r.summary);
+  await page.evaluate(() => rfCheck('Whole words only', true));
+  r = await search();
+  check(
+    r.summary === 'No results',
+    'props: not with Whole words only',
+    r.summary
+  );
+  await page.evaluate(() => {
+    rfCheck('Whole words only', false);
+    rfType('input[type=search]', 'resume');
+  });
+  r = await search();
+  check(
+    r.summary === 'No results',
+    'props: resume doesn’t find Résumé',
+    r.summary
+  );
+  await page.evaluate(() => rfCheck('Ignore accents', true));
+  r = await search();
+  check(
+    r.rows.length === 1 && r.rows[0].text === 'Résumé',
+    'props: with Ignore accents it does',
+    r.summary
+  );
+  await page.evaluate(() => rfCheck('Ignore accents', false));
+
+  // The Redactions panel: a mark shown (selected), removed, put back
+  await page.evaluate(() =>
+    document.querySelectorAll('#side-panel .rd-item')[0]?.click()
+  );
+  check(
+    !!(await until(() =>
+      page.evaluate(
+        () => !!document.querySelector('#side-panel .rd-row.is-selected')
+      )
+    )),
+    'props: a mark clicked in the Redactions panel is selected'
+  );
+  await page.evaluate(() =>
+    document
+      .querySelector('#side-panel .rd-row [aria-label^="Remove the mark"]')
+      ?.click()
+  );
+  check(
+    !!(await until(async () => (await marks()) === 1)),
+    'props: Remove takes one mark away'
+  );
+  await sleep(500);
+  await clickUndo();
+  check(
+    !!(await until(async () => (await marks()) === 2)),
+    'props: Undo puts it back'
+  );
+
+  // Month and year
+  await page.evaluate(() => {
+    rfSeg('Patterns');
+    for (const l of [
+      'Phone numbers',
+      'Credit card numbers',
+      'Social security numbers',
+      'Email addresses',
+      'Custom pattern',
+    ])
+      rfCheck(l, false);
+    rfCheck('Dates', true);
+  });
+  r = await search();
+  check(
+    r.rows.map((x) => x.text).join('|') === 'Jan 2026|Sept. 2026',
+    'props: dates with only a month and year are found (not a lone year)',
+    r.rows.map((x) => x.text).join(' | ') || r.summary
+  );
+  check((await markChecked(4)) === '4', 'props: and marked');
+
+  // Part of it: a card number's first 12 digits
+  await page.evaluate(() => {
+    rfCheck('Dates', false);
+    rfCheck('Credit card numbers', true);
+    rfSeg('Part of it');
+    const n = panel().querySelector('input[aria-label="Characters to mark"]');
+    n.value = '12';
+    n.dispatchEvent(new Event('change', { bubbles: true }));
+    const s = panel().querySelector('select[aria-label="Counted from"]');
+    s.value = 'start';
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  r = await search();
+  check(
+    r.rows.length === 1 &&
+      /Marking part of each result: 12/.test(
+        await page.evaluate(() => panel().textContent)
+      ),
+    'props: Part of it says how much it marks',
+    r.summary
+  );
+  check(
+    (await markChecked(5)) === '5',
+    'props: the card number is partly marked'
+  );
+  await page.evaluate(() => rfSeg('Whole result'));
+
+  // An imported list
+  await page.evaluate(() => rfSeg('Word list'));
+  const file = await page.$('#left-panel .tp.rf input[type=file]');
+  await file.uploadFile(LIST);
+  const count = await until(() =>
+    page.evaluate(() => {
+      const t = panel().querySelector('textarea + .tp-hint')?.textContent ?? '';
+      return /2 words/.test(t) && t;
+    })
+  );
+  check(!!count, 'props: a list file is imported', count || '');
+  r = await search();
+  check(
+    r.rows.map((x) => x.text).join('|') === 'Charlie|Golf',
+    'props: and its words are found',
+    r.rows.map((x) => x.text).join(' | ')
+  );
+  check((await markChecked(7)) === '7', 'props: and marked');
+
+  // Redaction properties, for every mark: no fill, a Privacy Act code in
+  // Times 9pt, repeated, on the right; a blue outline
+  await page.evaluate(() => {
+    const t = panel().querySelector('.rf-props-toggle');
+    if (t.getAttribute('aria-expanded') !== 'true') t.click();
+    // (nothing selected on the page: marks already made stay as they are)
+    const v = window.__acro.viewer;
+    v.cap('redaction').forDocument(v.docIdOf(v.current)).deselectPending?.();
+    rfCheck('No fill colour', true);
+    rfCheck('Use overlay text', true);
+  });
+  await sleep(200);
+  await page.evaluate(() => rfSeg('Redaction code'));
+  await sleep(200);
+  await page.evaluate(() => rfSelect('Code set', 'privacy'));
+  await sleep(200);
+  await page.evaluate(() => {
+    rfSelect('Code', '(k)(2)');
+    rfSelect('Font', 'times');
+    rfCheck('Auto-size text', false);
+  });
+  await sleep(200);
+  await page.evaluate(() => {
+    const i = [...panel().querySelectorAll('input[type=number]')].find(
+      (x) => x.min === '4'
+    );
+    i.value = '9';
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    rfCheck('Repeat overlay text', true);
+    rfSeg('Right');
+  });
+  await pickColour('Outline colour', '#0055FF');
+  await sleep(400);
+  let objs = await markObjects();
+  check(
+    objs.every((o) => !o.overlayText),
+    'props: marks already made keep their look until Use for all marks'
+  );
+  await page.evaluate(() => panel().querySelector('.rf-use-all').click());
+  check(
+    !!(await until(async () => /Changed 7 marks/.test(await toasts()))),
+    'props: Use for all marks changes them all'
+  );
+  objs = await markObjects();
+  check(
+    objs.length === 7 &&
+      objs.every(
+        (o) =>
+          o.color === 'transparent' &&
+          o.overlayText === '(k)(2)' &&
+          o.fontFamily === 8 &&
+          o.fontSize === 9 &&
+          o.overlayTextRepeat === true &&
+          o.textAlign === 2 &&
+          o.strokeColor?.toUpperCase() === '#0055FF'
+      ),
+    'props: no fill, the code, Times 9pt, repeated, right, blue outline',
+    JSON.stringify(
+      objs.map((o) => [
+        o.color,
+        o.overlayText,
+        o.fontFamily,
+        o.fontSize,
+        o.overlayTextRepeat,
+        o.textAlign,
+        o.strokeColor,
+      ])
+    )
+  );
+  const outline = await page.evaluate(() =>
+    [...window.__acro.viewer.shadow().querySelectorAll('div')]
+      .map((d) => d.style.border)
+      .filter((b) => /2px solid/.test(b))
+  );
+  check(
+    outline.length > 0 && outline.every((b) => /rgb\(0, 85, 255\)/.test(b)),
+    'props: the marks are outlined in the new colour on the page',
+    outline.slice(0, 3).join(' | ')
+  );
+  await sleep(500);
+  await clickUndo();
+  check(
+    !!(await until(async () =>
+      (await markObjects()).every(
+        (o) => !o.overlayText && o.color === '#000000'
+      )
+    )),
+    'props: Undo puts their look back'
+  );
+  await sleep(500);
+  await clickUndo('redo-btn');
+  check(
+    !!(await until(async () =>
+      (await markObjects()).every((o) => o.overlayText === '(k)(2)')
+    )),
+    'props: Redo changes them again'
+  );
+
+  // Areas: Area mode marks a box even over text; Text mode marks text
+  await page.evaluate(() => {
+    rfCheck('Auto-size text', true);
+    rfSeg('Area');
+  });
+  check(
+    (await activeMode()) === 'marqueeRedact',
+    'props: Area turns on drawing boxes'
+  );
+  await page.evaluate(() =>
+    window.__acro.viewer.goToPage(window.__acro.viewer.current, 1)
+  );
+  await sleep(600);
+  const before = (await markObjects()).length;
+  // (over "Echo Foxtrot", 72 to 86 from the top)
+  await drag(await toScreen(0, 50, 66), await toScreen(0, 140, 92));
+  objs = await markObjects();
+  const box = objs.find(
+    (o) =>
+      !o.segmentRects?.length && o.rect.origin.y > 60 && o.rect.origin.y < 70
+  );
+  check(
+    objs.length === before + 1 && !!box && !box.custom?.text,
+    'props: dragging over text in Area mode makes an area mark',
+    JSON.stringify(objs.slice(-1).map((o) => [o.rect, o.segmentRects?.length]))
+  );
+  check(
+    !!box &&
+      box.overlayText === '(k)(2)' &&
+      box.fontSize <= 12 &&
+      !box.keys.includes('pwAutoSize'),
+    'props: a drawn mark gets the properties, its text sized to fit',
+    JSON.stringify(box && [box.overlayText, box.fontSize, box.keys])
+  );
+  // The picture's top left quarter, with the caption on it
+  await drag(await toScreen(0, 100, 292), await toScreen(0, 200, 392));
+  // The selected mark (the one just drawn) takes a change of property
+  await page.evaluate(() => rfSeg('Left'));
+  objs = await until(async () => {
+    const o = await markObjects();
+    return o.at(-1)?.textAlign === 0 ? o : null;
+  });
+  check(
+    !!objs && objs.filter((o) => o.textAlign === 0).length === 1,
+    'props: a change of property goes on the selected mark (and only it)',
+    JSON.stringify((await markObjects()).map((o) => o.textAlign))
+  );
+  await sleep(500);
+  await clickUndo();
+  check(
+    !!(await until(async () =>
+      (await markObjects()).every((o) => o.textAlign === 2)
+    )),
+    'props: Undo takes that change back'
+  );
+  await sleep(500);
+  await clickUndo();
+  check(
+    !!(await until(async () => (await markObjects()).length === before + 1)),
+    'props: Undo takes a drawn mark away'
+  );
+  await sleep(500);
+  await clickUndo('redo-btn');
+  check(
+    !!(await until(async () => (await markObjects()).length === before + 2)),
+    'props: Redo puts it back'
+  );
+  // On the scanned page: an area over its line of ink
+  await page.evaluate(() =>
+    window.__acro.viewer.goToPage(window.__acro.viewer.current, 2)
+  );
+  await sleep(1000);
+  await drag(await toScreen(1, 40, 180), await toScreen(1, 560, 260));
+  check(
+    (await markObjects()).length === before + 3,
+    'props: an area is marked on the scanned page'
+  );
+  // Text mode: a word dragged over is a text mark
+  await page.evaluate(() => rfSeg('Text'));
+  check(
+    (await activeMode()) === 'redact',
+    'props: Text turns marking text back on'
+  );
+  await page.evaluate(() =>
+    window.__acro.viewer.goToPage(window.__acro.viewer.current, 1)
+  );
+  await sleep(800);
+  const kiloX = 54 + propsFont.widthOfTextAtSize('India Juliett ', 12);
+  const kiloW = propsFont.widthOfTextAtSize('Kilo', 12);
+  await drag(
+    await toScreen(0, kiloX + 1, 792 - 680 - 4),
+    await toScreen(0, kiloX + kiloW - 1, 792 - 680 - 4)
+  );
+  objs = await until(async () => {
+    const o = await markObjects();
+    return o.length === before + 4 ? o : null;
+  });
+  const kilo = objs?.at(-1);
+  check(
+    !!kilo &&
+      kilo.segmentRects?.length >= 1 &&
+      /Kilo/.test(kilo.custom?.text ?? ''),
+    'props: in Text mode, dragging over a word marks the word',
+    JSON.stringify(kilo && [kilo.custom, kilo.segmentRects?.length])
+  );
+  propMarks = (await markObjects()).map((o) => ({
+    page: o.pageIndex,
+    rect: o.rect,
+    rects: o.segmentRects ?? [],
+    text: o.custom?.text ?? '',
+  }));
+  await page.screenshot({ path: join(out, 'redact-props.png') });
+
+  // Apply, sanitizing
+  await page.evaluate(() => panel().querySelector('.rf-apply').click());
+  check(!!(await confirmApply(true)), 'props: Apply asks first');
+  check(
+    !!(await until(
+      async () => /Applied redactions and sanitized/.test(await toasts()),
+      60000
+    )) && !!(await until(async () => (await marks()) === 0)),
+    'props: applied and sanitized'
+  );
+  await sleep(800);
+  await saveAs();
+  check(
+    !!(await until(async () => /Saved Props/.test(await toasts()), 30000)),
+    'props: Save As saves it'
+  );
+} catch (e) {
+  failed++;
+  console.log(`FAIL ${e?.stack ?? e}`);
+}
+
+// The saved file
+try {
+  const saved = join(out, 'Props.pdf');
+  const all = flat((await pdfText(saved)).join(' '));
+  const gone = [
+    'Charlie',
+    'Golf',
+    'Echo',
+    'Foxtrot',
+    'Kilo',
+    'Falcon',
+    'Jan 2026',
+    'Sept. 2026',
+    '5555',
+    'Caption',
+  ];
+  const kept = [
+    'Alpha Bravo',
+    'Delta',
+    'Hotel',
+    'India',
+    'Juliett',
+    'Lima',
+    '4444 on file.',
+    'Started',
+    'and ended',
+    'not in 2026 alone.',
+    'lands near the bottom.',
+    'Résumé of Zoë.',
+    'Rotated',
+    'line.',
+  ];
+  const left = gone.filter((w) => all.includes(w));
+  check(
+    !left.length,
+    'props saved: none of the redacted words',
+    left.join(' | ')
+  );
+  const lost = kept.filter((w) => !all.includes(w));
+  check(
+    !lost.length,
+    'props saved: every other word, the card’s last 4 digits too',
+    lost.join(' | ')
+  );
+  // The overlay text as set: the code, Times, 9pt, right-aligned, repeated
+  const data = new Uint8Array(readFileSync(saved));
+  const pdf = await pdfjs.getDocument({ data, verbosity: 0 }).promise;
+  const p1 = await pdf.getPage(1);
+  const tc = await p1.getTextContent();
+  const ops = await p1.getOperatorList();
+  const H = p1.view[3];
+  const codes = tc.items
+    .filter((t) => t.str.includes('(k)(2)'))
+    .map((t) => ({
+      str: t.str,
+      x: t.transform[4],
+      y: H - t.transform[5],
+      w: t.width,
+      size: Math.hypot(t.transform[0], t.transform[1]),
+      font: tc.styles[t.fontName]?.fontFamily,
+    }));
+  check(
+    codes.length >= 5,
+    'props saved: the redaction code is drawn on the marks',
+    String(codes.length)
+  );
+  const textMarks = propMarks.filter(
+    (m) => m.page === 0 && m.text && m.rects.length
+  );
+  const rightOk = textMarks.filter((m) =>
+    codes.some(
+      (c) =>
+        c.size > 8.9 &&
+        c.size < 9.1 &&
+        Math.abs(c.x + c.w - (m.rect.origin.x + m.rect.size.width)) < 3 &&
+        c.y > m.rect.origin.y - 2 &&
+        c.y < m.rect.origin.y + m.rect.size.height + 12
+    )
+  );
+  check(
+    textMarks.length >= 4 && rightOk.length >= 3,
+    'props saved: 9pt, right-aligned on its mark',
+    `${rightOk.length} of ${textMarks.length}; ${JSON.stringify(codes.slice(0, 4))}`
+  );
+  check(
+    codes.some((c) => c.font === 'serif'),
+    'props saved: in Times',
+    JSON.stringify(codes.map((c) => c.font))
+  );
+  const area = propMarks.find(
+    (m) =>
+      m.page === 0 &&
+      !m.rects.length &&
+      m.rect.size.width > 80 &&
+      m.rect.origin.y > 60 &&
+      m.rect.origin.y < 70
+  );
+  check(
+    !!area &&
+      codes.some(
+        (c) =>
+          (c.str.match(/\(k\)\(2\)/g) ?? []).length >= 2 &&
+          c.x >= area.rect.origin.x - 1 &&
+          c.x < area.rect.origin.x + area.rect.size.width
+      ),
+    'props saved: repeated across a wide mark',
+    JSON.stringify(codes.map((c) => c.str))
+  );
+  // No fill colour: nothing painted over the marks
+  const fills = [];
+  for (let k = 0; k < ops.fnArray.length; k++)
+    if (
+      ops.fnArray[k] === pdfjs.OPS.constructPath &&
+      ops.argsArray[k][0] === pdfjs.OPS.fill
+    ) {
+      const mm = ops.argsArray[k][2];
+      fills.push([mm[0], H - mm[3], mm[2] - mm[0]]);
+    }
+  const painted = textMarks.filter((m) =>
+    fills.some(
+      (f) =>
+        Math.abs(f[0] - m.rect.origin.x) < 1.5 &&
+        Math.abs(f[1] - m.rect.origin.y) < 1.5 &&
+        Math.abs(f[2] - m.rect.size.width) < 1.5
+    )
+  );
+  check(
+    !painted.length,
+    'props saved: No fill colour paints nothing over the marks',
+    `${painted.length} painted of ${textMarks.length}`
+  );
+  await pdf.destroy();
+  // The picture: its top left quarter wiped, the rest as it was
+  const pic = (await pageImages(saved, 0)).find(
+    (i) => i.w === 100 && i.h === 100
+  );
+  check(
+    !!pic &&
+      !same(pic.at(10, 10), GREEN) &&
+      !same(pic.at(45, 45), GREEN) &&
+      same(pic.at(75, 75), GREEN) &&
+      same(pic.at(75, 10), GREEN),
+    'props saved: the picture under an area mark is wiped there, and only there',
+    pic
+      ? JSON.stringify([pic.at(10, 10), pic.at(45, 45), pic.at(75, 75)])
+      : 'no picture'
+  );
+  // (the scanned page's mark is 180 to 260 down of 792: rows 36 to 52)
+  const scan = (await pageImages(saved, 1))[0];
+  check(
+    !!scan && !same(scan.at(60, 45), INK) && same(scan.at(60, 100), PAPER),
+    'props saved: the scanned page’s picture is wiped under its mark',
+    scan ? JSON.stringify([scan.at(60, 45), scan.at(60, 100)]) : 'no picture'
+  );
+  // Sanitized: no comments, attachments, scripts or metadata; the
+  // bookmark's redacted word gone
+  const doc = await PDFDocument.load(readFileSync(saved), {
+    updateMetadata: false,
+  });
+  const names = doc.catalog.lookup(PDFName.of('Names'));
+  const annots = doc
+    .getPages()
+    .flatMap((p) => p.node.Annots()?.asArray() ?? []);
+  check(!annots.length, 'props saved: no comments left', String(annots.length));
+  check(
+    !names ||
+      (!names.get(PDFName.of('EmbeddedFiles')) &&
+        !names.get(PDFName.of('JavaScript'))),
+    'props saved: no attachments or scripts'
+  );
+  check(!doc.getTitle() && !doc.getAuthor(), 'props saved: no title or author');
+  const outline = doc.catalog.lookup(PDFName.of('Outlines'), PDFDict);
+  const first = outline?.lookup(PDFName.of('First'), PDFDict);
+  const title = first?.lookup(PDFName.of('Title'))?.decodeText?.() ?? '';
+  check(
+    !!first && !/Charlie/.test(title),
+    'props saved: a redacted word is taken out of a bookmark’s title',
+    title
+  );
+  check(
+    doc.getPage(2).getRotation().angle === 90,
+    'props saved: the turned page is still turned'
+  );
+} catch (e) {
+  failed++;
+  console.log(`FAIL reading the saved file: ${e?.stack ?? e}`);
+}
+
+// A document whose permissions rule out changes
+try {
+  const b64 = readFileSync(PROPS).toString('base64');
+  const locked = await page.evaluate(async (b64) => {
+    const engine = window.__acro.viewer.registry.getEngine();
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const doc = await engine
+      .openDocumentBuffer({ id: 'bench-perm', content: bytes.buffer })
+      .toPromise();
+    // (no password to open it; printing only)
+    await engine.setDocumentEncryption(doc, '', 'owner-secret', 4).toPromise();
+    const outBytes = await engine.saveAsCopy(doc).toPromise();
+    await engine.closeDocument(doc).toPromise();
+    let s = '';
+    const u = new Uint8Array(outBytes);
+    for (let i = 0; i < u.length; i += 0x8000)
+      s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+    return btoa(s);
+  }, b64);
+  const NOCHANGE = join(src, 'NoChanges.pdf');
+  writeFileSync(NOCHANGE, Buffer.from(locked, 'base64'));
+  await app.openFile(NOCHANGE);
+  check(
+    !!(await until(
+      async () => (await activeName()) === 'NoChanges.pdf',
+      30000
+    )) && !!(await ready()),
+    'no changes: a document that allows no changes opens'
+  );
+  await sleep(1200);
+  check(await openTool('Redact a PDF'), 'no changes: Redact a PDF opens');
+  const note = await page.evaluate(() => {
+    const n = panel().querySelector('.rf-locked');
+    return n && !n.hidden ? n.textContent : '';
+  });
+  check(
+    /permissions don.t allow changes/.test(note),
+    'no changes: the panel says it can’t be redacted',
+    note
+  );
+  await page.evaluate(() => {
+    rfSeg('Word or phrase');
+    rfType('input[type=search]', 'Alpha');
+  });
+  const r = await search();
+  check(r.rows.length === 1, 'no changes: it can still be searched', r.summary);
+  await page.evaluate(() => panel().querySelector('.rf-mark').click());
+  check(
+    !!(await until(async () =>
+      /permissions don.t allow changes/.test(await toasts())
+    )) && (await marks()) <= 0,
+    'no changes: Mark says why it can’t, and marks nothing'
   );
 } catch (e) {
   failed++;
