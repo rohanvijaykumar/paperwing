@@ -62,7 +62,15 @@ type Mark = {
 
 /** The viewer as far as the tool and redact-marks use it */
 function fakeViewer(lines: string[]) {
-  const engine = fakeEngine(lines);
+  /** What the engine has (marks written to it), apart from the list */
+  let inEngine: any[] = [];
+  const commitFns = new Set<(e: any) => void>();
+  const engine = {
+    ...fakeEngine(lines),
+    getPageAnnotations: (_d: unknown, page: { index: number }) => ({
+      toPromise: async () => inEngine.filter((a) => a.pageIndex === page.index),
+    }),
+  };
   const docs = new Map([['t1', 'd1']]);
   let pending: Mark[] = [];
   const pendingFns = new Set<() => void>();
@@ -74,7 +82,10 @@ function fakeViewer(lines: string[]) {
       return () => pendingFns.delete(fn);
     },
     onStateChange: () => () => {},
-    onRedactionEvent: () => () => {},
+    onRedactionEvent: (fn: (e: any) => void) => {
+      commitFns.add(fn);
+      return () => commitFns.delete(fn);
+    },
     forDocument: () => ({
       getState: () => ({ pending: { 0: pending } }),
       isRedactActive: () => true,
@@ -100,6 +111,7 @@ function fakeViewer(lines: string[]) {
           forDocument: () => ({
             createAnnotation: (page: number, a: any) => {
               created.push(a);
+              inEngine.push({ ...a, pageIndex: page });
               pending.push({
                 id: a.id,
                 page,
@@ -131,6 +143,29 @@ function fakeViewer(lines: string[]) {
       pendingFns.forEach((fn) => fn());
     },
     marks: () => pending,
+    /** The viewer's Apply all (annotation mode): the engine takes out the
+     *  marks except `stuck` ones; every mark leaves the list regardless,
+     *  and the commit is told as a success */
+    apply(stuck: string[] = []) {
+      inEngine = inEngine.filter((a) => stuck.includes(a.id));
+      pending = [];
+      pendingFns.forEach((fn) => fn());
+      commitFns.forEach((fn) =>
+        fn({ type: 'commit', documentId: 'd1', success: true })
+      );
+    },
+    /** A mark drawn by hand (on the list and in the engine) */
+    handMark(m: Mark) {
+      inEngine.push({
+        id: m.id,
+        type: 28,
+        pageIndex: m.page,
+        rect: m.rect,
+        segmentRects: m.rects,
+      });
+      pending = [...pending, m];
+      pendingFns.forEach((fn) => fn());
+    },
     swap(tabId: string, closed: boolean) {
       if (closed) docs.delete(tabId);
       else docs.set(tabId, `${docs.get(tabId)}+`);
@@ -268,6 +303,48 @@ describe('Find text & redact: results against marks', () => {
     fv.setMarks([mark('m1', [r(41, 63)]), mark('m2', [r(70, 99)])]);
     await tick();
     expect(rows(el)[0]).toMatchObject({ open: true, tag: '' });
+  });
+});
+
+describe('Find text & redact: after Apply', () => {
+  it('applied marks make their rows Applied', async () => {
+    const { fv, el } = mount(['Call John Smith now']);
+    await search(el, 'John');
+    el.querySelector<HTMLButtonElement>('.rf-mark')!.click();
+    fv.apply();
+    await vi.waitFor(() => expect(rows(el)[0].tag).toBe('Applied'));
+  });
+
+  it('an Apply that failed in the engine leaves its rows as they were', async () => {
+    const { fv, el } = mount(['Call John Smith now and Jane Roe']);
+    // "Jane Roe" covered by a hand mark; "John" and "Smith" by marks of
+    // their own; the engine keeps "John"'s and the hand mark
+    fv.handMark(mark('hand', [box(0, 24, 31)]));
+    await search(el, 'Jane Roe');
+    expect(rows(el)[0].tag).toBe('Marked');
+    // (a word list's results: John, Smith, Jane Roe)
+    el.querySelector<HTMLElement>('[data-value="list"]')!.click();
+    const list = el.querySelector<HTMLTextAreaElement>('.rf-mode textarea')!;
+    list.value = 'John\nSmith\nJane Roe';
+    list.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLButtonElement>('.rf-search')!.click();
+    await vi.waitFor(() => expect(rows(el)).toHaveLength(3));
+    el.querySelector<HTMLButtonElement>('.rf-mark')!.click();
+    const john = (fv.created as any[]).find(
+      (a) => a.custom?.text === 'John'
+    ).id;
+    fv.apply([john, 'hand']);
+    await vi.waitFor(() =>
+      expect(rows(el).map((r) => [r.text, r.tag])).toEqual([
+        ['John', 'Marked'],
+        ['Smith', 'Applied'],
+        ['Jane Roe', 'Marked'],
+      ])
+    );
+    // and they stay so as the marks change again
+    fv.setMarks([]);
+    await tick();
+    expect(rows(el).map((r) => r.tag)).toEqual(['Marked', 'Applied', 'Marked']);
   });
 });
 

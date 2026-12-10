@@ -947,6 +947,7 @@ const REVIEW_GONE = [
   'example.com',
   'Brien',
   'Jane Roe',
+  'Agent',
 ];
 const REVIEW_KEPT = [
   'Client',
@@ -1187,12 +1188,33 @@ try {
   );
   await page.evaluate(() => rfSelect('Search in', 'this'));
 
+  // A result marked here and one under an earlier mark, both listed
+  await page.evaluate(() => {
+    rfSeg('Word list');
+    rfType('textarea', 'Agent\nJane Roe');
+  });
+  r = await search();
+  check(
+    r.rows.map((x) => `${x.text}:${x.tag}`).join() === 'Agent:,Jane Roe:Marked',
+    'review: a new result and one marked before',
+    JSON.stringify(r.rows)
+  );
+  check((await markChecked(9)) === '9', 'review: the new one is marked');
+
   // Apply without sanitizing (the viewer's own), checked afterwards
   await page.evaluate(() => panel().querySelector('.rf-apply').click());
   check(!!(await confirmApply(false)), 'review: Apply asks first');
   check(
     !!(await until(async () => (await marks()) === 0, 60000)),
     'review: the marks are applied'
+  );
+  // (checked against what the engine still has: both really went)
+  check(
+    !!(await until(() =>
+      page.evaluate(() => rfRows().every((x) => x.tag === 'Applied'))
+    )),
+    'review: both results say Applied',
+    JSON.stringify(await page.evaluate(() => rfRows()))
   );
   await sleep(500);
   check(
