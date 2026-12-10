@@ -35,6 +35,7 @@ import {
 } from './viewer';
 import { Thumbnails, thumbUrl, loadPdfjs } from './thumbnails';
 import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
+import { SplitView } from './split-view';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
@@ -971,6 +972,15 @@ const activeDoc = () => {
   const t = activeTab();
   return t && !t.blank ? t : undefined;
 };
+/** Split view: the document again in a pane below (split-view.ts) */
+const split = new SplitView({
+  viewer,
+  stage: $('#doc-stage'),
+  activeTab: () => {
+    const t = activeDoc();
+    return t && !t.pending ? t.id : null;
+  },
+});
 
 /* ------------------------------------------------------------------ */
 /* Title bar & tabs                                                    */
@@ -1151,6 +1161,7 @@ function activate(id: string) {
     else if (!tab.blank) void viewer.activate(tab.id);
     renderDocChrome(tab);
   }
+  split.sync();
   renderTabs();
   document.title = tab ? `${tab.name} - Paperwing` : 'Paperwing';
 }
@@ -1197,6 +1208,7 @@ function closeTab(id: string) {
   disposeFrameTool(tab.fullTool);
   tab.panelTool = tab.fullTool = undefined;
   viewer.close(tab.id);
+  split.forget(tab.id);
   if (tab.recoveryId) void desktop?.recovery?.delete(tab.recoveryId);
   if (activeId === id) {
     const next = tabs[Math.min(i, tabs.length - 1)];
@@ -4363,6 +4375,7 @@ function renderToolList(tab: Tab, list: HTMLElement) {
 
 function renderDocChrome(tab: Tab) {
   if (activeId !== tab.id) return;
+  split.sync();
   document
     .querySelectorAll<HTMLButtonElement>('#gb-tabs button')
     .forEach((b) =>
@@ -5072,6 +5085,7 @@ async function showPageVersion(
   tab.formRedo = [];
   tab.base = bytes;
   tab.viewerStale = false;
+  split.pagesChanged(tab.id);
   void inspectDoc(tab, shown);
   if (panel) viewer.toggleSidebar(tab.id, panel.id, panel.tab);
   tab.page = viewer.pageInfo(tab.id) ?? tab.page;
@@ -8880,6 +8894,13 @@ function showPageDisplayMenu(
           : 'Applies in two-page view and two-page scrolling.',
         onClick: () => viewer.setPageDisplay(doc.id, { cover: !now.cover }),
       },
+      { divider: true },
+      {
+        label: 'Split view',
+        checked: split.isOn(doc.id),
+        hint: 'The document again below, to read one part while working on another.',
+        onClick: () => split.toggle(doc.id),
+      },
     ],
     anchor.closest('#right-rail') ? 'left' : 'below'
   );
@@ -9219,6 +9240,11 @@ function paletteCommands(): PaletteItem[] {
               viewer.setPageDisplay(doc.id, {
                 cover: !viewer.pageDisplay(doc.id).cover,
               }),
+          },
+          {
+            label: split.isOn(doc.id) ? 'Close split view' : 'Split view',
+            icon: icon('pageDisplay', 16),
+            run: (): void => split.toggle(doc.id),
           },
         ]
       : []),

@@ -15,6 +15,8 @@
  * - Preferences ▸ Page layout: Automatic opens a document as it asks
  *   (/PageLayout), another choice opens every new document that way; a
  *   document reopened from Recent comes back in the display it was left in
+ * - Split view: the document again in a pane below, scrolled and zoomed on
+ *   its own, edits drawn in it; the divider resizes it; it's per document
  * - no errors on the page; the menu fits a small window, in dark too
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -211,9 +213,10 @@ check(
       'Two-page view',
       'Two-page scrolling',
       'Show cover page in two-page view',
+      'Split view',
     ]
   ),
-  'Page display: the four layouts and the cover page, as Acrobat names them',
+  'Page display: the four layouts, the cover page and Split view, as Acrobat names them',
   JSON.stringify(items.map((i) => i.label))
 );
 check(
@@ -634,6 +637,210 @@ check(
   trail.join(' ')
 );
 
+/* Split view ------------------------------------------------------------ */
+await open(SEVEN);
+await choose('Enable scrolling');
+const above = await info();
+await choose('Split view');
+await until(
+  page,
+  () => document.querySelector('.split-pane .split-img'),
+  undefined,
+  10000
+);
+await sleep(800);
+const split = () =>
+  page.evaluate(() => {
+    const stage = document.querySelector('#doc-stage').getBoundingClientRect();
+    const host = document.querySelector('#viewer-host').getBoundingClientRect();
+    const pane = document.querySelector('.split-pane');
+    const body = pane?.querySelector('.split-body');
+    const imgs = [...(pane?.querySelectorAll('.split-img') ?? [])];
+    return {
+      on: !!pane && !!pane.offsetParent,
+      hostShare: host.height / stage.height,
+      paneShare: pane ? pane.getBoundingClientRect().height / stage.height : 0,
+      label: pane?.querySelector('.split-page')?.textContent,
+      zoom: pane?.querySelector('.split-zoom')?.textContent,
+      drawn: imgs.filter((i) => i.complete && i.naturalWidth > 0).length,
+      top: body?.scrollTop ?? 0,
+      src1: pane?.querySelector('[data-index="0"] img')?.src ?? '',
+    };
+  });
+let sp = await split();
+check(
+  sp.on &&
+    Math.abs(sp.hostShare - 0.5) < 0.05 &&
+    Math.abs(sp.paneShare - 0.5) < 0.05 &&
+    sp.drawn > 0,
+  'Split view: the document again in a pane below, half and half, its pages drawn',
+  JSON.stringify(sp)
+);
+check(
+  sp.label === `Page ${above.page} of 7` &&
+    sp.zoom === `${Math.round(above.zoom * 100)}%`,
+  'it opens as the document above was: its page and zoom, and says which page it shows',
+  `${sp.label} ${sp.zoom}; above: page ${above.page} ${above.zoom}`
+);
+items = await menu();
+check(
+  items.find((i) => i.label === 'Split view')?.checked,
+  'the menu ticks Split view'
+);
+await page.keyboard.press('Escape');
+// Scrolled on its own
+const mainPage = (await info()).page;
+await page.evaluate(() => {
+  const b = document.querySelector('.split-body');
+  b.scrollTop = b.scrollHeight;
+});
+await sleep(800);
+sp = await split();
+check(
+  /^Page 7 of 7$/.test(sp.label ?? '') && (await info()).page === mainPage,
+  'the pane scrolls on its own: its last page, the document above stays where it was',
+  `${sp.label}, above at ${(await info()).page}`
+);
+// Zoomed on its own
+const zoomBefore = sp.zoom;
+const viewerZoom = (await info()).zoom;
+await page.evaluate(() =>
+  document.querySelector('.split-pane [aria-label="Zoom in"]').click()
+);
+await sleep(800);
+sp = await split();
+check(
+  sp.zoom !== zoomBefore && (await info()).zoom === viewerZoom,
+  'Zoom in zooms the pane only',
+  `${zoomBefore} → ${sp.zoom}, viewer ${viewerZoom}`
+);
+await page.evaluate(() =>
+  document.querySelector('.split-pane .split-zoom').click()
+);
+await sleep(600);
+const fitted = await page.evaluate(() => {
+  const b = document.querySelector('.split-body');
+  const w = Math.max(
+    ...[...b.querySelectorAll('.split-page-box')].map(
+      (p) => p.getBoundingClientRect().width
+    )
+  );
+  return {
+    w: Math.round(w),
+    room: b.clientWidth,
+    label: document.querySelector('.split-zoom').textContent,
+  };
+});
+check(
+  fitted.w <= fitted.room && fitted.w > fitted.room - 60,
+  'its zoom level button: Fit width',
+  JSON.stringify(fitted)
+);
+// An edit above shows below
+await page.evaluate(() => {
+  document.querySelector('.split-body').scrollTop = 0;
+});
+await sleep(800);
+const srcBefore = (await split()).src1;
+await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  const a = v.cap('annotation').forDocument(v.docIdOf(v.current));
+  const rect = { origin: { x: 200, y: 300 }, size: { width: 200, height: 60 } };
+  a.createAnnotation(0, {
+    type: 9,
+    id: crypto.randomUUID(),
+    pageIndex: 0,
+    rect,
+    segmentRects: [rect],
+    color: '#FFD84D',
+    opacity: 1,
+  });
+});
+await until(
+  page,
+  (s) => {
+    const i = document.querySelector('.split-pane [data-index="0"] img');
+    return i && i.src !== s && i.complete && i.naturalWidth > 0;
+  },
+  srcBefore,
+  8000
+);
+const yellow = await page.evaluate(() => {
+  const i = document.querySelector('.split-pane [data-index="0"] img');
+  const c = document.createElement('canvas');
+  c.width = i.naturalWidth;
+  c.height = i.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(i, 0, 0);
+  const [r, gg, b] = g.getImageData(
+    Math.round((300 / 612) * c.width),
+    Math.round((330 / 792) * c.height),
+    1,
+    1
+  ).data;
+  return { r, g: gg, b };
+});
+check(
+  yellow.r > 200 && yellow.g > 170 && yellow.b < 140,
+  'an edit above is drawn in the pane too',
+  JSON.stringify(yellow)
+);
+// The divider
+const div = await page.evaluate(() => {
+  const r = document.querySelector('.split-divider').getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+});
+await page.mouse.move(div.x, div.y);
+await page.mouse.down();
+await page.mouse.move(div.x, div.y - 150, { steps: 6 });
+await page.mouse.up();
+await sleep(500);
+sp = await split();
+check(
+  sp.paneShare > 0.6,
+  'dragging the divider up: the pane gets taller',
+  sp.paneShare.toFixed(2)
+);
+await page.evaluate(() => document.querySelector('.split-divider').focus());
+await key('ArrowDown');
+check(
+  (await split()).paneShare < sp.paneShare - 0.03,
+  'the divider by keyboard: Down arrow makes it shorter',
+  (await split()).paneShare.toFixed(2)
+);
+// Per document
+await open(OTHER);
+check(!(await split()).on, 'another document: no split');
+await page.evaluate(() =>
+  [...document.querySelectorAll('.tab')]
+    .find((e) => e.querySelector('.tab-label')?.textContent === 'seven.pdf')
+    ?.click()
+);
+await until(
+  page,
+  () => !!document.querySelector('.split-pane'),
+  undefined,
+  5000
+);
+check((await split()).on, 'back to the first: its split is there');
+await page.evaluate(() =>
+  document.querySelector('.split-pane [aria-label="Close split view"]').click()
+);
+await sleep(400);
+sp = await split();
+const hostFull = await page.evaluate(() => {
+  const stage = document.querySelector('#doc-stage').getBoundingClientRect();
+  return (
+    document.querySelector('#viewer-host').getBoundingClientRect().height /
+    stage.height
+  );
+});
+check(
+  !sp.on && hostFull > 0.97,
+  'Close split view: the document has the room again',
+  hostFull.toFixed(2)
+);
+
 /* Small window, dark ------------------------------------------------------ */
 await page.evaluate(() =>
   document.documentElement.setAttribute('data-theme', 'dark')
@@ -652,7 +859,7 @@ const fits = await page.evaluate(() => {
   );
 });
 check(
-  items.length === 5 && fits,
+  items.length === 6 && fits,
   'a small window: the menu fits',
   JSON.stringify(fits)
 );
