@@ -20,6 +20,11 @@
  *    year dates; part of a card number; an imported list; sanitizing
  *    (comments, attachments, scripts, metadata, a bookmark's words); a
  *    document whose permissions allow no changes
+ *  - overlay text: none on a fresh profile's marks (Redact Text over
+ *    selected text, the tool's, found ones); turned on and repeated on
+ *    narrow, short and tall marks, every row inside its mark and no word
+ *    broken, on the page (pointed at) and in the saved file, centred;
+ *    Undo waits while the Apply dialog is open
  *  - partly marked results stay open, Marked follows Undo and Redo,
  *    patterns broken at a line end, straight and curly apostrophes, a
  *    name after an emoji, the search in its worker, a closed document's
@@ -1429,6 +1434,152 @@ const markObjects = () =>
       .filter((o) => o?.type === 28)
       .map((o) => ({ ...o, created: undefined, keys: Object.keys(o) }));
   });
+/** Lets the selected mark go (its menu can cover the next place to drag) */
+const letMarksGo = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const id = v.docIdOf(v.current);
+    v.cap('redaction').forDocument(id).deselectPending?.();
+    v.cap('annotation').forDocument(id).deselectAnnotation?.();
+  });
+/** Scrolls until points a and b ([x, y] in PDF points from a page's top
+ *  left) are in the viewer's view and the page is still; then their places
+ *  on the screen, and the view's */
+async function pointsInView(index, a, b) {
+  let last = null;
+  for (let i = 0; i < 40; i++) {
+    const r = await page.evaluate(
+      (index, a, b) => {
+        const v = window.__acro.viewer;
+        const box = window.__acro.pageBox(v.current, index);
+        if (!box) {
+          v.goToPage(v.current, index + 1);
+          return null;
+        }
+        const area = v.scrollArea();
+        const view = area.getBoundingClientRect();
+        // (less the floating toolbar where it's over the view)
+        const ar = {
+          left: view.left,
+          top: view.top,
+          right: view.right,
+          bottom: view.bottom,
+        };
+        const q = document.getElementById('quickbar')?.getBoundingClientRect();
+        if (q?.width && q.bottom > ar.top && q.top < ar.bottom) {
+          if (q.left + q.width / 2 < (ar.left + ar.right) / 2)
+            ar.left = Math.max(ar.left, q.right);
+          else ar.right = Math.min(ar.right, q.left);
+        }
+        ar.width = ar.right - ar.left;
+        ar.height = ar.bottom - ar.top;
+        const pr = box.getBoundingClientRect();
+        const s = pr.width / v.pageSizes(v.current)[index].width;
+        const pa = { x: pr.left + a[0] * s, y: pr.top + a[1] * s };
+        const pb = { x: pr.left + b[0] * s, y: pr.top + b[1] * s };
+        const l = Math.min(pa.x, pb.x);
+        const rt = Math.max(pa.x, pb.x);
+        const t = Math.min(pa.y, pb.y);
+        const bt = Math.max(pa.y, pb.y);
+        const pad = 24;
+        let dx = 0;
+        let dy = 0;
+        if (t < ar.top + pad || bt > ar.bottom - pad)
+          dy = Math.round((t + bt) / 2 - (ar.top + ar.bottom) / 2);
+        if (l < ar.left + pad || rt > ar.right - pad)
+          dx = Math.round((l + rt) / 2 - (ar.left + ar.right) / 2);
+        const before = [area.scrollLeft, area.scrollTop];
+        if (dx) area.scrollLeft += dx;
+        if (dy) area.scrollTop += dy;
+        const moved =
+          area.scrollLeft !== before[0] || area.scrollTop !== before[1];
+        // (is the drag in the clear part of the view? If scrolling can't
+        // get it there, zooming out may)
+        const fits =
+          l >= ar.left + pad / 2 &&
+          rt <= ar.right - pad / 2 &&
+          t >= ar.top + pad / 2 &&
+          bt <= ar.bottom - pad / 2;
+        const zoom = Math.min(
+          0.8,
+          (ar.width - 3 * pad) / Math.max(1, rt - l),
+          (ar.height - 3 * pad) / Math.max(1, bt - t)
+        );
+        // (what's under the points: the page, or something over it)
+        const hit = [pa, pb].map((p) => {
+          const e = document.elementFromPoint(p.x, p.y);
+          return e?.id || e?.tagName.toLowerCase() || null;
+        });
+        return {
+          a: pa,
+          b: pb,
+          moved,
+          fits,
+          zoom,
+          hit,
+          view: [ar.left, ar.top, ar.right, ar.bottom].map(Math.round),
+        };
+      },
+      index,
+      a,
+      b
+    );
+    if (
+      r &&
+      !r.moved &&
+      last &&
+      Math.abs(r.a.x - last.a.x) < 0.5 &&
+      Math.abs(r.a.y - last.a.y) < 0.5
+    )
+      return r;
+    last = r;
+    await sleep(150);
+  }
+  return last;
+}
+/** Zooms by a factor (or back to a scale given), and waits for it */
+const zoomBy = (factor, scale) =>
+  page.evaluate(
+    async (factor, scale) => {
+      const v = window.__acro.viewer;
+      const was = v.zoom(v.current);
+      v.setZoom(v.current, scale ?? was * factor);
+      for (let i = 0; i < 40 && v.zoom(v.current) === was; i++)
+        await new Promise((r) => setTimeout(r, 100));
+      return was;
+    },
+    factor,
+    scale
+  );
+/** A drag over a page that should make a mark: the selected mark let go,
+ *  the place scrolled into view (zoomed out while it's dragged, if it
+ *  doesn't fit a small window), and again if no mark came of it. Says
+ *  where it dragged, for a check's details */
+async function dragOnPage(index, a, b) {
+  let where = null;
+  let scale = null;
+  try {
+    for (let i = 0; i < 2; i++) {
+      await letMarksGo();
+      await sleep(200);
+      const before = (await markObjects()).length;
+      where = await pointsInView(index, a, b);
+      for (let z = 0; z < 4 && where && !where.fits; z++) {
+        const was = await zoomBy(where.zoom);
+        scale ??= was;
+        await sleep(300);
+        where = await pointsInView(index, a, b);
+      }
+      if (!where) break;
+      await drag(where.a, where.b);
+      if (await until(async () => (await markObjects()).length > before, 4000))
+        return { ok: true, where };
+    }
+    return { ok: false, where };
+  } finally {
+    if (scale) await zoomBy(1, scale);
+  }
+}
 /** The results' highlights on the pages */
 const highlights = () =>
   page.evaluate(() => {
@@ -1835,7 +1986,7 @@ try {
   await sleep(600);
   const before = (await markObjects()).length;
   // (over "Echo Foxtrot", 72 to 86 from the top)
-  await drag(await toScreen(0, 50, 66), await toScreen(0, 140, 92));
+  let dragged = await dragOnPage(0, [50, 66], [140, 92]);
   objs = await markObjects();
   const box = objs.find(
     (o) =>
@@ -1844,7 +1995,10 @@ try {
   check(
     objs.length === before + 1 && !!box && !box.custom?.text,
     'props: dragging over text in Area mode makes an area mark',
-    JSON.stringify(objs.slice(-1).map((o) => [o.rect, o.segmentRects?.length]))
+    JSON.stringify([
+      objs.slice(-1).map((o) => [o.rect, o.segmentRects?.length]),
+      dragged.where,
+    ])
   );
   check(
     !!box &&
@@ -1855,7 +2009,7 @@ try {
     JSON.stringify(box && [box.overlayText, box.fontSize, box.keys])
   );
   // The picture's top left quarter, with the caption on it
-  await drag(await toScreen(0, 100, 292), await toScreen(0, 200, 392));
+  await dragOnPage(0, [100, 292], [200, 392]);
   // The selected mark (the one just drawn) takes a change of property
   await page.evaluate(() => rfSeg('Left'));
   objs = await until(async () => {
@@ -1891,11 +2045,11 @@ try {
   await page.evaluate(() =>
     window.__acro.viewer.goToPage(window.__acro.viewer.current, 2)
   );
-  await sleep(1000);
-  await drag(await toScreen(1, 40, 180), await toScreen(1, 560, 260));
+  dragged = await dragOnPage(1, [40, 180], [560, 260]);
   check(
-    (await markObjects()).length === before + 3,
-    'props: an area is marked on the scanned page'
+    dragged.ok && (await markObjects()).length === before + 3,
+    'props: an area is marked on the scanned page',
+    JSON.stringify([(await markObjects()).length - before, dragged.where])
   );
   // Text mode: a word dragged over is a text mark
   await page.evaluate(() => rfSeg('Text'));
@@ -1906,24 +2060,24 @@ try {
   await page.evaluate(() =>
     window.__acro.viewer.goToPage(window.__acro.viewer.current, 1)
   );
-  await sleep(800);
   const kiloX = 54 + propsFont.widthOfTextAtSize('India Juliett ', 12);
   const kiloW = propsFont.widthOfTextAtSize('Kilo', 12);
-  await drag(
-    await toScreen(0, kiloX + 1, 792 - 680 - 4),
-    await toScreen(0, kiloX + kiloW - 1, 792 - 680 - 4)
+  dragged = await dragOnPage(
+    0,
+    [kiloX + 1, 792 - 680 - 4],
+    [kiloX + kiloW - 1, 792 - 680 - 4]
   );
-  objs = await until(async () => {
-    const o = await markObjects();
-    return o.length === before + 4 ? o : null;
-  });
-  const kilo = objs?.at(-1);
+  objs = await markObjects();
+  const kilo = objs.find((o) => /Kilo/.test(o.custom?.text ?? ''));
   check(
     !!kilo &&
       kilo.segmentRects?.length >= 1 &&
       /Kilo/.test(kilo.custom?.text ?? ''),
     'props: in Text mode, dragging over a word marks the word',
-    JSON.stringify(kilo && [kilo.custom, kilo.segmentRects?.length])
+    JSON.stringify([
+      kilo && [kilo.custom, kilo.segmentRects?.length],
+      dragged.where,
+    ])
   );
   propMarks = (await markObjects()).map((o) => ({
     page: o.pageIndex,
@@ -2200,6 +2354,363 @@ try {
   console.log(`FAIL ${e?.stack ?? e}`);
 } finally {
   await app.close();
+}
+
+/* Overlay text: off by default; drawn inside the marks ---------------- */
+
+const OVERLAY_LINES = [
+  'Contact John Smith at the office today.',
+  'Codename Bluebird is secret.',
+  'Keep this sentence exactly as it is.',
+];
+let overlayFont;
+async function makeOverlay() {
+  const doc = await PDFDocument.create();
+  overlayFont = await doc.embedFont(StandardFonts.Helvetica);
+  const p = doc.addPage([612, 792]);
+  OVERLAY_LINES.forEach((t, i) =>
+    p.drawText(t, { x: 54, y: 740 - i * 30, size: 12, font: overlayFont })
+  );
+  // Words under the areas drawn below (they go once applied)
+  p.drawText('Narrow', { x: 62, y: 792 - 300, size: 6, font: overlayFont });
+  p.drawText('Shortline', { x: 130, y: 792 - 209, size: 8, font: overlayFont });
+  p.drawText('Tallblock', {
+    x: 130,
+    y: 792 - 340,
+    size: 12,
+    font: overlayFont,
+  });
+  return doc.save();
+}
+const OVERLAY = join(src, 'Overlay.pdf');
+writeFileSync(OVERLAY, await makeOverlay());
+const SHOTS = process.env.REDACT_SHOTS || join(out, 'shots');
+mkdirSync(SHOTS, { recursive: true });
+/** Where a word of a line of Overlay.pdf is, on page 1 (top left, width) */
+const overlayWord = (line, word) => {
+  const t = OVERLAY_LINES[line];
+  return {
+    x: 54 + overlayFont.widthOfTextAtSize(t.slice(0, t.indexOf(word)), 12),
+    y: 792 - (740 - line * 30) - 4,
+    w: overlayFont.widthOfTextAtSize(word, 12),
+  };
+};
+/** The overlay text a mark shows while pointed at: its box, the mark's,
+ *  its rows' boxes and words (screen pixels) */
+const overlayShown = () =>
+  page.evaluate(() =>
+    [...window.__acro.viewer.shadow().querySelectorAll('.pw-redact-text')].map(
+      (t) => {
+        const box = (e) => {
+          const r = e.getBoundingClientRect();
+          return { l: r.left, t: r.top, r: r.right, b: r.bottom };
+        };
+        return {
+          mark: box(t.parentElement),
+          text: box(t),
+          rows: [...t.children].map((row) => ({
+            ...box(row),
+            text: row.textContent,
+            over: row.scrollWidth > t.clientWidth + 1,
+          })),
+        };
+      }
+    )
+  );
+const inBox = (a, b, slack = 1) =>
+  a.l >= b.l - slack &&
+  a.t >= b.t - slack &&
+  a.r <= b.r + slack &&
+  a.b <= b.b + slack;
+
+await start([OVERLAY]);
+let overlayMarks = [];
+try {
+  check(!!(await ready()), 'overlay: the document opened');
+  await sleep(1500);
+  // Text selected, then Redact Text in the menu over it (the tool closed)
+  const john = overlayWord(0, 'John Smith');
+  await drag(
+    await toScreen(0, john.x + 1, john.y),
+    await toScreen(0, john.x + john.w - 1, john.y)
+  );
+  await sleep(500);
+  const viaMenu = await page.evaluate(() => {
+    const b = [...window.__acro.viewer.shadow().querySelectorAll('button')]
+      .filter((x) => x.getClientRects().length)
+      .find((x) =>
+        /^Redact Text$/i.test(
+          x.getAttribute('aria-label') || x.getAttribute('title') || ''
+        )
+      );
+    if (b) b.click();
+    else {
+      const v = window.__acro.viewer;
+      v.command(v.current, 'redaction:redact-text');
+    }
+    return !!b;
+  });
+  let objs = await until(async () => {
+    const o = await markObjects();
+    return o.length === 1 ? o : null;
+  });
+  check(
+    !!objs && objs[0].segmentRects?.length >= 1,
+    `overlay: Redact Text over selected text marks it (${viaMenu ? 'its button' : 'the command'})`,
+    JSON.stringify(objs?.map((o) => [o.custom, o.segmentRects?.length]))
+  );
+  check(
+    !!objs && !objs[0].overlayText && objs[0].color === '#000000',
+    'overlay: a fresh profile’s right-clicked mark has no overlay text, a black fill',
+    JSON.stringify(objs?.map((o) => [o.overlayText, o.color]))
+  );
+  // The tool: a word dragged over, a find marked
+  check(await openTool('Redact a PDF'), 'overlay: Redact a PDF opens');
+  const props0 = await page.evaluate(() => {
+    const t = panel().querySelector('.rf-props-toggle');
+    if (t.getAttribute('aria-expanded') !== 'true') t.click();
+    const l = [...panel().querySelectorAll('label.tp-check')].find(
+      (x) =>
+        x.querySelector('.tp-label')?.textContent.trim() === 'Use overlay text'
+    );
+    return { overlay: l?.querySelector('input')?.checked };
+  });
+  check(props0.overlay === false, 'overlay: Use overlay text starts off');
+  await page.evaluate(() => rfSeg('Text'));
+  await sleep(300);
+  const blue = overlayWord(1, 'Bluebird');
+  await dragOnPage(0, [blue.x + 1, blue.y], [blue.x + blue.w - 1, blue.y]);
+  await page.evaluate(() => {
+    rfSeg('Word or phrase');
+    rfType('input[type=search]', 'office');
+  });
+  await search();
+  await markChecked(3);
+  objs = await markObjects();
+  check(
+    objs.length === 3 && objs.every((o) => !o.overlayText),
+    'overlay: marks drawn and found have no overlay text either',
+    JSON.stringify(objs.map((o) => o.overlayText))
+  );
+
+  // Overlay text on, repeated, sized to fit; on every mark
+  await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    v.cap('redaction').forDocument(v.docIdOf(v.current)).deselectPending?.();
+    rfCheck('Use overlay text', true);
+  });
+  await sleep(300);
+  await page.evaluate(() => {
+    rfType('.rf-overlay input.tp-text', 'Redacted');
+    rfCheck('Repeat overlay text', true);
+    rfCheck('Auto-size text', true);
+  });
+  await sleep(300);
+  await page.evaluate(() => panel().querySelector('.rf-use-all').click());
+  await until(async () => /Changed 3 marks/.test(await toasts()));
+  // Areas: narrow and tall, short and wide, tall, small
+  await page.evaluate(() => rfSeg('Area'));
+  await sleep(300);
+  const areas = [
+    [60, 200, 78, 420],
+    [120, 200, 400, 212],
+    [120, 260, 400, 437],
+    [450, 200, 480, 215],
+  ];
+  for (const [x0, y0, x1, y1] of areas) await dragOnPage(0, [x0, y0], [x1, y1]);
+  objs = await markObjects();
+  check(
+    objs.length === 7 && objs.every((o) => o.overlayText === 'Redacted'),
+    'overlay: with it on, every mark gets it',
+    JSON.stringify(objs.map((o) => [o.overlayText, o.fontSize]))
+  );
+  overlayMarks = objs.map((o) => ({
+    rects: o.segmentRects?.length ? o.segmentRects : [o.rect],
+    text: !!o.segmentRects?.length,
+  }));
+  // Pointed at, each shows its text inside it: whole rows, whole words
+  await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    v.cap('redaction').forDocument(v.docIdOf(v.current)).deselectPending?.();
+  });
+  const bad = [];
+  let shown = 0;
+  let k = 0;
+  for (const m of overlayMarks) {
+    const r = m.rects[0];
+    const c = await toScreen(
+      0,
+      r.origin.x + r.size.width / 2,
+      r.origin.y + r.size.height / 2
+    );
+    await page.mouse.move(c.x, c.y);
+    await sleep(350);
+    await page.screenshot({ path: join(SHOTS, `overlay-hover-${k++}.png`) });
+    for (const s of await overlayShown()) {
+      shown++;
+      if (!inBox(s.text, s.mark)) bad.push(`box ${JSON.stringify(s)}`);
+      for (const row of s.rows) {
+        if (!inBox(row, s.mark) || row.over)
+          bad.push(`row outside ${JSON.stringify(row)}`);
+        if (!/^Redacted( Redacted)*$/.test(row.text))
+          bad.push(`row "${row.text}"`);
+      }
+    }
+  }
+  await page.mouse.move(5, 300);
+  check(
+    shown >= 5,
+    'overlay: pointed at, the marks show their text',
+    String(shown)
+  );
+  check(
+    !bad.length,
+    'overlay: on the page, every row inside its mark, whole words (narrow, short, tall)',
+    bad.slice(0, 3).join(' | ')
+  );
+
+  // Undo waits while a dialog is open: neither Ctrl+Z nor the button
+  // takes a mark away behind it
+  await page.evaluate(() => panel().querySelector('.rf-apply').click());
+  await until(() =>
+    page.evaluate(() => !!document.querySelector('.rd-apply-dlg'))
+  );
+  await page.keyboard.down(mod);
+  await page.keyboard.press('z');
+  await page.keyboard.up(mod);
+  await clickUndo();
+  await sleep(800);
+  check(
+    (await markObjects()).length === 7 &&
+      (await page.evaluate(() => !!document.querySelector('.rd-apply-dlg'))),
+    'overlay: with the Apply dialog open, Undo takes no mark away behind it'
+  );
+  // Apply (the viewer's own, not sanitizing), then saved
+  await page.evaluate(() => {
+    const d = document.querySelector('.rd-apply-dlg');
+    const box = d.querySelector('#rd-sanitize');
+    if (box.checked) box.click();
+    d.querySelector('.accent-btn').click();
+  });
+  check(
+    !!(await until(async () => (await marks()) === 0, 30000)),
+    'overlay: applied'
+  );
+  await sleep(800);
+  await page.mouse.move(5, 300);
+  await page.screenshot({ path: join(SHOTS, 'overlay-applied.png') });
+  await saveAs();
+  check(
+    !!(await until(async () => /Saved Overlay/.test(await toasts()), 30000)),
+    'overlay: Save As saves it'
+  );
+} catch (e) {
+  failed++;
+  console.log(`FAIL ${e?.stack ?? e}`);
+} finally {
+  await app.close();
+}
+
+// The saved file: the overlay text only inside the marks, whole rows
+try {
+  const saved = join(out, 'Overlay.pdf');
+  const all = flat((await pdfText(saved)).join(' '));
+  const left = [
+    'John Smith',
+    'Bluebird',
+    'office',
+    'Narrow',
+    'Shortline',
+    'Tallblock',
+  ].filter((w) => all.includes(w));
+  check(
+    !left.length,
+    'overlay saved: the words under the marks are gone',
+    left.join(' | ')
+  );
+  check(
+    all.includes('Keep this sentence exactly as it is.'),
+    'overlay saved: the rest stays'
+  );
+  const data = new Uint8Array(readFileSync(saved));
+  const pdf = await pdfjs.getDocument({ data, verbosity: 0 }).promise;
+  const p1 = await pdf.getPage(1);
+  const H = p1.view[3];
+  // (the overlay text's rows, and any piece of the word on its own)
+  const items = (await p1.getTextContent()).items
+    .filter(
+      (t) =>
+        t.str.includes('Redacted') ||
+        (t.str.trim().length > 0 &&
+          t.str.trim().length <= 4 &&
+          'Redacted'.includes(t.str.trim()))
+    )
+    .map((t) => {
+      const size = Math.hypot(t.transform[0], t.transform[1]);
+      const base = H - t.transform[5];
+      // (the glyphs: capitals' top to the descent)
+      return {
+        str: t.str,
+        size,
+        l: t.transform[4],
+        r: t.transform[4] + t.width,
+        t: base - 0.72 * size,
+        b: base + 0.21 * size,
+      };
+    });
+  const boxes = overlayMarks.flatMap((m) =>
+    m.rects.map((r) => ({
+      l: r.origin.x,
+      t: r.origin.y,
+      r: r.origin.x + r.size.width,
+      b: r.origin.y + r.size.height,
+    }))
+  );
+  const outside = items.filter(
+    (it) => /\S/.test(it.str) && !boxes.some((b) => inBox(it, b, 0.5))
+  );
+  check(
+    items.length >= 10 && !outside.length,
+    'overlay saved: no overlay text outside its mark (none clipped, none past it)',
+    `${items.length} rows; ${JSON.stringify(outside.slice(0, 3))}`
+  );
+  const broken = items.filter(
+    (it) => /\S/.test(it.str) && !/^\s*Redacted( Redacted)*\s*$/.test(it.str)
+  );
+  check(
+    !broken.length,
+    'overlay saved: whole words only, no letters one under another',
+    JSON.stringify(broken.slice(0, 5).map((b) => b.str))
+  );
+  const tall = boxes.find((b) => b.b - b.t > 150 && b.r - b.l > 200);
+  const inTall = items.filter((it) => inBox(it, tall, 0.5));
+  check(
+    inTall.length >= 8 &&
+      inTall.every((it) => it.str.trim().split(' ').length >= 2),
+    'overlay saved: the tall area is filled with whole rows',
+    `${inTall.length} rows: ${inTall.map((i) => i.str.trim().split(' ').length).join(',')}`
+  );
+  // (centred: as much room above the rows as below, within a row)
+  if (inTall.length) {
+    const top = Math.min(...inTall.map((i) => i.t)) - tall.t;
+    const bottom = tall.b - Math.max(...inTall.map((i) => i.b));
+    check(
+      Math.abs(top - bottom) < inTall[0].size * 1.2,
+      'overlay saved: the rows sit in the middle of the mark',
+      `${top.toFixed(1)} above, ${bottom.toFixed(1)} below`
+    );
+  }
+  const narrow = boxes.find((b) => b.b - b.t > 150 && b.r - b.l < 25);
+  check(
+    items
+      .filter((it) => inBox(it, narrow, 0.5))
+      .every((it) => it.str.trim() === 'Redacted'),
+    'overlay saved: a narrow mark gets whole words or nothing'
+  );
+  await pdf.destroy();
+} catch (e) {
+  failed++;
+  console.log(`FAIL ${e?.stack ?? e}`);
 }
 
 /* A 360×280 window, by keyboard -------------------------------------- */
