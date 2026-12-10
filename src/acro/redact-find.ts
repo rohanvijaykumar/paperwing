@@ -248,9 +248,10 @@ export function luhn(digits: string): boolean {
 // (separators between groups, no group that can split another's digits).
 const SEP = '[ .\\-\\n]';
 const EXT = `(?:,? ?(?:ext\\.?|x|extension) ?\\d{1,5})?`;
-/** US and Canada (NANP): (555) 123-4567, 555-123-4567, +1 555 123 4567 */
+/** US and Canada (NANP): (555) 123-4567, 555-123-4567, +1 555 123 4567,
+ *  555/123-4567 */
 const NANP = new RegExp(
-  `(?<![\\p{N}+\\-])(?:\\+ ?1${SEP}?|1${SEP})?(?:\\(\\d{3}\\)[ \\n]?|\\d{3}${SEP})\\d{3}${SEP}\\d{4}${EXT}(?![\\p{N}]|-\\d)`,
+  `(?<![\\p{N}+\\-])(?:\\+ ?1${SEP}?|1${SEP})?(?:\\(\\d{3}\\)[ \\n]?|\\d{3}(?:${SEP}|/))\\d{3}${SEP}\\d{4}${EXT}(?![\\p{N}]|-\\d)`,
   'giu'
 );
 /** Written all together after +1: +15551234567 */
@@ -288,6 +289,9 @@ function phones(text: string): Span[] {
       out.push([m.index, m.index + m[0].length]);
     }
   for (const m of matches(NATIONAL, text)) {
+    // (a US Social Security number, 078-05-1120, isn't a phone number,
+    // even with a house number after it)
+    if (/^\d{3}-\d{2}-\d{4}(?!\d)/.test(m[0])) continue;
     const d = digitsOf(m[0]);
     if (d.length < 9 || d.length > 12) continue;
     out.push([m.index, m.index + m[0].length]);
@@ -374,10 +378,11 @@ function emails(text: string): Span[] {
   return out;
 }
 
-// Dates. Month names in English and the languages Acrobat's patterns come
-// in most (written without accents: patterns look at the text with its
-// accents taken off)
+// Dates. Month names, and their usual short forms, in English and the
+// languages Acrobat's patterns come in most (written without accents:
+// patterns look at the text with its accents taken off)
 const MONTHS: string[][] = [
+  // (English full name, English short form, then the other languages')
   [
     'january',
     'jan',
@@ -388,6 +393,8 @@ const MONTHS: string[][] = [
     'januari',
     'janeiro',
     'janv',
+    'ene',
+    'gen',
   ],
   [
     'february',
@@ -401,12 +408,12 @@ const MONTHS: string[][] = [
     'fevr',
     'fev',
   ],
-  ['march', 'mar', 'mars', 'marz', 'maerz', 'marzo', 'maart', 'marco'],
-  ['april', 'apr', 'avril', 'abril', 'aprile', 'avr'],
-  ['may', 'mai', 'mayo', 'maggio', 'mei', 'maio'],
-  ['june', 'jun', 'juin', 'juni', 'junio', 'giugno', 'junho'],
-  ['july', 'jul', 'juillet', 'juli', 'julio', 'luglio', 'julho', 'juil'],
-  ['august', 'aug', 'aout', 'agosto', 'augustus'],
+  ['march', 'mar', 'mars', 'marz', 'maerz', 'marzo', 'maart', 'marco', 'mrt'],
+  ['april', 'apr', 'avril', 'abril', 'aprile', 'avr', 'abr'],
+  ['may', 'mai', 'mayo', 'maggio', 'mei', 'maio', 'mag'],
+  ['june', 'jun', 'juin', 'juni', 'junio', 'giugno', 'junho', 'giu'],
+  ['july', 'jul', 'juillet', 'juli', 'julio', 'luglio', 'julho', 'juil', 'lug'],
+  ['august', 'aug', 'aout', 'agosto', 'augustus', 'ago'],
   [
     'september',
     'sep',
@@ -427,6 +434,7 @@ const MONTHS: string[][] = [
     'outubro',
     'okt',
     'out',
+    'ott',
   ],
   ['november', 'nov', 'novembre', 'noviembre', 'novembro'],
   [
@@ -443,8 +451,18 @@ const MONTHS: string[][] = [
 ];
 const MONTH_OF = new Map<string, number>();
 MONTHS.forEach((names, i) => names.forEach((n) => MONTH_OF.set(n, i + 1)));
-const MONTH = `(${[...MONTH_OF.keys()].sort((a, b) => b.length - a.length).join('|')})`;
+const alternation = (names: string[]) =>
+  `(${[...names].sort((a, b) => b.length - a.length).join('|')})`;
+const MONTH = alternation([...MONTH_OF.keys()]);
 const ORD = '(?:st|nd|rd|th|er|e|o|º)?';
+/** Short forms that are everyday words too ("set", "out", "ago"...): a
+ *  date with them needs its day ("5 set 2026"), not just a year */
+const WORDLIKE = new Set(['set', 'out', 'ago', 'gen', 'mag']);
+/** Names short enough to be something else before a number ("may",
+ *  "mar"): with only a year after them, a year of these times */
+const SHORT = new Set(
+  [...MONTH_OF.keys()].filter((n) => n.length <= 4 && !WORDLIKE.has(n))
+);
 
 const DATE_ISO =
   /(?<![\p{N}\-./])(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?![\p{N}]|[-/.]\d)/gu;
@@ -460,15 +478,22 @@ const DATE_DMY = new RegExp(
   `(?<![\\p{N}\\p{L}])(\\d{1,2})${ORD}\\.?[ \\n](?:(?:of|de|del)[ \\n])?${MONTH}\\.?,?[ \\n](?:(?:de|del)[ \\n])?(\\d{4})(?![\\p{N}])`,
   'giu'
 );
-/** March 2026 (full month names only: "Mar 2026" is too often something
- *  else) */
-const FULL_MONTH = `(${MONTHS.map((n) => n[0])
-  .concat(MONTHS.flatMap((n) => n.slice(2).filter((x) => x.length > 4)))
-  .join('|')})`;
-const DATE_MY = new RegExp(
-  `(?<![\\p{L}])${FULL_MONTH},?[ \\n](\\d{4})(?![\\p{N}])`,
+/** 05-Jan-2026 / 5-Jan-26 / 05/Jan/2026 (as spreadsheets and banks write
+ *  them) */
+const DATE_DMY_JOINED = new RegExp(
+  `(?<![\\p{N}\\p{L}\\-./])(\\d{1,2})([-/])${MONTH}\\.?\\2(\\d{4}|\\d{2})(?![\\p{N}\\p{L}]|[-/.]\\d)`,
   'giu'
 );
+/** March 2026 / Jan 2026 / Jan. 2026 / January, 2026 / enero de 2026 /
+ *  Jan '26 */
+const DATE_MY = new RegExp(
+  `(?<![\\p{L}])${MONTH}\\.?,?[ \\n](?:(?:de|del)[ \\n])?(?:(\\d{4})|'(\\d{2}))(?![\\p{N}]|[-/.]\\d)`,
+  'giu'
+);
+/** 03/2026 (a month and year, as on a card or a statement: two-digit
+ *  month, a slash) */
+const DATE_NUM_MY =
+  /(?<![\p{N}\-./])(0[1-9]|1[0-2])\/(\d{4})(?![\p{N}]|[-/.]\d)/gu;
 
 const daysIn = (m: number, y: number) =>
   m === 2
@@ -482,6 +507,8 @@ const validDate = (y: number, m: number, d: number) =>
   m >= 1 && m <= 12 && d >= 1 && d <= daysIn(m, y);
 const fullYear = (y: string) => (y.length === 2 ? 2000 + Number(y) : Number(y));
 const plausibleYear = (y: number) => y >= 1000 && y <= 2999;
+/** A year of these times (with less around it to say it's a date) */
+const recentYear = (y: number) => y >= 1900 && y <= 2099;
 
 function dates(text: string): Span[] {
   const out: Span[] = [];
@@ -516,10 +543,24 @@ function dates(text: string): Span[] {
     if (mo && plausibleYear(y) && validDate(y, mo, Number(m[1])))
       out.push([m.index, m.index + m[0].length]);
   }
-  for (const m of matches(DATE_MY, text)) {
-    const y = Number(m[2]);
-    if (plausibleYear(y)) out.push([m.index, m.index + m[0].length]);
+  for (const m of matches(DATE_DMY_JOINED, text)) {
+    const mo = MONTH_OF.get(m[3].toLowerCase());
+    const y = fullYear(m[4]);
+    if (mo && plausibleYear(y) && validDate(y, mo, Number(m[1])))
+      out.push([m.index, m.index + m[0].length]);
   }
+  for (const m of matches(DATE_MY, text)) {
+    const name = m[1].toLowerCase();
+    if (WORDLIKE.has(name)) continue;
+    // (Jan '26: a short year, of this century or the last)
+    const short = m[3] !== undefined;
+    const n = Number(short ? m[3] : m[2]);
+    const year = short ? (n < 50 ? 2000 + n : 1900 + n) : n;
+    if (short || SHORT.has(name) ? recentYear(year) : plausibleYear(year))
+      out.push([m.index, m.index + m[0].length]);
+  }
+  for (const m of matches(DATE_NUM_MY, text))
+    if (recentYear(Number(m[2]))) out.push([m.index, m.index + m[0].length]);
   return out;
 }
 

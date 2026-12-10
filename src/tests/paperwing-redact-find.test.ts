@@ -253,6 +253,7 @@ describe('phone numbers', () => {
     '07700 900123',
     '01 23 45 67 89',
     '(030) 1234567',
+    '202/555-0160',
   ];
   for (const n of yes)
     it(`finds ${n}`, () => {
@@ -265,6 +266,9 @@ describe('phone numbers', () => {
     '(155) 234-5678',
     '555-034-5678',
     '123-45-6789',
+    '078-05-1120',
+    '078-05-1120 77',
+    '000-12-3456',
     '2024-01-31',
     '4111 1111 1111 1111',
     'ISBN 978-3-16-148410-0',
@@ -426,6 +430,46 @@ describe('dates', () => {
     '29 February 2024',
     'March 2026',
     'Février 2026',
+    // Month and year, short forms too
+    'Jan 2026',
+    'Jan. 2026',
+    'January, 2026',
+    'Sept 2026',
+    'Sep 2026',
+    'Mar 2026',
+    'May 2026',
+    'Dec 1999',
+    "Jan '26",
+    'janvier 2026',
+    'Januar 2026',
+    'Mai 2026',
+    'Juni 2026',
+    'März 2026',
+    'mars 2026',
+    'enero de 2026',
+    'gennaio 2026',
+    'mei 2026',
+    'Okt 2026',
+    'déc. 2026',
+    '03/2026',
+    '12/1999',
+    // Other common forms
+    '5 Jan 2026',
+    'Jan 5th 2026',
+    'Jan 5, 2026',
+    'January 5th, 2026',
+    '2026/01/05',
+    '2026.01.05',
+    '05.01.2026',
+    '1/5/26',
+    '05-Jan-2026',
+    '5-Jan-26',
+    '05/Jan/2026',
+    '5 set 2026',
+    '5 ago 2026',
+    '3 abr 2026',
+    '7 mrt 2026',
+    '1 gen 2026',
   ];
   for (const n of yes)
     it(`finds ${n}`, () => {
@@ -443,8 +487,30 @@ describe('dates', () => {
     'March 32, 2026',
     '0/5/2026',
     '9999-01-01',
-    'Mar 2026',
     '12345',
+    // Plain years, versions, numbers that aren't dates
+    '2026',
+    'in 2026',
+    'v2.0.2026',
+    '1.2026',
+    '3/2026',
+    '13/2026',
+    '00/2026',
+    '1/2000',
+    '+1 555 201 2026',
+    '555-201-2026',
+    'Jan 26',
+    'Jan 1066',
+    'set 2026',
+    'out 2026',
+    'ago 2026',
+    'May 3000',
+    'Mar 1500',
+    "Mar '2026",
+    'Marcus 2026',
+    'Decree 2026',
+    'Jan-2026',
+    '32-Jan-2026',
   ];
   for (const n of no)
     it(`does not find ${n}`, () => {
@@ -455,6 +521,19 @@ describe('dates', () => {
     expect(pattern('On Monday, January 5, 2026 at noon', 'date')).toEqual([
       'January 5, 2026',
     ]);
+  });
+
+  it('a day, month and year are one date, not a month and year too', () => {
+    expect(pattern('Paid 5 Jan 2026 and Jan 2026.', 'date')).toEqual([
+      '5 Jan 2026',
+      'Jan 2026',
+    ]);
+  });
+
+  it('a month and year in a sentence', () => {
+    expect(
+      pattern('Started in Jan 2026, ended Sept. 2026, billed 03/2026.', 'date')
+    ).toEqual(['Jan 2026', 'Sept. 2026', '03/2026']);
   });
 
   it('a date split over lines', () => {
