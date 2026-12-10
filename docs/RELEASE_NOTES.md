@@ -1,7 +1,51 @@
-## Paperwing 2.1.0
+## Paperwing 2.2.0
 
-Comments work the way they do in Acrobat, you can print a summary of them, and Organize pages zooms
-as far as you like again. If you're coming from 1.3, everything new in 2.0 is listed below too.
+Four things Acrobat Pro users reach for: find and redact sensitive text by pattern, build forms
+that format, check and calculate, run a list of steps on many files at once, and read a document
+a page or two at a time. My reports now shows replies to what you sent. If you're coming from an
+older version, everything new in 2.1 and 2.0 is listed below too.
+
+### New in 2.2
+
+- **Find text & redact.** Redact a PDF now finds what to redact, as in Acrobat Pro: a word or
+  phrase, a list of words (typed, or imported from a text or CSV file), or patterns — phone
+  numbers, credit card numbers, social security numbers, email addresses and dates — or a regular
+  expression of your own, in this document or every open one. Check the results you want and mark
+  them. Redaction properties set the fill colour and overlay text (your own words or a FOIA /
+  Privacy Act code), and Apply can remove hidden information in the same step. Apply stops and
+  says so if any mark didn't apply.
+- **Forms that format, check and calculate.** Prepare a form has Acrobat's Format, Validate and
+  Calculate tabs: numbers, currency, percentages, dates, times, phone and zip codes, masks,
+  ranges, sums and simplified field notation, with the calculation order. Set the tab order by
+  row, column or by hand and see each field's number. Import and export form data as FDF, XFDF,
+  XML or text, and merge data files into a spreadsheet. Tab follows a form's own order when you
+  fill it in.
+- **Batch actions.** Save a list of steps — any of Paperwing's tools with their options:
+  compress, watermark, page numbers, Bates numbering, protect, OCR, PDF/A, convert and more — and
+  run it on the open documents, chosen files or a whole folder. Built-in actions prepare files for
+  distribution, archiving, scans and the web. Each file shows its progress; Stop, a list of what
+  failed and why, and locked files ask for their password once. Export and import actions to share
+  them. Files are never replaced without asking, and a password-protected original is never
+  replaced by an unprotected copy.
+- **Page display.** Single page view, Enable scrolling, Two-page view and Two-page scrolling, with
+  the cover page shown alone on the right, as in Acrobat (the Page display button on the rail, or
+  Menu ▸ Page display). A page at a time turns with the wheel, the arrows, Page Up / Down and the
+  rail. Documents that ask for a layout open in it, Preferences ▸ Page layout sets one for every
+  document, and each document comes back the way you left it. **Split view** shows the document
+  again in a pane below, scrolled and zoomed on its own.
+- **Replies in My reports.** When the maintainer replies to a problem you reported, the reply
+  shows under it in My reports, with a "New reply" mark, and Paperwing tells you once. Replies are
+  checked along with your reports' status, only while "Check for updates" is on.
+
+### Fixed in 2.2
+
+- **The pages stopped drawing** after some changes, until Paperwing was restarted: a request still
+  on its way for the version of a document just replaced (Organize pages makes a new one with
+  each change) could crash the PDF engine. Most likely on a slower computer.
+- **Redaction:** two redactions on the same line of text could remove the wrong words.
+- **Prepare a form** keeps the actions it can't edit (Submit form, menu items, mouse and focus
+  events, checkbox and list box scripts) exactly as they were, and importing form data ticks only
+  the checkbox whose value matches.
 
 ### New in 2.1
 
@@ -97,7 +141,7 @@ as far as you like again. If you're coming from 1.3, everything new in 2.0 is li
 <!-- end of the notes shown in the app -->
 
 On Windows, Paperwing 1.1 and later update themselves: open Paperwing and choose **Help ▸ Check
-for updates** if it hasn't offered 2.1.0 yet. On macOS and the portable build, download it below
+for updates** if it hasn't offered 2.2.0 yet. On macOS and the portable build, download it below
 and install it over the old version. On Linux, see
 [Installing Paperwing](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/INSTALL.md#linux).
 Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).

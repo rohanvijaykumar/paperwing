@@ -6,6 +6,90 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+## [2.2.0] — 2026-12-10
+
+### Added
+
+- **Find text & redact** (Redact a PDF, left panel), as in Acrobat Pro. Search for a word or
+  phrase, a list of words (typed, or imported from a .txt, .csv or .tsv file), or patterns: phone
+  numbers (US and international), credit card numbers (with a Luhn check), US social security
+  numbers, email addresses and dates (numeric, ISO and written months in seven languages), or a
+  regular expression of your own, checked as you type and run in a worker with a time limit. Whole
+  words, case and accents can be matched or ignored; search this document or every open one; mark
+  the whole result or part of it. Results are grouped by page with checkboxes, Check all /
+  Uncheck all, and Show more; a long search shows progress and can be stopped. Matches are found
+  across lines and hyphenated line ends (card numbers, social security numbers and email addresses
+  too), with ligatures, curly and straight quotes alike. Marking is one undo step.
+- **Redaction properties:** fill colour (or none), overlay text (your own, or a U.S. FOIA /
+  Privacy Act code) with font, size or auto-size, colour, repeat and alignment, the outline of
+  marks not yet applied, and Use for all marks. Each text mark in the Redactions panel can **Mark
+  every instance**.
+- **Apply redactions?** asks whether to **sanitize and remove hidden information** in the same
+  step (one undo step). Apply checks that every mark reached the PDF engine and that none is left
+  on the pages afterwards; if any is, nothing is sanitized and it says so.
+- **Prepare a form: Format, Validate and Calculate**, as Acrobat writes them (the field's
+  /AA /F /K /V /C scripts and the document's /CO): numbers (decimals, five separator styles,
+  currency symbol and placement, negatives in parentheses or red), percentages, dates, times, zip
+  and zip+4, phone numbers, social security numbers, masks and custom scripts; a range or a custom
+  check; sum, product, average, minimum or maximum of picked fields, simplified field notation
+  (with mistakes pointed out as you type) or a custom script; and Calculation order. Existing
+  forms' scripts read back into the right tab.
+- **Tab order** (Prepare a form): by row, by column, by structure, by hand (Up / Down, Alt+↑ / ↓)
+  or unspecified, with **Show tab numbers**. Filling in a form, Tab follows the page's order and
+  goes on to the next page.
+- **Form data:** import and export FDF, XFDF, XML and tab-delimited text (Prepare a form's left
+  panel, and the Form fields panel's ⋯ menu when filling in), with one Undo for a whole import and
+  a choice of row for a text file with several; **Merge data files into spreadsheet** saves a CSV.
+- **Batch actions** (All tools ▸ Organize & manage), Acrobat's guided actions: save a list of
+  steps (any of Paperwing's tools with its options, Prompt user, instructions), choose which files
+  it works on (open documents, files, or a folder with its subfolders) and where the results go
+  (beside the originals, a folder chosen at the start or a set one, open in tabs, or one ZIP),
+  with text before or after the name and numbering. Built-in actions: Prepare for distribution,
+  Archive documents, Optimize scanned documents, Optimize for web and mobile, Remove hidden
+  information, Publish sensitive information. Files run one at a time, each saved as it's done;
+  each shows its progress, Stop ends the run, damaged files fail with a reason and the run goes
+  on, and locked files ask for their password once. Actions export and import as .pwaction files.
+  Replacing files is asked first (by the app itself, once a run), a made file never takes the name
+  of another file in the run, and a password-protected original is never replaced by a copy
+  without its password unless the action ends with Protect.
+- **Page display** (the Page display button on the rail, Menu ▸ Page display…, the command
+  palette): **Single page view**, **Enable scrolling**, **Two-page view** and **Two-page
+  scrolling**, and **Show cover page in two-page view** (page 1 alone on the right), as Acrobat
+  names them. A page (or spread) at a time turns with the wheel, Page Up / Down, the arrows, Home /
+  End and the rail's Previous / Next; a page taller than the window scrolls first. Documents that
+  ask for a layout (/PageLayout) open in it; **Preferences ▸ Page layout** sets one for every new
+  document; each document keeps its own and comes back from Recent the way it was left.
+- **Split view** (Page display): the document again in a pane below, with its own scrolling and
+  zoom (Ctrl+wheel, Zoom in / out, Fit width), edits drawn in it, and a divider to resize it (also
+  with the keyboard). Each document has its own.
+- **Replies in My reports:** the maintainer's replies show under each report you sent, with a "New
+  reply" mark and a one-time notice ("The maintainer replied to your report"). Replies are checked
+  with your reports' status, only while Check for updates is on; text only, never run as markup.
+
+### Fixed
+
+- **The pages stopped drawing until a restart** after some changes: closing a document left it in
+  the PDF engine's list, and a request still on its way for it (as Organize pages, for one, swaps
+  in a new version of the document after each change) read freed memory and crashed the engine.
+  Most likely on a slower computer; in 2.0 and 2.1 too.
+- **Redaction:** two redactions on the same line of text could remove the wrong words, and marks
+  applied straight after marking could be skipped. 520 marks now apply in seconds rather than
+  minutes.
+- **Prepare a form** keeps the actions it can't edit (Submit form, menu items, chained actions,
+  mouse and focus events, checkbox and list box scripts) exactly as they were, listed under Other
+  actions. Same-name checkboxes keep their own export values.
+- **Importing form data** ticks only the checkbox whose export value matches ("No", "0" and
+  "false" leave it clear).
+
+### Tests and build
+
+- New benches, in CI on Windows, macOS and Linux: `check-page-display`, `check-redact-find`,
+  `check-form-authoring`, `check-batch` and `check-report-replies`; `check-viewer` checks the
+  engine's closed-document fix.
+- Benches print the address of any request the server refuses; the cert-sign bench waits for the
+  Configure dialog's buttons, and the zoom bench's long fast spin allows a few pixels for a frame
+  on a slow runner.
+
 ## [2.1.0] — 2026-12-09
 
 ### Added
@@ -638,7 +722,8 @@ First public release, built on BentoPDF 2.8.8.
 - Tool pages run on their own origin, isolated from the workspace and its file bridge (see [SECURITY.md](SECURITY.md))
 - Unit tests for the shell and an end-to-end UI test suite
 
-[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.0
 [2.1.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.1.0
 [2.0.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.0.0
 [1.3.1]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v1.3.1
