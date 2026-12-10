@@ -3,6 +3,7 @@
 The Cloudflare Worker behind **Help ▸ Report a problem**. It takes a report from the app and posts it to GitHub as **Paperwing Reports** (`paperwing-reports[bot]`), so people can report without a GitHub account. The full design is in `PLAN-BUG-REPORTS.md`.
 
 - `src/report.ts`: the report model, its checks and the issue text. The app uses the same file.
+- `src/replies.ts`: the maintainer's replies for My reports: which comments count, and their markdown as plain text.
 - `src/github.ts`: GitHub App sign-in (JWT → installation token, narrowed to one repository and one permission).
 - `src/handler.ts`: the relay itself, with no Cloudflare APIs, so it can be tested in Node (`src/tests/paperwing-report-relay.test.ts`).
 - `src/worker.ts`: the Cloudflare wiring (KV, cache, email).
@@ -15,8 +16,17 @@ The Cloudflare Worker behind **Help ▸ Report a problem**. It takes a report fr
 | `GET /v1/health`                    | `{ ok, paused }`                                                                                                                                                                               |
 | `GET /v/<y>/<m>/<id>/recording.mp4` | A report's recording, played in the browser (from the media repository, as video, with ranges; cached an hour). Works while reports are paused                                                 |
 | `POST /v1/reports`                  | Multipart: `report` (JSON, `ReportInput`), `image-1`…`image-5`, `video`, `poster`. Returns `201 { issue, url, reportId, comment? }`, or 413 / 422 / 429 (with `Retry-After`) / 503 when paused |
-| `GET /v1/status?issues=1,2`         | State, reason, milestone and link for up to 20 issues (cached 10 minutes)                                                                                                                      |
+| `GET /v1/status?issues=1,2`         | State, reason, milestone and link for up to 20 issues (cached 10 minutes). With `&replies=1` (apps from 2.2), also each issue's `replies` from the maintainer and `olderReplies` (see below)   |
 | `GET /v1/search?q=…`                | Up to 5 open issues that match, for "Is this the same problem?"                                                                                                                                |
+
+## The maintainer's replies
+
+With `replies=1`, `/v1/status` adds to each issue `replies` (the newest 10, oldest first: `id`, `author` (login), `createdAt`, `updatedAt`, `text`, `truncated?`, `url`) and `olderReplies` (at least this many older ones are only on GitHub). The app shows them in My reports and tells the reporter once ("The maintainer replied to your report").
+
+- **What counts as a reply:** a comment by a person whose association is `OWNER`, `MEMBER` or `COLLABORATOR`. Bots (`paperwing-reports[bot]`, `github-actions[bot]`…) and the relay's own "Same problem" comments don't count. To keep one of your comments out of the app, put `<!-- paperwing-app: skip -->` in it.
+- **Text only:** markdown and HTML are turned into plain text (links as "text (address)", pictures as "(picture)", code as written), direction overrides and control characters dropped, each reply cut to 1,500 characters with a link to the rest.
+- **GitHub requests:** an issue without comments costs none; otherwise one or two pages of comments, kept as long as the status (10 minutes; the cache key has the comment count, so a new comment shows as soon as the status is read again). Older apps don't send `replies=1` and get exactly what they did, at no extra cost.
+- If the comments can't be read, `replies` is left out and the app keeps the replies it knew.
 
 ## Two GitHub Apps
 
@@ -79,4 +89,4 @@ The maintainer does each step, in this order. Private keys and secrets are typed
 
 ## Tests
 
-From `app/`: `npx vitest run src/tests/paperwing-report-relay.test.ts`. GitHub is a fake that records every request. The tests check that each App's token is only used on its own repository, the upload order and paths, cleanup when posting fails, the limits, mention checks, the duplicate comment, the email, status, search and logs.
+From `app/`: `npx vitest run src/tests/paperwing-report-relay.test.ts`. GitHub is a fake that records every request. The tests check that each App's token is only used on its own repository, the upload order and paths, cleanup when posting fails, the limits, mention checks, the duplicate comment, the email, status, the maintainer's replies (who counts, plain text, hostile markup, paging, caching, older apps), search and logs.
