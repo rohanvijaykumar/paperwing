@@ -8,6 +8,7 @@ import {
   documentLayout,
   isLayout,
   pageAtATime,
+  readRow,
   rowAt,
   rowRange,
   rowScroll,
@@ -218,7 +219,7 @@ describe('a page at a time', () => {
     const h = host();
     h.turner.enable();
     h.turner.sync('top', 5);
-    expect(h.turner.page()).toBe(4);
+    expect(h.turner.page()).toBe(5); // (in the spread 4-5)
     h.turner.sync('top', 2);
     expect(h.turner.page()).toBe(2);
   });
@@ -231,5 +232,129 @@ describe('a page at a time', () => {
     expect(h.root.querySelector('style[data-pw="page-turner"]')).toBeNull();
     expect(h.turner.key(press('PageDown'))).toBe(false);
     expect(h.turner.turn(1)).toBe(false);
+  });
+});
+
+describe('the page being read, as the rows change', () => {
+  const single: Row[] = [0, 1, 2, 3, 4, 5].map((p) => ({
+    top: 10 + p * 520,
+    height: 500,
+    pages: [p],
+  }));
+  const pairs: Row[] = [
+    [0, 1],
+    [2, 3],
+    [4, 5],
+  ].map((pages, i) => ({ top: 10 + i * 520, height: 500, pages }));
+  const cover: Row[] = [[0], [1, 2], [3, 4], [5]].map((pages, i) => ({
+    top: 10 + i * 520,
+    height: 500,
+    pages,
+  }));
+
+  function changing(first: Row[]) {
+    let rows = first;
+    const h = host(1000, rows);
+    const turner = new PageTurner({
+      area: () => h.area,
+      root: () => h.root,
+      rows: () => rows,
+      currentPage: () => 1,
+      turned: h.turned,
+    });
+    return { turner, set: (r: Row[]) => (rows = r), h };
+  }
+
+  it('Single page view on page 4, then Two-page view: the spread with page 4', () => {
+    const t = changing(single);
+    t.turner.enable();
+    t.turner.sync('top', 4);
+    expect(t.turner.page()).toBe(4);
+    t.set(pairs);
+    // (what the viewer does when the rows change: back to the page read)
+    t.turner.sync('top', t.turner.page() ?? undefined);
+    expect(t.turner.page()).toBe(4); // (in the spread 3-4)
+  });
+
+  it('Two-page view on 5-6, then Single page view: page 5, not page 3', () => {
+    const t = changing(pairs);
+    t.turner.enable();
+    t.turner.sync('top', 5);
+    expect(t.turner.page()).toBe(5);
+    t.set(single);
+    t.turner.sync('top', t.turner.page() ?? undefined);
+    expect(t.turner.page()).toBe(5);
+  });
+
+  it('the cover turned on, then the next spread: from the page read', () => {
+    const t = changing(pairs);
+    t.turner.enable();
+    t.turner.sync('top', 3); // (3-4)
+    t.set(cover); // (now 2-3, 4-5)
+    expect(t.turner.turn(1)).toBe(true);
+    expect(t.turner.page()).toBe(4); // (the spread after the one with page 3)
+  });
+
+  it('a scroll while the rows changed finds the page again by its number', async () => {
+    const t = changing(single);
+    t.turner.enable();
+    t.turner.sync('top', 6);
+    t.set(pairs);
+    t.h.area.dispatchEvent(new Event('scroll'));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(t.turner.page()).toBe(6); // (in the spread 5-6)
+  });
+
+  it('Shift with an arrow, Home or End is left for selecting text', () => {
+    const t = changing(single);
+    t.turner.enable();
+    expect(t.turner.key(press('End', { shiftKey: true }))).toBe(false);
+    expect(t.turner.key(press('ArrowDown', { shiftKey: true }))).toBe(false);
+    expect(t.turner.page()).toBe(1);
+  });
+});
+
+describe('the row read after a jump', () => {
+  // (zoomed out: three short pages fit the window)
+  const small: Row[] = [0, 1, 2, 3, 4, 5].map((p) => ({
+    top: 10 + p * 260,
+    height: 250,
+    pages: [p],
+  }));
+  it('a jump puts the page at the top: that page, not the one in the middle', () => {
+    expect(readRow(small, 10 + 2 * 260, 1000)).toBe(2);
+    expect(rowAt(small, 10 + 2 * 260 + 500)).toBe(3); // (the old way)
+  });
+  it('a row the turner centred is still the one read', () => {
+    const r = small[3];
+    expect(readRow(small, r.top - (1000 - r.height) / 2, 1000)).toBe(3);
+  });
+  it('a tall page scrolled to its bottom: still that page', () => {
+    const tall: Row[] = [
+      { top: 10, height: 2400, pages: [0] },
+      { top: 2420, height: 2400, pages: [1] },
+    ];
+    expect(readRow(tall, 2400 - 1000 + 20, 1000)).toBe(0);
+  });
+});
+
+describe('the layout a document asks for, in a huge or hostile file', () => {
+  it('a file of slashes is read at once (only its ends)', () => {
+    const data = new Uint8Array(64 * 1024 * 1024).fill(47);
+    const t = performance.now();
+    expect(documentLayout(data.buffer)).toBeNull();
+    expect(performance.now() - t).toBeLessThan(1500);
+  });
+  it('the catalog at the end of a big file, or at its start', () => {
+    const enc = new TextEncoder();
+    const big = new Uint8Array(20 * 1024 * 1024);
+    const at = (s: string, i: number) => big.set(enc.encode(s), i);
+    at('<< /Type /Catalog /PageLayout /TwoPageLeft >>', 100);
+    expect(documentLayout(big.buffer)).toEqual({ layout: 'two', cover: false });
+    at('<< /Type /Catalog /PageLayout /SinglePage >>', big.length - 2000);
+    expect(documentLayout(big.buffer)).toEqual({
+      layout: 'single',
+      cover: false,
+    });
   });
 });

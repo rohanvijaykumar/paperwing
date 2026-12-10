@@ -81,6 +81,9 @@ export class SplitView {
   private views = new Map<string, { zoom: number | 'fit'; top: number }>();
   private boxes: { top: number; width: number; height: number }[] = [];
   private zoomNow = 1;
+  /** Where the pane is in the document (unscaled), kept while it's hidden
+   *  (a full tool over the document: a hidden pane scrolls to 0) */
+  private docY = 0;
   private drawn = new Map<
     number,
     { url: string; scale: number; version: number }
@@ -125,7 +128,8 @@ export class SplitView {
   sync() {
     const tab = this.host.activeTab();
     const want = tab && this.on.has(tab) ? tab : null;
-    if (want !== this.tab) {
+    const switched = want !== this.tab;
+    if (switched) {
       this.saveView();
       this.tab = want;
       this.clear();
@@ -143,7 +147,8 @@ export class SplitView {
       };
     this.mount();
     // (shown already, its pages as they were: nothing to do)
-    if (mounted && this.sizes(want).length === this.boxes.length) return;
+    if (!switched && mounted && this.sizes(want).length === this.boxes.length)
+      return;
     this.layout();
   }
 
@@ -159,7 +164,7 @@ export class SplitView {
     const v = this.views.get(this.tab);
     this.views.set(this.tab, {
       zoom: v?.zoom ?? 'fit',
-      top: this.body.scrollTop / (this.zoomNow || 1),
+      top: this.shown() ? this.body.scrollTop / (this.zoomNow || 1) : this.docY,
     });
   }
 
@@ -223,9 +228,17 @@ export class SplitView {
     stage.classList.add('is-split');
     this.setShare(clampShare(Number(localStorage.getItem(KEY) ?? 0.5)));
 
-    this.body.addEventListener('scroll', () => this.showPage(), {
-      passive: true,
-    });
+    this.body.addEventListener(
+      'scroll',
+      () => {
+        if (this.shown())
+          this.docY = this.body!.scrollTop / (this.zoomNow || 1);
+        this.showPage();
+      },
+      {
+        passive: true,
+      }
+    );
     this.body.addEventListener(
       'wheel',
       (e) => {
@@ -344,14 +357,21 @@ export class SplitView {
     this.column.replaceChildren(...pages);
     for (const p of pages) this.observer?.observe(p);
     this.body.scrollTop = (top ?? view.top) * zoom;
+    this.docY = top ?? view.top;
     if (this.zoomLabel)
       this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
     this.showPage();
   }
 
+  /** On screen (not hidden under a full tool) */
+  private shown(): boolean {
+    return !!this.body && this.body.getClientRects().length > 0;
+  }
+
   private relayoutKeepingPlace() {
-    if (!this.body) return;
-    this.layout(this.body.scrollTop / (this.zoomNow || 1));
+    // (hidden: laid out again, where it was, once it shows)
+    if (!this.body || !this.shown()) return;
+    this.layout(this.docY);
   }
 
   setZoom(zoom: number | 'fit', at?: { clientY: number }) {
@@ -399,9 +419,11 @@ export class SplitView {
     const tab = this.tab;
     if (!tab || this.drawing.has(index)) return;
     const have = this.drawn.get(index);
-    if (have && have.version === this.version) return;
-    this.drawing.add(index);
     const scale = this.zoomNow * Math.min(2, window.devicePixelRatio || 1);
+    // (drawn for this version at this zoom or sharper: nothing to do)
+    if (have && have.version === this.version && have.scale >= scale * 0.99)
+      return;
+    this.drawing.add(index);
     const version = this.version;
     try {
       const blob = await this.host.viewer.pageImage(tab, index, scale);
@@ -416,8 +438,10 @@ export class SplitView {
       box?.replaceChildren(this.img(url));
     } finally {
       this.drawing.delete(index);
-      // (changed again while it was drawn)
-      if (version !== this.version && tab === this.tab) void this.draw(index);
+      // (changed, or zoomed in, while it was drawn)
+      const now = this.zoomNow * Math.min(2, window.devicePixelRatio || 1);
+      if ((version !== this.version || now > scale * 1.01) && tab === this.tab)
+        void this.draw(index);
     }
   }
 
