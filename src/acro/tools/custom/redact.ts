@@ -55,12 +55,14 @@ import {
   type RedactProps,
 } from '../../redact-props';
 import {
+  engineMarkList,
   markedTest,
   applyAllMarks,
   markFound,
   markPages,
   pendingMarks,
   redactHooks,
+  type PendingMark,
 } from '../redact-marks';
 
 type Mode = 'phrase' | 'list' | 'patterns';
@@ -182,6 +184,12 @@ class RedactTool {
   private progressLabel = el('span', { class: 'tp-run-label' }, 'Search');
   private scopeRow!: HTMLElement;
   private marksQueued = false;
+  /** Tabs whose Apply is being checked against the engine (their rows
+   *  wait: the list is empty by then either way) */
+  private checking = new Set<string>();
+  /** Marks an Apply left in the engine (it failed there), by tab: off the
+   *  list, still on the pages, so their rows stay marked */
+  private leftover = new Map<string, PendingMark[]>();
   private partRow!: HTMLElement;
   private propsBody!: HTMLElement;
   private overlayBody!: HTMLElement;
@@ -213,20 +221,8 @@ class RedactTool {
           (e: { type: string; documentId: string; success?: boolean }) => {
             if (e.type !== 'commit' || e.success === false) return;
             const tabId = v.tabOf(e.documentId);
-            if (!tabId) return;
-            // (the applied marks are off the list by now; what's left
-            // still covers its 'before' rows)
-            const ids = new Set(pendingMarks(tabId).map((m) => m.id));
-            const marked = markedTest(tabId);
-            for (const r of this.rows)
-              if (
-                r.tabId === tabId &&
-                (r.mark === 'before'
-                  ? !marked(r.f)
-                  : r.mark && !ids.has(r.mark))
-              )
-                r.applied = true;
-            this.drawResults();
+            if (tabId && this.rows.some((r) => r.tabId === tabId))
+              void this.checkApplied(tabId);
           }
         ) ?? (() => {})
       );
@@ -303,6 +299,53 @@ class RedactTool {
     }
   }
 
+  /** The marks on a tab's pages: the list's, and any an Apply left */
+  private marksOf(tabId: string): PendingMark[] {
+    return [...pendingMarks(tabId), ...(this.leftover.get(tabId) ?? [])];
+  }
+
+  /**
+   * After an Apply: a row is Applied only if its mark really went (the
+   * engine no longer has it, or for a row covered by other marks, nothing
+   * left covers it). An Apply that failed in the engine still takes every
+   * mark off the list, so the list alone can't say; rows whose marks are
+   * still on the pages stay as they were (the error is Apply's to tell).
+   */
+  private async checkApplied(tabId: string) {
+    this.checking.add(tabId);
+    const docId = this.host.viewer.docIdOf(tabId);
+    const pages = new Set(
+      this.rows.filter((r) => r.tabId === tabId).map((r) => r.f.page)
+    );
+    let still: PendingMark[] | null = null;
+    try {
+      still = await engineMarkList(tabId, pages);
+    } catch (err) {
+      console.error('Find text & redact: reading the marks failed', err);
+    }
+    this.checking.delete(tabId);
+    // (replaced meanwhile: its rows went with it)
+    if (this.host.viewer.docIdOf(tabId) !== docId) return;
+    const listed = pendingMarks(tabId);
+    const ids = new Set(listed.map((m) => m.id));
+    const left = (still ?? []).filter((m) => !ids.has(m.id));
+    if (left.length) this.leftover.set(tabId, left);
+    else this.leftover.delete(tabId);
+    const there = new Set(left.map((m) => m.id));
+    const marked = markedTest(tabId, [...listed, ...left]);
+    for (const r of this.rows)
+      if (
+        r.tabId === tabId &&
+        !r.applied &&
+        (r.mark === 'before'
+          ? !marked(r.f)
+          : r.mark && !ids.has(r.mark) && !there.has(r.mark))
+      )
+        r.applied = true;
+    this.drawResults();
+    this.marksChanged();
+  }
+
   private marksChanged() {
     // A result's mark taken back (Undo, Remove, Clear all): it can be
     // marked again; and back again (Redo): marked, not marked twice
@@ -312,7 +355,7 @@ class RedactTool {
     const pending = (r: Row, id: string) => {
       let ids = sets.get(r.tabId);
       if (!ids) {
-        ids = new Set(pendingMarks(r.tabId).map((m) => m.id));
+        ids = new Set(this.marksOf(r.tabId).map((m) => m.id));
         sets.set(r.tabId, ids);
       }
       return ids.has(id);
@@ -322,11 +365,13 @@ class RedactTool {
     const tests = new Map<string, (f: Found) => boolean>();
     const covered = (r: Row) => {
       let t = tests.get(r.tabId);
-      if (!t) tests.set(r.tabId, (t = markedTest(r.tabId)));
+      if (!t)
+        tests.set(r.tabId, (t = markedTest(r.tabId, this.marksOf(r.tabId))));
       return t(r.f);
     };
     for (const r of this.rows) {
-      if (r.applied) continue;
+      // (an Apply being checked: its rows are settled by checkApplied)
+      if (r.applied || this.checking.has(r.tabId)) continue;
       if (r.mark && r.mark !== 'before' && !pending(r, r.mark)) {
         r.undone = r.mark;
         r.mark = null;
@@ -352,6 +397,7 @@ class RedactTool {
   /** A searched document was replaced by another version, or closed: its
    *  results go (marking them would land on the old pages) */
   private docGone(tabId: string, closed: boolean) {
+    this.leftover.delete(tabId);
     const gone = this.rows.filter((r) => r.tabId === tabId);
     if (!gone.length) return;
     const many = new Set(this.rows.map((r) => r.tabId)).size > 1;

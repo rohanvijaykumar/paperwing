@@ -354,22 +354,53 @@ async function flushMarks(tabId: string): Promise<boolean> {
   }
 }
 
-/** Redact annotations the engine has on these pages, by page */
-async function engineMarks(
+/**
+ * The marks (Redact annotations) the engine has on these pages: what's
+ * really still waiting there, whatever the list says (an Apply that failed
+ * in the engine takes them off the list all the same). Null if the engine
+ * can't say.
+ */
+export async function engineMarkList(
   tabId: string,
   pages: Iterable<number>
-): Promise<Map<number, number> | null> {
+): Promise<PendingMark[] | null> {
   const ed = viewer?.engineDoc(tabId);
   if (!ed?.engine?.getPageAnnotations) return null;
-  const out = new Map<number, number>();
+  const out: PendingMark[] = [];
   for (const p of new Set(pages)) {
     const page = ed.doc.pages[p];
     if (!page) continue;
     const list = (await ed.engine
       .getPageAnnotations(ed.doc, page)
-      .toPromise()) as { type?: number }[];
-    out.set(p, list.filter((a) => a?.type === REDACT).length);
+      .toPromise()) as {
+      type?: number;
+      id?: string;
+      rect?: Rect;
+      segmentRects?: Rect[];
+    }[];
+    for (const a of list)
+      if (a?.type === REDACT)
+        out.push({
+          id: a.id ?? '',
+          page: p,
+          kind: 'text',
+          rect: a.rect,
+          rects: a.segmentRects ?? [],
+        });
   }
+  return out;
+}
+
+/** Redact annotations the engine has on these pages, by page */
+async function engineMarks(
+  tabId: string,
+  pages: Iterable<number>
+): Promise<Map<number, number> | null> {
+  const list = await engineMarkList(tabId, pages);
+  if (!list) return null;
+  const out = new Map<number, number>();
+  for (const p of new Set(pages)) out.set(p, 0);
+  for (const m of list) out.set(m.page, (out.get(m.page) ?? 0) + 1);
   return out;
 }
 
