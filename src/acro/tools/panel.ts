@@ -7,6 +7,7 @@
  */
 import './panel.css';
 import { colorPicker, normalizeHex } from '../color-picker';
+import { tipIfCut } from '../dropdowns';
 import { icon } from '../icons';
 import {
   actionLabel,
@@ -405,18 +406,7 @@ export function toolPanel(
         s.append(...optionEls(f.options));
         s.value = String(bind.get());
         // A long choice cut short with "…" shows in full on hover
-        const tip = () => {
-          const shown = s.querySelector('selectedcontent') ?? s;
-          const cut = shown.scrollWidth > shown.clientWidth + 1;
-          // (the tooltip moves a title into data-tip once it has shown it)
-          const attr = s.hasAttribute('data-tip') ? 'data-tip' : 'title';
-          if (cut)
-            s.setAttribute(
-              attr,
-              s.selectedOptions[0]?.textContent?.trim() ?? ''
-            );
-          else s.removeAttribute(attr);
-        };
+        const tip = () => tipIfCut(s);
         requestAnimationFrame(tip);
         s.addEventListener('pointerenter', tip);
         s.addEventListener('change', () => {
