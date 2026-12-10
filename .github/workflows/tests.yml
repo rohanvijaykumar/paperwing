@@ -256,6 +256,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-crop-undo.mjs
 
+      - name: 'Find text & redact: phrases, lists, patterns, apply and sanitize, saved text, 520 pages, a password'
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-redact-find.mjs
+
       - name: Report a problem (screenshot, recording, sending, outbox, a stand-in relay)
         if: ${{ !cancelled() }}
         working-directory: desktop
