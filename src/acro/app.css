@@ -4444,3 +4444,135 @@ body.is-dragging-page * {
   opacity: 0.5;
   cursor: default;
 }
+
+/* Split view (split-view.ts): the document again in a pane below, its
+   share of the stage kept in --split-share */
+#doc-stage.is-split {
+  --split-h: calc(var(--split-share, 0.5) * 100%);
+}
+#doc-stage.is-split #viewer-host {
+  bottom: var(--split-h);
+}
+.split-pane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--split-h);
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+  border-top: 1px solid var(--border-strong);
+  z-index: 1;
+}
+#doc-stage.has-form-panel .split-pane {
+  right: var(--form-panel-w);
+}
+#doc-stage.has-side-panel .split-pane {
+  right: var(--side-panel-w);
+}
+/* (a tool's own view over the pages, or one taking the stage: the split
+   waits underneath, the viewer has the room) */
+#doc-stage.has-full-tool .split-pane,
+#doc-stage:has(.tool-doc-area:not([hidden])) .split-pane {
+  display: none;
+}
+#doc-stage.is-split.has-full-tool #viewer-host,
+#doc-stage.is-split:has(.tool-doc-area:not([hidden])) #viewer-host {
+  bottom: 0;
+}
+.split-divider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  cursor: row-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.split-divider:hover,
+.split-divider:focus-visible {
+  background: color-mix(in srgb, var(--accent, #3b63fb) 35%, transparent);
+  outline: none;
+}
+.split-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  flex: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-2);
+  min-width: 0;
+}
+.split-title {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.split-page {
+  margin-left: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.split-fill {
+  flex: 1;
+}
+.split-btn,
+.split-zoom {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  min-width: 26px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font: inherit;
+}
+.split-zoom {
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.split-btn:hover,
+.split-zoom:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.split-btn:focus-visible,
+.split-zoom:focus-visible,
+.split-body:focus-visible {
+  outline: 2px solid var(--accent, #3b63fb);
+  outline-offset: -2px;
+}
+.split-body {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  min-height: 0;
+}
+.split-column {
+  position: relative;
+  margin: 0 auto;
+}
+.split-page-box {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+.split-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+@media (max-height: 420px) {
+  .split-title {
+    display: none;
+  }
+}
