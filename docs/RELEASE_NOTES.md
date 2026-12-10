@@ -35,7 +35,9 @@ older version, everything new in 2.1 and 2.0 is listed below too.
   again in a pane below, scrolled and zoomed on its own.
 - **Replies in My reports.** When the maintainer replies to a problem you reported, the reply
   shows under it in My reports, with a "New reply" mark, and Paperwing tells you once. Replies are
-  checked along with your reports' status, only while "Check for updates" is on.
+  checked along with your reports' status, only while "Check for updates" is on. You can answer
+  from My reports too: Reply (or Add details) posts your words on the report's page on GitHub,
+  without your name, so the conversation stays in one place.
 
 ### Fixed in 2.2
 

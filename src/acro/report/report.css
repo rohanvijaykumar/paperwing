@@ -575,6 +575,64 @@
 .rp-reply > .rp-link-btn {
   margin-top: 4px;
 }
+/* The reporter's own replies, and the box to write one */
+.rp-reply.rp-mine {
+  border-left-color: var(--text-3);
+  background: transparent;
+  border-top: 1px dashed var(--border);
+  border-right: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+}
+.rp-reply-area {
+  margin: 8px 0 10px;
+}
+.rp-replies .rp-reply-area {
+  margin-bottom: 0;
+}
+.rp-reply-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rp-reply-form .rp-reply-input {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+}
+.rp-reply-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.rp-reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.rp-reply-count {
+  margin-right: auto;
+  color: var(--text-3);
+}
+.rp-reply-count[data-over='true'] {
+  color: var(--danger, #d33);
+  font-weight: 700;
+}
+
+/* The window's buttons stay in view while a long list scrolls (what's
+   scrolled to, or focused, stops above them) */
+.rp-body:has(> .dlg-actions) {
+  scroll-padding-bottom: 76px;
+}
+.rp-body > .dlg-actions {
+  position: sticky;
+  bottom: -20px;
+  z-index: 1;
+  margin: 18px -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--surface);
+}
 
 /* The screenshot bar: the report window steps aside for it */
 .rp-capture-bar {

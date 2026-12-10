@@ -159,6 +159,27 @@ const COMMENT_GRACE_MS = 3_600_000;
 /** Seen and told-about reply ids kept per report (a reply that drops out
  *  of the relay's newest ten and comes back isn't new again) */
 const MAX_MARKS = 500;
+/** The reporter's own replies (relay/src/reply.ts): characters of one, and
+ *  how many are kept per report */
+const MAX_MINE_CHARS = 2000;
+const MAX_MINE = 20;
+/** A report's reply token, as the relay makes it */
+const REPLY_TOKEN = /^[A-Za-z0-9_-]{32}$/;
+
+/** A report as the page sees it: its reply token stays here (the page only
+ *  learns whether the report can be replied to) */
+function forPage(r) {
+  if (!r || typeof r !== 'object') return r;
+  const { replyToken, ...rest } = r;
+  return { ...rest, canReply: REPLY_TOKEN.test(String(replyToken ?? '')) };
+}
+
+/** A relay answer to a report, for the page: no reply token */
+function withoutToken(result) {
+  if (!result || typeof result !== 'object') return result;
+  const { replyToken: _token, ...rest } = result;
+  return rest;
+}
 
 /** Where a "Same problem" report starts: replies after it are to its
  *  reporter. GitHub's comment ids only grow, so the comment's id (in its
@@ -672,7 +693,7 @@ function createReporting(o) {
       await saveToOutbox(input, files);
       result.queued = true;
     }
-    return result;
+    return withoutToken(result);
   }
 
   function cancelSend() {
@@ -759,7 +780,10 @@ function createReporting(o) {
           if (r.ok) {
             await remember(m.input, r);
             await discardOutbox(item.id);
-            send('paperwing:report-sent', { ...r, summary: m.input.summary });
+            send('paperwing:report-sent', {
+              ...withoutToken(r),
+              summary: m.input.summary,
+            });
             sent++;
           } else if (r.kind === 'rejected') {
             // It won't ever go as it is: keep it, marked, for the page
@@ -832,12 +856,121 @@ function createReporting(o) {
         ...(result.comment && Number.isFinite(Date.parse(result.commentedAt))
           ? { commentedAt: new Date(result.commentedAt).toISOString() }
           : {}),
+        // (lets the reporter reply from My reports: kept here, never shown)
+        ...(REPLY_TOKEN.test(String(result.replyToken ?? ''))
+          ? { replyToken: result.replyToken }
+          : {}),
         summary: input.summary,
         category: input.category,
         sentAt: Date.now(),
       });
       return list.slice(0, 200);
     });
+  }
+
+  /** My reports' list, for the page (no reply tokens) */
+  async function historyForPage() {
+    return (await history()).map(forPage);
+  }
+
+  /**
+   * The reporter's reply to the maintainer (relay/src/reply.ts): posted on
+   * the report's issue by the relay, and kept with the report so My reports
+   * shows it in the conversation. Not kept for later when offline: the page
+   * keeps the words and says so.
+   */
+  async function sendReply(reportId, rawText) {
+    const text = plainText(rawText, MAX_MINE_CHARS + 1);
+    if (!text)
+      return { ok: false, kind: 'rejected', error: 'Write a reply first.' };
+    if (Array.from(text).length > MAX_MINE_CHARS)
+      return {
+        ok: false,
+        kind: 'rejected',
+        error: `A reply can be at most ${MAX_MINE_CHARS.toLocaleString('en-US')} characters.`,
+      };
+    const r = (await history()).find((x) => x.reportId === reportId);
+    if (!r || !REPLY_TOKEN.test(String(r.replyToken ?? '')))
+      return {
+        ok: false,
+        kind: 'rejected',
+        error: 'This report can’t be replied to from the app.',
+      };
+    let res;
+    let json;
+    try {
+      res = await o.net.fetch(`${relay}/v1/replies`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': `Paperwing/${o.version}`,
+        },
+        body: JSON.stringify({
+          issue: r.issue,
+          reportId: r.reportId,
+          token: r.replyToken,
+          text,
+        }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30_000),
+      });
+      json = await res.json().catch(() => ({}));
+    } catch (err) {
+      o.trace(`report: reply failed: ${err?.message ?? err}`);
+      return { ok: false, kind: 'offline' };
+    }
+    if (res.status === 201) {
+      const created = Date.parse(json.createdAt);
+      const id = Number(json.id);
+      const mine = {
+        id: Number.isSafeInteger(id) && id > 0 ? id : Date.now(),
+        createdAt: new Date(
+          Number.isFinite(created) ? created : Date.now()
+        ).toISOString(),
+        text,
+        url:
+          typeof json.url === 'string' &&
+          /^https:\/\/github\.com\/[^\s]*$/.test(json.url)
+            ? json.url.slice(0, 300)
+            : null,
+      };
+      await changeHistory((list) => {
+        const x = list.find((y) => y.reportId === reportId);
+        if (!x) return false;
+        x.mine = [...(Array.isArray(x.mine) ? x.mine : []), mine].slice(
+          -MAX_MINE
+        );
+        return list;
+      });
+      return { ok: true, reply: mine };
+    }
+    const error =
+      typeof json.error === 'string' ? plainText(json.error, 300) : '';
+    if (res.status === 422 && json.gone === true)
+      await changeHistory((list) => {
+        const x = list.find((y) => y.reportId === reportId);
+        if (!x || x.gone) return false;
+        x.gone = true;
+        return list;
+      });
+    if (res.status === 429)
+      return {
+        ok: false,
+        kind: 'limit',
+        error,
+        retryAfter: Number(res.headers.get('Retry-After')) || null,
+      };
+    if (res.status === 503 && json.paused)
+      return { ok: false, kind: 'paused', error };
+    if ([400, 403, 413, 422].includes(res.status))
+      return {
+        ok: false,
+        kind: 'rejected',
+        error: error || `Error ${res.status}`,
+        ...(json.closed === true ? { closed: true } : {}),
+        ...(json.gone === true ? { gone: true } : {}),
+      };
+    return { ok: false, kind: 'offline', error };
   }
 
   async function forget(reportId) {
@@ -976,6 +1109,8 @@ function createReporting(o) {
     flushOutbox,
     startOutbox,
     history,
+    historyForPage,
+    sendReply,
     forget,
     markSeen,
     markNotified,
@@ -998,6 +1133,7 @@ module.exports = {
   multipart,
   cleanReply,
   mergeReplies,
+  forPage,
   markReplies,
   RELAY,
 };

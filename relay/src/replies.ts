@@ -45,7 +45,7 @@ export const REPLY_LIMITS = {
 const MAINTAINER = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 /** The relay's own comments carry this; "paperwing-app: skip" lets the
  *  maintainer keep a comment out of the app (a script's, say) */
-const NOT_A_REPLY = /<!--\s*paperwing-(?:report:|app:\s*skip)/i;
+const NOT_A_REPLY = /<!--\s*paperwing-(?:report:|reply:|app:\s*skip)/i;
 
 /** A comment the maintainer wrote (not a bot, not the relay, not marked) */
 export function isMaintainerReply(c: GithubComment): boolean {

@@ -15,6 +15,12 @@
  *  - the relay down, failing or older: the replies known stay; an issue
  *    deleted from GitHub: "No longer on GitHub", replies as they were
  *  - the online check off: no request at all, and My reports says why
+ *  - the reporter replies (Reply, "Add details" before any reply): sent
+ *    with the report's token, shown as "You" in the conversation; a draft
+ *    survives a redraw; offline and a closed issue keep the words and say
+ *    so; Ctrl+Enter sends; too long can't be sent; reports without a token
+ *    (sent before 2.2) have no Reply
+ *  - the window's buttons stay in view while a long list scrolls
  *  - dark theme, a 360×280 window: the replies fit
  *   node bench/check-report-replies.mjs
  */
@@ -56,10 +62,15 @@ const relay = {
   /** ok | down (connection dropped) | error (502) | old (no replies) */
   mode: 'ok',
   asked: [],
+  /** The reporter's replies posted, and how /v1/replies answers:
+   *  ok | down | closed */
+  replied: [],
+  replyMode: 'ok',
   /** Issues deleted from GitHub */
   gone: [],
   issues: {
     101: { replies: [] },
+    105: { replies: [] },
     102: {
       replies: [
         reply(201, 'Thanks! Can you send the file?', '2026-12-06T09:00:00Z'),
@@ -87,6 +98,35 @@ const relay = {
 };
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/v1/replies' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      if (relay.replyMode === 'down') return req.socket.destroy();
+      if (relay.replyMode === 'closed') {
+        res.writeHead(422, { 'Content-Type': 'application/json' });
+        return res.end(
+          JSON.stringify({
+            error:
+              'This issue was closed more than 30 days ago. If the problem is back, report it again.',
+            closed: true,
+          })
+        );
+      }
+      const input = JSON.parse(body);
+      relay.replied.push(input);
+      const id = 9000 + relay.replied.length;
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          id,
+          url: `${REPO}/${input.issue}#issuecomment-${id}`,
+          createdAt: new Date().toISOString(),
+        })
+      );
+    });
+    return;
+  }
   if (url.pathname !== '/v1/status') {
     res.writeHead(404).end();
     return;
@@ -128,6 +168,8 @@ const profile = mkdtempSync(
   join(process.env.BENCH_TMP || tmpdir(), 'pw-replies-')
 );
 const historyFile = join(profile, 'reports.json');
+const TOKEN2 = 'T2'.repeat(16);
+const TOKEN6 = 'T6'.repeat(16);
 const sent = (issue, reportId, summary, more = {}) => ({
   issue,
   url: `${REPO}/${issue}`,
@@ -151,8 +193,12 @@ writeFileSync(
       comment: true,
       url: `${REPO}/102#issuecomment-150`,
     }),
+    // (sent from 2.2: replyable; the others were sent before)
+    sent(105, 'r-bench6', 'Bench: replyable, no replies yet', {
+      replyToken: TOKEN6,
+    }),
     sent(103, 'r-bench3', 'Bench: several replies'),
-    sent(102, 'r-bench2', 'Bench: one reply'),
+    sent(102, 'r-bench2', 'Bench: one reply', { replyToken: TOKEN2 }),
     sent(101, 'r-bench1', 'Bench: no replies yet'),
   ])
 );
@@ -570,6 +616,241 @@ check(
 );
 await close();
 
+/* 5b. The reporter replies ----------------------------------------------------- */
+
+const replyState = (id) =>
+  page.evaluate((rid) => {
+    const item = document.querySelector(`.rp-item[data-report="${rid}"]`);
+    const input = item?.querySelector('.rp-reply-input');
+    return {
+      start: item?.querySelector('.rp-reply-start')?.textContent ?? null,
+      input: input ? input.value : null,
+      focused: !!input && document.activeElement === input,
+      readOnly: !!input?.readOnly,
+      send: item?.querySelector('.rp-reply-send')?.disabled ?? null,
+      sendText: item?.querySelector('.rp-reply-send')?.textContent ?? null,
+      error: item?.querySelector('.rp-reply-area .rp-error')?.textContent ?? '',
+      count: item?.querySelector('.rp-reply-count')?.textContent ?? '',
+      summary: item?.querySelector('.rp-replies > summary')?.textContent ?? '',
+      mine: [...(item?.querySelectorAll('.rp-reply.rp-mine') ?? [])].map(
+        (li) => ({
+          head: li.querySelector('.rp-reply-head').textContent,
+          text: li.querySelector('.rp-reply-text').textContent,
+        })
+      ),
+      order: [...(item?.querySelectorAll('.rp-reply') ?? [])].map(
+        (li) => li.dataset.reply ?? `mine-${li.dataset.mine}`
+      ),
+    };
+  }, id);
+const startReply = (id) =>
+  page.evaluate((rid) => {
+    const item = document.querySelector(`.rp-item[data-report="${rid}"]`);
+    const d = item.querySelector('.rp-replies');
+    if (d && !d.open) item.querySelector('.rp-replies > summary').click();
+    item.querySelector('.rp-reply-start').click();
+  }, id);
+const pressSend = (id) =>
+  page.click(`.rp-item[data-report="${id}"] .rp-reply-send`);
+
+await openMyReports();
+await checked();
+let st = await replyState('r-bench4');
+check(
+  st.start === null,
+  'a report sent before 2.2 (no token) has no Reply',
+  JSON.stringify(st)
+);
+st = await replyState('r-bench6');
+check(
+  st.start === 'Add details' && st.summary === '',
+  'no replies yet, but replyable: "Add details"',
+  JSON.stringify(st)
+);
+await startReply('r-bench2');
+st = await replyState('r-bench2');
+check(
+  st.input === '' && st.focused && st.send === true,
+  'Reply opens a box, in focus; Send waits for words',
+  JSON.stringify(st)
+);
+await page.type(
+  '.rp-item[data-report="r-bench2"] .rp-reply-input',
+  'It happens with every file.\nVersion 2.2.0.'
+);
+check((await replyState('r-bench2')).send === false, 'words typed: Send is on');
+await pressSend('r-bench2');
+await page.waitForFunction(
+  () =>
+    document.querySelector(
+      '.rp-item[data-report="r-bench2"] .rp-reply.rp-mine'
+    ),
+  { timeout: 10000 }
+);
+st = await replyState('r-bench2');
+check(
+  relay.replied.length === 1 &&
+    relay.replied[0].issue === 102 &&
+    relay.replied[0].reportId === 'r-bench2' &&
+    relay.replied[0].token === TOKEN2 &&
+    relay.replied[0].text === 'It happens with every file.\nVersion 2.2.0.',
+  'sent to the relay with the report’s token',
+  JSON.stringify(relay.replied)
+);
+check(
+  st.mine.length === 1 &&
+    st.mine[0].head.startsWith('You') &&
+    st.mine[0].text === 'It happens with every file.\nVersion 2.2.0.' &&
+    st.order.at(-1) === 'mine-9001' &&
+    st.summary.includes('2 replies from the maintainer · 1 from you') &&
+    st.input === null &&
+    st.start === 'Reply',
+  'shown as "You", last in the conversation; the box closes',
+  JSON.stringify(st)
+);
+check(
+  keptReport('r-bench2').mine?.[0]?.id === 9001 &&
+    keptReport('r-bench2').replyToken === TOKEN2,
+  'kept with the report (the token stays in the main process)'
+);
+check(
+  await page.evaluate(
+    (t) => !document.documentElement.outerHTML.includes(t),
+    TOKEN2
+  ),
+  'the page never sees a reply token'
+);
+// A draft survives My reports being closed and opened again
+await startReply('r-bench6');
+await page.type(
+  '.rp-item[data-report="r-bench6"] .rp-reply-input',
+  'Draft words'
+);
+await close();
+await openMyReports();
+await checked();
+await sleep(500);
+st = await replyState('r-bench6');
+check(
+  st.input === 'Draft words',
+  'a reply being written is still there after closing and opening My reports',
+  JSON.stringify(st)
+);
+// Offline: the words stay, and it says so
+relay.replyMode = 'down';
+await pressSend('r-bench6');
+await page.waitForFunction(
+  () =>
+    document.querySelector(
+      '.rp-item[data-report="r-bench6"] .rp-reply-area .rp-error'
+    )?.textContent.length > 0,
+  { timeout: 40000 }
+);
+st = await replyState('r-bench6');
+check(
+  st.error.includes('can’t be reached') &&
+    st.input === 'Draft words' &&
+    !st.readOnly &&
+    st.send === false &&
+    st.sendText === 'Send',
+  'offline: "can’t be reached", the words stay, Send again',
+  JSON.stringify(st)
+);
+// Closed for replies: says so, can't send
+relay.replyMode = 'closed';
+await pressSend('r-bench6');
+await page.waitForFunction(
+  () =>
+    document
+      .querySelector(
+        '.rp-item[data-report="r-bench6"] .rp-reply-area .rp-error'
+      )
+      ?.textContent.includes('closed'),
+  { timeout: 10000 }
+);
+st = await replyState('r-bench6');
+check(
+  st.error.startsWith('This issue was closed more than 30 days ago') &&
+    st.send === true,
+  'closed long ago: says so, Send off',
+  JSON.stringify(st)
+);
+check(relay.replied.length === 1, 'nothing was posted for those');
+// Cancel, then again: Ctrl+Enter sends
+relay.replyMode = 'ok';
+await page.evaluate(() =>
+  [...document.querySelectorAll('.rp-item[data-report="r-bench6"] button')]
+    .find((b) => b.textContent === 'Cancel')
+    .click()
+);
+st = await replyState('r-bench6');
+check(st.input === null && st.start === 'Add details', 'Cancel closes the box');
+await startReply('r-bench6');
+check((await replyState('r-bench6')).input === '', 'Cancel dropped the draft');
+// Too long: Send off, the count says so
+await page.evaluate(() => {
+  const t = document.querySelector(
+    '.rp-item[data-report="r-bench6"] .rp-reply-input'
+  );
+  t.value = 'x'.repeat(2001);
+  t.dispatchEvent(new Event('input'));
+});
+st = await replyState('r-bench6');
+check(
+  st.send === true && st.count.startsWith('2,001 of 2,000'),
+  'too long: Send off, "2,001 of 2,000 characters"',
+  JSON.stringify(st)
+);
+await page.evaluate(() => {
+  const t = document.querySelector(
+    '.rp-item[data-report="r-bench6"] .rp-reply-input'
+  );
+  t.value = '';
+  t.dispatchEvent(new Event('input'));
+});
+await page.type(
+  '.rp-item[data-report="r-bench6"] .rp-reply-input',
+  'Every file, every time.'
+);
+await page.keyboard.down('Control');
+await page.keyboard.press('Enter');
+await page.keyboard.up('Control');
+await page.waitForFunction(
+  () =>
+    document.querySelector(
+      '.rp-item[data-report="r-bench6"] .rp-reply.rp-mine'
+    ),
+  { timeout: 10000 }
+);
+st = await replyState('r-bench6');
+check(
+  relay.replied.length === 2 &&
+    relay.replied[1].token === TOKEN6 &&
+    st.summary.includes('1 reply from you') &&
+    st.start === 'Reply',
+  'Ctrl+Enter sends; "1 reply from you", and Reply for more',
+  JSON.stringify(st)
+);
+// The window's buttons stay in view while the list scrolls
+const actions = await page.evaluate(() => {
+  const body = document.querySelector('.rp-body');
+  body.scrollTop = 0;
+  const dlg = document.querySelector('.dlg-report').getBoundingClientRect();
+  const a = document
+    .querySelector('.rp-body > .dlg-actions')
+    .getBoundingClientRect();
+  return {
+    scrolls: body.scrollHeight > body.clientHeight,
+    inView: a.bottom <= dlg.bottom + 1 && a.top >= dlg.top,
+  };
+});
+check(
+  actions.inView,
+  'the window’s buttons are in view (sticky while the list scrolls)',
+  JSON.stringify(actions)
+);
+await close();
+
 /* 6. The online check off: no requests, and My reports says why -------------- */
 
 await page.evaluate(() => {
@@ -640,7 +921,13 @@ const fit = await page.evaluate(() => {
   const body = document.querySelector('.rp-body');
   const badge = document.querySelector('.rp-new');
   const dark = document.documentElement.dataset.theme ?? '';
+  // (the list scrolls here: the window's buttons stay in view)
+  const actions = document
+    .querySelector('.rp-body > .dlg-actions')
+    .getBoundingClientRect();
   return {
+    scrolls: body.scrollHeight > body.clientHeight,
+    buttonsInView: actions.bottom <= dlg.bottom + 1 && actions.top >= dlg.top,
     inside: dlg.left >= 0 && dlg.right <= innerWidth + 1,
     noSideScroll: body.scrollWidth <= body.clientWidth + 1,
     wraps: text.scrollWidth <= text.clientWidth + 1,
@@ -655,6 +942,11 @@ const fit = await page.evaluate(() => {
 check(
   fit.inside && fit.noSideScroll && fit.wraps,
   'small window: the replies fit, long addresses wrap',
+  JSON.stringify(fit)
+);
+check(
+  fit.scrolls && fit.buttonsInView,
+  'small window: the list scrolls, the window’s buttons stay in view',
   JSON.stringify(fit)
 );
 if (process.env.REPLIES_SHOT)

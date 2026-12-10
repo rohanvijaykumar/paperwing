@@ -65,6 +65,13 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - **Replies in My reports:** the maintainer's replies show under each report you sent, with a "New
   reply" mark and a one-time notice ("The maintainer replied to your report"). Replies are checked
   with your reports' status, only while Check for updates is on; text only, never run as markup.
+- **Reply from My reports:** reporters can answer the maintainer (Reply under the replies, or "Add
+  details" before anyone replied). The reply goes on the report's issue as a comment from Paperwing
+  Reports, quoted and without the reporter's name, and shows as "You" in the conversation. Only the
+  report's sender can reply: the relay gives each report a reply token (an HMAC of the issue and
+  report id, nothing stored) that stays in the main process. Closed issues take replies for 30
+  days; locked or deleted ones say so; offline, the words stay. Reports sent before 2.2 can't be
+  replied to. The report window's buttons now stay in view while a long list scrolls.
 
 ### Fixed
 

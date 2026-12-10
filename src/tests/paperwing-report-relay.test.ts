@@ -30,6 +30,13 @@ import {
   type GithubComment,
 } from '../../relay/src/replies';
 import {
+  REPLY_LIMITS as REPORTER_REPLY_LIMITS,
+  buildReply,
+  replyProblem,
+  replyToken,
+  sameToken,
+} from '../../relay/src/reply';
+import {
   buildIssue,
   problems,
   safeText,
@@ -345,6 +352,7 @@ describe('relay', () => {
       issue: 123,
       url: 'https://github.com/owner/paperwing/issues/123',
       reportId: expect.stringMatching(/^r-[a-z2-9]{6}$/),
+      replyToken: expect.stringMatching(/^[A-Za-z0-9_-]{32}$/),
     });
 
     // Tokens: issues App → paperwing, issues only; media App → media repo, contents only
@@ -1222,5 +1230,344 @@ describe('replies as plain text', () => {
     const { replies } = maintainerReplies([comment({ body })]);
     expect(replies[0].truncated).toBe(true);
     expect(replies[0].text.endsWith('…')).toBe(true);
+  });
+});
+
+describe("the reporter's replies", () => {
+  const NOW = Date.parse('2026-12-02T12:00:00Z');
+  /** A fake GitHub for replies: issue 7 open, 8 closed 10 days ago, 9
+   *  closed 40 days ago, 10 locked, 404 gone, 11 a pull request */
+  function replyGithub(opts: { failComment?: number } = {}) {
+    const calls: Call[] = [];
+    let failures = opts.failComment ?? 0;
+    const fetch = async (url: string, init: FetchInit = {}) => {
+      const method = init.method ?? 'GET';
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      const auth = String(
+        (init.headers as Record<string, string>)?.Authorization ?? ''
+      );
+      calls.push({ method, url, auth, body });
+      const ok = (b: unknown, status = 200) =>
+        new Response(JSON.stringify(b), { status });
+      const u = new URL(url);
+      let m: RegExpMatchArray | null;
+      if (/\/access_tokens$/.test(u.pathname))
+        return ok(
+          {
+            token: 'tok-9001',
+            expires_at: new Date(NOW + 3600_000).toISOString(),
+          },
+          201
+        );
+      if (
+        method === 'POST' &&
+        (m = u.pathname.match(/\/issues\/(\d+)\/comments$/))
+      ) {
+        if (failures-- > 0) return ok({}, 502);
+        return ok(
+          {
+            id: 777,
+            html_url: `https://github.com/owner/paperwing/issues/${m[1]}#issuecomment-777`,
+            created_at: '2026-12-02T12:00:02Z',
+          },
+          201
+        );
+      }
+      if ((m = u.pathname.match(/\/issues\/(\d+)$/))) {
+        const n = Number(m[1]);
+        if (n === 404) return ok({}, 404);
+        const days = (d: number) =>
+          new Date(NOW - d * 86_400_000).toISOString();
+        return ok({
+          state: n === 8 || n === 9 ? 'closed' : 'open',
+          closed_at: n === 8 ? days(10) : n === 9 ? days(40) : null,
+          locked: n === 10,
+          ...(n === 11 ? { pull_request: {} } : {}),
+        });
+      }
+      return ok({}, 404);
+    };
+    return { fetch, calls };
+  }
+  const replySetup = (gh = replyGithub()) => {
+    const logs: Record<string, unknown>[] = [];
+    const handle = createHandler({
+      fetch: gh.fetch,
+      now: () => NOW,
+      random: (n) => new Uint8Array(n).map((_, i) => i * 7),
+      log: (e) => void logs.push(e),
+    });
+    return { handle, gh, logs };
+  };
+  const tokenFor = (issue: number, reportId = 'r-abc234', e = env()) =>
+    replyToken(
+      e.REPLY_SECRET || e.IP_SALT,
+      `${e.REPO_OWNER}/${e.ISSUES_REPO}`,
+      issue,
+      reportId
+    );
+  const post = (body: unknown, ip = '1.2.3.4') =>
+    new Request('https://report.example/v1/replies', {
+      method: 'POST',
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+      headers: { 'CF-Connecting-IP': ip, 'Content-Type': 'application/json' },
+    });
+  const comments = (gh: { calls: Call[] }) =>
+    gh.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/comments'));
+
+  it('a report hands back a reply token that is the one the relay expects for it', async () => {
+    const { handle } = setup();
+    const e = env();
+    const r = (await (await handle(request(base), e)).json()) as {
+      issue: number;
+      reportId: string;
+      replyToken: string;
+    };
+    expect(r.replyToken).toBe(await tokenFor(r.issue, r.reportId, e));
+    // "Same problem": the token is for the issue it was added to
+    const { handle: h2 } = setup();
+    const d = (await (
+      await h2(request({ ...base, duplicateOf: 50 }), e)
+    ).json()) as {
+      issue: number;
+      reportId: string;
+      replyToken: string;
+    };
+    expect(d.issue).toBe(50);
+    expect(d.replyToken).toBe(await tokenFor(50, d.reportId, e));
+  });
+
+  it('tokens depend on the issue, the report, the repository and the key', async () => {
+    const a = await tokenFor(7);
+    expect(a).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(await tokenFor(7)).toBe(a);
+    expect(await tokenFor(8)).not.toBe(a);
+    expect(await tokenFor(7, 'r-abc235')).not.toBe(a);
+    expect(
+      await tokenFor(7, 'r-abc234', env({ ISSUES_REPO: 'other' }))
+    ).not.toBe(a);
+    expect(await tokenFor(7, 'r-abc234', env({ IP_SALT: 'pepper' }))).not.toBe(
+      a
+    );
+    expect(await tokenFor(7, 'r-abc234', env({ REPLY_SECRET: 'k' }))).not.toBe(
+      a
+    );
+    expect(sameToken(a, a)).toBe(true);
+    expect(sameToken(a, a.slice(0, -1) + (a.endsWith('A') ? 'B' : 'A'))).toBe(
+      false
+    );
+    expect(sameToken(a, a.slice(1))).toBe(false);
+  });
+
+  it('posts the reply on the issue, quoted, safe, marked, with the issues App', async () => {
+    const { handle, gh, logs } = replySetup();
+    const res = await handle(
+      post({
+        issue: 7,
+        reportId: 'r-abc234',
+        token: await tokenFor(7),
+        text: '  It happens on 2.2.0.\n\nSee <img src=x onerror=alert(1)> and ping @someone **bold**  ',
+      }),
+      env()
+    );
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({
+      id: 777,
+      url: 'https://github.com/owner/paperwing/issues/7#issuecomment-777',
+      createdAt: '2026-12-02T12:00:02Z',
+    });
+    const [c] = comments(gh);
+    expect(c.url).toBe(
+      'https://api.github.com/repos/owner/paperwing/issues/7/comments'
+    );
+    expect(c.auth).toBe('Bearer tok-9001');
+    const body: string = c.body.body;
+    expect(body).toMatch(
+      /^\*\*Reply from the reporter, sent from the app:\*\*\n\n> It happens on 2\.2\.0\.\n>\n> See &lt;img/
+    );
+    expect(body).not.toContain('<img');
+    expect(body).toContain('@⁠someone');
+    expect(body).toContain('<!-- paperwing-reply: r-abc234 -->');
+    // The token asked for is for writing issues on Paperwing only
+    const tok = gh.calls.find((x) => x.url.endsWith('/access_tokens'))!;
+    expect(tok.body).toEqual({
+      repositories: ['paperwing'],
+      permissions: { issues: 'write' },
+    });
+    // No words in the log
+    expect(JSON.stringify(logs)).not.toContain('happens');
+    // The relay's own reply comment is never shown as the maintainer's
+    expect(
+      maintainerReplies([
+        {
+          id: 777,
+          html_url: 'u',
+          body,
+          created_at: '2026-12-02T12:00:02Z',
+          updated_at: '2026-12-02T12:00:02Z',
+          author_association: 'OWNER',
+          user: { login: 'rohanvijaykumar', type: 'User' },
+        },
+      ]).replies
+    ).toEqual([]);
+  });
+
+  it('turns away a wrong, missing or other report’s token, and posts nothing', async () => {
+    const { handle, gh } = replySetup();
+    const good = await tokenFor(7);
+    const cases: [unknown, number][] = [
+      [
+        { issue: 7, reportId: 'r-abc234', token: await tokenFor(8), text: 'x' },
+        403,
+      ],
+      [{ issue: 7, reportId: 'r-abc235', token: good, text: 'x' }, 403],
+      [
+        {
+          issue: 7,
+          reportId: 'r-abc234',
+          token: good.slice(0, -1) + (good.endsWith('A') ? 'B' : 'A'),
+          text: 'x',
+        },
+        403,
+      ],
+      [{ issue: 7, reportId: 'r-abc234', text: 'x' }, 422],
+      [{ issue: 7, reportId: 'r-abc234', token: 'short', text: 'x' }, 422],
+      [{ issue: 7, reportId: 'R-ABC234', token: good, text: 'x' }, 422],
+      [{ issue: -7, reportId: 'r-abc234', token: good, text: 'x' }, 422],
+      [{ issue: '7', reportId: 'r-abc234', token: good, text: 'x' }, 422],
+      ['not json', 400],
+      [[], 422],
+    ];
+    for (const [body, code] of cases) {
+      const res = await handle(post(body), env());
+      expect([JSON.stringify(body), res.status]).toEqual([
+        JSON.stringify(body),
+        code,
+      ]);
+      expect((await res.json()).error).toBeTruthy();
+    }
+    expect(comments(gh)).toHaveLength(0);
+    // (and a wrong token costs no GitHub request at all)
+    expect(gh.calls).toHaveLength(0);
+  });
+
+  it('empty or too long: says so', async () => {
+    const { handle, gh } = replySetup();
+    const token = await tokenFor(7);
+    const empty = await handle(
+      post({ issue: 7, reportId: 'r-abc234', token, text: ' \n ' }),
+      env()
+    );
+    expect(empty.status).toBe(422);
+    expect((await empty.json()).error).toBe('Write a reply first.');
+    const long = await handle(
+      post({
+        issue: 7,
+        reportId: 'r-abc234',
+        token,
+        text: 'é'.repeat(REPORTER_REPLY_LIMITS.chars + 1),
+      }),
+      env()
+    );
+    expect(long.status).toBe(422);
+    expect((await long.json()).error).toMatch(/at most 2,000 characters/);
+    // 2,000 characters (not UTF-16 units: emoji count once) go
+    const ok = await handle(
+      post({
+        issue: 7,
+        reportId: 'r-abc234',
+        token,
+        text: '😀'.repeat(REPORTER_REPLY_LIMITS.chars),
+      }),
+      env()
+    );
+    expect(ok.status).toBe(201);
+    const big = await handle(post('x'.repeat(40 * 1024)), env());
+    expect(big.status).toBe(413);
+    expect(comments(gh)).toHaveLength(1);
+    expect(
+      replyProblem({ issue: 7, reportId: 'r-abc234', token, text: 'fine' })
+    ).toBeNull();
+  });
+
+  it('closed: takes replies for 30 days; locked, gone or a pull request: says so', async () => {
+    const { handle, gh } = replySetup();
+    const send = async (issue: number) => {
+      const res = await handle(
+        post({
+          issue,
+          reportId: 'r-abc234',
+          token: await tokenFor(issue),
+          text: 'More info',
+        }),
+        env()
+      );
+      return { status: res.status, body: await res.json() };
+    };
+    expect((await send(8)).status).toBe(201);
+    const old = await send(9);
+    expect(old).toMatchObject({ status: 422, body: { closed: true } });
+    expect(old.body.error).toMatch(/closed more than 30 days ago/);
+    expect(await send(10)).toMatchObject({
+      status: 422,
+      body: { closed: true },
+    });
+    expect(await send(404)).toMatchObject({
+      status: 422,
+      body: { gone: true, error: 'This issue is no longer on GitHub.' },
+    });
+    expect((await send(11)).status).toBe(422);
+    expect(comments(gh).map((c) => c.url.split('/issues/')[1])).toEqual([
+      '8/comments',
+    ]);
+  });
+
+  it('counts against the daily limit (only replies that get through), and honours the kill switch and blocks', async () => {
+    const { handle } = replySetup();
+    const e = env({ DAILY_LIMIT: '2' });
+    const body = async (issue = 7) => ({
+      issue,
+      reportId: 'r-abc234',
+      token: await tokenFor(issue),
+      text: 'More',
+    });
+    // (a refused one doesn't count)
+    expect((await handle(post(await body(9)), e)).status).toBe(422);
+    expect((await handle(post(await body()), e)).status).toBe(201);
+    expect((await handle(post(await body()), e)).status).toBe(201);
+    const third = await handle(post(await body()), e);
+    expect(third.status).toBe(429);
+    expect(Number(third.headers.get('Retry-After'))).toBeGreaterThan(0);
+    // another address may
+    expect((await handle(post(await body(), '5.6.7.8'), e)).status).toBe(201);
+    const paused = await handle(
+      post(await body()),
+      env({ REPORTS_PAUSED: '1' })
+    );
+    expect(paused.status).toBe(503);
+    expect(await paused.json()).toMatchObject({ paused: true });
+  });
+
+  it('GitHub failing: tries again, then says so', async () => {
+    const flaky = replySetup(replyGithub({ failComment: 2 }));
+    const token = await tokenFor(7);
+    const res = await flaky.handle(
+      post({ issue: 7, reportId: 'r-abc234', token, text: 'x' }),
+      env()
+    );
+    expect(res.status).toBe(201);
+    const down = replySetup(replyGithub({ failComment: 9 }));
+    const res2 = await down.handle(
+      post({ issue: 7, reportId: 'r-abc234', token, text: 'x' }),
+      env()
+    );
+    expect(res2.status).toBe(502);
+    expect(comments(down.gh)).toHaveLength(3);
+  });
+
+  it('buildReply quotes every line and keeps blank ones', () => {
+    expect(buildReply('a\n\nb', 'r-abc234')).toBe(
+      '**Reply from the reporter, sent from the app:**\n\n> a\n>\n> b\n\n---\n`r-abc234`\n<!-- paperwing-reply: r-abc234 -->'
+    );
   });
 });

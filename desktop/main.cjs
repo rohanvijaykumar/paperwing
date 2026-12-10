@@ -1818,7 +1818,15 @@ reportHandle('cancel', () => getReporting().cancelSend());
 reportHandle('outbox', () => getReporting().outbox(), []);
 reportHandle('outbox-send', () => getReporting().flushOutbox());
 reportHandle('outbox-discard', (id) => getReporting().discardOutbox(id));
-reportHandle('history', () => getReporting().history(), []);
+reportHandle('history', () => getReporting().historyForPage(), []);
+reportHandle(
+  'reply',
+  (reportId, text) =>
+    typeof reportId === 'string' && typeof text === 'string'
+      ? getReporting().sendReply(reportId, text)
+      : { ok: false, kind: 'rejected' },
+  { ok: false, kind: 'rejected' }
+);
 reportHandle('forget', (reportId) => getReporting().forget(reportId));
 reportHandle('seen', (reportId) => getReporting().markSeen(reportId));
 reportHandle('notified', (reportIds) => getReporting().markNotified(reportIds));

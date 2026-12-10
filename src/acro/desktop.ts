@@ -295,7 +295,33 @@ export interface SentReport {
   seen?: number[];
   /** Replies (ids) the app has told the user about */
   notified?: number[];
+  /** The reporter's own replies, sent from My reports, oldest first */
+  mine?: MyReply[];
+  /** The report can be replied to from the app (sent from 2.2 on: the
+   *  relay gave it a reply token, which stays in the main process) */
+  canReply?: boolean;
 }
+
+/** A reply the reporter sent from My reports */
+export interface MyReply {
+  id: number;
+  createdAt: string;
+  text: string;
+  url: string | null;
+}
+
+export type ReplySendResult =
+  | { ok: true; reply: MyReply }
+  | {
+      ok: false;
+      kind: 'limit' | 'paused' | 'rejected' | 'offline';
+      error?: string;
+      retryAfter?: number | null;
+      /** The issue takes no more replies (closed long ago, or locked) */
+      closed?: boolean;
+      /** The issue is no longer on GitHub */
+      gone?: boolean;
+    };
 
 export interface WaitingReport {
   id: string;
@@ -346,6 +372,8 @@ export interface ReportBridge {
   forget(reportId: string): Promise<void>;
   /** The user opened the report: its replies are seen */
   markSeen(reportId: string): Promise<void>;
+  /** The reporter's reply to the maintainer, posted on the report's issue */
+  reply(reportId: string, text: string): Promise<ReplySendResult>;
   /** The app told the user about these reports' replies */
   markNotified(reportIds: string[]): Promise<void>;
   status(
@@ -590,7 +618,10 @@ export interface BatchBridge {
     token: string | null
   ): Promise<BatchWritten>;
   /** One ZIP, written as the files come */
-  zipOpen(dir: string, name: string): Promise<{ ok: boolean; id?: string; error?: string; message?: string }>;
+  zipOpen(
+    dir: string,
+    name: string
+  ): Promise<{ ok: boolean; id?: string; error?: string; message?: string }>;
   zipAdd(id: string, data: Uint8Array): Promise<boolean>;
   zipClose(
     id: string,
@@ -599,7 +630,11 @@ export interface BatchBridge {
     token: string | null
   ): Promise<BatchWritten>;
   /** The files and folders saved actions use, kept across restarts */
-  keep(use: { files: string[]; sources: string[]; outputs: string[] }): Promise<boolean>;
+  keep(use: {
+    files: string[];
+    sources: string[];
+    outputs: string[];
+  }): Promise<boolean>;
   /** Shows a saved file in its folder */
   show(path: string): Promise<boolean>;
 }

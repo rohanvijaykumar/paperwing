@@ -141,11 +141,26 @@ contextBridge.exposeInMainWorld('paperwing', {
     runStart: (opts) => ipcRenderer.invoke('paperwing:batch-run-start', opts),
     runEnd: (token) => ipcRenderer.invoke('paperwing:batch-run-end', token),
     write: (dir, name, data, overwrite, token) =>
-      ipcRenderer.invoke('paperwing:batch-write', dir, name, data, overwrite, token),
-    zipOpen: (dir, name) => ipcRenderer.invoke('paperwing:batch-zip-open', dir, name),
-    zipAdd: (id, data) => ipcRenderer.invoke('paperwing:batch-zip-add', id, data),
+      ipcRenderer.invoke(
+        'paperwing:batch-write',
+        dir,
+        name,
+        data,
+        overwrite,
+        token
+      ),
+    zipOpen: (dir, name) =>
+      ipcRenderer.invoke('paperwing:batch-zip-open', dir, name),
+    zipAdd: (id, data) =>
+      ipcRenderer.invoke('paperwing:batch-zip-add', id, data),
     zipClose: (id, keep, overwrite, token) =>
-      ipcRenderer.invoke('paperwing:batch-zip-close', id, keep, overwrite, token),
+      ipcRenderer.invoke(
+        'paperwing:batch-zip-close',
+        id,
+        keep,
+        overwrite,
+        token
+      ),
     keep: (use) => ipcRenderer.invoke('paperwing:batch-keep', use),
     show: (path) => ipcRenderer.invoke('paperwing:batch-show', path),
   },
@@ -167,6 +182,8 @@ contextBridge.exposeInMainWorld('paperwing', {
       ipcRenderer.invoke('paperwing:report-forget', reportId),
     markSeen: (reportId) =>
       ipcRenderer.invoke('paperwing:report-seen', reportId),
+    reply: (reportId, text) =>
+      ipcRenderer.invoke('paperwing:report-reply', reportId, text),
     markNotified: (reportIds) =>
       ipcRenderer.invoke('paperwing:report-notified', reportIds),
     status: (numbers) => ipcRenderer.invoke('paperwing:report-status', numbers),

@@ -28,6 +28,8 @@ import {
 } from '../../../relay/src/report';
 import {
   desktop,
+  type MyReply,
+  type ReplySendResult,
   type ReportBridge,
   type ReportSendResult,
   type SentReport,
@@ -1549,12 +1551,27 @@ export async function showMyReports(options: { open?: string[] } = {}) {
       for (const r of reports) {
         const slot = replySlots.get(r.reportId);
         if (!slot) continue;
+        // (a reply being written stays as it is, with the cursor in it)
+        const writing =
+          slot.querySelector<HTMLTextAreaElement>('.rp-reply-input');
+        const focused = !!writing && document.activeElement === writing;
+        const caret = writing?.selectionStart ?? null;
         // (a reply that came in while it was open is seen too)
         slot.replaceChildren(
-          repliesBlock(r, opened.has(r.reportId), (open) =>
-            open ? opened.add(r.reportId) : opened.delete(r.reportId)
+          repliesBlock(
+            r,
+            opened.has(r.reportId),
+            (open) =>
+              open ? opened.add(r.reportId) : opened.delete(r.reportId),
+            render
           ) ?? ''
         );
+        const again =
+          slot.querySelector<HTMLTextAreaElement>('.rp-reply-input');
+        if (again && focused) {
+          again.focus({ preventScroll: true });
+          if (caret !== null) again.setSelectionRange(caret, caret);
+        }
       }
     };
     showReplies(sent);
@@ -1612,11 +1629,24 @@ export async function showMyReports(options: { open?: string[] } = {}) {
 function repliesBlock(
   r: SentReport,
   open: boolean,
-  onToggle: (open: boolean) => void
+  onToggle: (open: boolean) => void,
+  rerender: () => Promise<void>
 ): HTMLElement | null {
   const replies = r.replies ?? [];
-  if (!replies.length) return null;
+  const mine = r.mine ?? [];
+  const canReply = !!r.canReply && !r.gone;
+  // Nothing yet: the reporter can add details for the maintainer
+  if (!replies.length && !mine.length)
+    return canReply ? replyArea(r, rerender, 'Add details') : null;
   const unseen = new Set(unseenReplies(r).map((x) => x.id));
+  // The conversation: the maintainer's replies and the reporter's, by time
+  const thread = [
+    ...replies.map((x) => ({
+      at: Date.parse(x.createdAt),
+      item: replyItem(x, unseen.has(x.id), !r.gone),
+    })),
+    ...mine.map((x) => ({ at: Date.parse(x.createdAt), item: myReplyItem(x) })),
+  ].sort((a, b) => a.at - b.at);
   const badge = unseen.size
     ? el(
         'span',
@@ -1631,7 +1661,13 @@ function repliesBlock(
       'summary',
       {},
       icon('chevronRight', 14),
-      el('span', {}, `${replyCount(replies.length)} from the maintainer`),
+      el(
+        'span',
+        {},
+        replies.length
+          ? `${replyCount(replies.length)} from the maintainer${mine.length ? ` · ${mine.length} from you` : ''}`
+          : `${replyCount(mine.length)} from you`
+      ),
       badge
     ),
     // (the issue was deleted: its replies stay, as they were, with no
@@ -1643,11 +1679,7 @@ function repliesBlock(
           'This issue is no longer on GitHub. These are the replies as they were.'
         )
       : null,
-    el(
-      'ol',
-      { class: 'rp-reply-list' },
-      ...replies.map((x) => replyItem(x, unseen.has(x.id), !r.gone))
-    ),
+    el('ol', { class: 'rp-reply-list' }, ...thread.map((t) => t.item)),
     !r.gone && (r.olderReplies || r.earlierOnGithub)
       ? el(
           'p',
@@ -1658,7 +1690,8 @@ function repliesBlock(
             : 'Earlier replies may be on GitHub. ',
           button('Open the issue', () => openGithub(r.url), 'rp-link-btn')
         )
-      : null
+      : null,
+    canReply ? replyArea(r, rerender, 'Reply') : null
   );
   let marked = false;
   const markSeen = () => {
@@ -1708,6 +1741,156 @@ function replyItem(
         )
       : null
   );
+}
+
+/** A reply the reporter sent: "You", when, the words */
+function myReplyItem(x: MyReply): HTMLElement {
+  return el(
+    'li',
+    { class: 'rp-reply rp-mine', 'data-mine': x.id },
+    el(
+      'div',
+      { class: 'rp-reply-head' },
+      el('b', {}, 'You'),
+      el('span', {}, dateTimeText(x.createdAt))
+    ),
+    el('p', { class: 'rp-reply-text' }, x.text)
+  );
+}
+
+/** What the reporter is writing, per report (kept while My reports redraws
+ *  and between openings, until it's sent or cancelled) */
+const replyDrafts = new Map<string, string>();
+/** The most characters of a reply (relay/src/reply.ts) */
+const MAX_REPLY = 2000;
+
+/**
+ * Reply (or "Add details" before anyone replied): a box for the reporter's
+ * answer, posted on the report's issue by the relay, without their name.
+ */
+function replyArea(
+  r: SentReport,
+  rerender: () => Promise<void>,
+  label: 'Reply' | 'Add details'
+): HTMLElement {
+  const area = el('div', { class: 'rp-reply-area' });
+  const startButton = () =>
+    button(
+      label,
+      () => {
+        replyDrafts.set(r.reportId, replyDrafts.get(r.reportId) ?? '');
+        showForm(true);
+      },
+      'rp-link-btn rp-reply-start',
+      { 'aria-expanded': 'false' }
+    );
+  const showForm = (focus: boolean) => {
+    const input = el('textarea', {
+      class: 'dlg-input rp-textarea rp-reply-input',
+      rows: '4',
+      'aria-label':
+        label === 'Reply'
+          ? 'Your reply to the maintainer'
+          : 'More details for the maintainer',
+      placeholder:
+        label === 'Reply'
+          ? 'Answer the maintainer’s questions, or add anything that helps.'
+          : 'Anything you’ve found out since: when it happens, what you tried.',
+    });
+    input.value = replyDrafts.get(r.reportId) ?? '';
+    const count = el('small', {
+      class: 'rp-reply-count',
+      'aria-live': 'polite',
+    });
+    const error = el('p', { class: 'rp-error', role: 'alert' });
+    const sendBtn = button(
+      'Send',
+      () => void send(),
+      'accent-btn rp-reply-send'
+    );
+    const cancelBtn = button(
+      'Cancel',
+      () => {
+        replyDrafts.delete(r.reportId);
+        area.replaceChildren(startButton());
+      },
+      'pill-btn'
+    );
+    const length = () => [...input.value.trim()].length;
+    const update = () => {
+      const n = length();
+      count.textContent =
+        n > MAX_REPLY - 200
+          ? `${n.toLocaleString()} of ${MAX_REPLY.toLocaleString()} characters`
+          : '';
+      count.dataset.over = String(n > MAX_REPLY);
+      sendBtn.disabled = n === 0 || n > MAX_REPLY;
+    };
+    input.addEventListener('input', () => {
+      replyDrafts.set(r.reportId, input.value);
+      error.textContent = '';
+      update();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (!sendBtn.disabled) void send();
+      }
+    });
+    const send = async () => {
+      if (!bridge || sendBtn.disabled) return;
+      sendBtn.disabled = true;
+      cancelBtn.disabled = true;
+      input.readOnly = true;
+      sendBtn.textContent = 'Sending…';
+      const result = await bridge
+        .reply(r.reportId, input.value)
+        .catch((): ReplySendResult => ({ ok: false, kind: 'offline' }));
+      if (result.ok) {
+        replyDrafts.delete(r.reportId);
+        await rerender();
+        return;
+      }
+      const failed = result as Extract<ReplySendResult, { ok: false }>;
+      input.readOnly = false;
+      cancelBtn.disabled = false;
+      sendBtn.textContent = 'Send';
+      update();
+      error.textContent =
+        failed.kind === 'offline'
+          ? 'Couldn’t send it: Paperwing’s report service can’t be reached. Your reply is still here; try again in a while.'
+          : failed.kind === 'paused'
+            ? 'Replies are paused for now. Your reply is still here; try again later.'
+            : failed.error || 'Couldn’t send it.';
+      if (failed.gone || failed.closed) {
+        input.readOnly = true;
+        sendBtn.disabled = true;
+      }
+      if (failed.gone) await rerender();
+    };
+    area.replaceChildren(
+      el(
+        'div',
+        { class: 'rp-reply-form' },
+        input,
+        el(
+          'p',
+          { class: 'rp-note rp-reply-note' },
+          'Posted on the report’s public page on GitHub, without your name.'
+        ),
+        error,
+        el('div', { class: 'rp-reply-actions' }, count, cancelBtn, sendBtn)
+      )
+    );
+    update();
+    if (focus) {
+      input.focus({ preventScroll: true });
+      area.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  if (replyDrafts.has(r.reportId)) showForm(false);
+  else area.append(startButton());
+  return area;
 }
 
 function sentRow(

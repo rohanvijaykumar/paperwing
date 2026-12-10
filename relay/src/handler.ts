@@ -9,6 +9,8 @@
  *   GET  /v1/status?issues= the state of up to 20 issues (My reports), and
  *                           with &replies=1 the maintainer's replies
  *   GET  /v1/search?q=      open issues matching a summary ("Is it one of these?")
+ *   POST /v1/replies        the reporter's reply to the maintainer (JSON:
+ *                           issue, reportId, token, text), as a comment
  *   GET  /v1/health         { ok, paused }
  *   GET  /v/<y>/<m>/<id>/recording.mp4   a report's recording, played
  */
@@ -31,6 +33,14 @@ import {
   problems,
 } from './report';
 import { type GithubComment, type Reply, maintainerReplies } from './replies';
+import {
+  REPLY_LIMITS,
+  type ReplyInput,
+  buildReply,
+  replyProblem,
+  replyToken,
+  sameToken,
+} from './reply';
 
 /** An issue's replies, as /v1/status adds them */
 interface IssueReplies {
@@ -79,7 +89,13 @@ export interface Env {
   /** Cloudflare's rate limiter for status with replies, per address
    *  (wrangler.toml [[ratelimits]]); without it, no limit but the caps */
   REPLIES_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  /** The key of reporters' reply tokens (reply.ts); without it, IP_SALT */
+  REPLY_SECRET?: string;
 }
+
+/** The key reply tokens are made with */
+const replySecret = (env: Env) =>
+  env.REPLY_SECRET?.trim() || env.IP_SALT.trim();
 
 /** Status with replies: replies for at most this many issues a request
  *  (the first ones asked: the app asks newest first) */
@@ -510,12 +526,148 @@ export function createHandler(deps: Deps) {
       issue: result.number,
       url: result.url,
       reportId,
+      // (lets this report's sender reply from My reports: reply.ts)
+      replyToken: await replyToken(
+        replySecret(env),
+        `${env.REPO_OWNER}/${env.ISSUES_REPO}`,
+        result.number,
+        reportId
+      ),
       ...(result.comment
         ? {
             comment: true,
             ...(result.commentedAt ? { commentedAt: result.commentedAt } : {}),
           }
         : {}),
+    });
+  }
+
+  /**
+   * The reporter's reply (reply.ts): only with the report's reply token, on
+   * an issue that's open or closed less than 30 days ago (and not locked),
+   * counted like a report against the address's daily limit.
+   */
+  async function reply(request: Request, env: Env): Promise<Response> {
+    if (Number(request.headers.get('Content-Length') || 0) > 32 * 1024)
+      return json(413, { error: 'The reply is too long.' });
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const who = await hashAddress(ip, env.IP_SALT.trim());
+    if ((env.BLOCKED ?? '').split(',').includes(who))
+      return json(403, { error: 'Replies from this address are blocked.' });
+    let input: ReplyInput;
+    try {
+      const text = await request.text();
+      if (text.length > 32 * 1024)
+        return json(413, { error: 'The reply is too long.' });
+      input = JSON.parse(text);
+    } catch {
+      return json(400, { error: 'The reply could not be read.' });
+    }
+    const problem = replyProblem(input);
+    if (problem) return json(422, { error: problem });
+    const expected = await replyToken(
+      replySecret(env),
+      `${env.REPO_OWNER}/${env.ISSUES_REPO}`,
+      input.issue,
+      input.reportId
+    );
+    if (!sameToken(expected, input.token)) {
+      log({ outcome: 'reply refused', issue: input.issue });
+      return json(403, {
+        error: 'This report can’t be replied to from the app.',
+      });
+    }
+
+    let token: string;
+    try {
+      token = await issuesToken(env, true);
+    } catch (err) {
+      log({ outcome: 'issues token failed', status: status(err) });
+      return json(502, { error: 'GitHub can’t be reached right now.' });
+    }
+    try {
+      const issue = await github<{
+        state: string;
+        closed_at: string | null;
+        locked?: boolean;
+        pull_request?: unknown;
+      }>(
+        deps.fetch,
+        token,
+        'GET',
+        `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${input.issue}`
+      );
+      if (issue.pull_request)
+        return json(422, { error: 'That issue doesn’t exist.' });
+      if (issue.locked)
+        return json(422, {
+          error: 'This issue is closed to new comments.',
+          closed: true,
+        });
+      const closedFor =
+        issue.state === 'closed' && issue.closed_at
+          ? deps.now() - Date.parse(issue.closed_at)
+          : 0;
+      if (closedFor > REPLY_LIMITS.closedDays * 86_400_000)
+        return json(422, {
+          error: `This issue was closed more than ${REPLY_LIMITS.closedDays} days ago. If the problem is back, report it again.`,
+          closed: true,
+        });
+    } catch (err) {
+      const s = status(err);
+      return json(s === 404 || s === 410 ? 422 : 502, {
+        error:
+          s === 404 || s === 410
+            ? 'This issue is no longer on GitHub.'
+            : 'GitHub can’t be reached right now.',
+        ...(s === 404 || s === 410 ? { gone: true } : {}),
+      });
+    }
+
+    // Only now count it (a reply turned away doesn't use one up)
+    const wait = await overLimit(env, who, deps.now());
+    if (wait !== null)
+      return json(
+        429,
+        {
+          error: 'Too many reports and replies from here today.',
+          retryAfter: wait,
+        },
+        { 'Retry-After': String(wait) }
+      );
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const c = await github<{
+          id: number;
+          html_url: string;
+          created_at: string;
+        }>(
+          deps.fetch,
+          token,
+          'POST',
+          `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${input.issue}/comments`,
+          { body: buildReply(input.text.trim(), input.reportId) }
+        );
+        log({
+          reportId: input.reportId,
+          outcome: 'replied',
+          issue: input.issue,
+        });
+        return json(201, {
+          id: c.id,
+          url: c.html_url,
+          createdAt: c.created_at,
+        });
+      } catch (err) {
+        const s = status(err);
+        if (s >= 400 && s < 500 && s !== 429) break;
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      }
+    }
+    log({ reportId: input.reportId, outcome: 'reply failed' });
+    return json(502, {
+      error: 'GitHub can’t be reached right now. Try again.',
     });
   }
 
@@ -836,6 +988,14 @@ export function createHandler(deps: Deps) {
             error: 'Reporting is paused for now.',
           });
         return await report(request, env);
+      }
+      if (url.pathname === '/v1/replies' && request.method === 'POST') {
+        if (paused)
+          return json(503, {
+            paused: true,
+            error: 'Reporting is paused for now.',
+          });
+        return await reply(request, env);
       }
       if (url.pathname === '/v1/status' && request.method === 'GET')
         return await issueStatus(request, url, env);
