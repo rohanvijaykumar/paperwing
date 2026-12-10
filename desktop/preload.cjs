@@ -126,6 +126,20 @@ contextBridge.exposeInMainWorld('paperwing', {
   chooseFolder: (title) => ipcRenderer.invoke('paperwing:choose-folder', title),
   saveFiles: (dir, files) =>
     ipcRenderer.invoke('paperwing:save-files', dir, files),
+  /** Batch actions' files and folders (batch.cjs) */
+  batch: {
+    pickFiles: () => ipcRenderer.invoke('paperwing:batch-pick-files'),
+    pickFolder: (title) =>
+      ipcRenderer.invoke('paperwing:batch-pick-folder', title),
+    listFolder: (dir, subfolders) =>
+      ipcRenderer.invoke('paperwing:batch-list-folder', dir, subfolders),
+    checkFiles: (paths) =>
+      ipcRenderer.invoke('paperwing:batch-check-files', paths),
+    read: (path) => ipcRenderer.invoke('paperwing:batch-read', path),
+    write: (dir, name, data, overwrite) =>
+      ipcRenderer.invoke('paperwing:batch-write', dir, name, data, overwrite),
+    show: (path) => ipcRenderer.invoke('paperwing:batch-show', path),
+  },
   report: {
     details: () => ipcRenderer.invoke('paperwing:report-details'),
     capture: () => ipcRenderer.invoke('paperwing:report-capture'),

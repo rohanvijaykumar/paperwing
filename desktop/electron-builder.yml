@@ -19,6 +19,7 @@ files:
   - sane.cjs
   - report.cjs
   - share.cjs
+  - batch.cjs
   - policy.cjs
   - engines.json
   - package.json

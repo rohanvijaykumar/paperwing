@@ -1,0 +1,614 @@
+/* Batch actions (batch-actions.ts, batch-editor.ts, batch-run.ts): the
+   action list and files in the left panel; the overview, editor and run in
+   the document area. Tokens only: both themes come from them. */
+
+/* Left panel: fills the shell's holder, so Start stays at the bottom */
+.ba-left {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ba-left-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+.ba-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ba-list-title {
+  margin: 8px 0 2px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ba-action-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+.ba-action-row:hover {
+  background: var(--hover-soft);
+}
+.ba-action {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ba-action[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.ba-action:focus-visible,
+.ba-action-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ba-action-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ba-action-meta {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.ba-action-more {
+  flex: none;
+}
+.ba-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ba-btn-row .pill-btn,
+.ba-step-adds .pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ba-files-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ba-clear {
+  height: 26px;
+  font-size: 12px;
+}
+.ba-files {
+  margin-top: 6px;
+}
+.ba-files-note {
+  margin: 2px 0 0;
+}
+.ba-more {
+  padding: 4px 2px;
+  list-style: none;
+}
+.ba-left .tp-file .tp-file-btn {
+  grid-column: 2;
+}
+
+/* The document area: a column that scrolls */
+.ba-area {
+  overflow: hidden;
+}
+.ba-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  color: var(--text);
+}
+.ba-view-inner {
+  box-sizing: border-box;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+}
+.ba-editor-head,
+.ba-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.ba-editor-head h2,
+.ba-run-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.ba-editor-buttons,
+.ba-run-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ba-editor-buttons .pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ba-desc {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.ba-hint {
+  margin: 4px 0 8px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.ba-section {
+  margin-top: 18px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.ba-section .tp-label {
+  display: block;
+  margin: 10px 0 6px;
+}
+.ba-sub-title {
+  margin: 14px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.ba-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0 16px;
+}
+.ba-problems {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--hover-soft);
+}
+.ba-problems[hidden] {
+  display: none;
+}
+.ba-problems p,
+.ba-run-problems,
+.ba-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0;
+  line-height: 1.4;
+}
+.ba-problems .ic,
+.ba-run-problems .ic,
+.ba-note .ic {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* Steps */
+.ba-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ba-step {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.ba-step.has-problem {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ba-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 6px 4px 10px;
+}
+.ba-step-num {
+  flex: none;
+  min-width: 18px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.ba-step-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+}
+.ba-step-toggle,
+.ba-step-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.ba-step-toggle {
+  cursor: pointer;
+}
+.ba-step-toggle:not(:disabled):hover {
+  background: var(--hover-soft);
+}
+.ba-step-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ba-step-toggle .ic {
+  margin-left: auto;
+  align-self: center;
+  color: var(--text-3);
+}
+.ba-step-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ba-step-sum {
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ba-step-tools {
+  flex: none;
+  display: flex;
+}
+.ba-step-tools .tp-file-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.ba-step-body {
+  padding: 0 14px 10px 40px;
+}
+.ba-step-body.native-tool {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+.ba-step.is-note .ba-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ba-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ba-sub input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.ba-prompt {
+  margin: 0 0 8px 72px;
+}
+.ba-empty {
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-3);
+  text-align: center;
+}
+.ba-step-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ba-src-list {
+  margin-top: 4px;
+}
+.ba-path .ba-sub {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+}
+
+/* Save to */
+.ba-radios {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.ba-radio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.ba-radio input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.ba-radio label {
+  font-size: 13px;
+}
+.ba-folder {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 22px;
+}
+.ba-folder-path {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ba-example {
+  margin-top: 0;
+}
+
+/* The step picker (Add a step) */
+.dlg.ba-dlg-wide {
+  width: min(620px, calc(100vw - 32px));
+}
+.ba-picker {
+  max-height: min(56vh, 520px);
+  margin-top: 8px;
+  overflow-y: auto;
+}
+.ba-picker-group {
+  margin: 10px 0 4px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ba-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ba-pick:hover,
+.ba-pick:focus-visible {
+  background: var(--hover-soft);
+  outline: none;
+}
+.ba-pick:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.ba-pick-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ba-pick-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ba-pick-desc {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* Dialogs */
+.ba-dlg-label {
+  display: block;
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+.ba-dlg-intro {
+  color: var(--text-2);
+}
+.ba-dlg-panel {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+}
+.ba-error {
+  margin: 6px 0 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.ba-error[hidden] {
+  display: none;
+}
+
+/* The run */
+.ba-run-heading {
+  min-width: 0;
+  flex: 1;
+}
+.ba-run-status {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.ba-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ba-bar {
+  height: 6px;
+  margin: 14px 0 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hover-soft);
+}
+.ba-bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+.ba-run-foot {
+  margin: 8px 0 12px;
+}
+.ba-run-foot[hidden] {
+  display: none;
+}
+.ba-run-buttons {
+  margin-top: 8px;
+}
+.ba-run-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.ba-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.ba-row-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-3);
+}
+.ba-row.is-done .ba-row-icon,
+.ba-row.is-running .ba-row-icon {
+  color: var(--accent);
+}
+.ba-row.is-failed .ba-row-icon {
+  color: var(--text);
+}
+.ba-row.is-running .ba-row-icon .ic {
+  animation: ba-spin 1.2s linear infinite;
+}
+@keyframes ba-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ba-row.is-running .ba-row-icon .ic {
+    animation: none;
+  }
+}
+.ba-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ba-row-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ba-row-doing,
+.ba-row-detail {
+  color: var(--text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ba-row.is-failed .ba-row-detail {
+  color: var(--text);
+}
+.ba-row-outs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.ba-out {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+button.ba-out {
+  color: var(--accent);
+  cursor: pointer;
+}
+button.ba-out:hover {
+  text-decoration: underline;
+}
+.ba-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A small window: less room around everything */
+@media (max-width: 560px), (max-height: 420px) {
+  .ba-view-inner {
+    padding: 12px 12px 24px;
+  }
+  .ba-step-body {
+    padding-left: 12px;
+  }
+  .ba-prompt {
+    margin-left: 12px;
+  }
+  .ba-editor-head h2,
+  .ba-run-title {
+    font-size: 17px;
+  }
+}
