@@ -65,6 +65,7 @@
   --toast-fg: #ffffff;
   --toast-link: #8fb0ff;
   --backdrop: rgb(0 0 0 / 0.35);
+  --scroll-shadow: rgb(0 0 0 / 0.16);
   --pdf-glyph-bg: #ffffff;
   color-scheme: light;
   accent-color: var(--accent);
@@ -105,6 +106,7 @@
     --toast-bg: #3a3a3a;
     --toast-link: #9db4ff;
     --backdrop: rgb(0 0 0 / 0.6);
+    --scroll-shadow: rgb(0 0 0 / 0.6);
     --pdf-glyph-bg: #2a2a2a;
     color-scheme: dark;
   }
@@ -140,6 +142,7 @@
   --toast-bg: #3a3a3a;
   --toast-link: #9db4ff;
   --backdrop: rgb(0 0 0 / 0.6);
+  --scroll-shadow: rgb(0 0 0 / 0.6);
   --pdf-glyph-bg: #2a2a2a;
   color-scheme: dark;
 }
@@ -654,7 +657,9 @@ body.is-dragging .drop-inner {
 
 .rec-tools {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
+  /* (auto-fit: the cards share the row; auto-fill left an empty fifth
+     column's gap at the end of the four) */
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   gap: 12px;
 }
 .rec-card {
@@ -2842,7 +2847,7 @@ select.pref-select option:disabled {
 }
 .pd-seg-btn.is-on {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .pd-seg-btn:focus-visible {
   outline: 2px solid var(--accent);
@@ -3627,6 +3632,20 @@ body.is-dragging-page * {
   min-width: 96px;
   padding: 0 14px;
 }
+/* (no scanner that can preview: Pages is the only tab, a title over the
+   pages rather than a switch with one button) */
+.sd-tabs:has(> .pd-seg-btn[hidden]) {
+  border-color: transparent;
+}
+.sd-tabs:has(> .pd-seg-btn[hidden]) .pd-seg-btn {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: default;
+}
 .sd-pane {
   display: flex;
   flex: 1 1 auto;
@@ -3986,11 +4005,27 @@ body.is-dragging-page * {
   display: none;
 }
 
-/* A short window: the rail and the quick toolbar scroll */
+/* A short window: the rail and the quick toolbar scroll. The rail shows a
+   shadow at an edge with more buttons past it (it has no scrollbar: a
+   button cut in half by the window's edge was all there was to see) */
 #right-rail {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
+  background:
+    linear-gradient(var(--surface) 40%, transparent) center top / 100% 20px
+      no-repeat local,
+    linear-gradient(transparent, var(--surface) 60%) center bottom / 100% 20px
+      no-repeat local,
+    radial-gradient(farthest-side at 50% 0, var(--scroll-shadow), transparent)
+      center top / 100% 8px no-repeat scroll,
+    radial-gradient(
+        farthest-side at 50% 100%,
+        var(--scroll-shadow),
+        transparent
+      )
+      center bottom / 100% 8px no-repeat scroll,
+    var(--surface);
 }
 .rr-top,
 .rr-bottom {
