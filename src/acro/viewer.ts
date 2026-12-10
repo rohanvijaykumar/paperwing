@@ -64,6 +64,7 @@ import {
   isLayout,
   pageAtATime,
   spreadMode,
+  twoUp,
   type PageDisplay,
   type PageLayoutMode,
   type Row,
@@ -763,21 +764,23 @@ export class Viewer {
     });
   }
 
-  /** The Automatic zoom: the widest row (a page, or a spread) fits the
-   *  width, but never above 150% */
+  /** The Automatic zoom: the first page fits the width (two pages side
+   *  by side: the widest spread), but never above 150% */
   private automaticZoom(tabId: string): number | string {
     const info = this.docInfo(tabId);
     const width = this.host.clientWidth - 96; // breathing room either side
     let content = info?.width ?? 0;
     const id = this.docIds.get(tabId);
-    try {
-      const items: any[] =
-        (id && this.cap('scroll').forDocument(id).getLayout()?.virtualItems) ||
-        [];
-      for (const it of items) content = Math.max(content, it.width ?? 0);
-    } catch {
-      /* not laid out yet: the first page */
-    }
+    if (twoUp(this.pageDisplay(tabId).layout))
+      try {
+        const items: any[] =
+          (id &&
+            this.cap('scroll').forDocument(id).getLayout()?.virtualItems) ||
+          [];
+        for (const it of items) content = Math.max(content, it.width ?? 0);
+      } catch {
+        /* not laid out yet: the first page */
+      }
     if (!content || width <= 0) {
       this.autoLevels.delete(tabId);
       return 'fit-width';
