@@ -602,6 +602,12 @@ describe('snippet', () => {
     expect(b.endsWith('fox ')).toBe(true);
     expect(a.startsWith(' over')).toBe(true);
   });
+
+  it('joins a word PDFium split at a hidden line-end hyphen', () => {
+    const src = 'signed the confiden\u0002tial agreement';
+    const at = src.indexOf('confiden');
+    expect(snippet(src, at, at + 13)[1]).toBe('confidential');
+  });
 });
 
 describe('PageFinder', () => {
