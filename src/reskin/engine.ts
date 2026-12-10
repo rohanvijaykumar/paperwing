@@ -44,6 +44,12 @@
  *                    (string | null)[] }
  *       (the page's password prompt for locked files: the shell asks;
  *       null skips that file, as the prompt's Skip does)
+ *   shell -> page  { type: 'acro:node', id, node: string,
+ *                    controls: Record<string, unknown>, files: File[] }
+ *   page  -> shell { type: 'acro:node', id, files?: { name, blob }[],
+ *                    error?: string }
+ *       (a Workflow Builder node run on the files: engine-nodes.ts; what
+ *       it downloads comes as acro:download first)
  *   page  -> shell { type: 'acro:clipboard', text: string }
  *       (what the page copies: the shell puts it on the clipboard)
  *
@@ -899,6 +905,24 @@ export function initEngine(shell: string): void {
       toShell({ type: 'acro:old-signatures', id: d.id, data });
     } else if (d?.type === 'acro:warm' && Array.isArray(d.names)) {
       void warmEngines(d.names);
+    } else if (d?.type === 'acro:node' && typeof d.node === 'string') {
+      // A Workflow Builder node run on its own (a batch action's step)
+      const files = Array.isArray(d.files)
+        ? (d.files as unknown[]).filter((f): f is File => f instanceof File)
+        : [];
+      const controls =
+        d.controls && typeof d.controls === 'object' ? d.controls : {};
+      void import('./engine-nodes')
+        .then((m) => m.runNode(d.node, controls, files))
+        .then(
+          (made) => toShell({ type: 'acro:node', id: d.id, files: made }),
+          (err: unknown) =>
+            toShell({
+              type: 'acro:node',
+              id: d.id,
+              error: String((err as Error)?.message ?? err),
+            })
+        );
     } else if (d?.type === 'acro:read' && typeof d.selector === 'string') {
       // Information the tool shows (page sizes, metadata): the shell keeps
       // only the structure (sanitized there)

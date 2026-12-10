@@ -35,6 +35,9 @@ export interface PanelHost {
   currentPage?(): number;
   /** The document's top-level bookmark count (undefined: not known yet) */
   bookmarkCount?(): number | undefined;
+  /** Options gathered for something else (a batch action's step): no
+   *  button, and nothing remembered for the tool itself */
+  embedded?: boolean;
 }
 
 /** The open document's place in a file list (see 'files', includeDoc) */
@@ -212,6 +215,7 @@ export function toolPanel(
 
   // (files aren't remembered: they're picked each time)
   const save = () =>
+    !host.embedded &&
     localStorage.setItem(
       storeKey(spec.id),
       JSON.stringify(
@@ -977,10 +981,17 @@ export function toolPanel(
     'Reset to defaults'
   );
   reset.addEventListener('click', () => {
-    localStorage.removeItem(storeKey(spec.id));
+    if (!host.embedded) localStorage.removeItem(storeKey(spec.id));
     pageStores.delete(host);
     const old = panel.el;
-    toolPanel(spec, host, onRun, onExtra, undefined, panel);
+    toolPanel(
+      spec,
+      host,
+      onRun,
+      onExtra,
+      host.embedded ? defaults(spec) : undefined,
+      panel
+    );
     old.replaceWith(panel.el);
   });
   // What the tool gives back (its info): under its options
@@ -1077,12 +1088,15 @@ export function toolPanel(
     'div',
     { class: 'tp' },
     body,
-    el(
-      'div',
-      { class: 'tp-foot' },
-      extraBtns.length ? el('div', { class: 'tp-extras' }, ...extraBtns) : null,
-      run
-    )
+    !host.embedded &&
+      el(
+        'div',
+        { class: 'tp-foot' },
+        extraBtns.length
+          ? el('div', { class: 'tp-extras' }, ...extraBtns)
+          : null,
+        run
+      )
   );
   refresh();
 

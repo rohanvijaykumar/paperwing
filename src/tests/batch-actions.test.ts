@@ -1,0 +1,639 @@
+// Batch actions (src/acro/batch/): the action model (saving, checking,
+// export and import, versions), the step registry (every Workflow Builder
+// node has a step; what's saved and what's asked each run), file naming,
+// and the runner (files one by one, a step on all of them, passwords,
+// failures, Stop) with steps that don't need a tool page
+import { describe, it, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import {
+  ActionFileError,
+  FORMAT,
+  VERSION,
+  check,
+  copyAction,
+  exportAction,
+  freeActionName,
+  importAction,
+  instructionStep,
+  loadActions,
+  moveStep,
+  newAction,
+  readAction,
+  saveActions,
+  toolStep,
+  type BatchAction,
+} from '../acro/batch/model';
+import {
+  acceptedTypes,
+  askedFields,
+  batchFilesField,
+  catalog,
+  cleanValues,
+  converterFor,
+  editSpec,
+  registerStep,
+  runSpec,
+  stepDef,
+  allSteps,
+  type StepDef,
+} from '../acro/batch/steps';
+import { builtInActions } from '../acro/batch/builtins';
+import {
+  RunNames,
+  cleanName,
+  folderOf,
+  numbered,
+  outputName,
+  overwriteRisk,
+  splitName,
+} from '../acro/batch/naming';
+import { BatchRun, type MadeFrom, type RunHooks } from '../acro/batch/runner';
+import { fieldsOf } from '../acro/tools/spec';
+import { nativeSpec } from '../acro/tools/registry';
+
+const pdf = (name: string, text = name) =>
+  new File([`%PDF-1.7 ${text}`], name, { type: 'application/pdf' });
+
+function action(steps: BatchAction['steps'], name = 'Test'): BatchAction {
+  return { ...newAction(name), steps };
+}
+
+describe('the action model', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('checks a name, steps, and finishing steps last', () => {
+    expect(check(action([], ''), catalog).map((p) => p.message)).toEqual([
+      'Give the action a name.',
+      'Add at least one step.',
+    ]);
+    expect(check(action([toolStep('compress-pdf')]), catalog)).toEqual([]);
+    // Protecting has to come last (the Workflow Builder's encrypt order)
+    const late = check(
+      action([toolStep('protect-pdf'), toolStep('compress-pdf')]),
+      catalog
+    );
+    expect(late).toHaveLength(1);
+    expect(late[0].step).toBe(1);
+    expect(late[0].message).toMatch(/can't come after Protect PDF/);
+    // A timestamp may follow a signature; nothing follows an export
+    expect(
+      check(
+        action([toolStep('digital-sign-pdf'), toolStep('timestamp-pdf')]),
+        catalog
+      )
+    ).toEqual([]);
+    expect(
+      check(action([toolStep('pdf-to-word'), toolStep('compress-pdf')]), catalog)
+    ).toHaveLength(1);
+    // Instructions don't count as steps, and may stand anywhere
+    expect(
+      check(action([toolStep('pdf-to-text'), instructionStep('Done')]), catalog)
+    ).toEqual([]);
+    expect(check(action([instructionStep('x')]), catalog)).toHaveLength(1);
+  });
+
+  it('says a step this version lacks, and a folder not chosen', () => {
+    const a = action([toolStep('no-such-tool')]);
+    a.output.saveTo = 'folder';
+    const msgs = check(a, catalog).map((p) => p.message);
+    expect(msgs[0]).toMatch(/isn't available/);
+    expect(msgs[1]).toBe('Choose the folder to save the files in.');
+  });
+
+  it('keeps only what a step really has (no passwords, files or junk)', () => {
+    const a = readAction(
+      {
+        name: '  Secure  ',
+        steps: [
+          {
+            type: 'tool',
+            tool: 'protect-pdf',
+            values: { userPassword: 'secret', bogus: 1 },
+            prompt: 'yes',
+          },
+          {
+            type: 'tool',
+            tool: 'compress-pdf',
+            values: { level: 'not-a-level', imageQuality: 'high' },
+          },
+          { type: 'tool', tool: 'compress-pdf', values: { level: 'high' } },
+          { type: 'instruction', text: 'Check the stamp', pause: false },
+          'junk',
+        ],
+        output: { saveTo: 'nowhere', prefix: 7, suffix: '_x', overwrite: 1 },
+      },
+      catalog
+    );
+    expect(a.name).toBe('Secure');
+    expect(a.steps).toHaveLength(4);
+    const [protect, badCompress, compress, note] = a.steps;
+    expect(protect.type === 'tool' && protect.values).toEqual({});
+    expect(protect.type === 'tool' && protect.prompt).toBe(false);
+    expect(badCompress.type === 'tool' && badCompress.values).toEqual({});
+    expect(compress.type === 'tool' && compress.values).toEqual({ level: 'high' });
+    expect(note).toMatchObject({ type: 'instruction', text: 'Check the stamp', pause: false });
+    expect(a.output).toMatchObject({
+      saveTo: 'same',
+      prefix: '',
+      suffix: '_x',
+      overwrite: false,
+    });
+  });
+
+  it('exports and imports, as a new action without paths', () => {
+    const a = action([toolStep('compress-pdf', { level: 'high' }, true)], 'Shrink');
+    a.description = 'Make them small';
+    a.sources = { open: true, ask: false, files: ['C:/a.pdf'], folders: [{ path: 'C:/in', subfolders: false }] };
+    a.output = { saveTo: 'folder', folder: 'C:/out', prefix: 'p_', suffix: '', overwrite: true, zip: true };
+    const text = exportAction(a);
+    const data = JSON.parse(text);
+    expect(data.format).toBe(FORMAT);
+    expect(data.version).toBe(VERSION);
+    expect(data.action.sources.files).toEqual([]);
+    expect(data.action.output.folder).toBe('');
+    const b = importAction(text, catalog);
+    expect(b.id).not.toBe(a.id);
+    expect(b.name).toBe('Shrink');
+    expect(b.description).toBe('Make them small');
+    expect(b.steps).toHaveLength(1);
+    expect(b.steps[0]).toMatchObject({ tool: 'compress-pdf', prompt: true, values: { level: 'high' } });
+    // ("A specific folder" means nothing elsewhere: it asks)
+    expect(b.output).toMatchObject({ saveTo: 'ask', prefix: 'p_', overwrite: true, zip: true });
+    expect(b.sources.open).toBe(true);
+  });
+
+  it('refuses files that are not actions, newer versions and unknown steps', () => {
+    const bad = (text: string) => () => importAction(text, catalog);
+    expect(bad('not json')).toThrow(ActionFileError);
+    expect(bad('{"format":"something-else","version":1}')).toThrow(/isn't a batch action/);
+    expect(bad(JSON.stringify({ format: FORMAT, version: VERSION + 1, action: {} }))).toThrow(
+      /newer version/
+    );
+    expect(bad(JSON.stringify({ format: FORMAT, version: 1, action: { steps: [] } }))).toThrow(
+      /no name/
+    );
+    expect(
+      bad(
+        JSON.stringify({
+          format: FORMAT,
+          version: 1,
+          action: { name: 'X', steps: [{ type: 'tool', tool: 'teleport-pdf' }] },
+        })
+      )
+    ).toThrow(/doesn't have \(teleport-pdf\)/);
+    expect(bad('x'.repeat(2 * 1024 * 1024))).toThrow(/too big/);
+  });
+
+  it('saves and loads actions, skipping built-in and broken ones', () => {
+    const mine = action([toolStep('rotate-pdf')], 'Turn');
+    saveActions([...builtInActions(), mine]);
+    const stored = JSON.parse(localStorage.getItem('paperwing:batch-actions')!);
+    expect(stored.version).toBe(VERSION);
+    expect(stored.actions).toHaveLength(1);
+    stored.actions.push({ name: '' }, 42);
+    localStorage.setItem('paperwing:batch-actions', JSON.stringify(stored));
+    const back = loadActions(catalog);
+    expect(back.map((a) => a.name)).toEqual(['Turn']);
+    expect(back[0].id).toBe(mine.id);
+    localStorage.setItem('paperwing:batch-actions', '{oops');
+    expect(loadActions(catalog)).toEqual([]);
+  });
+
+  it('names copies and new actions apart; moves steps', () => {
+    const list = [action([], 'Print'), action([], 'Print (2)')];
+    expect(freeActionName('Print', list)).toBe('Print (3)');
+    expect(freeActionName('print', list, list[0].id)).toBe('print');
+    const a = action([toolStep('rotate-pdf'), toolStep('compress-pdf')], 'A');
+    const c = copyAction({ ...a, builtIn: true });
+    expect(c.builtIn).toBeUndefined();
+    expect(c.name).toBe('Copy of A');
+    expect(c.steps[0].id).not.toBe(a.steps[0].id);
+    const moved = moveStep(a.steps, 1, 0);
+    expect(moved.map((s) => s.type === 'tool' && s.tool)).toEqual(['compress-pdf', 'rotate-pdf']);
+    expect(moveStep(a.steps, 5, 0)).toBe(a.steps);
+  });
+
+  it('built-in actions are made of steps Paperwing has, and are valid', () => {
+    for (const a of builtInActions()) {
+      expect(a.builtIn).toBe(true);
+      expect(check(a, catalog), a.name).toEqual([]);
+      for (const s of a.steps)
+        if (s.type === 'tool')
+          expect(s.values, `${a.name}: ${s.tool}`).toEqual(catalog.clean(s.tool, s.values));
+    }
+  });
+});
+
+describe('the step registry', () => {
+  /** Every node of the Workflow Builder (src/js/workflow/nodes/registry.ts)
+   *  and the step that keeps what it does (CHECKLIST.md) */
+  const NODES: Record<string, string | null> = {
+    PDFInputNode: null, // the files to process
+    ImageInputNode: 'image-to-pdf',
+    WordToPdfNode: 'word-to-pdf',
+    ExcelToPdfNode: 'excel-to-pdf',
+    PowerPointToPdfNode: 'powerpoint-to-pdf',
+    TextToPdfNode: 'txt-to-pdf',
+    SvgToPdfNode: 'svg-to-pdf',
+    EpubToPdfNode: 'epub-to-pdf',
+    EmailToPdfNode: 'email-to-pdf',
+    XpsToPdfNode: 'xps-to-pdf',
+    MobiToPdfNode: 'mobi-to-pdf',
+    Fb2ToPdfNode: 'fb2-to-pdf',
+    CbzToPdfNode: 'cbz-to-pdf',
+    MarkdownToPdfNode: 'markdown-to-pdf',
+    JsonToPdfNode: 'json-to-pdf',
+    XmlToPdfNode: 'xml-to-pdf',
+    WpdToPdfNode: 'wpd-to-pdf',
+    WpsToPdfNode: 'wps-to-pdf',
+    PagesToPdfNode: 'pages-to-pdf',
+    OdgToPdfNode: 'odg-to-pdf',
+    PubToPdfNode: 'pub-to-pdf',
+    VsdToPdfNode: 'vsd-to-pdf',
+    MergeNode: 'merge-pdf',
+    AlternateMergeNode: 'alternate-merge',
+    SplitNode: 'split-pdf',
+    ExtractPagesNode: 'extract-pages',
+    RotateNode: 'rotate-pdf',
+    DeletePagesNode: 'delete-pages',
+    ReversePagesNode: 'reverse-pages',
+    AddBlankPageNode: 'add-blank-page',
+    DividePagesNode: 'divide-pages',
+    NUpNode: 'n-up-pdf',
+    FixPageSizeNode: 'fix-page-size',
+    CombineSinglePageNode: 'combine-single-page',
+    BookletNode: 'pdf-booklet',
+    OverlayNode: 'overlay-pdf',
+    PosterizeNode: 'posterize-pdf',
+    EditMetadataNode: 'edit-metadata',
+    TableOfContentsNode: 'table-of-contents',
+    OCRNode: 'ocr-pdf',
+    CropNode: 'crop-margins',
+    GreyscaleNode: 'pdf-to-greyscale',
+    InvertColorsNode: 'invert-colors',
+    ScannerEffectNode: 'scanner-effect',
+    AdjustColorsNode: 'adjust-colors',
+    BackgroundColorNode: 'background-color',
+    WatermarkNode: 'add-watermark',
+    PageNumbersNode: 'page-numbers',
+    HeaderFooterNode: 'header-footer',
+    RemoveBlankPagesNode: 'remove-blank-pages',
+    RemoveAnnotationsNode: 'remove-annotations',
+    CompressNode: 'compress-pdf',
+    RasterizeNode: 'rasterize-pdf',
+    LinearizeNode: 'linearize-pdf',
+    DeskewNode: 'deskew-pdf',
+    PdfToPdfANode: 'pdf-to-pdfa',
+    FontToOutlineNode: 'font-to-outline',
+    RepairNode: 'repair-pdf',
+    EncryptNode: 'protect-pdf',
+    DecryptNode: 'unlock-pdf',
+    SanitizeNode: 'sanitize-pdf',
+    FlattenNode: 'flatten-pdf',
+    DigitalSignNode: 'digital-sign-pdf',
+    TimestampNode: 'timestamp-pdf',
+    RedactNode: 'redact-text',
+    DownloadNode: null, // Save to
+    DownloadPDFNode: null,
+    DownloadZipNode: null, // Save to ▸ one ZIP file
+    PdfToImagesNode: 'pdf-to-images',
+    PdfToTextNode: 'pdf-to-text',
+    PdfToDocxNode: 'pdf-to-word',
+    PdfToXlsxNode: 'pdf-to-excel',
+    PdfToCsvNode: 'pdf-to-csv',
+    PdfToSvgNode: 'pdf-to-svg',
+    PdfToMarkdownNode: 'pdf-to-markdown',
+    ExtractImagesNode: 'extract-images',
+  };
+
+  it('has a step for every Workflow Builder node', () => {
+    // (read as text: loading the registry pulls in every converter, and
+    // some of those need a real browser)
+    const src = readFileSync(
+      resolve(__dirname, '../js/workflow/nodes/registry.ts'),
+      'utf8'
+    );
+    const body = src.slice(src.indexOf('export const nodeRegistry'));
+    const types = [...body.matchAll(/^ {2}(\w+Node): \{/gm)].map((m) => m[1]);
+    expect(types.length).toBeGreaterThan(70);
+    for (const type of types) {
+      expect(type in NODES, `${type} is mapped`).toBe(true);
+      const id = NODES[type];
+      if (id) expect(stepDef(id), `${type} -> ${id}`).toBeTruthy();
+    }
+  });
+
+  it('never saves passwords or files; asks for them each run', () => {
+    for (const def of allSteps()) {
+      const spec = editSpec(def);
+      if (!spec) continue;
+      for (const f of fieldsOf(spec))
+        expect(f.kind === 'password' || f.kind === 'files', `${def.id}.${f.key}`).toBe(false);
+    }
+    const protect = stepDef('protect-pdf')!;
+    expect(askedFields(protect, {}).map((f) => f.kind)).toContain('password');
+    expect(cleanValues(protect, { userPassword: 'x' })).toEqual({});
+    // A watermark's image only when it's an image watermark
+    const mark = stepDef('add-watermark')!;
+    expect(askedFields(mark, { type: 'text' })).toEqual([]);
+    expect(askedFields(mark, { type: 'image' }).map((f) => f.key)).toEqual(['image']);
+    // The overlay is asked for; the batch fills Compress's own file list
+    expect(askedFields(stepDef('overlay-pdf')!, {}).map((f) => f.key)).toEqual(['overlay']);
+    expect(batchFilesField(nativeSpec('compress-pdf')!)?.key).toBe('files');
+    expect(batchFilesField(nativeSpec('merge-pdf')!)?.includeDoc).toBe(true);
+    expect(batchFilesField(nativeSpec('overlay-pdf')!)).toBeUndefined();
+    expect(runSpec(stepDef('overlay-pdf')!)!.groups.length).toBeGreaterThan(0);
+  });
+
+  it('leaves blank document texts to each file, and per-page settings out', () => {
+    const meta = editSpec(stepDef('edit-metadata')!)!;
+    const title = fieldsOf(meta).find((f) => f.key === 'title');
+    expect(title?.hint).toMatch(/Blank leaves what each file has/);
+    const mark = editSpec(stepDef('add-watermark')!)!;
+    expect(fieldsOf(mark).some((f) => f.key === 'allPages')).toBe(false);
+    expect(mark.perPage).toBeUndefined();
+  });
+
+  it('knows its finishing, all-file and converting steps', () => {
+    expect(stepDef('merge-pdf')).toMatchObject({ label: 'Combine files', all: true });
+    expect(stepDef('bates-numbering')?.all).toBe(true);
+    expect(stepDef('protect-pdf')?.finish).toBe('protect');
+    expect(stepDef('pdf-to-word')?.finish).toBe('export');
+    expect(stepDef('pdf-to-images')?.finish).toBe('export');
+    expect(stepDef('word-to-pdf')?.converts).toMatch(/\.docx/);
+    expect(converterFor('Letter.DOCX')?.id).toBe('word-to-pdf');
+    expect(converterFor('notes.md')?.id).toBe('markdown-to-pdf');
+    expect(converterFor('scan.jpg')?.converts).toBeTruthy();
+    expect(converterFor('a.pdf')).toBeUndefined();
+    expect(converterFor('a.zip')).toBeUndefined();
+    expect(acceptedTypes().split(',')).toEqual(
+      expect.arrayContaining(['.pdf', '.docx', '.md', '.jpg'])
+    );
+  });
+
+  it('takes a new step with one call (as pattern redaction will)', () => {
+    registerStep({
+      id: 'test-redact-patterns',
+      label: 'Redact (find text & patterns)',
+      desc: 'Test',
+      group: 'Protect',
+      icon: 'eraser',
+      color: '#000',
+      run: async (_ctx, [file]) => ({ pdfs: [file], files: [], messages: [] }),
+    });
+    expect(catalog.has('test-redact-patterns')).toBe(true);
+    expect(check(action([toolStep('test-redact-patterns')]), catalog)).toEqual([]);
+  });
+});
+
+describe('file names', () => {
+  const naming = { prefix: 'pre_', suffix: '_post' };
+
+  it('adds before and after, with the made file’s type', () => {
+    expect(outputName('Report.pdf', 'Report.pdf', naming)).toBe('pre_Report_post.pdf');
+    expect(outputName('Report.pdf', 'Report.docx', { prefix: '', suffix: '' })).toBe('Report.docx');
+    expect(outputName('Report.PDF', 'whatever.ZIP', naming)).toBe('pre_Report_post.zip');
+    // One became several: each keeps the step's name
+    expect(outputName('Report.pdf', 'Report_1-3.pdf', naming, true)).toBe('pre_Report_1-3_post.pdf');
+    expect(outputName('a.pdf', 'b.pdf', { prefix: 'x/y:', suffix: '' })).toBe('x_y_a.pdf');
+  });
+
+  it('splits and cleans names as file systems need', () => {
+    expect(splitName('v1.2 draft')).toEqual({ base: 'v1.2 draft', ext: '' });
+    expect(splitName('a.tar.gz')).toEqual({ base: 'a.tar', ext: '.gz' });
+    expect(splitName('.hidden')).toEqual({ base: '.hidden', ext: '' });
+    expect(cleanName(' ..con.pdf ')).toBe('_con.pdf');
+    expect(cleanName('a\u0001b?.pdf')).toBe('a_b_.pdf');
+    expect(numbered('Report.pdf', 3)).toBe('Report (3).pdf');
+    expect(folderOf('C:\\Docs\\a.pdf')).toBe('C:\\Docs');
+    expect(folderOf('/home/x/a.pdf')).toBe('/home/x');
+  });
+
+  it('never gives two files of one run the same name in a folder', () => {
+    const names = new RunNames();
+    expect(names.claim('C:/out', 'a.pdf')).toBe('a.pdf');
+    expect(names.claim('c:/OUT', 'A.pdf')).toBe('A (2).pdf');
+    expect(names.claim('C:/other', 'a.pdf')).toBe('a.pdf');
+    expect(names.claim('C:/out', 'a.pdf')).toBe('a (3).pdf');
+  });
+
+  it('asks before replacing, and says when it’s the originals', () => {
+    const o = { saveTo: 'same', prefix: '', suffix: '', overwrite: true };
+    expect(overwriteRisk(o)).toBe('originals');
+    expect(overwriteRisk({ ...o, suffix: '_x' })).toBe('maybe');
+    expect(overwriteRisk({ ...o, overwrite: false })).toBe('none');
+    expect(overwriteRisk({ ...o, saveTo: 'tabs' })).toBe('none');
+  });
+});
+
+describe('running an action', () => {
+  /** Steps that work on the text in a fake PDF */
+  const fake = (id: string, run: StepDef['run'], extra: Partial<StepDef> = {}) =>
+    registerStep({ id, label: id, desc: '', group: 'Edit', icon: 'x', color: '#000', run, ...extra });
+  const text = (f: File) => f.text();
+  fake('t-upper', async (_c, [f]) => ({
+    pdfs: [new File([(await text(f)).toUpperCase()], f.name, { type: 'application/pdf' })],
+    files: [],
+    messages: [],
+  }));
+  fake('t-fail-b', async (_c, [f]) => {
+    if (f.name.startsWith('b')) throw new Error('Worker Error: b is bad');
+    return { pdfs: [f], files: [], messages: [] };
+  });
+  fake('t-split', async (_c, [f]) => ({
+    pdfs: [pdf(`${f.name}-1.pdf`), pdf(`${f.name}-2.pdf`)],
+    files: [],
+    messages: [],
+  }));
+  fake(
+    't-join',
+    async (_c, files) => ({
+      pdfs: [pdf('merged.pdf', (await Promise.all(files.map(text))).join('+'))],
+      files: [],
+      messages: [],
+    }),
+    { all: true }
+  );
+  fake(
+    't-export',
+    async () => ({ pdfs: [], files: [new File(['x'], 'out.txt')], messages: [] }),
+    { finish: 'export' }
+  );
+  let gate: (() => void) | null = null;
+  fake('t-slow', async (_c, [f]) => {
+    await new Promise<void>((r) => (gate = r));
+    return { pdfs: [f], files: [], messages: [] };
+  });
+
+  function hooks(over: Partial<RunHooks> = {}) {
+    const saved: { file: File; from: MadeFrom }[] = [];
+    const asked: string[] = [];
+    const h: RunHooks = {
+      engine: () => Promise.reject(new Error('no pages in tests')),
+      probe: async (f) =>
+        f.name.startsWith('locked')
+          ? { kind: 'locked' }
+          : f.name.startsWith('broken')
+            ? { kind: 'broken', reason: 'no header' }
+            : { kind: 'ok' },
+      unlock: async (f, pw) => (pw === 'pw' ? pdf(f.name, 'unlocked') : null),
+      askPassword: async (name, wrong) => {
+        asked.push(`${name}${wrong ? ' (wrong)' : ''}`);
+        return wrong ? 'pw' : 'nope';
+      },
+      instruction: async () => true,
+      save: async (file, from) => {
+        saved.push({ file, from });
+        return { name: file.name, where: 'disk' };
+      },
+      onUpdate: () => {},
+      ...over,
+    };
+    return { h, saved, asked };
+  }
+  const inputs = (...names: string[]) =>
+    names.map((n) => ({ name: n, path: `/in/${n}`, load: async () => pdf(n) }));
+
+  it('runs each file through the steps, going on past one that fails', async () => {
+    const { h, saved } = hooks();
+    const run = new BatchRun(
+      action([toolStep('t-upper'), toolStep('t-fail-b')]),
+      inputs('a.pdf', 'b.pdf', 'c.pdf'),
+      new Map(),
+      h
+    );
+    const st = await run.run();
+    expect(st.rows.map((r) => r.status)).toEqual(['done', 'failed', 'done']);
+    expect(st.rows[1].detail).toBe('b is bad');
+    expect(saved.map((s) => s.from.original)).toEqual(['a.pdf', 'c.pdf']);
+    expect(await saved[0].file.text()).toBe('%PDF-1.7 A.PDF');
+    expect(st.percent).toBe(100);
+  });
+
+  it('asks a locked file’s password once, tries it on the next, skips a damaged one', async () => {
+    const { h, saved, asked } = hooks();
+    const st = await new BatchRun(
+      action([toolStep('t-upper')]),
+      inputs('locked1.pdf', 'locked2.pdf', 'broken.pdf'),
+      new Map(),
+      h
+    ).run();
+    expect(asked).toEqual(['locked1.pdf', 'locked1.pdf (wrong)']);
+    expect(st.rows.map((r) => r.status)).toEqual(['done', 'done', 'failed']);
+    expect(st.rows[2].detail).toMatch(/damaged.*no header/);
+    expect(await saved[1].file.text()).toBe('%PDF-1.7 UNLOCKED');
+  });
+
+  it('skips every locked file when asked to', async () => {
+    const { h } = hooks({ askPassword: async () => 'skip-all' });
+    const st = await new BatchRun(
+      action([toolStep('t-upper')]),
+      inputs('locked1.pdf', 'a.pdf', 'locked2.pdf'),
+      new Map(),
+      h
+    ).run();
+    expect(st.rows.map((r) => r.status)).toEqual(['skipped', 'done', 'skipped']);
+    expect(st.rows[2].detail).toMatch(/locked files were skipped/);
+  });
+
+  it('lets Repair take a damaged file', async () => {
+    fake('repair-pdf', async (_c, [f]) => ({ pdfs: [f], files: [], messages: [] }));
+    const { h } = hooks();
+    const st = await new BatchRun(
+      action([toolStep('repair-pdf')]),
+      inputs('broken.pdf'),
+      new Map(),
+      h
+    ).run();
+    expect(st.rows[0].status).toBe('done');
+  });
+
+  it('joins the files for a step on all of them, then goes on', async () => {
+    const { h, saved } = hooks();
+    const st = await new BatchRun(
+      action([toolStep('t-upper'), toolStep('t-join'), toolStep('t-split')]),
+      inputs('a.pdf', 'b.pdf'),
+      new Map(),
+      h
+    ).run();
+    expect(st.rows.map((r) => r.name)).toEqual(['a.pdf', 'b.pdf', 't-join']);
+    expect(st.rows.map((r) => r.status)).toEqual(['done', 'done', 'done']);
+    // One file became two: each keeps its own name; saved beside the first
+    expect(saved).toHaveLength(2);
+    expect(saved.every((s) => s.from.several && s.from.path === '/in/a.pdf')).toBe(true);
+  });
+
+  it('names a combined file "Combined" and saves exports as they come', async () => {
+    const { h, saved } = hooks();
+    await new BatchRun(
+      action([toolStep('t-join')]),
+      inputs('a.pdf', 'b.pdf'),
+      new Map(),
+      h
+    ).run();
+    expect(saved[0].from.original).toBe('Combined.pdf');
+    expect(await saved[0].file.text()).toBe('%PDF-1.7 %PDF-1.7 a.pdf+%PDF-1.7 b.pdf');
+    const out = hooks();
+    await new BatchRun(action([toolStep('t-export')]), inputs('a.pdf'), new Map(), out.h).run();
+    expect(out.saved.map((s) => [s.file.name, s.from.original, s.from.several])).toEqual([
+      ['out.txt', 'a.pdf', false],
+    ]);
+  });
+
+  it('stops midway: what was saved stays, the rest isn’t processed', async () => {
+    const { h, saved } = hooks();
+    const run = new BatchRun(
+      action([toolStep('t-slow')]),
+      inputs('a.pdf', 'b.pdf', 'c.pdf'),
+      new Map(),
+      h
+    );
+    const done = run.run();
+    while (!gate) await new Promise((r) => setTimeout(r, 1));
+    gate();
+    gate = null;
+    while (!gate) await new Promise((r) => setTimeout(r, 1));
+    run.stop();
+    const st = await done;
+    expect(st.stopped).toBe(true);
+    expect(st.rows.map((r) => r.status)).toEqual(['done', 'stopped', 'stopped']);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('an instruction answered Stop stops the run', async () => {
+    const { h, saved } = hooks({ instruction: async () => false });
+    const st = await new BatchRun(
+      action([instructionStep('Check first'), toolStep('t-upper')]),
+      inputs('a.pdf', 'b.pdf'),
+      new Map(),
+      h
+    ).run();
+    expect(st.stopped).toBe(true);
+    expect(saved).toHaveLength(0);
+  });
+
+  it('uses the values asked for when it started', async () => {
+    let seen: unknown = null;
+    fake('t-values', async (_c, [f], v) => {
+      seen = v;
+      return { pdfs: [f], files: [], messages: [] };
+    });
+    const s = toolStep('t-values', { a: 1 });
+    const { h } = hooks();
+    await new BatchRun(action([s]), inputs('a.pdf'), new Map([[s.id, { a: 2, pw: 'x' }]]), h).run();
+    expect(seen).toEqual({ a: 2, pw: 'x' });
+  });
+
+  it('a file that isn’t a PDF with no converter fails with a reason', async () => {
+    const { h } = hooks();
+    const st = await new BatchRun(
+      action([toolStep('t-upper')]),
+      [{ name: 'a.zip', load: async () => new File(['x'], 'a.zip') }],
+      new Map(),
+      h
+    ).run();
+    expect(st.rows[0].status).toBe('failed');
+    expect(st.rows[0].detail).toMatch(/can't make a PDF from a\.zip/);
+  });
+});
