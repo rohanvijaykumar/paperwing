@@ -26,6 +26,7 @@ import {
 import { refreshQuickMode, setQuickMode, type QuickMode } from '../quick-modes';
 import { el } from '../dom';
 import { icon } from '../../icons';
+import { key } from '../../desktop';
 import {
   BLANK_SIZES,
   TYPES,
@@ -41,6 +42,8 @@ import {
 import {
   blankPdf,
   buildForm,
+  chosenOf,
+  exportOf,
   drawBarcode,
   loadBwip,
   type BuildField,
@@ -57,7 +60,12 @@ import {
   pickFormData,
 } from '../../form-dialogs';
 import { loadForm } from './form-creator-load';
-import { FieldLayer, type GridOptions } from './form-creator-page';
+import {
+  FieldLayer,
+  type GridOptions,
+  type SelectMode,
+} from './form-creator-page';
+import { unturnDelta } from '../page-overlay';
 import { PropsPanel } from './form-creator-props';
 
 const PANEL_ID = 'form-prepare';
@@ -195,6 +203,18 @@ type HostExtras = CustomToolHost & {
 let uid = 0;
 const nextId = () => `ffc${++uid}`;
 
+/** Fields copied (Ctrl+C), to paste in this document or another */
+let clipboard: PrepField[] = [];
+
+/** One step of Prepare a form's own Undo: what's being prepared, as it was
+ *  (JSON), and what was selected */
+interface PrepStep {
+  state: string;
+  selection: string[];
+  primary: string | null;
+  label: string;
+}
+
 /** Typing in a box: keys are the box's */
 function isEditable(t: Element | null): boolean {
   return (
@@ -205,10 +225,34 @@ function isEditable(t: Element | null): boolean {
   );
 }
 
+/** A number for each box typed in (to tell one box's typing from
+ *  another's) */
+const boxIds = new WeakMap<Element, number>();
+let boxCount = 0;
+function boxId(el: Element): number {
+  let n = boxIds.get(el);
+  if (n === undefined) boxIds.set(el, (n = ++boxCount));
+  return n;
+}
+
 class FormPrep {
   readonly el = document.createElement('div');
   private fields: PrepField[] = [];
   private selectedId: string | null = null;
+  /** Every field selected (the one whose properties show among them) */
+  private selection = new Set<string>();
+  /** Undo and Redo of what's done here before Apply (Apply itself, and
+   *  what's done after it, is the document's own Undo) */
+  private undoSteps: PrepStep[] = [];
+  private redoSteps: PrepStep[] = [];
+  /** What's being prepared now (JSON), and as it was read from the
+   *  document (nothing to apply when it's that again) */
+  private current = '';
+  private baseline = '';
+  /** The last step's kind and when, so typing in one box (or a run of
+   *  nudges) is one step */
+  private lastKey = '';
+  private recordQueued: { key: string; label: string } | null = null;
   private pickedType: FieldType | null = null;
   private dirty = false;
   private busy = false;
@@ -251,6 +295,27 @@ class FormPrep {
 
   editing(): boolean {
     return !!this.layer;
+  }
+
+  /** The fields and what's selected, as data (for the tests) */
+  inspect() {
+    return JSON.parse(
+      JSON.stringify({
+        fields: this.fields,
+        selected: this.selectedId,
+        selection: [...this.selection],
+        dirty: this.dirty,
+        undo: this.undoSteps.map((x) => x.label),
+        redo: this.redoSteps.map((x) => x.label),
+      })
+    ) as {
+      fields: PrepField[];
+      selected: string | null;
+      selection: string[];
+      dirty: boolean;
+      undo: string[];
+      redo: string[];
+    };
   }
 
   panelEl(): HTMLElement {
@@ -304,13 +369,17 @@ class FormPrep {
     this.props = new PropsPanel({
       fields: () => this.fields,
       selected: () => this.selected(),
-      choose: (id) => {
+      choose: (id, toggle) => {
         const f = this.fields.find((x) => x.id === id);
-        this.select(id);
-        if (f) this.host.goToPage(f.pageIndex + 1);
+        this.select(id, toggle ? 'toggle' : 'only');
+        if (f && !toggle) this.host.goToPage(f.pageIndex + 1);
       },
       changed: (f, redraw) => this.changed(f, redraw),
       remove: (f) => this.remove(f),
+      selectedFields: () => this.selectedFields(),
+      arrange: (how) => this.arrange(how),
+      removeSelected: () => this.removeSelected(),
+      pageSize: (i) => this.host.pageSizes()[i] ?? { width: 612, height: 792 },
       nameError: (f, name) => this.nameError(f, name),
       radioGroups: (f) => this.radioGroupsFor(f),
       popover: (a, c) => this.host.popover(a, c),
@@ -334,13 +403,16 @@ class FormPrep {
     this.layer = new FieldLayer(this.host.viewer, this.tabId, {
       fields: () => this.fields,
       selected: () => this.selectedId,
+      isSelected: (id) => this.selection.has(id),
+      selectedIds: () => [...this.selection],
       picked: () => this.pickedType,
-      select: (id) => this.select(id),
+      select: (id, mode) => this.select(id, mode),
       place: (type, page, box) => this.place(type, page, box),
-      moved: (f) => {
+      moved: (group) => {
         this.dirty = true;
+        this.record(group.length > 1 ? 'Move fields' : 'Move field');
+        this.props?.syncPosition();
         this.syncButtons();
-        void f;
       },
       grid: () => this.grid(),
       barcode: (format, value) => this.barcode(format, value),
@@ -444,7 +516,9 @@ class FormPrep {
               'Drag on the page to draw a field at the size you want; a click places it at its usual size.',
               'Select a field to set its name, value and look in Form fields on the right.',
               'Arrow keys move the selected field (Shift for bigger steps); Delete removes it.',
-              'Apply fields puts them into the document; Ctrl+Z undoes that.',
+              'Shift+click fields to select several: line them up or make them the same size in Form fields.',
+              `${key('Ctrl+C')}, ${key('Ctrl+V')} and ${key('Ctrl+D')} copy, paste and duplicate fields; ${key('Ctrl+Z')} undoes each step.`,
+              `Apply fields puts them into the document; ${key('Ctrl+Z')} undoes that.`,
             ].map((t) => el('li', {}, t))
           )
         )
@@ -562,8 +636,23 @@ class FormPrep {
     return this.fields.find((f) => f.id === this.selectedId) ?? null;
   }
 
-  private select(id: string | null) {
-    this.selectedId = id;
+  private select(id: string | null, mode: SelectMode = 'only') {
+    if (id === null) {
+      this.selection.clear();
+      this.selectedId = null;
+    } else if (mode === 'toggle' && this.selection.has(id)) {
+      this.selection.delete(id);
+      this.selectedId =
+        this.selectedId === id
+          ? ([...this.selection].at(-1) ?? null)
+          : this.selectedId;
+    } else if (mode === 'toggle') {
+      this.selection.add(id);
+      this.selectedId = id;
+    } else {
+      this.selection = new Set([id]);
+      this.selectedId = id;
+    }
     this.props?.update();
     this.layer?.refresh();
     // The properties show beside the document
@@ -583,13 +672,323 @@ class FormPrep {
     if (f.linkId) this.layer?.refresh();
     else this.layer?.refreshPage(f.pageIndex);
     if (redraw) this.props?.update();
+    // (typing in one box is one step)
+    const active = document.activeElement;
+    const typing =
+      active instanceof HTMLTextAreaElement ||
+      (active instanceof HTMLInputElement &&
+        /^(text|number|search)$/.test(active.type));
+    this.record('Change a property', typing ? `${f.id}:${boxId(active!)}` : '');
     this.syncButtons();
   }
 
   private remove(f: PrepField) {
     this.fields = this.fields.filter((x) => x !== f);
-    if (this.selectedId === f.id) this.selectedId = null;
+    this.selection.delete(f.id);
+    if (this.selectedId === f.id)
+      this.selectedId = [...this.selection].at(-1) ?? null;
     this.dirty = true;
+    this.record('Delete field');
+    this.redrawAll();
+  }
+
+  private selectedFields(): PrepField[] {
+    return this.fields.filter((f) => this.selection.has(f.id));
+  }
+
+  private removeSelected() {
+    const gone = this.selectedFields();
+    if (!gone.length) return;
+    this.fields = this.fields.filter((f) => !this.selection.has(f.id));
+    this.selection.clear();
+    this.selectedId = null;
+    this.dirty = true;
+    this.record(gone.length > 1 ? 'Delete fields' : 'Delete field');
+    this.props?.redrawProps();
+    this.redrawAll();
+  }
+
+  // ---- Undo and Redo here ----
+
+  /** What's being prepared, as JSON (the fields, the orders) */
+  private snapshot(): string {
+    return JSON.stringify({
+      fields: this.fields,
+      calcOrderNames: this.calcOrderNames,
+      calcOrderChanged: this.calcOrderChanged,
+      tabOrderValue: this.tabOrderValue,
+      tabOrderChanged: this.tabOrderChanged,
+    });
+  }
+
+  /**
+   * A step for Undo, once whatever's being done now is done (so a change
+   * that touches several fields, as a radio button ticked, is one step).
+   * `key`: changes with the same key one after another (typing in one
+   * box, nudging with the arrow keys) are one step.
+   */
+  private record(label: string, key = '') {
+    if (this.recordQueued) {
+      this.recordQueued.key = key || this.recordQueued.key;
+      return;
+    }
+    this.recordQueued = { key, label };
+    queueMicrotask(() => {
+      const q = this.recordQueued;
+      this.recordQueued = null;
+      if (!q || this.disposed) return;
+      const now = this.snapshot();
+      if (now === this.current) return;
+      const merge = !!q.key && q.key === this.lastKey && this.undoSteps.length;
+      if (!merge) {
+        this.undoSteps.push({
+          state: this.current,
+          selection: this.stepSelection?.selection ?? [...this.selection],
+          primary: this.stepSelection?.primary ?? this.selectedId,
+          label: q.label,
+        });
+        if (this.undoSteps.length > 200) this.undoSteps.shift();
+      }
+      this.stepSelection = {
+        selection: [...this.selection],
+        primary: this.selectedId,
+      };
+      this.redoSteps = [];
+      this.current = now;
+      this.lastKey = q.key;
+      this.dirty = now !== this.baseline;
+      this.syncButtons();
+      this.host.stepsChanged?.();
+    });
+  }
+  /** What was selected when the current state was reached (put back by
+   *  Undo) */
+  private stepSelection: {
+    selection: string[];
+    primary: string | null;
+  } | null = null;
+
+  /** Starts Undo afresh from what's there now (read from the document) */
+  private resetSteps() {
+    this.undoSteps = [];
+    this.redoSteps = [];
+    this.current = this.baseline = this.snapshot();
+    this.lastKey = '';
+    this.stepSelection = null;
+    this.host.stepsChanged?.();
+  }
+
+  /** Undo (or Redo) a step done here; false when there's none */
+  step(action: 'undo' | 'redo'): boolean {
+    if (this.disposed || this.busy || !this.layer) return false;
+    const from = action === 'undo' ? this.undoSteps : this.redoSteps;
+    const to = action === 'undo' ? this.redoSteps : this.undoSteps;
+    const step = from.pop();
+    if (!step) return false;
+    to.push({
+      state: this.current,
+      selection: [...this.selection],
+      primary: this.selectedId,
+      label: step.label,
+    });
+    const s = JSON.parse(step.state) as {
+      fields: PrepField[];
+      calcOrderNames: string[];
+      calcOrderChanged: boolean;
+      tabOrderValue: TabOrder | null;
+      tabOrderChanged: boolean;
+    };
+    this.fields = s.fields;
+    this.calcOrderNames = s.calcOrderNames;
+    this.calcOrderChanged = s.calcOrderChanged;
+    this.tabOrderValue = s.tabOrderValue;
+    this.tabOrderChanged = s.tabOrderChanged;
+    this.current = step.state;
+    this.lastKey = '';
+    const ids = new Set(this.fields.map((f) => f.id));
+    this.selection = new Set(step.selection.filter((id) => ids.has(id)));
+    this.selectedId =
+      step.primary && ids.has(step.primary)
+        ? step.primary
+        : ([...this.selection].at(-1) ?? null);
+    this.stepSelection = {
+      selection: [...this.selection],
+      primary: this.selectedId,
+    };
+    this.dirty = this.current !== this.baseline;
+    this.props?.redrawProps();
+    this.redrawAll();
+    this.host.stepsChanged?.();
+    return true;
+  }
+
+  /** The steps Undo (Redo) would take, latest first (the Undo button's
+   *  list) */
+  stepLabels(action: 'undo' | 'redo'): string[] {
+    return (action === 'undo' ? this.undoSteps : this.redoSteps)
+      .map((x) => x.label)
+      .reverse();
+  }
+
+  // ---- copy, paste, duplicate ----
+
+  private copy(): boolean {
+    const picked = this.selectedFields();
+    if (!picked.length) return false;
+    clipboard = structuredClone(picked);
+    return true;
+  }
+
+  /** Pastes the fields copied: on the page shown (a little lower and to
+   *  the right when that's where they came from), each a new field of
+   *  its own with a name of its own */
+  private paste(offset = true): boolean {
+    if (!clipboard.length || !this.layer) return false;
+    const pages = this.host.pageSizes();
+    const shown = Math.max(0, this.host.currentPage() - 1);
+    const sameDoc = clipboard.every((c) =>
+      this.fields.some((f) => f.id === c.id)
+    );
+    const fresh: PrepField[] = [];
+    const names = new Set(this.fields.map((f) => f.name));
+    for (const r of this.reserved) names.add(r);
+    for (const c of clipboard) {
+      const page = sameDoc && c.pageIndex < pages.length ? c.pageIndex : shown;
+      const size = pages[page] ?? { width: 612, height: 792 };
+      const dx = offset ? 12 : 0;
+      const copy: PrepField = {
+        ...structuredClone(c),
+        id: nextId(),
+        origin: 'new',
+        linkId: undefined,
+        pageIndex: page,
+        x: Math.max(0, Math.min(size.width - c.width, c.x + dx)),
+        y: Math.max(0, Math.min(size.height - c.height, c.y + dx)),
+      };
+      if (copy.type === 'radio') {
+        // (another button of the same group, with a value of its own)
+        const used = new Set(
+          [...this.fields, ...fresh]
+            .filter((o) => o.type === 'radio' && o.name === copy.name)
+            .map((o) => o.exportValue)
+        );
+        let n = 2;
+        const base = (copy.exportValue || 'Choice').replace(/\d+$/, '');
+        while (used.has(`${base}${n}`)) n++;
+        copy.exportValue = `${base}${n}`;
+        copy.checked = false;
+      } else {
+        const base = copy.name.replace(/_\d+$/, '');
+        let n = 2;
+        while (names.has(`${base}_${n}`)) n++;
+        copy.name = `${base}_${n}`;
+      }
+      names.add(copy.name);
+      fresh.push(copy);
+    }
+    this.fields.push(...fresh);
+    this.selection = new Set(fresh.map((f) => f.id));
+    this.selectedId = fresh.at(-1)?.id ?? null;
+    this.dirty = true;
+    this.record(fresh.length > 1 ? 'Paste fields' : 'Paste field');
+    // The copies are what's copied now (pasting again goes further on)
+    clipboard = structuredClone(fresh);
+    this.props?.redrawProps();
+    this.redrawAll();
+    if (fresh[0] && fresh[0].pageIndex !== shown)
+      this.host.goToPage(fresh[0].pageIndex + 1);
+    return true;
+  }
+
+  // ---- align, distribute, size ----
+
+  /**
+   * Lines up the fields selected (Acrobat's Align, Distribute, Center and
+   * Set Fields to Same Size): to the field whose properties show, page by
+   * page; distributed evenly between the outermost ones on each page.
+   */
+  private arrange(how: string) {
+    const anchor = this.selected();
+    const picked = this.selectedFields();
+    if (!anchor || picked.length < 2) return;
+    const byPage = new Map<number, PrepField[]>();
+    for (const f of picked)
+      byPage.set(f.pageIndex, [...(byPage.get(f.pageIndex) ?? []), f]);
+    for (const [page, group] of byPage) {
+      const size = this.host.pageSizes()[page] ?? { width: 612, height: 792 };
+      const clamp = (f: PrepField) => {
+        f.width = Math.min(f.width, size.width);
+        f.height = Math.min(f.height, size.height);
+        f.x = Math.max(0, Math.min(size.width - f.width, f.x));
+        f.y = Math.max(0, Math.min(size.height - f.height, f.y));
+      };
+      for (const f of group) {
+        if (f === anchor) continue;
+        switch (how) {
+          case 'left':
+            f.x = anchor.x;
+            break;
+          case 'right':
+            f.x = anchor.x + anchor.width - f.width;
+            break;
+          case 'top':
+            f.y = anchor.y;
+            break;
+          case 'bottom':
+            f.y = anchor.y + anchor.height - f.height;
+            break;
+          case 'hcenter':
+            f.x = anchor.x + anchor.width / 2 - f.width / 2;
+            break;
+          case 'vcenter':
+            f.y = anchor.y + anchor.height / 2 - f.height / 2;
+            break;
+          case 'width':
+            f.width = isSquare(f.type) ? f.width : anchor.width;
+            break;
+          case 'height':
+            f.height = isSquare(f.type) ? f.height : anchor.height;
+            break;
+          case 'both':
+            if (isSquare(f.type) !== isSquare(anchor.type)) break;
+            f.width = anchor.width;
+            f.height = anchor.height;
+            break;
+        }
+        clamp(f);
+      }
+      if ((how === 'hspread' || how === 'vspread') && group.length > 2) {
+        const across = how === 'hspread';
+        const sorted = [...group].sort((a, b) =>
+          across ? a.x - b.x : a.y - b.y
+        );
+        const first = sorted[0];
+        const last = sorted[sorted.length - 1];
+        const total = sorted.reduce(
+          (n, f) => n + (across ? f.width : f.height),
+          0
+        );
+        const span = across
+          ? last.x + last.width - first.x
+          : last.y + last.height - first.y;
+        const gap = (span - total) / (sorted.length - 1);
+        let at = across ? first.x : first.y;
+        for (const f of sorted) {
+          if (across) f.x = at;
+          else f.y = at;
+          at += (across ? f.width : f.height) + gap;
+          clamp(f);
+        }
+      }
+    }
+    this.dirty = true;
+    this.record(
+      how.endsWith('spread')
+        ? 'Distribute fields'
+        : ['width', 'height', 'both'].includes(how)
+          ? 'Match size'
+          : 'Align fields'
+    );
     this.redrawAll();
   }
 
@@ -602,12 +1001,18 @@ class FormPrep {
       width: 612,
       height: 792,
     };
-    const min = minSize(type);
     let { width, height } = TYPES[type];
+    // On a turned page its text reads the right way up (as Acrobat
+    // makes it)
+    const turn =
+      ((this.host.viewer.pageRotations(this.tabId)[pageIndex] ?? 0) * 90) % 360;
+    const min = minSize(type, type === 'barcode' ? 0 : turn);
     let x: number;
     let y: number;
     if (box.width === undefined || box.height === undefined) {
-      // A click: the field centred on it
+      // A click: the field centred on it, lying along the page as it's
+      // shown
+      if (turn === 90 || turn === 270) [width, height] = [height, width];
       x = box.x - width / 2;
       y = box.y - height / 2;
     } else {
@@ -634,8 +1039,10 @@ class FormPrep {
       width,
       height
     );
+    if (turn && type !== 'barcode') f.rotation = turn as PrepField['rotation'];
     this.fields.push(f);
     this.dirty = true;
+    this.record(`Add ${TYPES[type].label.toLowerCase()}`);
     this.pick(null);
     this.select(f.id);
     this.layer?.focus(f.id);
@@ -736,6 +1143,17 @@ class FormPrep {
           )
         )?.id) ||
       null;
+    const ids = new Set(this.fields.map((f) => f.id));
+    this.selection = new Set(
+      [...this.selection, ...(this.selectedId ? [this.selectedId] : [])].filter(
+        (id) => ids.has(id)
+      )
+    );
+    if (!this.selectedId) this.selection.clear();
+    // (Undo here starts again from the document as it is now; new fields
+    // kept make it differ)
+    this.resetSteps();
+    if (kept.length) this.baseline = '';
     // (the panel drawn again only for another field: not while typing in
     // a new field's box)
     if (this.selected() !== before) this.props?.redrawProps();
@@ -766,25 +1184,27 @@ class FormPrep {
       false
     );
     if (!ok || this.disposed) return;
-    const before = {
-      fields: this.fields.map((f) => ({
-        ...f,
-        options: f.options ? [...f.options] : undefined,
-      })),
-      selected: this.selectedId,
-    };
+    const before = this.snapshot();
+    const steps = [...this.undoSteps];
+    const selection = [...this.selection];
+    const primary = this.selectedId;
     this.fields = this.fields.filter((f) => f.origin === 'doc');
     this.selectedId = null;
+    this.selection.clear();
     await this.load();
+    // (Undo puts them back: the steps before stay)
+    if (this.disposed) return;
+    this.undoSteps = [
+      ...steps,
+      { state: before, selection, primary, label: 'Clear all fields' },
+    ];
+    this.host.stepsChanged?.();
     this.host.toast('Cleared the fields', {
       label: 'Undo',
       onClick: () => {
         if (this.disposed) return;
-        this.fields = before.fields;
-        this.selectedId = before.selected;
-        this.dirty = true;
-        this.props?.redrawProps();
-        this.redrawAll();
+        if (this.undoSteps.at(-1)?.label === 'Clear all fields')
+          this.step('undo');
       },
     });
   }
@@ -886,6 +1306,7 @@ class FormPrep {
     this.tabOrderValue = order;
     this.tabOrderChanged = true;
     this.dirty = true;
+    this.record('Tab order');
     this.redrawAll();
   }
 
@@ -902,6 +1323,7 @@ class FormPrep {
     this.tabOrderValue = 'W';
     this.tabOrderChanged = true;
     this.dirty = true;
+    this.record('Tab order', `move:${f.id}`);
     this.redrawAll();
   }
 
@@ -952,6 +1374,7 @@ class FormPrep {
     this.calcOrderNames = order;
     this.calcOrderChanged = true;
     this.dirty = true;
+    this.record('Calculation order');
     this.syncButtons();
   }
 
@@ -967,10 +1390,23 @@ class FormPrep {
       switch (f.type) {
         case 'text':
         case 'date':
-        case 'dropdown':
-        case 'optionlist':
           out.push({ name: f.name, value: f.defaultValue });
           break;
+        case 'dropdown':
+        case 'optionlist': {
+          // (the export values of what's selected)
+          const values = chosenOf(f).map((c) =>
+            exportOf(f, (f.options ?? []).indexOf(c))
+          );
+          out.push({
+            name: f.name,
+            value:
+              f.type === 'optionlist' && f.multiSelect
+                ? values
+                : (values[0] ?? ''),
+          });
+          break;
+        }
         case 'checkbox':
         case 'radio': {
           const on = same.find((o) => o.checked);
@@ -1025,8 +1461,21 @@ class FormPrep {
           f.defaultValue = value;
           used = true;
         } else if (f.type === 'dropdown' || f.type === 'optionlist') {
-          if (!value || f.options?.includes(value)) {
-            f.defaultValue = value;
+          // (a data file has export values: the options they stand for)
+          const shown = (v: string) => {
+            const i = (f.optionValues ?? []).indexOf(v);
+            return i >= 0 && f.optionValues?.[i]
+              ? (f.options?.[i] ?? v)
+              : f.options?.includes(v)
+                ? v
+                : null;
+          };
+          const all = (Array.isArray(d.value) ? d.value : [d.value])
+            .map(shown)
+            .filter((v): v is string => v !== null);
+          if (!value || all.length) {
+            f.defaultValue = all[0] ?? '';
+            if (f.type === 'optionlist' && f.multiSelect) f.selected = all;
             used = true;
           }
         } else if (f.type === 'checkbox' || f.type === 'radio') {
@@ -1041,10 +1490,12 @@ class FormPrep {
       if (used) set++;
     }
     if (!set) {
+      this.fields = before;
       this.host.toast(`None of the fields in ${picked.file} are in this form.`);
       return;
     }
     this.dirty = true;
+    this.record('Import data');
     this.props?.redrawProps();
     this.redrawAll();
     // (Undo only while the fields are as the import left them: not after
@@ -1062,9 +1513,7 @@ class FormPrep {
             );
             return;
           }
-          this.fields = before;
-          this.props?.redrawProps();
-          this.redrawAll();
+          if (this.undoSteps.at(-1)?.label === 'Import data') this.step('undo');
         },
       }
     );
@@ -1091,7 +1540,7 @@ class FormPrep {
     if (!this.layer || this.disposed) return false;
     if (!this.host.viewer.isShowing(this.tabId)) return false;
     if (document.querySelector('.dlg-backdrop')) return false;
-    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.altKey) return false;
     const path = e.composedPath();
     const target = (path[0] as Element | undefined) ?? null;
     if (isEditable(target)) return false;
@@ -1103,6 +1552,31 @@ class FormPrep {
       (!!viewerHost && path.includes(viewerHost)) ||
       !!target?.closest?.('#quickbar, .ffp-list');
     if (!fromHere) return false;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod) {
+      const k = e.key.toLowerCase();
+      if (e.shiftKey) return false;
+      // Copy, cut, paste, duplicate, select all
+      if (k === 'c') return this.copy();
+      if (k === 'x') {
+        if (!this.copy()) return false;
+        this.removeSelected();
+        return true;
+      }
+      if (k === 'v') return this.paste();
+      if (k === 'd') return this.copy() && this.paste();
+      if (k === 'a' && this.fields.length) {
+        const page = this.host.currentPage() - 1;
+        const onPage = this.fields.filter((f) => f.pageIndex === page);
+        const all = onPage.length ? onPage : this.fields;
+        this.selection = new Set(all.map((f) => f.id));
+        this.selectedId = all.at(-1)?.id ?? null;
+        this.props?.update();
+        this.layer.refresh();
+        return true;
+      }
+      return false;
+    }
     if (e.key === 'Escape') {
       if (this.pickedType) {
         this.pick(null);
@@ -1114,10 +1588,10 @@ class FormPrep {
       }
       return false;
     }
-    const f = this.selected();
-    if (!f) return false;
+    const picked = this.selectedFields();
+    if (!picked.length) return false;
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      this.remove(f);
+      this.removeSelected();
       return true;
     }
     const step = e.shiftKey ? 10 : 1;
@@ -1129,17 +1603,25 @@ class FormPrep {
     };
     const m = d[e.key];
     if (!m) return false;
-    const page = this.host.pageSizes()[f.pageIndex];
-    f.x = Math.max(
-      0,
-      Math.min((page?.width ?? Infinity) - f.width, f.x + m[0])
-    );
-    f.y = Math.max(
-      0,
-      Math.min((page?.height ?? Infinity) - f.height, f.y + m[1])
-    );
+    // (as the page shows: on a turned page, Right moves it right on the
+    // screen)
+    for (const f of picked) {
+      const turn = this.layer.turnOf(f.pageIndex);
+      const { x: mx, y: my } = unturnDelta(m[0], m[1], turn);
+      const page = this.host.pageSizes()[f.pageIndex];
+      f.x = Math.max(
+        0,
+        Math.min((page?.width ?? Infinity) - f.width, f.x + mx)
+      );
+      f.y = Math.max(
+        0,
+        Math.min((page?.height ?? Infinity) - f.height, f.y + my)
+      );
+      this.layer.refreshPage(f.pageIndex);
+    }
     this.dirty = true;
-    this.layer.refreshPage(f.pageIndex);
+    this.record(picked.length > 1 ? 'Move fields' : 'Move field', 'nudge');
+    this.props?.syncPosition();
     this.syncButtons();
     return true;
   }
@@ -1161,6 +1643,12 @@ class FormPrep {
 
 /** The tool open in each tab */
 const instances = new Map<string, FormPrep>();
+
+// Inspection hook for the end-to-end tests (desktop/bench): the fields
+// being prepared in a tab, as data
+if (typeof window !== 'undefined')
+  (window as unknown as Record<string, unknown>).__formPrep = (tabId: string) =>
+    instances.get(tabId)?.inspect() ?? null;
 
 registerSidePanel({
   id: PANEL_ID,
@@ -1229,6 +1717,10 @@ const tool: CustomTool = {
       el: prep.el,
       dispose: () => prep.dispose(),
       canClose: () => prep.canClose(),
+      steps: {
+        step: (action) => prep.step(action),
+        labels: (action) => prep.stepLabels(action),
+      },
     };
   },
 };

@@ -96,6 +96,8 @@ export interface CustomToolHost {
   close(): void;
   /** The document was replaced (apply, Undo, Redo, reopened) */
   onDocChanged(fn: () => void): () => void;
+  /** The tool's own Undo steps changed (the Undo button shows them) */
+  stepsChanged?(): void;
   /** The page shown changed */
   onPage(fn: (page: number) => void): () => void;
   /** A tool's BentoPDF page, hidden, to run its own code (see engine.ts) */
@@ -171,6 +173,15 @@ export interface MountedTool {
   /** Answer before it closes with work not applied ("Discard the fields
    *  you've added?"); false keeps it open */
   canClose?(): Promise<boolean>;
+  /** Its own Undo and Redo, for what it does before applying it (Prepare
+   *  a form's fields): taken before the document's steps, by Ctrl+Z and
+   *  the Undo button */
+  steps?: {
+    /** Undo (redo) its latest step; false when it has none */
+    step(action: 'undo' | 'redo'): boolean;
+    /** Its steps, latest first */
+    labels(action: 'undo' | 'redo'): string[];
+  };
 }
 
 export interface CustomTool {

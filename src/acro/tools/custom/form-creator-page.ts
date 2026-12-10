@@ -9,10 +9,19 @@
  * Nothing here covers the page but what's drawn on it.
  */
 import { icon } from '../../icons';
-import { PageOverlay, type OverlayPage } from '../page-overlay';
+import {
+  PageOverlay,
+  screenTurn,
+  toPagePoint,
+  unturnDelta,
+  type OverlayPage,
+} from '../page-overlay';
 import type { Viewer } from '../../viewer';
 import {
+  FONTS,
   TYPES,
+  checkStyleOf,
+  fillOf,
   isSquare,
   minSize,
   type FieldType,
@@ -26,20 +35,28 @@ export interface GridOptions {
   rows: number;
 }
 
+/** How a click selects: this field only, or added to (taken out of) the
+ *  fields selected (Ctrl or Shift held) */
+export type SelectMode = 'only' | 'toggle';
+
 export interface PageControl {
   fields(): PrepField[];
+  /** The field whose properties show (the last one selected) */
   selected(): string | null;
+  /** Every field selected (several: Ctrl or Shift and a click) */
+  isSelected(id: string): boolean;
+  selectedIds(): string[];
   /** The field type picked in the toolbar (null: selecting) */
   picked(): FieldType | null;
-  select(id: string | null): void;
+  select(id: string | null, mode?: SelectMode): void;
   /** Place a field: a click (no size) or a dragged box, in points */
   place(
     type: FieldType,
     pageIndex: number,
     box: { x: number; y: number; width?: number; height?: number }
   ): void;
-  /** A field was moved or resized (the drag ended) */
-  moved(f: PrepField): void;
+  /** Fields were moved or resized (the drag ended) */
+  moved(f: PrepField[]): void;
   grid(): GridOptions;
   /** A barcode's picture: a data URL, null if the value doesn't fit the
    *  format, undefined while it's being made */
@@ -149,6 +166,28 @@ const CSS = `
   pointer-events: none; transform: translate(calc(-100% - 7px), -50%);
 }
 .ffc-muted { color: #9ca3af; font-style: italic; }
+/* A field's content turned as its Orientation says (the box stays) */
+.ffc-turn { position: absolute; left: 50%; top: 50%; display: flex;
+  align-items: center; justify-content: center; overflow: hidden; }
+.ffc-field.is-hidden .ffc-box { opacity: 0.45; }
+.ffc-mark { width: 100%; height: 100%; }
+/* (handles' cursors follow the page as it's turned) */
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='n'],
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='s'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='n'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='s'] { cursor: ew-resize; }
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='e'],
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='w'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='e'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='w'] { cursor: ns-resize; }
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='nw'],
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='se'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='nw'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='se'] { cursor: nesw-resize; }
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='ne'],
+.ffc-layer[data-turn='90'] .ffc-h[data-pos='sw'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='ne'],
+.ffc-layer[data-turn='270'] .ffc-h[data-pos='sw'] { cursor: nwse-resize; }
 /* The document's own fields: this tool draws them while it's open */
 div:has(> .ffc-layer) > .pwf-layer { visibility: hidden; }
 `;
@@ -178,18 +217,88 @@ function span(text: string, cls?: string): HTMLSpanElement {
   return s;
 }
 
-/** The background each type gets in the PDF (BentoPDF's export) */
-function fill(f: PrepField): string {
-  if (f.transparentBackground) return 'transparent';
-  switch (f.type) {
-    case 'button':
-      return '#cccccc';
-    case 'image':
-      return '#e6e6e6';
-    case 'signature':
-      return '#f2f2f2';
+/** CSS for a field's font (the standard fonts, or the nearest a
+ *  computer has) */
+function fontCss(f: PrepField): Partial<CSSStyleDeclaration> {
+  const base = FONTS.find((x) => x.value === f.font)?.base ?? 'Helvetica';
+  return {
+    fontFamily: base.startsWith('Times')
+      ? "'Times New Roman', Times, serif"
+      : base.startsWith('Courier')
+        ? "'Courier New', Courier, monospace"
+        : 'Helvetica, Arial, sans-serif',
+    fontWeight: /Bold/.test(base) ? '700' : '400',
+    fontStyle: /Oblique|Italic/.test(base) ? 'italic' : 'normal',
+  };
+}
+
+/** The marks a checkbox or radio button can have, in a 24 × 24 box: an
+ *  SVG element and its attributes */
+const STROKE = {
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': '3',
+  'stroke-linecap': 'round',
+  'stroke-linejoin': 'round',
+};
+const MARKS: Record<string, [string, Record<string, string>]> = {
+  check: ['polyline', { points: '4.5 12.5 9.5 17.5 19.5 6.5', ...STROKE }],
+  circle: ['circle', { cx: '12', cy: '12', r: '6', fill: 'currentColor' }],
+  cross: ['path', { d: 'M5 5 19 19M19 5 5 19', ...STROKE }],
+  diamond: [
+    'path',
+    { d: 'M12 2.5 21.5 12 12 21.5 2.5 12Z', fill: 'currentColor' },
+  ],
+  square: [
+    'rect',
+    { x: '5', y: '5', width: '14', height: '14', fill: 'currentColor' },
+  ],
+  star: [
+    'path',
+    {
+      d: 'M12 2.5l2.6 6.9 7.4.3-5.8 4.6 2 7.1L12 17.3l-6.2 4.1 2-7.1L2 9.7l7.4-.3z',
+      fill: 'currentColor',
+    },
+  ],
+};
+
+/** A mark as an SVG, `px` across */
+function markSvg(style: string, px: number, color: string): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'ffc-mark');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  Object.assign(svg.style, { width: `${px}px`, height: `${px}px`, color });
+  const [tag, attrs] = MARKS[style] ?? MARKS.check;
+  const shape = document.createElementNS(ns, tag);
+  for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, v);
+  svg.append(shape);
+  return svg;
+}
+
+/** CSS border styles for Acrobat's line styles */
+function borderCss(f: PrepField, s: number): Partial<CSSStyleDeclaration> {
+  if (f.hideBorder || f.type === 'barcode') return {};
+  const w = `${Math.max(1, (f.borderWidth || 1) * s)}px`;
+  const c = f.borderColor || '#000000';
+  switch (f.borderStyle) {
+    case 'dashed':
+      return { border: `${w} dashed ${c}` };
+    case 'beveled':
+      return {
+        border: `${w} solid ${c}`,
+        boxShadow: `inset ${w} ${w} 0 #fff, inset -${w} -${w} 0 rgb(0 0 0 / 0.35)`,
+      };
+    case 'inset':
+      return {
+        border: `${w} solid ${c}`,
+        boxShadow: `inset ${w} ${w} 0 rgb(0 0 0 / 0.5), inset -${w} -${w} 0 rgb(0 0 0 / 0.2)`,
+      };
+    case 'underline':
+      return { borderBottom: `${w} solid ${c}` };
     default:
-      return '#ffffff';
+      return { border: `${w} solid ${c}` };
   }
 }
 
@@ -199,9 +308,14 @@ export class FieldLayer {
   private dragging = false;
   private root: ShadowRoot | null = null;
   private onRootDown = (e: Event) => {
-    // A click on the page, not on a field: nothing selected
+    // A click on the page, not on a field: nothing selected. (The path as
+    // it was: selecting a field draws it again, so what was clicked may
+    // be gone by now.)
+    const onField = e
+      .composedPath()
+      .some((n) => n instanceof HTMLElement && n.classList.contains('po-hit'));
+    if (onField) return;
     if (this.ctl.selected() && !this.ctl.picked()) this.ctl.select(null);
-    void e;
   };
 
   constructor(
@@ -226,6 +340,13 @@ export class FieldLayer {
 
   setCapture(on: boolean): void {
     this.overlay.setCapture(on);
+  }
+
+  /** How a page is turned on the screen (degrees clockwise; 0 when it
+   *  isn't shown) */
+  turnOf(index: number): number {
+    const p = this.overlay.pages().find((x) => x.index === index);
+    return p ? screenTurn(p.layer) : 0;
   }
 
   /** The selected field's box on the page, to give it the focus */
@@ -260,6 +381,7 @@ export class FieldLayer {
       this.initLayer(layer);
     }
     st.page = page;
+    layer.dataset.turn = String(screenTurn(layer));
     if (!this.root) {
       const root = layer.getRootNode();
       if (root instanceof ShadowRoot) {
@@ -267,7 +389,6 @@ export class FieldLayer {
         root.addEventListener('pointerdown', this.onRootDown);
       }
     }
-    const selected = this.ctl.selected();
     const keep = new Set<string>();
     for (const f of this.ctl.fields()) {
       if (f.pageIndex !== page.index) continue;
@@ -278,7 +399,7 @@ export class FieldLayer {
         st.els.set(f.id, el);
         layer.append(el);
       }
-      this.paint(el, f, page, f.id === selected, st);
+      this.paint(el, f, page, st);
     }
     for (const [id, el] of st.els)
       if (!keep.has(id)) {
@@ -358,7 +479,8 @@ export class FieldLayer {
     return this.ctl.fields().find((f) => f.id === id);
   }
 
-  /** Placing a field: a click, or a box dragged out */
+  /** Placing a field: a click, or a box dragged out (on a turned page
+   *  too: the points are the page's own, from its unturned top left) */
   private initLayer(layer: HTMLElement) {
     layer.addEventListener('pointerdown', (e) => {
       const type = this.ctl.picked();
@@ -366,12 +488,15 @@ export class FieldLayer {
       const st = this.states.get(layer);
       if (!st) return;
       e.preventDefault();
-      const r = layer.getBoundingClientRect();
       const { scale, width, height, index } = st.page;
-      const at = (ev: PointerEvent) => ({
-        x: Math.min(width, Math.max(0, (ev.clientX - r.left) / scale)),
-        y: Math.min(height, Math.max(0, (ev.clientY - r.top) / scale)),
-      });
+      const turn = screenTurn(layer);
+      const at = (ev: PointerEvent) => {
+        const p = toPagePoint(st.page, ev.clientX, ev.clientY, turn);
+        return {
+          x: Math.min(width, Math.max(0, p.x)),
+          y: Math.min(height, Math.max(0, p.y)),
+        };
+      };
       const from = at(e);
       let to = from;
       let band: HTMLElement | null = null;
@@ -439,7 +564,13 @@ export class FieldLayer {
       if (!f || !st) return;
       e.preventDefault();
       const handle = (e.target as Element).closest<HTMLElement>('.ffc-h');
-      if (this.ctl.selected() !== id) this.ctl.select(id);
+      // Ctrl (Cmd) or Shift and a click: added to the selection, or taken
+      // out of it
+      if (!handle && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+        this.ctl.select(id, 'toggle');
+        return;
+      }
+      if (!this.ctl.isSelected(id)) this.ctl.select(id);
       el.focus({ preventScroll: true });
       this.track(el, e, f, st, handle?.dataset.pos ?? null);
     });
@@ -447,7 +578,8 @@ export class FieldLayer {
     return el;
   }
 
-  /** Follows a drag: moving the field, or resizing it from a handle */
+  /** Follows a drag: moving the field (and the others selected on its
+   *  page), or resizing it from a handle */
   private track(
     el: HTMLElement,
     e: PointerEvent,
@@ -456,15 +588,33 @@ export class FieldLayer {
     pos: string | null
   ) {
     const { scale, width: pw, height: ph } = st.page;
+    const turn = screenTurn(st.page.layer);
     const start = { x: f.x, y: f.y, w: f.width, h: f.height };
+    // (moving: every field selected on this page goes along)
+    const group = pos
+      ? [f]
+      : this.ctl
+          .fields()
+          .filter(
+            (o) =>
+              o.pageIndex === f.pageIndex &&
+              (o === f || this.ctl.isSelected(o.id))
+          );
+    const starts = new Map(group.map((o) => [o, { x: o.x, y: o.y }]));
+    // How far the group can go, kept on the page
+    const left = Math.min(...group.map((o) => o.x));
+    const top = Math.min(...group.map((o) => o.y));
+    const right = Math.max(...group.map((o) => o.x + o.width));
+    const bottom = Math.max(...group.map((o) => o.y + o.height));
     const sx = e.clientX;
     const sy = e.clientY;
     let moved = false;
     el.setPointerCapture(e.pointerId);
     const g = () => this.ctl.grid();
     const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - sx) / scale;
-      const dy = (ev.clientY - sy) / scale;
+      const d = unturnDelta(ev.clientX - sx, ev.clientY - sy, turn);
+      const dx = d.x / scale;
+      const dy = d.y / scale;
       if (!moved && Math.abs(dx * scale) < 3 && Math.abs(dy * scale) < 3)
         return;
       if (!moved) {
@@ -473,17 +623,25 @@ export class FieldLayer {
         this.paintGrid(st.page.layer, st.page);
       }
       if (!pos) {
-        // Kept on its page
-        let x = Math.min(pw - f.width, Math.max(0, start.x + dx));
-        let y = Math.min(ph - f.height, Math.max(0, start.y + dy));
+        // Kept on its page, the dragged field's edges snapping
+        let x = start.x + Math.min(pw - right, Math.max(-left, dx));
+        let y = start.y + Math.min(ph - bottom, Math.max(-top, dy));
         x = this.snapBox(x, f.width, pw, g().cols, scale);
         y = this.snapBox(y, f.height, ph, g().rows, scale);
-        f.x = Math.min(pw - f.width, Math.max(0, x));
-        f.y = Math.min(ph - f.height, Math.max(0, y));
+        const mx = Math.min(pw - right, Math.max(-left, x - start.x));
+        const my = Math.min(ph - bottom, Math.max(-top, y - start.y));
+        for (const o of group) {
+          const s0 = starts.get(o)!;
+          o.x = s0.x + mx;
+          o.y = s0.y + my;
+        }
       } else {
         this.resize(f, pos, start, dx, dy, st.page);
       }
-      this.paint(el, f, st.page, true, st);
+      for (const o of group) {
+        const oel = st.els.get(o.id);
+        if (oel) this.paint(oel, o, st.page, st);
+      }
     };
     const end = () => {
       el.removeEventListener('pointermove', move);
@@ -492,7 +650,7 @@ export class FieldLayer {
       if (!moved) return;
       this.dragging = false;
       this.paintGrid(st.page.layer, st.page);
-      this.ctl.moved(f);
+      this.ctl.moved(group);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', end);
@@ -511,7 +669,7 @@ export class FieldLayer {
   ) {
     const { width: pw, height: ph, scale } = page;
     const g = this.ctl.grid();
-    const min = minSize(f.type);
+    const min = minSize(f.type, f.rotation);
     let left = start.x;
     let top = start.y;
     let right = start.x + start.w;
@@ -551,10 +709,12 @@ export class FieldLayer {
     el: HTMLElement,
     f: PrepField,
     page: OverlayPage,
-    selected: boolean,
     st: LayerState
   ) {
     const s = page.scale;
+    const selected = this.ctl.isSelected(f.id);
+    // (handles on the one whose properties show, when it's the only one)
+    const handles = selected && this.ctl.selectedIds().length === 1;
     Object.assign(el.style, {
       left: `${f.x * s}px`,
       top: `${f.y * s}px`,
@@ -562,6 +722,10 @@ export class FieldLayer {
       height: `${f.height * s}px`,
     });
     el.classList.toggle('is-selected', selected);
+    el.classList.toggle(
+      'is-hidden',
+      f.display === 'hidden' || f.display === 'hiddenprint'
+    );
     el.setAttribute('aria-label', `${f.name}, ${TYPES[f.type].label}`);
     el.setAttribute('aria-pressed', String(selected));
     const tab = this.ctl.tabNumber(f.id);
@@ -589,22 +753,44 @@ export class FieldLayer {
       f.transparentBackground,
       f.barcodeFormat,
       f.barcodeValue,
+      f.rotation,
+      f.borderWidth,
+      f.borderStyle,
+      f.fillColor,
+      f.font,
+      f.autoSize,
+      f.password,
+      f.checkStyle,
+      f.selected,
       barcode,
-      selected,
+      handles,
       s,
       tab,
     ]);
     if (st.keys.get(f.id) === key) return;
     st.keys.set(f.id, key);
     const box = div('ffc-box');
-    box.style.background = fill(f);
-    if (!f.hideBorder && f.type !== 'barcode')
-      box.style.border = `${Math.max(1, s)}px solid ${f.borderColor || '#000000'}`;
-    if (f.type === 'radio') box.style.borderRadius = '50%';
-    this.content(box, f, s, barcode);
+    box.style.background = fillOf(f) || 'transparent';
+    Object.assign(box.style, borderCss(f, s));
+    if (f.type === 'radio' && checkStyleOf(f) === 'circle')
+      box.style.borderRadius = '50%';
+    // The content, turned as its Orientation says
+    const rot = f.rotation ?? 0;
+    let holder: HTMLElement = box;
+    if (rot) {
+      const side = rot === 90 || rot === 270;
+      holder = div('ffc-turn');
+      Object.assign(holder.style, {
+        width: `${(side ? f.height : f.width) * s}px`,
+        height: `${(side ? f.width : f.height) * s}px`,
+        transform: `translate(-50%, -50%) rotate(${-rot}deg)`,
+      });
+      box.append(holder);
+    }
+    this.content(holder, f, s, barcode);
     const kids: Node[] = [div('ffc-name', f.name), box];
     if (tab !== undefined) kids.push(div('ffc-tab', String(tab)));
-    if (selected)
+    if (handles)
       for (const p of HANDLES) {
         const h = div('ffc-h');
         h.dataset.pos = p;
@@ -620,9 +806,24 @@ export class FieldLayer {
     s: number,
     barcode: string | null | undefined
   ) {
-    const h = f.height * s;
+    const side = f.rotation === 90 || f.rotation === 270;
+    // (the content's own height: the box's width when it's turned)
+    const h = (side ? f.width : f.height) * s;
+    const bw = f.hideBorder ? 0 : (f.borderWidth || 1) * s;
     const iconSize = Math.round(Math.max(10, Math.min(24, h * 0.45)));
     const small = `${Math.max(8, Math.min(12, h * 0.28))}px`;
+    // Font size Auto: about what fits the field's height
+    const size = (multi = false) =>
+      f.autoSize
+        ? multi
+          ? 12 * s
+          : Math.max(4 * s, (h - 2 * bw - 4 * s) * 0.72)
+        : f.fontSize * s;
+    const textStyle = (multi = false) => ({
+      ...fontCss(f),
+      fontSize: `${size(multi)}px`,
+      color: f.textColor || '#000000',
+    });
     const cue = (
       name: Parameters<typeof icon>[0],
       text: string,
@@ -637,22 +838,20 @@ export class FieldLayer {
     };
     switch (f.type) {
       case 'text': {
+        const value = f.password
+          ? '•'.repeat(f.defaultValue.length)
+          : f.defaultValue;
         if (f.combCells > 0) {
           const comb = div('ffc-comb');
-          comb.style.fontSize = `${f.fontSize * s}px`;
-          comb.style.color = f.textColor;
+          Object.assign(comb.style, textStyle());
           for (let i = 0; i < f.combCells; i++)
-            comb.append(span(f.defaultValue[i] ?? ''));
+            comb.append(span(value[i] ?? ''));
           box.append(comb);
           return;
         }
-        const t = div(
-          `ffc-text${f.multiline ? ' is-multi' : ''}`,
-          f.defaultValue
-        );
+        const t = div(`ffc-text${f.multiline ? ' is-multi' : ''}`, value);
         Object.assign(t.style, {
-          fontSize: `${f.fontSize * s}px`,
-          color: f.textColor,
+          ...textStyle(!!f.multiline),
           padding: `${2 * s}px`,
           justifyContent:
             f.alignment === 'center'
@@ -666,21 +865,18 @@ export class FieldLayer {
         return;
       }
       case 'checkbox':
-        if (f.checked)
-          box.insertAdjacentHTML(
-            'beforeend',
-            '<svg class="ffc-tick" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>'
-          );
+      case 'radio': {
+        if (!f.checked) return;
+        const mark = checkStyleOf(f);
+        const px = f.autoSize
+          ? Math.min(f.width, f.height) * s * 0.8
+          : Math.min(f.fontSize * s, Math.min(f.width, f.height) * s);
+        box.append(markSvg(mark, px, f.textColor || '#000000'));
         return;
-      case 'radio':
-        if (f.checked) box.append(div('ffc-dot'));
-        return;
+      }
       case 'dropdown': {
         const c = div('ffc-choice');
-        Object.assign(c.style, {
-          fontSize: `${f.fontSize * s}px`,
-          padding: `0 ${2 * s}px`,
-        });
+        Object.assign(c.style, { ...textStyle(), padding: `0 ${2 * s}px` });
         const chosen =
           f.defaultValue && f.options?.includes(f.defaultValue)
             ? span(f.defaultValue)
@@ -694,18 +890,24 @@ export class FieldLayer {
       }
       case 'optionlist': {
         const list = div('ffc-list');
-        list.style.fontSize = `${f.fontSize * s}px`;
-        for (const o of f.options ?? []) {
-          const row = div(o === f.defaultValue ? 'is-on' : '', o);
-          list.append(row);
-        }
+        Object.assign(list.style, textStyle(true));
+        if (!f.autoSize) list.style.fontSize = `${f.fontSize * s}px`;
+        const on = new Set(
+          f.multiSelect && f.selected?.length
+            ? f.selected
+            : f.defaultValue
+              ? [f.defaultValue]
+              : []
+        );
+        for (const o of f.options ?? [])
+          list.append(div(on.has(o) ? 'is-on' : '', o));
         box.append(list);
         return;
       }
       case 'button': {
         const t = div('ffc-cue');
-        t.style.color = '#000';
-        t.style.fontSize = `${Math.min(12 * s, h * 0.6)}px`;
+        Object.assign(t.style, textStyle());
+        if (f.autoSize) t.style.fontSize = `${Math.min(12 * s, h * 0.6)}px`;
         t.append(span(f.label || 'Button'));
         box.append(t);
         return;
@@ -713,9 +915,25 @@ export class FieldLayer {
       case 'signature':
         box.append(cue('sign', 'Sign here', true));
         return;
-      case 'date':
+      case 'date': {
+        if (f.defaultValue) {
+          const t = div('ffc-text', f.defaultValue);
+          Object.assign(t.style, {
+            ...textStyle(),
+            padding: `${2 * s}px`,
+            justifyContent:
+              f.alignment === 'center'
+                ? 'center'
+                : f.alignment === 'right'
+                  ? 'flex-end'
+                  : 'flex-start',
+          });
+          box.append(t);
+          return;
+        }
         box.append(cue('calendar', f.dateFormat || 'mm/dd/yyyy'));
         return;
+      }
       case 'image':
         box.append(cue('image', f.label || 'Click to Upload Image', true));
         return;

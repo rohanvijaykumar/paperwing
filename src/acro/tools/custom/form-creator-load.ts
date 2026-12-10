@@ -17,6 +17,7 @@ import {
   PDFDropdown,
   PDFHexString,
   PDFName,
+  PDFNumber,
   PDFOptionList,
   PDFRadioGroup,
   PDFRawStream,
@@ -31,7 +32,19 @@ import {
   extractExistingFields,
   resolveWidgetPageIndex,
 } from '../../../js/logic/form-creator-extraction';
-import { IMAGE_PROMPT, colorToHex, type PrepField } from './form-creator-model';
+import {
+  IMAGE_PROMPT,
+  colorToHex,
+  defaultFill,
+  type PrepField,
+} from './form-creator-model';
+import {
+  borderStyleOf,
+  checkStyleFromChar,
+  displayOf,
+  fontOfDA,
+  highlightOf,
+} from './form-creator-look';
 import {
   parseCalculate,
   parseFormat,
@@ -77,7 +90,7 @@ function placeOf(
   pdfDoc: PDFDocument,
   widget: PDFWidgetAnnotation,
   pageIndex: number,
-  border: boolean
+  border: number
 ): { x: number; y: number; width: number; height: number } {
   const page = pdfDoc.getPage(pageIndex);
   const box = page.getCropBox();
@@ -85,9 +98,9 @@ function placeOf(
   const x1 = Math.min(r.x, r.x + r.width);
   const y1 = Math.min(r.y, r.y + r.height);
   // pdf-lib grows a field's box by half its border on each side when it
-  // adds it (1 pt borders, as written here): taken off, so a field read
-  // and written again stays the same size
-  const grow = border ? 0.5 : 0;
+  // adds it (as written here): taken off, so a field read and written
+  // again stays the same size
+  const grow = border / 2;
   const width = Math.max(1, Math.abs(r.width) - 2 * grow);
   const height = Math.max(1, Math.abs(r.height) - 2 * grow);
   return {
@@ -98,11 +111,22 @@ function placeOf(
   };
 }
 
-/** Font size and text colour from a default appearance ("/Helv 12 Tf 0 g") */
-function readDA(da: string | undefined, f: PrepField) {
+/** Font, size and text colour from a default appearance ("/Helv 12 Tf
+ *  0 g"; 0: Auto) */
+function readDA(
+  pdfDoc: PDFDocument,
+  da: string | undefined,
+  f: PrepField,
+  font = true
+) {
   if (!da) return;
   const size = /(\d+(?:\.\d+)?)\s+Tf/.exec(da);
   if (size && Number(size[1]) > 0) f.fontSize = Math.round(Number(size[1]));
+  if (size && Number(size[1]) === 0) f.autoSize = true;
+  if (font) {
+    const key = fontOfDA(da, (name) => baseFontOf(pdfDoc, name));
+    if (key && key !== 'Helv') f.font = key;
+  }
   const rgbM = /(\d*\.?\d+)\s+(\d*\.?\d+)\s+(\d*\.?\d+)\s+rg/.exec(da);
   const grey = /(\d*\.?\d+)\s+g(?![a-z])/.exec(da);
   if (rgbM)
@@ -111,6 +135,126 @@ function readDA(da: string | undefined, f: PrepField) {
       f.textColor
     );
   else if (grey) f.textColor = colorToHex([Number(grey[1])], f.textColor);
+}
+
+/** A font's /BaseFont, by the name it has in the form's resources */
+function baseFontOf(pdfDoc: PDFDocument, name: string): string | undefined {
+  const { context } = pdfDoc;
+  const dr = context.lookupMaybe(
+    pdfDoc.getForm().acroForm.dict.get(PDFName.of('DR')),
+    PDFDict
+  );
+  const fonts = dr && context.lookupMaybe(dr.get(PDFName.of('Font')), PDFDict);
+  const font =
+    fonts && context.lookupMaybe(fonts.get(PDFName.of(name)), PDFDict);
+  const base = font?.get(PDFName.of('BaseFont'));
+  return base instanceof PDFName ? base.decodeText() : undefined;
+}
+
+/** What each widget has of its own (a field's other widgets can differ) */
+const LOOK_KEYS = [
+  'display',
+  'rotation',
+  'borderWidth',
+  'borderStyle',
+  'fillColor',
+  'checkStyle',
+  'highlight',
+] as const;
+
+/** A widget's line, flags, orientation and mark (Acrobat's General and
+ *  Appearance, a checkbox's style, a button's behaviour) */
+function readLook(widget: PDFWidgetAnnotation, f: PrepField) {
+  for (const k of LOOK_KEYS) delete f[k];
+  const mk = widget.getAppearanceCharacteristics();
+  const flags = widget.dict.get(PDFName.of('F'));
+  const display = displayOf(flags instanceof PDFNumber ? flags.asNumber() : 0);
+  if (display !== 'visible') f.display = display;
+  const r = (((mk?.getRotation() ?? 0) % 360) + 360) % 360;
+  if (r === 90 || r === 180 || r === 270) f.rotation = r;
+  const bs = widget.getBorderStyle();
+  const w = bs?.getWidth();
+  if (w !== undefined && w > 0 && w !== 1) f.borderWidth = w;
+  const s = bs?.dict.get(PDFName.of('S'));
+  const style = borderStyleOf(
+    s instanceof PDFName ? s.decodeText() : undefined
+  );
+  if (style !== 'solid') f.borderStyle = style;
+  const bg = mk?.getBackgroundColor();
+  if (bg?.length) {
+    const hex = colorToHex(bg, defaultFill(f.type));
+    if (hex !== defaultFill(f.type)) f.fillColor = hex;
+  }
+  if (f.type === 'checkbox' || f.type === 'radio') {
+    const ca = mk?.dict.get(PDFName.of('CA'));
+    const ch =
+      ca instanceof PDFString || ca instanceof PDFHexString
+        ? ca.decodeText()
+        : undefined;
+    const style = checkStyleFromChar(ch);
+    // (a radio button's usual mark is the circle, a checkbox's the check)
+    if (style && style !== (f.type === 'radio' ? 'circle' : 'check'))
+      f.checkStyle = style;
+  }
+  if (f.type === 'button') {
+    const h = widget.dict.get(PDFName.of('H'));
+    const hl = highlightOf(h instanceof PDFName ? h.decodeText() : undefined);
+    if (hl !== 'invert') f.highlight = hl;
+  }
+}
+
+/** A text field's and a choice's options (Acrobat's Options tab), and a
+ *  choice's export values and what's selected */
+function readOptions(pdfDoc: PDFDocument, field: PDFField, f: PrepField) {
+  if (field instanceof PDFTextField) {
+    if (field.isPassword()) f.password = true;
+    if (!field.isScrollable()) f.noScroll = true;
+    if (!field.isSpellChecked()) f.noSpellCheck = true;
+    if (field.isFileSelector()) f.fileSelect = true;
+    return;
+  }
+  if (!(field instanceof PDFDropdown) && !(field instanceof PDFOptionList))
+    return;
+  if (field.isSorted()) f.sortItems = true;
+  if (field.isSelectOnClick()) f.commitOnChange = true;
+  if (field instanceof PDFDropdown) {
+    if (field.isEditable()) f.editable = true;
+    if (!field.isSpellChecked()) f.noSpellCheck = true;
+  } else if (field.isMultiselect()) f.multiSelect = true;
+  // /Opt: each an option, or [export value, option shown]
+  const { context } = pdfDoc;
+  const opt = context.lookupMaybe(
+    field.acroField.dict.get(PDFName.of('Opt')),
+    PDFArray
+  );
+  const text = (o: unknown) =>
+    o instanceof PDFString || o instanceof PDFHexString ? o.decodeText() : '';
+  const options: string[] = [];
+  const values: string[] = [];
+  for (const item of opt?.asArray() ?? []) {
+    const it = context.lookup(item);
+    if (it instanceof PDFArray) {
+      const v = text(context.lookup(it.get(0)));
+      const shown = text(context.lookup(it.get(1))) || v;
+      options.push(shown);
+      values.push(v === shown ? '' : v);
+    } else {
+      options.push(text(it));
+      values.push('');
+    }
+  }
+  if (options.length) {
+    f.options = options;
+    f.optionValues = values.some(Boolean) ? values : undefined;
+  }
+  // What's selected: export values, as the options they stand for
+  const shownOf = (v: string) => {
+    const i = values.indexOf(v);
+    return i >= 0 && values[i] ? options[i] : v;
+  };
+  const chosen = field.getSelected().map(shownOf);
+  f.defaultValue = chosen[0] ?? '';
+  if (f.multiSelect && chosen.length) f.selected = chosen;
 }
 
 /** What BentoPDF writes for a show or hide button */
@@ -234,12 +378,18 @@ function enrich(
   if (
     field instanceof PDFTextField ||
     field instanceof PDFDropdown ||
-    field instanceof PDFOptionList
+    field instanceof PDFOptionList ||
+    field instanceof PDFButton ||
+    field instanceof PDFCheckBox ||
+    field instanceof PDFRadioGroup
   )
     readDA(
+      pdfDoc,
       widget.getDefaultAppearance() ?? field.acroField.getDefaultAppearance(),
-      f
+      f,
+      !(field instanceof PDFCheckBox || field instanceof PDFRadioGroup)
     );
+  readOptions(pdfDoc, field, f);
   readScripts(pdfDoc, field, f);
   if (field instanceof PDFButton) readButton(pdfDoc, field, widget, f);
   if (field instanceof PDFCheckBox)
@@ -254,6 +404,7 @@ function enrich(
       widget.getAppearanceState() ?? (v instanceof PDFName ? v : undefined);
     f.checked = !!on && !!state && on === state;
   }
+  readLook(widget, f);
 }
 
 /** The field's and this widget's actions, kept to be written back */
@@ -269,9 +420,10 @@ function keep(
   };
 }
 
-/** Written with a border by pdf-lib, which grows its box (a signature's
+/** How much pdf-lib grew the box by, writing its border (a signature's
  *  widget is written by hand, as it is) */
-const grows = (f: PrepField) => !f.hideBorder && f.type !== 'signature';
+const grows = (f: PrepField) =>
+  f.hideBorder || f.type === 'signature' ? 0 : f.borderWidth || 1;
 
 const isSignedSignature = (field: PDFField) =>
   field instanceof PDFSignature && !!field.acroField.dict.get(PDFName.of('V'));
@@ -357,6 +509,8 @@ export async function loadForm(
         copy.transparentBackground = look.transparentBackground;
         copy.exportValue = look.exportValue;
         copy.checked = look.checked;
+        for (const k of LOOK_KEYS)
+          (copy as unknown as Record<string, unknown>)[k] = look[k];
         keep(pdfDoc, field, other, copy);
         Object.assign(copy, placeOf(pdfDoc, other, page, grows(copy)));
         const otherRef = pdfDoc.context.getObjectRef(other.dict);

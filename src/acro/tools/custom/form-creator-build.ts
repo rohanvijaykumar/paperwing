@@ -19,21 +19,45 @@
  */
 import {
   PDFArray,
+  PDFButton,
+  PDFCheckBox,
   PDFDict,
   PDFDocument,
+  PDFDropdown,
   PDFHexString,
   PDFName,
+  PDFOptionList,
   PDFRadioGroup,
   PDFRef,
   PDFString,
+  PDFTextField,
   StandardFonts,
   TextAlignment,
+  defaultButtonAppearanceProvider,
+  defaultDropdownAppearanceProvider,
+  defaultOptionListAppearanceProvider,
+  defaultTextFieldAppearanceProvider,
   rgb,
   type PDFField,
+  type PDFFont,
   type PDFPage,
+  type PDFWidgetAnnotation,
 } from 'pdf-lib';
 import type { FormField } from '@/types';
-import { hexToRgb } from './form-creator-model';
+import {
+  FONTS,
+  fillOf,
+  hexToRgb,
+  type FieldExtras,
+} from './form-creator-model';
+import {
+  addFontResources,
+  borderWidthOf,
+  checkAppearance,
+  defaultAppearance,
+  framed,
+  writeWidgetLook,
+} from './form-creator-look';
 import {
   calculateScript,
   formatScripts,
@@ -48,14 +72,15 @@ import {
   type KeptActions,
 } from './form-creator-actions';
 
-export type BuildField = FormField & {
-  /** Widgets of one field: written as one field with several widgets */
-  linkId?: string;
-  format?: FieldFormat;
-  validate?: FieldValidate;
-  calculate?: FieldCalculate;
-  keptActions?: KeptActions;
-};
+export type BuildField = FormField &
+  FieldExtras & {
+    /** Widgets of one field: written as one field with several widgets */
+    linkId?: string;
+    format?: FieldFormat;
+    validate?: FieldValidate;
+    calculate?: FieldCalculate;
+    keptActions?: KeptActions;
+  };
 
 /** A page's tab order (/Tabs): by row, by column, by structure, manually
  *  (the widgets' order), or '' for unspecified */
@@ -147,25 +172,26 @@ export function drawBarcode(
   }
 }
 
-const hasTransparentBackground = (field: FormField) =>
-  Boolean(field.transparentBackground);
-
-function background(field: FormField, r: number, g: number, b: number) {
-  return hasTransparentBackground(field)
-    ? {}
-    : { backgroundColor: rgb(r, g, b) };
+/** pdf-lib's fill option for a field's fill colour (none: no fill) */
+function background(field: BuildField) {
+  const hex = fillOf(field);
+  if (!hex) return { backgroundColor: undefined };
+  const c = hexToRgb(hex);
+  return { backgroundColor: rgb(c.r, c.g, c.b) };
 }
 
-function clearTransparentWidgetBackground(
-  field: FormField,
+/** A field with no fill: no /MK /BG (pdf-lib's addToPage puts one in) */
+function clearBackground(
+  field: BuildField,
   widgetDict: PDFDict,
   pdfDoc: PDFDocument
-): void {
-  if (!hasTransparentBackground(field)) return;
+) {
+  const mk = pdfDoc.context.lookupMaybe(
+    widgetDict.get(PDFName.of('MK')),
+    PDFDict
+  );
   widgetDict.delete(PDFName.of('BG'));
-  const mk = widgetDict.get(PDFName.of('MK'));
-  const mkDict = mk ? pdfDoc.context.lookupMaybe(mk, PDFDict) : undefined;
-  mkDict?.delete(PDFName.of('BG'));
+  if (!fillOf(field)) mk?.delete(PDFName.of('BG'));
 }
 
 /** A checkbox's "on" state under another name than pdf-lib's "Yes" */
@@ -273,6 +299,144 @@ function buttonAction(
   return undefined;
 }
 
+/** The options a dropdown or list starts with selected (as shown) */
+export function chosenOf(f: BuildField): string[] {
+  const options = f.options ?? [];
+  if (f.type === 'optionlist' && f.multiSelect && f.selected?.length)
+    return f.selected.filter((o) => options.includes(o));
+  return f.defaultValue && options.includes(f.defaultValue)
+    ? [f.defaultValue]
+    : [];
+}
+
+/** An option's export value (the option itself unless one was given) */
+export const exportOf = (f: BuildField, i: number): string =>
+  f.optionValues?.[i] || (f.options ?? [])[i] || '';
+
+/** A dropdown's or list's options (/Opt): plain, or [export, shown]
+ *  pairs when they have export values, as Acrobat writes them */
+function writeOptions(pdfDoc: PDFDocument, dict: PDFDict, f: BuildField) {
+  const options = f.options ?? [];
+  const items = options.map((o, i) => {
+    const value = exportOf(f, i);
+    return value !== o
+      ? pdfDoc.context.obj([
+          PDFHexString.fromText(value),
+          PDFHexString.fromText(o),
+        ])
+      : PDFHexString.fromText(o);
+  });
+  if (items.length) dict.set(PDFName.of('Opt'), pdfDoc.context.obj(items));
+  else dict.delete(PDFName.of('Opt'));
+}
+
+/**
+ * Each field's look, once they're all written: its default appearance
+ * (font, size, colour) and the fonts in the form's resources, and every
+ * widget's appearance drawn again with its line style, fill, orientation
+ * and mark. A value a standard font can't show (Devanagari, Chinese…)
+ * is left for the viewer to draw (/NeedAppearances).
+ */
+async function writeLooks(
+  pdfDoc: PDFDocument,
+  made: Map<PDFField, BuildField>,
+  looks: Map<PDFDict, BuildField>,
+  fontFor: (key: string | undefined) => Promise<PDFFont>
+) {
+  const used = new Set<string>();
+  let needAppearances = false;
+  const lookOf = (w: PDFWidgetAnnotation, f: BuildField) =>
+    looks.get(w.dict) ?? f;
+  for (const [pdf, f] of made) {
+    const da = defaultAppearance(f);
+    const setDA = () => {
+      pdf.acroField.setDefaultAppearance(da);
+      for (const w of pdf.acroField.getWidgets())
+        w.dict.delete(PDFName.of('DA'));
+    };
+    used.add(/^\/(\S+)/.exec(da)?.[1] ?? 'Helv');
+    setDA();
+    try {
+      if (pdf instanceof PDFCheckBox || pdf instanceof PDFRadioGroup) {
+        const provider = (_: unknown, w: PDFWidgetAnnotation) =>
+          checkAppearance(w, lookOf(w, f));
+        if (pdf instanceof PDFCheckBox) pdf.updateAppearances(provider);
+        else pdf.updateAppearances(provider);
+      } else {
+        const font = await fontFor(f.font);
+        if (pdf instanceof PDFTextField) {
+          try {
+            pdf.updateAppearances(font, (field, w, ft) =>
+              framed(w, lookOf(w, f), () =>
+                defaultTextFieldAppearanceProvider(field, w, ft)
+              )
+            );
+          } catch {
+            // A value the font can't show: drawn without it, the viewer
+            // draws it
+            const text = pdf.acroField.dict.get(PDFName.of('V'));
+            pdf.acroField.dict.delete(PDFName.of('V'));
+            pdf.updateAppearances(font, (field, w, ft) =>
+              framed(w, lookOf(w, f), () =>
+                defaultTextFieldAppearanceProvider(field, w, ft)
+              )
+            );
+            if (text) pdf.acroField.dict.set(PDFName.of('V'), text);
+            needAppearances = true;
+          }
+        } else if (pdf instanceof PDFDropdown) {
+          pdf.updateAppearances(font, (field, w, ft) =>
+            framed(w, lookOf(w, f), () =>
+              defaultDropdownAppearanceProvider(field, w, ft)
+            )
+          );
+        } else if (pdf instanceof PDFOptionList) {
+          pdf.updateAppearances(font, (field, w, ft) =>
+            framed(w, lookOf(w, f), () =>
+              defaultOptionListAppearanceProvider(field, w, ft)
+            )
+          );
+        } else if (pdf instanceof PDFButton) {
+          pdf.updateAppearances(font, (field, w, ft) =>
+            framed(w, lookOf(w, f), () =>
+              defaultButtonAppearanceProvider(field, w, ft)
+            )
+          );
+        }
+      }
+    } catch (err) {
+      console.warn(`Couldn't draw the field "${f.name}":`, err);
+      needAppearances = true;
+    }
+    // (pdf-lib's drawing writes its own default appearance: Acrobat's put
+    // back, Auto staying Auto)
+    setDA();
+    // A dropdown's or list's value is its export value
+    if (
+      (pdf instanceof PDFDropdown || pdf instanceof PDFOptionList) &&
+      f.optionValues?.some(Boolean)
+    ) {
+      const chosen = chosenOf(f);
+      const values = chosen.map((c) =>
+        PDFHexString.fromText(exportOf(f, (f.options ?? []).indexOf(c)))
+      );
+      if (values.length)
+        pdf.acroField.dict.set(
+          PDFName.of('V'),
+          values.length === 1 ? values[0] : pdfDoc.context.obj(values)
+        );
+    }
+  }
+  addFontResources(pdfDoc, used);
+  if (needAppearances)
+    pdfDoc
+      .getForm()
+      .acroForm.dict.set(
+        PDFName.of('NeedAppearances'),
+        pdfDoc.context.obj(true)
+      );
+}
+
 /**
  * Writes `fields` into the PDF, after taking away the fields named in
  * `replace` (the ones read from it to be edited). Returns the new PDF.
@@ -297,9 +461,26 @@ export async function buildForm(
   }
 
   const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  /** The standard fonts the fields use, embedded once each */
+  const fonts = new Map<string, PDFFont>([['Helv', helveticaFont]]);
+  const fontFor = async (key: string | undefined) => {
+    const k = key && FONTS.some((x) => x.value === key) ? key : 'Helv';
+    let font = fonts.get(k);
+    if (!font) {
+      const base = FONTS.find((x) => x.value === k)!.base;
+      font = await pdfDoc.embedFont(base as StandardFonts);
+      fonts.set(k, font);
+    }
+    return font;
+  };
   const radioGroups = new Map<string, PDFRadioGroup>();
   /** Linked widgets: their field, made by the first of them */
   const linked = new Map<string, PDFField | PDFDict>();
+  /** Each widget written and the field it was written from (its look) */
+  const looks = new Map<PDFDict, BuildField>();
+  /** Each field written, with what it was written from (its first
+   *  widget's settings: the field's own) */
+  const made = new Map<PDFField, BuildField>();
   const bwip = fields.some((f) => f.type === 'barcode' && f.barcodeValue)
     ? await loadBwip()
     : null;
@@ -320,8 +501,9 @@ export async function buildForm(
       y,
       width,
       height,
-      borderWidth: field.hideBorder ? 0 : 1,
+      borderWidth: borderWidthOf(field),
       borderColor: rgb(borderRgb.r, borderRgb.g, borderRgb.b),
+      ...background(field),
     };
     const linkKey = field.linkId ? `${field.linkId}\n${field.name}` : '';
     const earlier = linkKey ? linked.get(linkKey) : undefined;
@@ -333,9 +515,15 @@ export async function buildForm(
     const tooltip = (f: PDFField) => {
       const w = lastWidget(f);
       if (!w) return;
-      if (field.tooltip)
+      if (field.tooltip) {
         w.dict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
-      clearTransparentWidgetBackground(field, w.dict, pdfDoc);
+        // (a field's tooltip is the field's: where Acrobat reads it)
+        f.acroField.dict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
+      }
+      clearBackground(field, w.dict, pdfDoc);
+      writeWidgetLook(pdfDoc, w.dict, field);
+      looks.set(w.dict, field);
+      if (!made.has(f)) made.set(f, field);
       // (a widget's own events go on it, as Acrobat keeps them)
       writeWidgetActions(pdfDoc, w.dict, field);
     };
@@ -347,25 +535,31 @@ export async function buildForm(
         : form.createTextField(field.name);
       textField.addToPage(pdfPage, {
         ...look,
-        ...background(field, 1, 1, 1),
         textColor: rgb(rgbColor.r, rgbColor.g, rgbColor.b),
       });
       if (!earlier) {
-        textField.setText(field.defaultValue);
-        textField.setFontSize(field.fontSize);
-        if (field.alignment === 'center')
-          textField.setAlignment(TextAlignment.Center);
-        else if (field.alignment === 'right')
-          textField.setAlignment(TextAlignment.Right);
-        else textField.setAlignment(TextAlignment.Left);
         if (field.combCells > 0) {
           textField.setMaxLength(field.combCells);
           textField.enableCombing();
         } else if (field.maxLength > 0) {
           textField.setMaxLength(field.maxLength);
         }
+        textField.setText(
+          field.combCells > 0 || field.maxLength > 0
+            ? field.defaultValue.slice(0, field.combCells || field.maxLength)
+            : field.defaultValue
+        );
+        if (field.alignment === 'center')
+          textField.setAlignment(TextAlignment.Center);
+        else if (field.alignment === 'right')
+          textField.setAlignment(TextAlignment.Right);
+        else textField.setAlignment(TextAlignment.Left);
         if (!field.multiline) textField.disableMultiline();
         else textField.enableMultiline();
+        if (field.password) textField.enablePassword();
+        if (field.noScroll) textField.disableScrolling();
+        if (field.noSpellCheck) textField.disableSpellChecking();
+        if (field.fileSelect) textField.enableFileSelection();
         if (field.required) textField.enableRequired();
         if (field.readOnly) textField.enableReadOnly();
         writeActions(pdfDoc, textField.acroField.dict, field);
@@ -376,7 +570,7 @@ export async function buildForm(
       const checkBox = earlier
         ? form.getCheckBox(field.name)
         : form.createCheckBox(field.name);
-      checkBox.addToPage(pdfPage, { ...look, ...background(field, 1, 1, 1) });
+      checkBox.addToPage(pdfPage, look);
       const exportValue = field.exportValue || 'Yes';
       if (exportValue !== 'Yes')
         renameOnState(lastWidget(checkBox).dict, pdfDoc, exportValue);
@@ -402,10 +596,7 @@ export async function buildForm(
         if (!(existing instanceof PDFRadioGroup))
           writeActions(pdfDoc, radioGroup.acroField.dict, field);
       }
-      radioGroup.addOptionToPage(field.exportValue || 'Yes', pdfPage, {
-        ...look,
-        ...background(field, 1, 1, 1),
-      });
+      radioGroup.addOptionToPage(field.exportValue || 'Yes', pdfPage, look);
       if (field.checked) radioGroup.select(field.exportValue || 'Yes');
       if (field.required) radioGroup.enableRequired();
       if (field.readOnly) radioGroup.enableReadOnly();
@@ -418,15 +609,23 @@ export async function buildForm(
         : field.type === 'dropdown'
           ? form.createDropdown(field.name)
           : form.createOptionList(field.name);
-      choice.addToPage(pdfPage, { ...look, ...background(field, 1, 1, 1) });
+      choice.addToPage(pdfPage, look);
       if (!earlier) {
-        if (field.options) choice.setOptions(field.options);
-        if (field.defaultValue && field.options?.includes(field.defaultValue))
-          choice.select(field.defaultValue);
-        choice.acroField.setFontSize(field.fontSize);
-        choice.acroField.setDefaultAppearance(
-          `0 0 0 rg /Helv ${field.fontSize} Tf`
-        );
+        if (choice instanceof PDFDropdown) {
+          if (field.editable) choice.enableEditing();
+          if (field.noSpellCheck) choice.disableSpellChecking();
+        } else if (field.multiSelect) choice.enableMultiselect();
+        if (field.sortItems) choice.enableSorting();
+        if (field.commitOnChange) choice.enableSelectOnClick();
+        writeOptions(pdfDoc, choice.acroField.dict, field);
+        // (chosen by what's shown, for pdf-lib's drawing of it; the value
+        // is the export value, put in once it's drawn)
+        const chosen = chosenOf(field);
+        if (chosen.length)
+          choice.select(
+            choice instanceof PDFOptionList ? chosen : chosen[0],
+            false
+          );
         if (field.required) choice.enableRequired();
         if (field.readOnly) choice.enableReadOnly();
         writeActions(pdfDoc, choice.acroField.dict, field);
@@ -441,12 +640,7 @@ export async function buildForm(
       button.addToPage(
         field.label || (isImage ? 'Click to Upload Image' : 'Button'),
         pdfPage,
-        {
-          ...look,
-          ...(isImage
-            ? background(field, 0.9, 0.9, 0.9)
-            : background(field, 0.8, 0.8, 0.8)),
-        }
+        look
       );
       if (!earlier) writeActions(pdfDoc, button.acroField.dict, field);
       const widget = lastWidget(button);
@@ -472,8 +666,11 @@ export async function buildForm(
             PDFName.of('BC'),
             pdfDoc.context.obj([borderRgb.r, borderRgb.g, borderRgb.b])
           );
-        if (!hasTransparentBackground(field))
-          mkDict.set(PDFName.of('BG'), pdfDoc.context.obj([0.9, 0.9, 0.9]));
+        const fillHex = fillOf(field);
+        if (fillHex) {
+          const c = hexToRgb(fillHex);
+          mkDict.set(PDFName.of('BG'), pdfDoc.context.obj([c.r, c.g, c.b]));
+        }
         widget.dict.set(PDFName.of('MK'), mkDict);
       } else if (field.action && field.action !== 'none') {
         const action = buttonAction(field, pdfDoc);
@@ -482,11 +679,20 @@ export async function buildForm(
       tooltip(button);
       if (linkKey) linked.set(linkKey, button);
     } else if (field.type === 'date') {
+      const rgbColor = hexToRgb(field.textColor || '#000000');
       const dateField = earlier
         ? form.getTextField(field.name)
         : form.createTextField(field.name);
-      dateField.addToPage(pdfPage, { ...look, ...background(field, 1, 1, 1) });
+      dateField.addToPage(pdfPage, {
+        ...look,
+        textColor: rgb(rgbColor.r, rgbColor.g, rgbColor.b),
+      });
       if (!earlier) {
+        if (field.defaultValue) dateField.setText(field.defaultValue);
+        if (field.alignment === 'center')
+          dateField.setAlignment(TextAlignment.Center);
+        else if (field.alignment === 'right')
+          dateField.setAlignment(TextAlignment.Right);
         // Its format and keystroke actions (and any check or
         // calculation), on the field
         writeActions(pdfDoc, dateField.acroField.dict, field);
@@ -508,8 +714,16 @@ export async function buildForm(
         sigRef = context.register(sigDict);
         form.acroForm.addField(sigRef);
         writeActions(pdfDoc, sigDict, field);
+        if (field.tooltip)
+          sigDict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
+        if (field.readOnly || field.required)
+          sigDict.set(
+            PDFName.of('Ff'),
+            context.obj((field.readOnly ? 1 : 0) | (field.required ? 2 : 0))
+          );
         if (linkKey) linked.set(linkKey, sigDict);
       }
+      // (its box as it is: pdf-lib doesn't write it, so doesn't grow it)
       const widgetDict = context.obj({
         Type: PDFName.of('Annot'),
         Subtype: PDFName.of('Widget'),
@@ -518,16 +732,19 @@ export async function buildForm(
         P: pdfPage.ref,
         Parent: sigRef,
       }) as PDFDict;
-      widgetDict.set(
-        PDFName.of('BS'),
-        context.obj({ W: field.hideBorder ? 0 : 1, S: PDFName.of('S') })
-      );
-      widgetDict.set(
-        PDFName.of('BC'),
-        context.obj([borderRgb.r, borderRgb.g, borderRgb.b])
-      );
-      if (!hasTransparentBackground(field))
-        widgetDict.set(PDFName.of('BG'), context.obj([0.95, 0.95, 0.95]));
+      const mk = context.obj({}) as PDFDict;
+      if (!field.hideBorder)
+        mk.set(
+          PDFName.of('BC'),
+          context.obj([borderRgb.r, borderRgb.g, borderRgb.b])
+        );
+      const fillHex = fillOf(field);
+      if (fillHex) {
+        const c = hexToRgb(fillHex);
+        mk.set(PDFName.of('BG'), context.obj([c.r, c.g, c.b]));
+      }
+      widgetDict.set(PDFName.of('MK'), mk);
+      writeWidgetLook(pdfDoc, widgetDict, field);
       const widgetRef = context.register(widgetDict);
       (sigDict.get(PDFName.of('Kids')) as PDFArray).push(widgetRef);
       pdfPage.node.addAnnot(widgetRef);
@@ -559,6 +776,8 @@ export async function buildForm(
     }
   }
 
+  await writeLooks(pdfDoc, made, looks, fontFor);
+
   if (options.calcOrder) writeCalcOrder(pdfDoc, options.calcOrder, replaced);
   if (options.tabOrder !== undefined)
     for (const page of pdfDoc.getPages())
@@ -566,6 +785,7 @@ export async function buildForm(
         page.node.set(PDFName.of('Tabs'), PDFName.of(options.tabOrder));
       else page.node.delete(PDFName.of('Tabs'));
 
+  // (the document's other fields, if any lack an appearance)
   form.updateFieldAppearances(helveticaFont);
   const out = await pdfDoc.save();
   return out.buffer.slice(

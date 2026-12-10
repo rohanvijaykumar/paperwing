@@ -3399,6 +3399,7 @@ function mountCustomTool(
       unsubs.push(off);
       return off;
     },
+    stepsChanged: () => renderUndo(),
     onPage: (fn) => {
       const off = listen(pageFns, tab.id, fn);
       unsubs.push(off);
@@ -5488,14 +5489,23 @@ async function applyDocStep(
 /** Undo (or redo) the latest step, whatever made it. False: nothing was
  *  undone. One at a time: presses that come quicker wait their turn. */
 let viewerStepping = false;
-function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
-  return queueUndo(tab, () => stepEditNow(tab, action));
+function stepEdit(
+  tab: Tab,
+  action: 'undo' | 'redo',
+  withTool = true
+): Promise<boolean> {
+  return queueUndo(tab, () => stepEditNow(tab, action, withTool));
 }
 async function stepEditNow(
   tab: Tab,
-  action: 'undo' | 'redo'
+  action: 'undo' | 'redo',
+  withTool = true
 ): Promise<boolean> {
   if (!tabs.includes(tab)) return false;
+  if (withTool && toolSteps(tab)?.step(action)) {
+    renderUndo();
+    return true;
+  }
   const logOf = (a: 'undo' | 'redo') =>
     a === 'undo' ? (tab.edits ??= []) : (tab.editsRedo ??= []);
   const back = action === 'undo' ? 'redo' : 'undo';
@@ -5511,7 +5521,7 @@ async function stepEditNow(
         logOf(back).push(top);
         return true;
       }
-      return stepEditNow(tab, action);
+      return stepEditNow(tab, action, withTool);
     }
     // The viewer's own step (or, with nothing in the list, one it made
     // that the list missed: not once it holds steps from before applied
@@ -5534,7 +5544,7 @@ async function stepEditNow(
     // (the viewer has nothing left to step: its names in the list go)
     if (top?.kind === 'viewer') {
       while (log.at(-1)?.kind === 'viewer') log.pop();
-      if (log.length) return stepEditNow(tab, action);
+      if (log.length) return stepEditNow(tab, action, withTool);
     }
     return false;
   } finally {
@@ -5542,11 +5552,18 @@ async function stepEditNow(
   }
 }
 
+/** The open tool's own Undo and Redo (Prepare a form's fields before
+ *  they're applied), taken before the document's */
+function toolSteps(tab: Tab) {
+  const pt = tab.panelTool;
+  return pt && 'custom' in pt ? pt.mounted.steps : undefined;
+}
+
 /** The steps Undo (or Redo) would take, latest first, by name */
 function undoSteps(tab: Tab, action: 'undo' | 'redo'): string[] {
   const log = (action === 'undo' ? tab.edits : tab.editsRedo) ?? [];
   const viewerCan = viewer.canStep(tab.id, action);
-  const out: string[] = [];
+  const out: string[] = [...(toolSteps(tab)?.labels(action) ?? [])];
   for (const step of [...log].reverse()) {
     if (step.kind === 'viewer' && !viewerCan) continue;
     out.push(step.name);
@@ -5559,11 +5576,17 @@ function undoSteps(tab: Tab, action: 'undo' | 'redo'): string[] {
 
 /** Undo (or redo) several steps: back to one picked from the list */
 let stepping = false;
-async function stepMany(tab: Tab, action: 'undo' | 'redo', n: number) {
+async function stepMany(
+  tab: Tab,
+  action: 'undo' | 'redo',
+  n: number,
+  withTool = true
+) {
   if (stepping) return;
   stepping = true;
   try {
-    for (let i = 0; i < n; i++) if (!(await stepEdit(tab, action))) break;
+    for (let i = 0; i < n; i++)
+      if (!(await stepEdit(tab, action, withTool))) break;
   } finally {
     stepping = false;
     renderUndo();
@@ -5573,7 +5596,8 @@ async function stepMany(tab: Tab, action: 'undo' | 'redo', n: number) {
 /** Undo back to this step (a toast's Undo): it, and anything done since */
 function undoTo(tab: Tab, step: EditStep) {
   const i = tab.edits?.indexOf(step) ?? -1;
-  if (i >= 0) void stepMany(tab, 'undo', tab.edits!.length - i);
+  // (the document's steps only: not a tool's own since)
+  if (i >= 0) void stepMany(tab, 'undo', tab.edits!.length - i, false);
 }
 
 /** The Undo and Redo buttons beside Save: what they'd undo, in their

@@ -1670,6 +1670,11 @@ function ensureStyles(root: ShadowRoot) {
       position: absolute; text-align: initial; pointer-events: auto;
       box-sizing: border-box; transform-origin: 0 0; user-select: none;
     }
+    /* A field turned with /MK /R (its text the right way up on a turned
+       page): pdf.js's rules, which don't reach into the viewer */
+    .pwf-layer section[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+    .pwf-layer section[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+    .pwf-layer section[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
     .pwf-layer .annotationContent { position: absolute; width: 100%; height: 100%; pointer-events: none; }
     .pwf-layer section canvas.annotationContent, .pwf-layer .pwf-sig canvas {
       position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;

@@ -18,7 +18,149 @@ import type {
 
 export type FieldType = FormCreatorFieldType;
 
-export interface PrepField extends FormField {
+/** Acrobat's General ▸ Form field: shown and printed, hidden, shown but
+ *  not printed, or printed but not shown (the widget's flags) */
+export type Display = 'visible' | 'hidden' | 'noprint' | 'hiddenprint';
+export const DISPLAYS: { value: Display; label: string }[] = [
+  { value: 'visible', label: 'Visible' },
+  { value: 'hidden', label: 'Hidden' },
+  { value: 'noprint', label: "Visible but doesn't print" },
+  { value: 'hiddenprint', label: 'Hidden but printable' },
+];
+
+/** Acrobat's Appearance ▸ Line style (the widget's /BS /S) */
+export type BorderStyle =
+  | 'solid'
+  | 'dashed'
+  | 'beveled'
+  | 'inset'
+  | 'underline';
+export const BORDER_STYLES: { value: BorderStyle; label: string }[] = [
+  { value: 'solid', label: 'Solid' },
+  { value: 'dashed', label: 'Dashed' },
+  { value: 'beveled', label: 'Beveled' },
+  { value: 'inset', label: 'Inset' },
+  { value: 'underline', label: 'Underline' },
+];
+/** Line thickness: Acrobat's Thin, Medium, Thick (points) */
+export const BORDER_WIDTHS: { value: number; label: string }[] = [
+  { value: 1, label: 'Thin' },
+  { value: 2, label: 'Medium' },
+  { value: 3, label: 'Thick' },
+];
+
+/** A checkbox's or radio button's mark (Acrobat's Options ▸ Check box
+ *  style / Button style), and its ZapfDingbats character (/MK /CA) */
+export type CheckStyle =
+  | 'check'
+  | 'circle'
+  | 'cross'
+  | 'diamond'
+  | 'square'
+  | 'star';
+export const CHECK_STYLES: { value: CheckStyle; label: string; ch: string }[] =
+  [
+    { value: 'check', label: 'Check', ch: '4' },
+    { value: 'circle', label: 'Circle', ch: 'l' },
+    { value: 'cross', label: 'Cross', ch: '8' },
+    { value: 'diamond', label: 'Diamond', ch: 'u' },
+    { value: 'square', label: 'Square', ch: 'n' },
+    { value: 'star', label: 'Star', ch: 'H' },
+  ];
+export const checkStyleOf = (f: Pick<PrepField, 'type' | 'checkStyle'>) =>
+  f.checkStyle ?? (f.type === 'radio' ? 'circle' : 'check');
+
+/** The fonts a field's text can be in: the standard 14's text fonts,
+ *  under the names Acrobat gives them in a form's resources */
+export type FontKey =
+  | 'Helv'
+  | 'HeBo'
+  | 'HeOb'
+  | 'HeBO'
+  | 'TiRo'
+  | 'TiBo'
+  | 'TiIt'
+  | 'TiBI'
+  | 'Cour'
+  | 'CoBo'
+  | 'CoOb'
+  | 'CoBO';
+export const FONTS: { value: FontKey; label: string; base: string }[] = [
+  { value: 'Helv', label: 'Helvetica', base: 'Helvetica' },
+  { value: 'HeBo', label: 'Helvetica Bold', base: 'Helvetica-Bold' },
+  { value: 'HeOb', label: 'Helvetica Oblique', base: 'Helvetica-Oblique' },
+  {
+    value: 'HeBO',
+    label: 'Helvetica Bold Oblique',
+    base: 'Helvetica-BoldOblique',
+  },
+  { value: 'TiRo', label: 'Times Roman', base: 'Times-Roman' },
+  { value: 'TiBo', label: 'Times Bold', base: 'Times-Bold' },
+  { value: 'TiIt', label: 'Times Italic', base: 'Times-Italic' },
+  { value: 'TiBI', label: 'Times Bold Italic', base: 'Times-BoldItalic' },
+  { value: 'Cour', label: 'Courier', base: 'Courier' },
+  { value: 'CoBo', label: 'Courier Bold', base: 'Courier-Bold' },
+  { value: 'CoOb', label: 'Courier Oblique', base: 'Courier-Oblique' },
+  {
+    value: 'CoBO',
+    label: 'Courier Bold Oblique',
+    base: 'Courier-BoldOblique',
+  },
+];
+
+/** A push button's look when clicked (Acrobat's Options ▸ Behavior: the
+ *  widget's /H) */
+export type Highlight = 'none' | 'invert' | 'outline' | 'push';
+export const HIGHLIGHTS: { value: Highlight; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'invert', label: 'Invert' },
+  { value: 'outline', label: 'Outline' },
+  { value: 'push', label: 'Push' },
+];
+
+/**
+ * What Acrobat's field properties have beyond BentoPDF's: each optional,
+ * undefined being Acrobat's default (visible, upright, a thin solid
+ * border, the type's usual fill, Helvetica, long text scrolling, spelling
+ * checked…), so fields saved before keep their look.
+ */
+export interface FieldExtras {
+  display?: Display;
+  /** Orientation: the field's text turned this far anticlockwise
+   *  (/MK /R) */
+  rotation?: 0 | 90 | 180 | 270;
+  /** Line thickness, points */
+  borderWidth?: number;
+  borderStyle?: BorderStyle;
+  /** Fill colour ("#rrggbb"); undefined: the type's usual one */
+  fillColor?: string;
+  font?: FontKey;
+  /** Font size Auto: the text sized to fit (0 Tf) */
+  autoSize?: boolean;
+  /** Text fields */
+  password?: boolean;
+  noScroll?: boolean;
+  noSpellCheck?: boolean;
+  fileSelect?: boolean;
+  /** Checkboxes and radio buttons */
+  checkStyle?: CheckStyle;
+  /** Dropdowns and lists: each option's export value ('' or missing: the
+   *  option itself) */
+  optionValues?: string[];
+  sortItems?: boolean;
+  /** Dropdowns: Allow user to enter custom text */
+  editable?: boolean;
+  /** Lists: Multiple selection, and the options selected to start with
+   *  (defaultValue is the first of them) */
+  multiSelect?: boolean;
+  selected?: string[];
+  /** Commit selected value immediately */
+  commitOnChange?: boolean;
+  /** Buttons */
+  highlight?: Highlight;
+}
+
+export interface PrepField extends FormField, FieldExtras {
   /** Read from the document (and replaced by Apply), or added here */
   origin: 'doc' | 'new';
   /** The widgets of one field shown in several places (read from the
@@ -106,10 +248,16 @@ export const TYPE_ORDER: FieldType[] = [
 ];
 
 /** Smallest size while resizing, in points (BentoPDF: 50 × 20 px; a
- *  checkbox or radio 12 px, kept square) */
-export function minSize(type: FieldType): { width: number; height: number } {
-  return type === 'checkbox' || type === 'radio'
-    ? { width: 12 * PX, height: 12 * PX }
+ *  checkbox or radio 12 px, kept square); a field turned a quarter
+ *  (on a turned page) lies the other way */
+export function minSize(
+  type: FieldType,
+  rotation = 0
+): { width: number; height: number } {
+  if (type === 'checkbox' || type === 'radio')
+    return { width: 12 * PX, height: 12 * PX };
+  return rotation === 90 || rotation === 270
+    ? { width: 20 * PX, height: 50 * PX }
     : { width: 50 * PX, height: 20 * PX };
 }
 
@@ -341,6 +489,39 @@ export const BLANK_SIZES: Record<string, [number, number]> = {
   tabloid: [792, 1224],
   a3: [841.89, 1190.55],
 };
+
+/** A field type's usual fill colour (BentoPDF's export) */
+export function defaultFill(type: FieldType): string {
+  switch (type) {
+    case 'button':
+      return '#cccccc';
+    case 'image':
+      return '#e6e6e6';
+    case 'signature':
+      return '#f2f2f2';
+    default:
+      return '#ffffff';
+  }
+}
+
+/** The fill a field is written with ('' for none) */
+export const fillOf = (
+  f: Pick<PrepField, 'type' | 'fillColor' | 'transparentBackground'>
+): string =>
+  f.transparentBackground ? '' : f.fillColor || defaultFill(f.type);
+
+/** The field types whose text has a font, size and colour (Acrobat's
+ *  Appearance ▸ Text) */
+export const takesFont = (type: FieldType) =>
+  [
+    'text',
+    'date',
+    'dropdown',
+    'optionlist',
+    'button',
+    'checkbox',
+    'radio',
+  ].includes(type);
 
 /** "#rrggbb" → 0–1 channels (helpers.ts hexToRgb, which pulls in the
  *  tool page's UI with it) */

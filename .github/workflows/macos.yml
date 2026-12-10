@@ -213,6 +213,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-form-authoring.mjs
 
+      - name: Prepare a form bench (field settings, arranging, undo, round trip)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-prepare.mjs
+
       - name: Full screen, What's new and keyboard layouts
         if: ${{ !cancelled() }}
         working-directory: desktop

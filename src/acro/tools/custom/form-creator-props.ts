@@ -8,17 +8,34 @@
  * choosing another field does), so the focus stays where it is.
  */
 import { colorPicker, normalizeHex } from '../../color-picker';
+import { isMac } from '../../desktop';
 import { icon } from '../../icons';
 import { pickFieldsDialog } from '../../form-dialogs';
 import {
   BARCODE_FORMATS,
   BARCODE_HINTS,
   BARCODE_SAMPLES,
+  BORDER_STYLES,
+  BORDER_WIDTHS,
+  CHECK_STYLES,
   DATE_FORMATS,
+  DISPLAYS,
+  FONTS,
+  HIGHLIGHTS,
   TYPES,
+  checkStyleOf,
+  defaultFill,
+  isSquare,
+  minSize,
+  takesFont,
   takesLook,
   takesRequired,
   takesScripts,
+  type BorderStyle,
+  type CheckStyle,
+  type Display,
+  type FontKey,
+  type Highlight,
   type PrepField,
 } from './form-creator-model';
 import {
@@ -54,7 +71,13 @@ export const TAB_ORDERS: { value: TabOrder; label: string }[] = [
   { value: 'W', label: 'Manually' },
 ];
 
-type PropTab = 'general' | 'format' | 'validate' | 'calculate';
+type PropTab =
+  | 'general'
+  | 'appearance'
+  | 'options'
+  | 'format'
+  | 'validate'
+  | 'calculate';
 /** The properties tab last shown (kept for the next field, as Acrobat's
  *  Properties dialog keeps it) */
 let lastTab: PropTab = 'general';
@@ -62,8 +85,17 @@ let lastTab: PropTab = 'general';
 export interface PropsControl {
   fields(): PrepField[];
   selected(): PrepField | null;
-  /** A field chosen in the list */
-  choose(id: string): void;
+  /** A field chosen in the list (Ctrl or Shift: added to the fields
+   *  selected, or taken out) */
+  choose(id: string, toggle?: boolean): void;
+  /** Every field selected */
+  selectedFields(): PrepField[];
+  /** Lines up, spreads out or sizes the fields selected */
+  arrange(how: string): void;
+  /** Deletes the fields selected */
+  removeSelected(): void;
+  /** A page's size, in points */
+  pageSize(index: number): { width: number; height: number };
   /** A property changed (`redraw`: the list shows it too: its name) */
   changed(f: PrepField, redraw?: boolean): void;
   remove(f: PrepField): void;
@@ -109,6 +141,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 let uid = 0;
 const nextId = () => `ffp-${++uid}`;
+
+/** Points shown with at most two decimals */
+const round = (v: number) => String(Math.round(v * 100) / 100);
 
 export class PropsPanel {
   readonly el: HTMLElement;
@@ -197,8 +232,37 @@ export class PropsPanel {
   update(): void {
     this.drawList();
     const f = this.ctl.selected();
-    if ((f?.id ?? null) !== this.shownId) this.drawProps();
+    const many = this.ctl.selectedFields().length > 1;
+    const key = many
+      ? `many:${this.ctl
+          .selectedFields()
+          .map((x) => x.id)
+          .join(',')}:${f?.id}`
+      : (f?.id ?? null);
+    if (key !== this.shownId) this.drawProps();
   }
+
+  /** The Position boxes show where the field is now (it was dragged or
+   *  nudged) */
+  syncPosition(): void {
+    const p = this.position;
+    if (!p || !p.field) return;
+    const f = p.field;
+    const set = (input: HTMLInputElement, v: number) => {
+      if (document.activeElement !== input) input.value = round(v);
+    };
+    set(p.x, f.x);
+    set(p.y, f.y);
+    set(p.w, f.width);
+    set(p.h, f.height);
+  }
+  private position: {
+    field: PrepField;
+    x: HTMLInputElement;
+    y: HTMLInputElement;
+    w: HTMLInputElement;
+    h: HTMLInputElement;
+  } | null = null;
 
   /** The properties drawn again (the field changed from elsewhere) */
   redrawProps(): void {
@@ -208,6 +272,7 @@ export class PropsPanel {
   private drawList() {
     const fields = this.ctl.fields();
     const sel = this.ctl.selected();
+    const picked = new Set(this.ctl.selectedFields().map((f) => f.id));
     const focused =
       document.activeElement instanceof HTMLElement &&
       this.list.contains(document.activeElement);
@@ -228,7 +293,7 @@ export class PropsPanel {
     this.down.disabled = !samePage(at + 1);
     this.list.replaceChildren(
       ...order.map((f) => {
-        const on = f.id === sel?.id;
+        const on = f.id === sel?.id || picked.has(f.id);
         const b = el(
           'button',
           {
@@ -242,7 +307,9 @@ export class PropsPanel {
           el('small', { class: 'ffp-row-page' }, `p. ${f.pageIndex + 1}`)
         );
         b.dataset.id = f.id;
-        b.addEventListener('click', () => this.ctl.choose(f.id));
+        b.addEventListener('click', (e) =>
+          this.ctl.choose(f.id, e.ctrlKey || e.metaKey || e.shiftKey)
+        );
         return el('li', {}, b);
       })
     );
@@ -435,7 +502,14 @@ export class PropsPanel {
   // ---- the selected field's properties ----
 
   private drawProps() {
+    this.position = null;
+    const many = this.ctl.selectedFields();
     const f = this.ctl.selected();
+    if (many.length > 1) {
+      this.shownId = `many:${many.map((x) => x.id).join(',')}:${f?.id}`;
+      this.drawMany(many, f);
+      return;
+    }
     this.shownId = f?.id ?? null;
     if (!f) {
       this.props.replaceChildren(
@@ -496,9 +570,14 @@ export class PropsPanel {
       }
     }
 
-    parts.push(...this.typeRows(f, changed));
+    // A barcode is drawn into the page: its settings are all it has
+    if (f.type === 'barcode') {
+      parts.push(...this.barcodeRows(f, changed), ...this.positionRows(f));
+      parts.push(this.deleteRow(f));
+      this.props.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
+      return;
+    }
 
-    // Common rows, for the types they work on
     if (takesLook(f.type))
       parts.push(
         this.row(
@@ -513,38 +592,44 @@ export class PropsPanel {
           )
         )
       );
-    if (takesRequired(f.type)) {
-      parts.push(
-        this.check('Required', f.required, (v) => {
-          f.required = v;
+    parts.push(
+      this.row(
+        'Visibility',
+        this.select(DISPLAYS, f.display ?? 'visible', (v) => {
+          f.display = v === 'visible' ? undefined : (v as Display);
           changed();
-        }).row,
+        })
+      ),
+      this.row(
+        'Orientation',
+        this.select(
+          [0, 90, 180, 270].map((d) => ({
+            value: String(d),
+            label: `${d} degrees`,
+          })),
+          String(f.rotation ?? 0),
+          (v) => {
+            const n = Number(v);
+            f.rotation = n ? (n as PrepField['rotation']) : undefined;
+            changed();
+          }
+        ),
+        'Turns the text in the field.'
+      )
+    );
+    if (takesRequired(f.type) || f.type === 'signature') {
+      parts.push(
         this.check('Read only', f.readOnly, (v) => {
           f.readOnly = v;
           changed();
-        }).row
-      );
-    }
-    if (takesLook(f.type)) {
-      parts.push(
-        el('hr', { class: 'ffp-rule' }),
-        this.row(
-          'Border colour',
-          this.color(f.borderColor || '#000000', (hex) => {
-            f.borderColor = hex;
-            changed();
-          })
-        ),
-        this.check('Hide border', !!f.hideBorder, (v) => {
-          f.hideBorder = v;
-          changed();
         }).row,
-        this.check('Transparent background', !!f.transparentBackground, (v) => {
-          f.transparentBackground = v;
+        this.check('Required', f.required, (v) => {
+          f.required = v;
           changed();
         }).row
       );
     }
+    parts.push(...this.positionRows(f));
     // Actions from the document there are no settings for: listed, and
     // written back as they are
     const kept = keptList(f);
@@ -563,6 +648,69 @@ export class PropsPanel {
           )
         )
       );
+    parts.push(this.deleteRow(f));
+
+    const general = parts.filter((p): p is HTMLElement => !!p);
+    const options = this.typeRows(f, changed);
+    const pages: Partial<Record<PropTab, HTMLElement>> = {
+      general: el('div', { class: 'ffp-page' }, ...general),
+      appearance: el(
+        'div',
+        { class: 'ffp-page' },
+        ...this.appearanceRows(f, changed)
+      ),
+    };
+    if (options.length)
+      pages.options = el('div', { class: 'ffp-page' }, ...options);
+    // Text fields, dates and dropdowns: Acrobat's Format, Validate and
+    // Calculate
+    if (takesScripts(f.type)) {
+      pages.format = el(
+        'div',
+        { class: 'ffp-page' },
+        ...this.formatRows(f, changed)
+      );
+      pages.validate = el(
+        'div',
+        { class: 'ffp-page' },
+        ...this.validateRows(f, changed)
+      );
+      pages.calculate = el(
+        'div',
+        { class: 'ffp-page' },
+        ...this.calculateRows(f, changed)
+      );
+    }
+    const labels: Record<PropTab, string> = {
+      general: 'General',
+      appearance: 'Appearance',
+      options: 'Options',
+      format: 'Format',
+      validate: 'Validate',
+      calculate: 'Calculate',
+    };
+    const shown = (Object.keys(labels) as PropTab[]).filter((k) => pages[k]);
+    const show = (t: PropTab) => {
+      lastTab = t;
+      for (const [k, page] of Object.entries(pages)) page.hidden = k !== t;
+    };
+    const wanted = lastTab;
+    const first = shown.includes(wanted) ? wanted : 'general';
+    const tabs = this.seg(
+      'Properties',
+      shown.map((k) => ({ value: k, label: labels[k] })),
+      first,
+      (v) => show(v as PropTab)
+    );
+    tabs.classList.add('ffp-tabs');
+    tabs.dataset.count = String(shown.length);
+    show(first);
+    // (the tab last chosen stays for the next field that has it)
+    lastTab = wanted;
+    this.props.replaceChildren(tabs, ...shown.map((k) => pages[k]!));
+  }
+
+  private deleteRow(f: PrepField): HTMLElement {
     const del = el(
       'button',
       { type: 'button', class: 'pill-btn ffp-delete', title: 'Delete' },
@@ -570,52 +718,251 @@ export class PropsPanel {
       'Delete field'
     );
     del.addEventListener('click', () => this.ctl.remove(f));
-    parts.push(el('div', { class: 'ffp-actions' }, del));
+    return el('div', { class: 'ffp-actions' }, del);
+  }
 
-    const general = parts.filter((p): p is HTMLElement => !!p);
-    if (!takesScripts(f.type)) {
-      this.props.replaceChildren(...general);
-      return;
+  /** Where the field is on its page, in points from its top left (as
+   *  Acrobat's Position tab, in points) */
+  private positionRows(f: PrepField): HTMLElement[] {
+    const box = (label: string, value: number) => {
+      const input = el('input', {
+        class: 'pref-select tp-control tp-number ffp-pos',
+        type: 'number',
+        step: '1',
+        'aria-label': label,
+      });
+      input.value = round(value);
+      return input;
+    };
+    const x = box('Left', f.x);
+    const y = box('Top', f.y);
+    const w = box('Width', f.width);
+    const h = box('Height', f.height);
+    this.position = { field: f, x, y, w, h };
+    const apply = (which: 'x' | 'y' | 'w' | 'h', input: HTMLInputElement) => {
+      const n = Number(input.value);
+      if (input.value.trim() === '' || !Number.isFinite(n)) return;
+      const page = this.ctl.pageSize(f.pageIndex);
+      const min = minSize(f.type, f.rotation);
+      if (which === 'x') f.x = Math.max(0, Math.min(page.width - f.width, n));
+      if (which === 'y') f.y = Math.max(0, Math.min(page.height - f.height, n));
+      if (which === 'w') {
+        f.width = Math.max(min.width, Math.min(page.width - f.x, n));
+        if (isSquare(f.type)) f.height = f.width;
+      }
+      if (which === 'h') {
+        f.height = Math.max(min.height, Math.min(page.height - f.y, n));
+        if (isSquare(f.type)) f.width = f.height;
+      }
+      this.ctl.changed(f);
+    };
+    for (const [k, input] of [
+      ['x', x],
+      ['y', y],
+      ['w', w],
+      ['h', h],
+    ] as const) {
+      input.addEventListener('input', () => apply(k, input));
+      // (what was typed, as kept on the page)
+      input.addEventListener('change', () => this.syncPosition());
     }
-    // Text fields, dates and dropdowns: Acrobat's tabs for the rest
-    const pages: Record<PropTab, HTMLElement> = {
-      general: el('div', { class: 'ffp-page' }, ...general),
-      format: el('div', { class: 'ffp-page' }, ...this.formatRows(f, changed)),
-      validate: el(
+    const cell = (label: string, input: HTMLInputElement) =>
+      el('label', {}, label, input);
+    return [
+      el(
         'div',
-        { class: 'ffp-page' },
-        ...this.validateRows(f, changed)
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Position (points)'),
+        el(
+          'div',
+          { class: 'ffp-range ffp-position' },
+          cell('Left', x),
+          cell('Top', y)
+        ),
+        el(
+          'div',
+          { class: 'ffp-range ffp-position' },
+          cell('Width', w),
+          cell('Height', h)
+        )
       ),
-      calculate: el(
+    ];
+  }
+
+  /** Several fields selected: lining them up, spreading them out, the
+   *  same size; deleting them */
+  private drawMany(many: PrepField[], anchor: PrepField | null) {
+    const button = (label: string, how: string, title: string) => {
+      const b = el(
+        'button',
+        { type: 'button', class: 'pill-btn ffp-arrange', title },
+        label
+      );
+      b.dataset.how = how;
+      b.addEventListener('click', () => this.ctl.arrange(how));
+      return b;
+    };
+    const group = (label: string, ...buttons: HTMLElement[]) =>
+      el(
         'div',
-        { class: 'ffp-page' },
-        ...this.calculateRows(f, changed)
-      ),
-    };
-    const show = (t: PropTab) => {
-      lastTab = t;
-      for (const [k, page] of Object.entries(pages)) page.hidden = k !== t;
-    };
-    const tabs = this.seg(
-      'Properties',
-      [
-        { value: 'general', label: 'General' },
-        { value: 'format', label: 'Format' },
-        { value: 'validate', label: 'Validate' },
-        { value: 'calculate', label: 'Calculate' },
-      ],
-      lastTab,
-      (v) => show(v as PropTab)
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, label),
+        el('div', { class: 'ffp-arrange-row' }, ...buttons)
+      );
+    const pages = new Map<number, number>();
+    for (const f of many)
+      pages.set(f.pageIndex, (pages.get(f.pageIndex) ?? 0) + 1);
+    const spread = [...pages.values()].some((n) => n > 2);
+    const hs = button('Horizontally', 'hspread', 'Even gaps across');
+    const vs = button('Vertically', 'vspread', 'Even gaps down');
+    hs.toggleAttribute('disabled', !spread);
+    vs.toggleAttribute('disabled', !spread);
+    const del = el(
+      'button',
+      { type: 'button', class: 'pill-btn ffp-delete' },
+      icon('trash', 16),
+      `Delete ${many.length} fields`
     );
-    tabs.classList.add('ffp-tabs');
-    show(lastTab);
+    del.addEventListener('click', () => this.ctl.removeSelected());
     this.props.replaceChildren(
-      tabs,
-      pages.general,
-      pages.format,
-      pages.validate,
-      pages.calculate
+      el('p', { class: 'ffp-many' }, `${many.length} fields selected`),
+      el(
+        'p',
+        { class: 'tp-hint' },
+        anchor
+          ? `Lined up with ${anchor.name}, the last one selected. Shift+click a field to add it or take it out.`
+          : 'Shift+click a field to add it or take it out.'
+      ),
+      group(
+        'Align',
+        button('Left', 'left', 'Left edges in line'),
+        button('Right', 'right', 'Right edges in line'),
+        button('Top', 'top', 'Top edges in line'),
+        button('Bottom', 'bottom', 'Bottom edges in line')
+      ),
+      group(
+        'Centre',
+        button('Horizontally', 'hcenter', 'Middles in line, up and down'),
+        button('Vertically', 'vcenter', 'Middles in line, across')
+      ),
+      group('Distribute', hs, vs),
+      group(
+        'Match size',
+        button('Width', 'width', 'The same width'),
+        button('Height', 'height', 'The same height'),
+        button('Both', 'both', 'The same size')
+      ),
+      el('div', { class: 'ffp-actions' }, del)
     );
+  }
+
+  /** Acrobat's Appearance tab: the border, the fill, the text */
+  private appearanceRows(
+    f: PrepField,
+    changed: (redraw?: boolean) => void
+  ): HTMLElement[] {
+    const rows: HTMLElement[] = [];
+    const widths = [...BORDER_WIDTHS];
+    const bw = f.borderWidth || 1;
+    if (!widths.some((w) => w.value === bw))
+      widths.push({ value: bw, label: `${round(bw)} pt` });
+    const thickness = this.select(
+      widths.map((w) => ({ value: String(w.value), label: w.label })),
+      String(bw),
+      (v) => {
+        const n = Number(v);
+        f.borderWidth = n === 1 ? undefined : n;
+        changed();
+      }
+    );
+    const style = this.select(BORDER_STYLES, f.borderStyle ?? 'solid', (v) => {
+      f.borderStyle = v === 'solid' ? undefined : (v as BorderStyle);
+      changed();
+    });
+    const borderColor = this.color(f.borderColor || '#000000', (hex) => {
+      f.borderColor = hex;
+      changed();
+    });
+    const syncBorder = () => {
+      thickness.disabled =
+        style.disabled =
+        borderColor.disabled =
+          !!f.hideBorder;
+    };
+    syncBorder();
+    const fillColor = this.color(f.fillColor || defaultFill(f.type), (hex) => {
+      f.fillColor = hex === defaultFill(f.type) ? undefined : hex;
+      changed();
+    });
+    fillColor.disabled = !!f.transparentBackground;
+    rows.push(
+      el('div', { class: 'ffp-subhead' }, 'Border and fill'),
+      this.row('Border colour', borderColor),
+      this.check('Hide border', !!f.hideBorder, (v) => {
+        f.hideBorder = v;
+        syncBorder();
+        changed();
+      }).row,
+      this.row('Line thickness', thickness),
+      this.row('Line style', style),
+      this.row('Fill colour', fillColor),
+      this.check('Transparent background', !!f.transparentBackground, (v) => {
+        f.transparentBackground = v;
+        fillColor.disabled = v;
+        changed();
+      }).row
+    );
+    if (!takesFont(f.type)) return rows;
+    const check = f.type === 'checkbox' || f.type === 'radio';
+    rows.push(el('div', { class: 'ffp-subhead' }, 'Text'));
+    if (!check)
+      rows.push(
+        this.row(
+          'Font',
+          this.select(FONTS, f.font ?? 'Helv', (v) => {
+            f.font = v === 'Helv' ? undefined : (v as FontKey);
+            changed();
+          })
+        )
+      );
+    const fontSize = this.number(f.fontSize, 4, 144, (n) => {
+      if (Number.isNaN(n) || n < 4 || n > 144) return;
+      f.fontSize = n;
+      changed();
+    });
+    fontSize.addEventListener('change', () => {
+      let n = parseInt(fontSize.value, 10);
+      if (Number.isNaN(n)) n = 12;
+      f.fontSize = Math.min(144, Math.max(4, n));
+      fontSize.value = String(f.fontSize);
+      changed();
+    });
+    fontSize.disabled = !!f.autoSize;
+    const auto = this.check('Auto', !!f.autoSize, (v) => {
+      f.autoSize = v || undefined;
+      fontSize.disabled = v;
+      changed();
+    });
+    auto.row.classList.add('ffp-auto');
+    const sizeRow = this.row(
+      'Font size',
+      fontSize,
+      check
+        ? 'The size of the mark. Auto fits the box.'
+        : 'Auto fits the text to the field.'
+    );
+    sizeRow.append(auto.row);
+    rows.push(
+      sizeRow,
+      this.row(
+        'Text colour',
+        this.color(f.textColor || '#000000', (hex) => {
+          f.textColor = hex;
+          changed();
+        })
+      )
+    );
+    return rows;
   }
 
   /** A choice of a few, as radio buttons (Validate's and Calculate's) */
@@ -1153,6 +1500,15 @@ export class PropsPanel {
         return this.textRows(f, changed);
       case 'checkbox':
         return [
+          this.styleRow(f, changed),
+          this.row(
+            'Export value',
+            this.text(f.exportValue ?? 'Yes', (v) => {
+              f.exportValue = v.trim() || 'Yes';
+              changed();
+            }),
+            'What the form data says when it’s ticked.'
+          ),
           this.check('Checked', !!f.checked, (v) => {
             f.checked = v;
             changed();
@@ -1160,6 +1516,7 @@ export class PropsPanel {
         ];
       case 'radio':
         return [
+          this.styleRow(f, changed),
           this.row(
             'Value',
             this.text(f.exportValue ?? 'Yes', (v) => {
@@ -1199,7 +1556,21 @@ export class PropsPanel {
         ];
       case 'date':
         // (its format is on the Format tab)
-        return [];
+        return [
+          this.row(
+            'Default value',
+            this.text(
+              f.defaultValue,
+              (v) => {
+                f.defaultValue = v;
+                changed();
+              },
+              f.dateFormat || 'mm/dd/yyyy'
+            ),
+            'Typed as the date format shows it.'
+          ),
+          this.alignRow(f, changed),
+        ];
       case 'image':
         return [
           this.row(
@@ -1241,6 +1612,35 @@ export class PropsPanel {
       }
     );
     maxLength.disabled = f.combCells > 0;
+    // (Acrobat's rules: boxes can't go with several lines, a password
+    // or a file; a password isn't spelled or on several lines)
+    const multi = this.check('Multi-line', !!f.multiline, (v) => {
+      f.multiline = v;
+      sync();
+      changed();
+    });
+    const scroll = this.check('Scroll long text', !f.noScroll, (v) => {
+      f.noScroll = !v || undefined;
+      changed();
+    });
+    const spell = this.check('Check spelling', !f.noSpellCheck, (v) => {
+      f.noSpellCheck = !v || undefined;
+      changed();
+    });
+    const password = this.check('Password', !!f.password, (v) => {
+      f.password = v || undefined;
+      sync();
+      changed();
+    });
+    const file = this.check(
+      'Field is used for file selection',
+      !!f.fileSelect,
+      (v) => {
+        f.fileSelect = v || undefined;
+        sync();
+        changed();
+      }
+    );
     const boxes = this.number(f.combCells, 0, undefined, (n) => {
       f.combCells = Number.isNaN(n) ? 0 : Math.max(0, n);
       if (f.combCells > 0) {
@@ -1251,51 +1651,58 @@ export class PropsPanel {
         maxLength.disabled = false;
       }
       limit();
+      sync();
       changed();
     });
+    const sync = () => {
+      const comb = f.combCells > 0;
+      multi.box.disabled = comb || !!f.password || !!f.fileSelect;
+      password.box.disabled = comb || !!f.multiline || !!f.fileSelect;
+      file.box.disabled = comb || !!f.multiline || !!f.password;
+      spell.box.disabled = !!f.password || !!f.fileSelect;
+      boxes.disabled = !!f.multiline || !!f.password || !!f.fileSelect;
+    };
     limit();
-    const fontSize = this.number(f.fontSize, 8, 72, (n) => {
-      if (Number.isNaN(n) || n < 8 || n > 72) return;
-      f.fontSize = n;
-      changed();
-    });
-    fontSize.addEventListener('change', () => {
-      let n = parseInt(fontSize.value, 10);
-      if (Number.isNaN(n)) n = 12;
-      f.fontSize = Math.min(72, Math.max(8, n));
-      fontSize.value = String(f.fontSize);
-      changed();
-    });
+    sync();
     return [
       this.row('Default value', value),
+      this.alignRow(f, changed),
       this.row('Max length', maxLength, '0 = no limit.'),
       this.row('Boxes', boxes, '0 = off. Each character gets its own box.'),
-      this.row('Font size', fontSize),
-      this.row(
-        'Text colour',
-        this.color(f.textColor || '#000000', (hex) => {
-          f.textColor = hex;
-          changed();
-        })
-      ),
-      this.seg(
-        'Alignment',
-        [
-          { value: 'left', label: 'Left' },
-          { value: 'center', label: 'Centre' },
-          { value: 'right', label: 'Right' },
-        ],
-        f.alignment,
-        (v) => {
-          f.alignment = v as PrepField['alignment'];
-          changed();
-        }
-      ),
-      this.check('Multi-line', !!f.multiline, (v) => {
-        f.multiline = v;
-        changed();
-      }).row,
+      multi.row,
+      scroll.row,
+      spell.row,
+      password.row,
+      file.row,
     ];
+  }
+
+  /** Alignment of a field's text */
+  private alignRow(f: PrepField, changed: () => void): HTMLElement {
+    return this.seg(
+      'Alignment',
+      [
+        { value: 'left', label: 'Left' },
+        { value: 'center', label: 'Centre' },
+        { value: 'right', label: 'Right' },
+      ],
+      f.alignment,
+      (v) => {
+        f.alignment = v as PrepField['alignment'];
+        changed();
+      }
+    );
+  }
+
+  /** A checkbox's or radio button's mark */
+  private styleRow(f: PrepField, changed: () => void): HTMLElement {
+    return this.row(
+      f.type === 'radio' ? 'Button style' : 'Check box style',
+      this.select(CHECK_STYLES, checkStyleOf(f), (v) => {
+        f.checkStyle = v as CheckStyle;
+        changed();
+      })
+    );
   }
 
   private choiceRows(f: PrepField, changed: () => void): HTMLElement[] {
@@ -1305,39 +1712,135 @@ export class PropsPanel {
       spellcheck: 'false',
     });
     area.value = (f.options ?? []).join('\n');
+    const values = el('textarea', {
+      class: 'pref-select tp-control tp-textarea',
+      rows: '4',
+      spellcheck: 'false',
+    });
+    const drawValues = () =>
+      (values.value = (f.options ?? [])
+        .map((_, i) => f.optionValues?.[i] ?? '')
+        .join('\n')
+        .replace(/\n+$/, ''));
+    drawValues();
+    const list = f.type === 'optionlist' && !!f.multiSelect;
     const chosen = el('select', { class: 'pref-select tp-control' });
+    chosen.multiple = list;
+    if (list) chosen.size = Math.min(6, Math.max(3, f.options?.length ?? 3));
     const fill = () => {
-      chosen.replaceChildren(
-        el('option', { value: '' }, 'None'),
-        ...(f.options ?? []).map((o) => el('option', { value: o }, o))
+      const on = new Set(
+        list ? (f.selected ?? (f.defaultValue ? [f.defaultValue] : [])) : []
       );
-      chosen.value = f.defaultValue;
+      chosen.replaceChildren(
+        ...(list ? [] : [el('option', { value: '' }, 'None')]),
+        ...(f.options ?? []).map((o) => {
+          const opt = el('option', { value: o }, o);
+          if (on.has(o)) opt.selected = true;
+          return opt;
+        })
+      );
+      if (!list) chosen.value = f.defaultValue;
     };
-    area.addEventListener('input', () => {
-      // One per line (BentoPDF also split on commas, so an option
-      // couldn't have one)
-      f.options = area.value
-        .split('\n')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0);
+    /** The options as typed, with their export values kept beside them */
+    const read = () => {
+      const pairs = area.value.split('\n').map((s, i) => ({
+        o: s.trim(),
+        v: (values.value.split('\n')[i] ?? '').trim(),
+      }));
+      const kept = pairs.filter((p) => p.o.length > 0);
+      if (f.sortItems)
+        kept.sort((a, b) =>
+          a.o.localeCompare(b.o, undefined, { numeric: true })
+        );
+      f.options = kept.map((p) => p.o);
+      f.optionValues = kept.some((p) => p.v && p.v !== p.o)
+        ? kept.map((p) => (p.v === p.o ? '' : p.v))
+        : undefined;
       if (f.defaultValue && !f.options.includes(f.defaultValue))
         f.defaultValue = '';
+      if (f.selected)
+        f.selected = f.selected.filter((o) => f.options!.includes(o));
       fill();
       changed();
+    };
+    area.addEventListener('input', read);
+    values.addEventListener('input', read);
+    // (sorted once the typing's done, as Acrobat sorts on OK)
+    area.addEventListener('change', () => {
+      if (!f.sortItems) return;
+      area.value = (f.options ?? []).join('\n');
+      drawValues();
     });
     chosen.addEventListener('change', () => {
-      f.defaultValue = chosen.value;
+      if (list) {
+        f.selected = [...chosen.selectedOptions].map((o) => o.value);
+        f.defaultValue = f.selected[0] ?? '';
+      } else f.defaultValue = chosen.value;
       changed();
     });
     fill();
-    return [
+    const rows: HTMLElement[] = [
       this.row('Options', area, 'One per line.'),
       this.row(
-        'Selected option',
-        chosen,
-        'People pick from these when filling in the form.'
+        'Export values',
+        values,
+        'Optional: what the form data says for each option, on its line. Empty: the option itself.'
       ),
+      this.row(
+        list ? 'Selected options' : 'Selected option',
+        chosen,
+        list
+          ? `${isMac ? '⌘-click' : 'Ctrl+click'} to choose more than one.`
+          : 'People pick from these when filling in the form.'
+      ),
+      this.check('Sort items', !!f.sortItems, (v) => {
+        f.sortItems = v || undefined;
+        if (v) {
+          read();
+          area.value = (f.options ?? []).join('\n');
+          drawValues();
+        } else changed();
+      }).row,
     ];
+    if (f.type === 'dropdown') {
+      const spell = this.check('Check spelling', !f.noSpellCheck, (v) => {
+        f.noSpellCheck = !v || undefined;
+        changed();
+      });
+      spell.box.disabled = !f.editable;
+      rows.push(
+        this.check('Allow custom text', !!f.editable, (v) => {
+          f.editable = v || undefined;
+          spell.box.disabled = !v;
+          changed();
+        }).row,
+        spell.row
+      );
+    } else {
+      rows.push(
+        this.check('Multiple selection', !!f.multiSelect, (v) => {
+          f.multiSelect = v || undefined;
+          if (v) f.selected = f.defaultValue ? [f.defaultValue] : [];
+          else {
+            f.defaultValue = f.selected?.[0] ?? f.defaultValue;
+            f.selected = undefined;
+          }
+          changed();
+          this.redrawProps();
+        }).row
+      );
+    }
+    rows.push(
+      this.check(
+        'Commit selected value immediately',
+        !!f.commitOnChange,
+        (v) => {
+          f.commitOnChange = v || undefined;
+          changed();
+        }
+      ).row
+    );
+    return rows;
   }
 
   private buttonRows(f: PrepField, changed: () => void): HTMLElement[] {
@@ -1436,6 +1939,14 @@ export class PropsPanel {
           f.label = v;
           changed();
         })
+      ),
+      this.row(
+        'Behaviour',
+        this.select(HIGHLIGHTS, f.highlight ?? 'invert', (v) => {
+          f.highlight = v === 'invert' ? undefined : (v as Highlight);
+          changed();
+        }),
+        'How it looks while it’s clicked.'
       ),
       this.row('Action', action),
       url,

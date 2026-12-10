@@ -208,6 +208,48 @@
   padding: 5px 2px;
   font-size: 12px;
 }
+/* Five or six tabs: rows of three */
+.ffp-tabs[data-count='5'] .tp-seg,
+.ffp-tabs[data-count='6'] .tp-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.ffp-tabs .tp-seg .tp-seg-btn:nth-child(n + 4) {
+  border-top: 1px solid var(--border-strong);
+}
+.ffp-tabs .tp-seg .tp-seg-btn:nth-child(4) {
+  border-left: 0;
+}
+.ffp-subhead {
+  margin: 12px 0 2px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ffp-auto {
+  padding: 2px 0 0;
+}
+.ffp-position {
+  margin-top: 4px;
+}
+.ffp-position input {
+  width: 100%;
+  min-width: 0;
+}
+.ffp-many {
+  margin: 12px 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ffp-arrange-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ffp-arrange:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .ffp-page[hidden] {
   display: none;
 }

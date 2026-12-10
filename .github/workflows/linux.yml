@@ -100,8 +100,8 @@ jobs:
           for b in shell edition controls links qol wording forms copy-text \
                    scrollbars small-window zoom viewer report share \
                    ui12 policy open-running update crop-undo page-display \
-                   report-replies redact-find form-authoring batch custom-tsa \
-                   organize-duplicate; do
+                   report-replies redact-find form-authoring form-prepare batch \
+                   custom-tsa organize-duplicate; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }
