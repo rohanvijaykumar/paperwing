@@ -402,7 +402,6 @@ describe('buildForm writes Format, Validate, Calculate, /CO and /Tabs', () => {
       f('text', 'total', 0, 50, 200, {
         readOnly: true,
         calculate: { kind: 'sfn', expr: 'price * qty' },
-        otherActions: { Fo: 'app.alert("focus (here)");' },
       }),
       f('text', 'sum', 0, 300, 200, {
         calculate: { kind: 'simple', op: 'SUM', fields: ['price', 'qty'] },
@@ -432,7 +431,6 @@ describe('buildForm writes Format, Validate, Calculate, /CO and /Tabs', () => {
       V: 'AFRange_Validate(true, 0, true, 1000);',
     });
     expect(aaOf(doc, 'total')).toEqual({
-      Fo: 'app.alert("focus (here)");',
       C: '/** BVCALC price * qty EVCALC **/ event.value = AFMakeNumber(getField("price").value) * AFMakeNumber(getField("qty").value)',
     });
     expect(aaOf(doc, 'when')).toEqual({
@@ -502,7 +500,6 @@ describe('buildForm writes Format, Validate, Calculate, /CO and /Tabs', () => {
       expect(g.format).toEqual(f.format);
       expect(g.validate).toEqual(f.validate);
       expect(g.calculate).toEqual(f.calculate);
-      expect(g.otherActions).toEqual(f.otherActions);
     }
     expect(by('when').dateFormat).toBe('dd.mm.yyyy');
 

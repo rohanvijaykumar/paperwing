@@ -622,7 +622,16 @@ const SFN = /^\s*\/\*\*\s*BVCALC\s([\s\S]*?)\sEVCALC\s*\*\*\/\s*([\s\S]*)$/;
 export function parseCalculate(C = ''): FieldCalculate {
   if (!C.trim()) return { kind: 'none' };
   const sfn = SFN.exec(C);
-  if (sfn) return { kind: 'sfn', expr: sfn[1].trim() };
+  if (sfn) {
+    // Only when its script is what the notation makes (spacing aside):
+    // anything else, or notation that can't be read, is a custom script
+    const expr = sfn[1].trim();
+    const made = sfnToJs(expr);
+    const bare = (s: string) => s.replace(/\s+/g, '').replace(/;+$/, '');
+    if (!('error' in made) && bare(`event.value = ${made.js}`) === bare(sfn[2]))
+      return { kind: 'sfn', expr };
+    return { kind: 'custom', script: C };
+  }
   const c = parseCall(C);
   if (c?.fn === 'AFSimple_Calculate' && c.args.length === 2) {
     const op = String(c.args[0]).toUpperCase() as SimpleOp;
