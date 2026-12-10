@@ -1,7 +1,23 @@
-## Paperwing 2.0.0
+## Paperwing 2.1.0
 
-Paperwing comes to Linux, reads your PDFs aloud, shares them, and has a new look. Organizations can
-deploy it and manage it centrally, and zooming, scanning and small windows are better everywhere.
+Comments work the way they do in Acrobat, you can print a summary of them, and Organize pages zooms
+as far as you like again. If you're coming from 1.3, everything new in 2.0 is listed below too.
+
+### New in 2.1
+
+- **Comments, as in Acrobat.** Select text and choose **Add comment** to highlight it and write a
+  comment beside it. Hover a comment or a note to see who wrote it and what it says; click it to
+  open its comment box, reply, edit or delete. Notes are a rounded bubble that looks the same in
+  thumbnails, in Organize pages and in other PDF apps.
+- **Summarize comments.** In Print, under Comments & forms, print or save a summary of the
+  comments instead of the document: each page with its comments beside it, the pages followed by
+  their comments, or just the comments, sorted by page, author, date or type.
+- **More print choices.** Comments & forms adds **Document and stamps**, and **Print note icons**
+  for when you want notes on paper. As in Acrobat, note icons stay out of print by default.
+- **Organize pages zooms again.** Zoom the page grid with Ctrl+wheel, a pinch or the zoom box, as
+  far as you like, with sharp thumbnails. The page you're looking at stays put, dragging a page
+  makes room where it'll go, and the side panels open beside the grid. Thanks to the person who
+  reported it from the app ([#74](https://github.com/rohanvijaykumar/paperwing/issues/74)).
 
 ### New in 2.0
 
@@ -81,7 +97,7 @@ deploy it and manage it centrally, and zooming, scanning and small windows are b
 <!-- end of the notes shown in the app -->
 
 On Windows, Paperwing 1.1 and later update themselves: open Paperwing and choose **Help ▸ Check
-for updates** if it hasn't offered 2.0.0 yet. On macOS and the portable build, download it below
+for updates** if it hasn't offered 2.1.0 yet. On macOS and the portable build, download it below
 and install it over the old version. On Linux, see
 [Installing Paperwing](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/INSTALL.md#linux).
 Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).

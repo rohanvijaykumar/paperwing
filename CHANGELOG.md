@@ -6,6 +6,52 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-09
+
+### Added
+
+- **Comments as in Acrobat.** Select text and choose **Add comment**: the text is highlighted in
+  comment lilac with a small comment mark, and a comment box opens beside it. Hovering a comment or
+  a note shows who wrote it, when, its words and how many replies; clicking one opens its comment
+  box with its replies, a reply field, and Edit and Delete in each one's ⋯ menu. With the Comments
+  panel open, its card is picked there instead. Comments are stored as Acrobat stores them (the
+  comment in `/Contents`, replies as notes in reply to it), so other apps read them.
+- **Notes look the same everywhere.** A note is Paperwing's own rounded bubble, written into the
+  file as the note's picture, so page thumbnails, Organize pages and other PDF apps show the same
+  icon. Notes saved by older versions are redrawn quietly when opened.
+- **Summarize comments** (Print ▸ Comments & forms): print or save a summary of the comments
+  instead of the document, as in Acrobat: the document and its comments side by side (joined by
+  lines), the document then its comments (numbered), or the comments only. Sort by page, author,
+  date or type, choose the font size, and include pages with no comments if you like. Each comment
+  shows its type, author, date, words and replies, for the pages chosen to print. Saved as
+  "… - comment summary.pdf".
+- **Document and stamps** (Print ▸ Comments & forms): the pages, form fields and stamps, without
+  other markups.
+- **Print note icons** (Print ▸ Comments & forms, with Document and markups): off by default, as
+  in Acrobat, so note icons stay out of print unless you ask. Replies never print on their own.
+
+### Changed
+
+- **Organize pages** ([#74](https://github.com/rohanvijaykumar/paperwing/issues/74), reported from
+  the app): the page grid zooms with the viewer's zoom (Ctrl+wheel, pinch, the zoom box), as far as
+  you like, with thumbnails drawn sharp once the zoom stops. The page at the top stays where it is,
+  the columns fill from the left, and dragging a page moves the others aside to show where it goes.
+  The rail keeps its controls over the grid: the page number and Previous / Next pages scroll it a
+  row at a time, and Comments, Bookmarks, Page thumbnails and Find text open beside the grid.
+
+### Fixed
+
+- **Organize pages** ([#74](https://github.com/rohanvijaykumar/paperwing/issues/74)): thumbnails
+  are no longer blurry at large sizes, and the grid zooms in far enough to read the pages again.
+
+### Tests and build
+
+- New benches, in CI on Windows, macOS and Linux: `check-comments`, `check-note-picture`,
+  `check-print-comments` (every Comments & forms choice and each summary layout, through the real
+  print dialog) and `check-organize-zoom`.
+- The read-aloud bench's Read previous paragraph check no longer misses the reading moving on
+  (Linux CI failed it about one run in three).
+
 ## [2.0.0] — 2026-12-07
 
 ### Added
@@ -592,7 +638,8 @@ First public release, built on BentoPDF 2.8.8.
 - Tool pages run on their own origin, isolated from the workspace and its file bridge (see [SECURITY.md](SECURITY.md))
 - Unit tests for the shell and an end-to-end UI test suite
 
-[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.1.0
 [2.0.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.0.0
 [1.3.1]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v1.3.1
 [1.3.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v1.3.0
