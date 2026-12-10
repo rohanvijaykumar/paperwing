@@ -276,6 +276,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-report-replies.mjs
 
+      - name: Every tool's panel, the viewer's chrome, menus and dialogs look like Paperwing's (both themes, normal and narrow panel)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-ui-sweep.mjs --ci
+
       - name: Custom timestamp servers with a login (a timestamp server on the runner)
         if: ${{ !cancelled() }}
         working-directory: desktop

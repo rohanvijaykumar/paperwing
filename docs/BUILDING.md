@@ -65,6 +65,7 @@ to `BENCH_TMP`):
 ```bash
 node bench/check-ui12.mjs              # toolbar menus, tooltips, page thumbnails, recovery, prompts
 node bench/check-tools.mjs <out-dir>   # every tool: opens, errors, offline, main action, screenshot
+node bench/check-ui-sweep.mjs          # every tool's panel, chrome, menus, dialogs: layout and look
 node bench/check-results.mjs <a.pdf>   # tool results open unsaved, recovery after a crash
 node bench/check-report.mjs            # Report a problem, against a local stand-in for the relay
 ```
@@ -75,6 +76,14 @@ builds can send reports to another relay with `PAPERWING_REPORT_URL` (packaged b
 
 `check-tools.mjs` takes optional name filters (`node bench/check-tools.mjs out Timestamp`) and
 writes `report.json` plus a screenshot of each tool, for reviewing toolbars and layout.
+
+`check-ui-sweep.mjs` opens every tool in the left panel (as it opens, then with More options open
+and each choice moved to its last), in both themes at the panel's normal and narrow width, with the
+viewer's side panels, menus and main dialogs, and fails on what breaks Paperwing's look: anything
+sticking out of the panel or cut off, rows of controls of different heights, the system's own
+dropdowns or checkboxes, other fonts, unreadable text, white patches in the dark theme, missing
+focus rings (`bench/ui-audit.mjs`). `--shots=<dir>` saves pictures of each for review; `--ci` (as
+CI runs it) checks each tool once, in turn in each theme and width; name filters work as above.
 
 ### The certificate helpers
 
