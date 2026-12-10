@@ -17,6 +17,13 @@ import {
 } from '../../relay/src/github';
 import { createHandler, sniff, type Env } from '../../relay/src/handler';
 import {
+  REPLY_LIMITS,
+  cutText,
+  maintainerReplies,
+  replyText,
+  type GithubComment,
+} from '../../relay/src/replies';
+import {
   buildIssue,
   problems,
   safeText,
@@ -645,5 +652,424 @@ describe('relay', () => {
       env()
     );
     expect(JSON.stringify(logs)).not.toMatch(/Jane|j@x\.io|black|1\.2\.3\.4/);
+  });
+});
+
+/* The maintainer's replies (My reports) -------------------------------------- */
+
+let commentId = 1000;
+/** A GitHub issue comment */
+const comment = (over: Partial<GithubComment> = {}): GithubComment => {
+  const id = over.id ?? ++commentId;
+  return {
+    id,
+    html_url: `https://github.com/owner/paperwing/issues/12#issuecomment-${id}`,
+    body: 'Thanks, looking into it.',
+    created_at: '2026-12-03T10:00:00Z',
+    updated_at: '2026-12-03T10:00:00Z',
+    author_association: 'OWNER',
+    user: { login: 'maintainer', type: 'User' },
+    ...over,
+  };
+};
+
+/** A fake GitHub with issues that have comments */
+function githubWithComments(
+  issues: Record<number, GithubComment[]>,
+  opts: { failComments?: boolean } = {}
+) {
+  const calls: string[] = [];
+  const fetch = async (url: string) => {
+    calls.push(url);
+    const u = new URL(url);
+    const ok = (b: unknown, status = 200) =>
+      new Response(JSON.stringify(b), { status });
+    if (u.pathname.endsWith('/access_tokens'))
+      return ok(
+        {
+          token: 'tok',
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        },
+        201
+      );
+    let m = u.pathname.match(/\/issues\/(\d+)\/comments$/);
+    if (m) {
+      if (opts.failComments) return ok({ message: 'rate limited' }, 403);
+      const page = Number(u.searchParams.get('page') ?? 1);
+      const per = Number(u.searchParams.get('per_page') ?? 30);
+      return ok(
+        (issues[Number(m[1])] ?? []).slice((page - 1) * per, page * per)
+      );
+    }
+    m = u.pathname.match(/\/issues\/(\d+)$/);
+    if (m && issues[Number(m[1])])
+      return ok({
+        state: 'open',
+        state_reason: null,
+        milestone: null,
+        html_url: `https://github.com/owner/paperwing/issues/${m[1]}`,
+        closed_at: null,
+        comments: issues[Number(m[1])].length,
+      });
+    return ok({ message: 'Not Found' }, 404);
+  };
+  return { fetch, calls };
+}
+
+/** Cloudflare's cache, in memory */
+function memoryCache() {
+  const store = new Map<string, Response>();
+  return {
+    store,
+    match: async (k: string) => store.get(k)?.clone(),
+    put: async (k: string, r: Response): Promise<void> => void store.set(k, r),
+  };
+}
+
+describe("the maintainer's replies", () => {
+  const status = async (
+    gh: ReturnType<typeof githubWithComments>,
+    query: string,
+    more: Partial<Parameters<typeof createHandler>[0]> = {}
+  ) => {
+    const { handle } = setup({ calls: [], fetch: gh.fetch }, more);
+    const res = await handle(
+      new Request(`https://r/v1/status?${query}`),
+      env()
+    );
+    expect(res.status).toBe(200);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the relay's JSON
+    return ((await res.json()) as any).issues;
+  };
+
+  beforeEach(() => resetGithubCache());
+
+  it('old apps (no replies=1) get the status as before, and cost no comment requests', async () => {
+    const gh = githubWithComments({ 12: [comment()] });
+    const issues = await status(gh, 'issues=12');
+    expect(issues).toEqual({
+      12: {
+        state: 'open',
+        reason: null,
+        milestone: null,
+        url: 'https://github.com/owner/paperwing/issues/12',
+        closedAt: null,
+      },
+    });
+    expect(gh.calls.some((c) => c.includes('/comments'))).toBe(false);
+  });
+
+  it("returns the maintainer's replies, oldest first; not bots, the relay, outsiders or marked comments", async () => {
+    const gh = githubWithComments({
+      12: [
+        comment({
+          id: 3,
+          body: 'Second',
+          created_at: '2026-12-04T10:00:00Z',
+          updated_at: '2026-12-05T08:00:00Z',
+          author_association: 'MEMBER',
+          user: { login: 'helper', type: 'User' },
+        }),
+        comment({ id: 1, body: 'First' }),
+        comment({
+          id: 4,
+          body: 'Same problem here',
+          author_association: 'NONE',
+          user: { login: 'someone', type: 'User' },
+        }),
+        comment({
+          id: 5,
+          body: 'Me too',
+          author_association: 'CONTRIBUTOR',
+          user: { login: 'dev', type: 'User' },
+        }),
+        comment({
+          id: 6,
+          body: '**Same problem, reported from the app:** x\n<!-- paperwing-report: r-abc234 -->',
+          author_association: 'COLLABORATOR',
+          user: { login: 'paperwing-reports[bot]', type: 'Bot' },
+        }),
+        comment({
+          id: 7,
+          body: 'Stale issue',
+          user: { login: 'github-actions[bot]', type: 'Bot' },
+        }),
+        comment({
+          id: 8,
+          body: 'Release notes link <!-- paperwing-app: skip -->',
+        }),
+        comment({ id: 9, body: '<!-- only a hidden note -->' }),
+        comment({
+          id: 10,
+          body: 'A collaborator',
+          created_at: '2026-12-06T10:00:00Z',
+          updated_at: '2026-12-06T10:00:00Z',
+          author_association: 'COLLABORATOR',
+          user: { login: 'collab', type: 'User' },
+        }),
+        comment({ id: 11, body: 'no user', user: null }),
+      ],
+    });
+    const issues = await status(gh, 'issues=12&replies=1');
+    expect(issues[12].state).toBe('open');
+    expect(issues[12].comments).toBeUndefined();
+    expect(issues[12].olderReplies).toBe(0);
+    expect(issues[12].replies).toEqual([
+      {
+        id: 1,
+        author: 'maintainer',
+        createdAt: '2026-12-03T10:00:00Z',
+        updatedAt: '2026-12-03T10:00:00Z',
+        text: 'First',
+        url: 'https://github.com/owner/paperwing/issues/12#issuecomment-1',
+      },
+      {
+        id: 3,
+        author: 'helper',
+        createdAt: '2026-12-04T10:00:00Z',
+        updatedAt: '2026-12-05T08:00:00Z',
+        text: 'Second',
+        url: 'https://github.com/owner/paperwing/issues/12#issuecomment-3',
+      },
+      {
+        id: 10,
+        author: 'collab',
+        createdAt: '2026-12-06T10:00:00Z',
+        updatedAt: '2026-12-06T10:00:00Z',
+        text: 'A collaborator',
+        url: 'https://github.com/owner/paperwing/issues/12#issuecomment-10',
+      },
+    ]);
+    const asked = gh.calls.find((c) => c.includes('/comments'))!;
+    expect(asked).toBe(
+      'https://api.github.com/repos/owner/paperwing/issues/12/comments?per_page=100&page=1'
+    );
+  });
+
+  it('asks GitHub nothing more for an issue without comments', async () => {
+    const gh = githubWithComments({ 12: [] });
+    const issues = await status(gh, 'issues=12&replies=1');
+    expect(issues[12].replies).toEqual([]);
+    expect(gh.calls.some((c) => c.includes('/comments'))).toBe(false);
+  });
+
+  it('reads the last two pages of a long issue, and keeps the newest ten', async () => {
+    const many = Array.from({ length: 250 }, (_, i) =>
+      comment({
+        id: i + 1,
+        body: `Reply ${i + 1}`,
+        created_at: new Date(Date.UTC(2026, 11, 1) + i * 60_000).toISOString(),
+        // (every other comment is someone else's)
+        ...(i % 2
+          ? {
+              author_association: 'NONE',
+              user: { login: 'other', type: 'User' },
+            }
+          : {}),
+      })
+    );
+    const gh = githubWithComments({ 12: many });
+    const issues = await status(gh, 'issues=12&replies=1');
+    const pages = gh.calls
+      .filter((c) => c.includes('/comments'))
+      .map((c) => new URL(c).searchParams.get('page'))
+      .sort();
+    expect(pages).toEqual(['2', '3']);
+    expect(issues[12].replies).toHaveLength(REPLY_LIMITS.replies);
+    expect(issues[12].replies.at(-1).text).toBe('Reply 249');
+    expect(issues[12].replies[0].text).toBe('Reply 231');
+    // (page 1 wasn't read: at least one more is older)
+    expect(issues[12].olderReplies).toBeGreaterThan(0);
+  });
+
+  it('cuts a long reply and says so, with the link to the rest', async () => {
+    const gh = githubWithComments({
+      12: [comment({ id: 2, body: 'word '.repeat(1000) })],
+    });
+    const [r] = (await status(gh, 'issues=12&replies=1'))[12].replies;
+    expect(r.truncated).toBe(true);
+    expect(Array.from(r.text).length).toBeLessThanOrEqual(REPLY_LIMITS.chars);
+    expect(r.text.endsWith('word…')).toBe(true);
+    expect(r.url).toContain('#issuecomment-2');
+  });
+
+  it("keeps the status when the replies can't be read (the app keeps what it knew)", async () => {
+    const gh = githubWithComments({ 12: [comment()] }, { failComments: true });
+    const issues = await status(gh, 'issues=12&replies=1');
+    expect(issues[12].state).toBe('open');
+    expect('replies' in issues[12]).toBe(false);
+  });
+
+  it('keeps replies as long as the status, and reads them again once there is a new comment', async () => {
+    const cache = memoryCache();
+    const list = [comment({ id: 1, body: 'One' })];
+    const gh = githubWithComments({ 12: list });
+    const ask = () => status(gh, 'issues=12&replies=1', { cache });
+    expect(
+      (await ask())[12].replies.map((r: { text: string }) => r.text)
+    ).toEqual(['One']);
+    const first = gh.calls.length;
+    await ask();
+    expect(gh.calls.length - first).toBeLessThanOrEqual(1); // (the token at most)
+    // Ten minutes on, the status is read again: a new comment, new replies
+    list.push(
+      comment({ id: 2, body: 'Two', created_at: '2026-12-04T00:00:00Z' })
+    );
+    cache.store.delete('https://relay.cache/status/paperwing/12');
+    expect(
+      (await ask())[12].replies.map((r: { text: string }) => r.text)
+    ).toEqual(['One', 'Two']);
+    expect(
+      [...cache.store.keys()].filter((k) => k.includes('/replies/'))
+    ).toEqual([
+      'https://relay.cache/replies/paperwing/12?comments=1',
+      'https://relay.cache/replies/paperwing/12?comments=2',
+    ]);
+  });
+
+  it('reads replies even for a status kept by the relay before replies existed', async () => {
+    const cache = memoryCache();
+    await cache.put(
+      'https://relay.cache/status/paperwing/12',
+      new Response(
+        JSON.stringify({
+          state: 'open',
+          reason: null,
+          milestone: null,
+          url: 'u',
+          closedAt: null,
+        })
+      )
+    );
+    const gh = githubWithComments({ 12: [comment({ body: 'Old cache' })] });
+    const issues = await status(gh, 'issues=12&replies=1', { cache });
+    expect(issues[12].replies[0].text).toBe('Old cache');
+  });
+});
+
+describe('replies as plain text', () => {
+  it('drops markdown: emphasis, headings, lists, quotes, rules, tables', () => {
+    expect(
+      replyText(
+        [
+          '## Fixed',
+          '',
+          'This is **fixed** in _1.3.2_, ~~maybe~~ *surely*.',
+          '',
+          '- one',
+          '* two',
+          '- [x] done',
+          '- [ ] to do',
+          '',
+          '> You said',
+          '>> it broke',
+          '',
+          '---',
+          '| a | b |',
+          '| --- | :-: |',
+          '| 1 | 2 |',
+        ].join('\n')
+      )
+    ).toBe(
+      [
+        'Fixed',
+        '',
+        'This is fixed in 1.3.2, maybe surely.',
+        '',
+        '• one',
+        '• two',
+        '☑ done',
+        '☐ to do',
+        '',
+        '│ You said',
+        '│ │ it broke',
+        '',
+        '| a | b |',
+        '',
+        '| 1 | 2 |',
+      ].join('\n')
+    );
+  });
+
+  it('keeps links as text and address, pictures as "(picture)", code as written', () => {
+    expect(
+      replyText(
+        'Try [the new build](https://github.com/o/r/releases/tag/v1.3.2 "title") or <https://paperwingapp.com>.\n' +
+          '![screenshot](https://github.com/user-attachments/x.png)\n' +
+          'See https://example.com/__init__ and `a <b> **c**`.\n' +
+          '```js\nconst x = "<script>" && **y**;\n```\n' +
+          'snake_case_name stays, 2 * 3 * 4 too, and \\*stars\\*.'
+      )
+    ).toBe(
+      'Try the new build (https://github.com/o/r/releases/tag/v1.3.2) or https://paperwingapp.com.\n' +
+        '(picture)\n' +
+        'See https://example.com/__init__ and a <b> **c**.\n' +
+        'const x = "<script>" && **y**;\n' +
+        'snake_case_name stays, 2 * 3 * 4 too, and *stars*.'
+    );
+  });
+
+  it('neutralises hostile markup: tags go, entities read once, nothing hidden', () => {
+    const hostile = [
+      '<script>alert(1)</script>Hi<img src=x onerror="alert(2)">',
+      '<<b>script>alert(3)</<i>script>',
+      '<a href="javascript:alert(4)">click</a> &lt;b&gt;bold&lt;/b&gt; &amp;lt; &#60;i&#62; &#0; &#x202E;',
+      '<details><summary>More</summary>Hidden?</details>',
+      'a < b > c, 1 <2 and x->y',
+      '<iframe src="https://evil.example"></iframe><style>body{}</style>',
+      '\u202eevil\u202c \u0007bell',
+      // (one left open hides the rest, as on GitHub)
+      '<!-- secret --> visible <!-- open forever',
+      'hidden too',
+    ].join('\n');
+    const t = replyText(hostile);
+    // As text, never markup: whatever angle brackets are left are words
+    expect(t).not.toMatch(/<(script|img|iframe|a |style)/i);
+    expect(t).toContain('alert(1)Hi(picture)');
+    expect(t).toContain('\nalert(3)\n');
+    expect(t).toContain('click <b>bold</b> &lt; <i>');
+    expect(t).toContain('More\nHidden?');
+    expect(t).toContain('visible');
+    expect(t).not.toContain('secret');
+    expect(t).not.toContain('hidden too');
+    expect(t).toContain('a < b > c, 1 <2 and x->y');
+    // eslint-disable-next-line no-control-regex
+    expect(t).not.toMatch(/[\u202a-\u202e\u2066-\u2069\u0000-\u0008]/);
+    expect(t).toContain('evil bell');
+  });
+
+  it('reads pathological text quickly (a Worker has little CPU time)', () => {
+    const n = REPLY_LIMITS.source;
+    for (const bad of [
+      '*'.repeat(n),
+      '_a'.repeat(n / 2),
+      '['.repeat(n),
+      '[a]('.repeat(n / 4),
+      '<a'.repeat(n / 2),
+      '<'.repeat(n),
+      '<!--'.repeat(n / 4),
+      '&#'.repeat(n / 2),
+      '`'.repeat(n),
+      '> '.repeat(n / 2),
+      '<<b>'.repeat(n / 4),
+    ]) {
+      const t0 = performance.now();
+      replyText(bad);
+      expect(performance.now() - t0).toBeLessThan(250);
+    }
+  });
+
+  it('cuts at a word, with an ellipsis', () => {
+    expect(cutText('short')).toEqual({ text: 'short', truncated: false });
+    const cut = cutText('alpha beta gamma delta', 20);
+    expect(cut).toEqual({ text: 'alpha beta gamma…', truncated: true });
+    expect(cutText('x'.repeat(30), 10).text).toBe(`${'x'.repeat(9)}…`);
+  });
+
+  it('marks a reply cut when its markdown was longer than what is read', () => {
+    const body = `${'a '.repeat(REPLY_LIMITS.source / 2)}tail`;
+    const { replies } = maintainerReplies([comment({ body })]);
+    expect(replies[0].truncated).toBe(true);
+    expect(replies[0].text.endsWith('…')).toBe(true);
   });
 });

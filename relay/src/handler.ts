@@ -6,7 +6,8 @@
  * emails or addresses are stored or logged. PLAN-BUG-REPORTS.md, section 10.
  *
  *   POST /v1/reports        a report (multipart: "report" JSON + files)
- *   GET  /v1/status?issues= the state of up to 20 issues (My reports)
+ *   GET  /v1/status?issues= the state of up to 20 issues (My reports), and
+ *                           with &replies=1 the maintainer's replies
  *   GET  /v1/search?q=      open issues matching a summary ("Is it one of these?")
  *   GET  /v1/health         { ok, paused }
  *   GET  /v/<y>/<m>/<id>/recording.mp4   a report's recording, played
@@ -29,6 +30,7 @@ import {
   newReportId,
   problems,
 } from './report';
+import { type GithubComment, type Reply, maintainerReplies } from './replies';
 
 /** The bits of Cloudflare's KV the relay uses (counters) */
 export interface CounterStore {
@@ -497,6 +499,54 @@ export function createHandler(deps: Deps) {
     }
   }
 
+  /**
+   * The maintainer's replies on an issue (replies.ts), kept as long as its
+   * status: the cache key has the comment count, so a new comment is read
+   * as soon as the status is. No comments, no request. Null if GitHub
+   * couldn't be read (the app keeps the replies it knew).
+   */
+  async function issueReplies(
+    env: Env,
+    token: string | undefined,
+    n: number,
+    count: number | null
+  ): Promise<{ replies: Reply[]; olderReplies: number } | null> {
+    if (count === 0) return { replies: [], olderReplies: 0 };
+    const res = await cached(
+      `https://relay.cache/replies/${env.ISSUES_REPO}/${n}?comments=${count ?? 'unknown'}`,
+      600,
+      async () => {
+        try {
+          // Oldest first, 100 a page: the newest are on the last page (and
+          // the one before, when the last holds only a few)
+          const last = Math.max(1, Math.ceil((count ?? 1) / 100));
+          const pages = last > 1 ? [last - 1, last] : [last];
+          const lists = await Promise.all(
+            pages.map((p) =>
+              github<GithubComment[]>(
+                deps.fetch,
+                token,
+                'GET',
+                `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${n}/comments?per_page=100&page=${p}`
+              )
+            )
+          );
+          const { replies, older } = maintainerReplies(lists.flat());
+          // (pages not read may hold older ones: "at least one more")
+          return json(200, {
+            replies,
+            olderReplies: older + (pages[0] > 1 ? 1 : 0),
+          });
+        } catch (err) {
+          log({ outcome: 'replies failed', issue: n, status: status(err) });
+          return json(502, {});
+        }
+      }
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as { replies: Reply[]; olderReplies: number };
+  }
+
   async function issueStatus(url: URL, env: Env): Promise<Response> {
     const numbers = (url.searchParams.get('issues') ?? '')
       .split(',')
@@ -504,6 +554,9 @@ export function createHandler(deps: Deps) {
       .filter((n) => Number.isInteger(n) && n > 0);
     if (!numbers.length || numbers.length > 20)
       return json(400, { error: 'Ask for 1 to 20 issues.' });
+    // Apps from 2.2 ask for the maintainer's replies too; older ones get
+    // what they always did (and cost no more GitHub requests)
+    const withReplies = url.searchParams.get('replies') === '1';
     const token = await issuesToken(env).catch((): undefined => undefined);
     const out: Record<string, unknown> = {};
     await Promise.all(
@@ -519,6 +572,7 @@ export function createHandler(deps: Deps) {
                 milestone: { title: string } | null;
                 html_url: string;
                 closed_at: string | null;
+                comments?: number;
               }>(
                 deps.fetch,
                 token,
@@ -531,13 +585,29 @@ export function createHandler(deps: Deps) {
                 milestone: i.milestone?.title ?? null,
                 url: i.html_url,
                 closedAt: i.closed_at,
+                comments: i.comments ?? null,
               });
             } catch (err) {
               return json(status(err) === 404 ? 404 : 502, {});
             }
           }
         );
-        if (res.ok) out[n] = await res.json();
+        if (!res.ok) return;
+        // (the comment count is only for reading replies; a status kept
+        // from before this relay has none, so they're read anyway)
+        const { comments, ...issue } = (await res.json()) as Record<
+          string,
+          unknown
+        >;
+        out[n] = issue;
+        if (!withReplies) return;
+        const r = await issueReplies(
+          env,
+          token,
+          n,
+          typeof comments === 'number' ? comments : null
+        );
+        if (r) Object.assign(issue, r);
       })
     );
     return json(200, { issues: out });
