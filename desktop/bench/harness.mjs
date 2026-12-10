@@ -142,6 +142,14 @@ export async function launch({
   });
   const pages = await browser.pages();
   const page = pages.find((p) => p.url().startsWith('app://paperwing'));
+  // A request the server refuses, named (the console only says "Failed to
+  // load resource: … 403" without the address)
+  page.on('response', (r) => {
+    if (r.status() >= 400)
+      console.log(
+        `  [http ${r.status()}] ${r.request().method()} ${r.url().slice(0, 240)}`
+      );
+  });
 
   async function close({ keepProfile = false } = {}) {
     // Quit like a user would (so storage is flushed), killing it if it hangs
