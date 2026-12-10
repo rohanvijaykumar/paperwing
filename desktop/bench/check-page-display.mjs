@@ -180,7 +180,7 @@ async function menu() {
       )?.textContent.trim(),
       checked:
         b.classList.contains('is-checked') ||
-        !!b.querySelector('.mi-check svg'),
+        !!b.querySelector('.mi-tick svg, .mi-check svg'),
     }))
   );
 }

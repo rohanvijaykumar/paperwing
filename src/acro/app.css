@@ -1710,6 +1710,13 @@ body:has(> .dlg-backdrop) > #popover-layer {
 .menu-item.has-hint .mi-icon:empty {
   display: none;
 }
+/* (a tick's column stays, ticked or not, so the labels line up) */
+.menu-item.has-hint .mi-icon.mi-tick:empty {
+  display: grid;
+}
+.mi-tick {
+  color: var(--accent);
+}
 .mi-label:has(.mi-hint) {
   display: flex;
   flex-direction: column;

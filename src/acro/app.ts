@@ -367,6 +367,8 @@ interface MenuItem {
   divider?: boolean;
   /** The current choice among the items (shown ticked) */
   checked?: boolean;
+  /** An on/off setting (ticked when on) rather than one of the choices */
+  toggle?: boolean;
   /** What it does, in a line under the label (read as its description) */
   hint?: string;
   onClick?: () => void;
@@ -476,6 +478,11 @@ function showMenu(
 ) {
   const list = h('div', { class: 'menu', role: 'menu' }, header);
   const choice = items.some((it) => it.checked !== undefined);
+  // A menu of choices without icons ticks them on the left, as menus do
+  // (every item keeps the column, so the labels line up); with icons, the
+  // tick goes on the right
+  const hasIcons = items.some((it) => it.icon);
+  const leftTick = choice && !hasIcons;
   for (const it of items) {
     if (it.divider) {
       list.append(h('div', { class: 'menu-div' }));
@@ -488,7 +495,11 @@ function showMenu(
         {
           type: 'button',
           class: `menu-item${it.checked ? ' is-checked' : ''}${it.hint ? ' has-hint' : ''}`,
-          role: choice ? 'menuitemradio' : 'menuitem',
+          role: !choice
+            ? 'menuitem'
+            : it.toggle
+              ? 'menuitemcheckbox'
+              : 'menuitemradio',
           'aria-checked': choice ? String(!!it.checked) : undefined,
           // (named by its label alone; the line under it describes it)
           'aria-label': it.hint ? it.label : undefined,
@@ -499,7 +510,13 @@ function showMenu(
             it.onClick?.();
           },
         },
-        h('span', { class: 'mi-icon' }, it.icon),
+        leftTick
+          ? h(
+              'span',
+              { class: 'mi-icon mi-tick' },
+              it.checked && icon('check', 14)
+            )
+          : (hasIcons || choice) && h('span', { class: 'mi-icon' }, it.icon),
         it.hint
           ? h(
               'span',
@@ -510,6 +527,7 @@ function showMenu(
           : h('span', { class: 'mi-label' }, it.label),
         it.shortcut && h('span', { class: 'mi-key' }, it.shortcut),
         choice &&
+          !leftTick &&
           h('span', { class: 'mi-check' }, it.checked && icon('check', 14))
       )
     );
@@ -9061,6 +9079,7 @@ function showPageDisplayMenu(
       {
         label: 'Show cover page in two-page view',
         checked: now.cover,
+        toggle: true,
         hint: twoUp(now.layout)
           ? undefined
           : 'Applies in two-page view and two-page scrolling.',
@@ -9070,6 +9089,7 @@ function showPageDisplayMenu(
       {
         label: 'Split view',
         checked: split.isOn(doc.id),
+        toggle: true,
         hint: 'The document again below, to read one part while working on another.',
         onClick: () => split.toggle(doc.id),
       },
@@ -9083,8 +9103,11 @@ function showZoomMenu(
   anchor: HTMLElement = $('#right-rail .rr-zoom') ?? $('#find-btn')
 ) {
   const vz = toolViewZoom(doc);
+  const now = vz ? vz.level() : viewer.zoom(doc.id);
   const level = (label: string, zoom: number | string): MenuItem => ({
     label,
+    // (the level it's at, ticked; a fit isn't a level it stays at)
+    checked: typeof zoom === 'number' && !!now && Math.abs(now - zoom) < 0.005,
     onClick: () =>
       vz && typeof zoom === 'number'
         ? vz.set(zoom)
