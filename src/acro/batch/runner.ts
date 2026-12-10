@@ -24,6 +24,7 @@ import {
   type StepDef,
 } from './steps';
 import type { Values } from '../tools/spec';
+import { numbered, splitName } from './naming';
 
 /** A file to process, read only when its turn comes */
 export interface RunInput {
@@ -81,15 +82,30 @@ export interface MadeFrom {
   several: boolean;
   /** It had a password, taken off to process it */
   unlocked?: boolean;
+  /** It had limits on printing, copying or editing (an owner password
+   *  only), taken off to process it */
+  restricted?: boolean;
 }
 
 export type PasswordAnswer = string | 'skip' | 'skip-all';
 
 /** The action ends with Protect: what it saves has a password again */
 export function endsProtected(action: BatchAction): boolean {
-  const last = [...action.steps].reverse().find((s): s is ToolStep => s.type === 'tool');
+  const last = [...action.steps]
+    .reverse()
+    .find((s): s is ToolStep => s.type === 'tool');
   return !!last && stepDef(last.tool)?.finish === 'protect';
 }
+
+/** The action takes passwords off (Unlock): a file saved without one is
+ *  what it's for, not something to warn about */
+export function removesPassword(action: BatchAction): boolean {
+  return action.steps.some((s) => s.type === 'tool' && s.tool === 'unlock-pdf');
+}
+
+/** Said for a file saved without the limits its original had */
+export const NO_LIMITS =
+  'Saved without the limits it had on printing, copying or editing.';
 
 /** Said for a file saved without the password its original had */
 export const NO_PASSWORD =
@@ -106,6 +122,9 @@ export interface RunHooks {
   >;
   /** The PDF without its password (null: the password is wrong) */
   unlock(file: File, password: string): Promise<File | null>;
+  /** A PDF that opens but is encrypted (limits on printing or copying,
+   *  which stop the tools changing it): without them; null when it isn't */
+  unrestrict?(file: File): Promise<File | null>;
   /** A locked file's password (or skip it, or every locked file) */
   askPassword(name: string, wrong: boolean): Promise<PasswordAnswer>;
   /** An instruction step reached; false stops the run */
@@ -129,6 +148,9 @@ class Skip extends Error {
 interface Item {
   file: File;
   from: MadeFrom;
+  /** A step made it (not a file every step passed by: a PDF through
+   *  Convert to PDF) */
+  made?: boolean;
 }
 
 const isPdfFile = (f: File) =>
@@ -151,6 +173,42 @@ function stoppedDetail(row: Row): string {
     : 'Not processed: the action was stopped.';
 }
 
+/** A tool's messages that only say it worked */
+const DONE_WORDS =
+  /success|has been sanitized|^deskewed \d+ file|^processed \d+ file/i;
+
+/** Files with names of their own ("Report.pdf", "Report (2).pdf") */
+export function uniqueNames(files: File[]): File[] {
+  const taken = new Set<string>();
+  return files.map((f) => {
+    let k = 1;
+    let name = f.name;
+    while (taken.has(name.toLowerCase())) name = numbered(f.name, ++k);
+    taken.add(name.toLowerCase());
+    return name === f.name ? f : new File([f], name, { type: f.type });
+  });
+}
+
+/** Which file sent each result is (by its name, else in order) */
+export function matchNames(sent: string[], made: string[]): number[] {
+  const key = (n: string) => splitName(n).base.toLowerCase();
+  // (the longest name it starts with: "Report (2)_bates" is "Report (2)")
+  const order = made.map((m) => {
+    let best = -1;
+    sent.forEach((s, i) => {
+      if (
+        key(m).startsWith(key(s)) &&
+        (best < 0 || key(s).length > key(sent[best]).length)
+      )
+        best = i;
+    });
+    return best;
+  });
+  return new Set(order).size === made.length && !order.includes(-1)
+    ? order
+    : made.map((_, i) => i);
+}
+
 export class BatchRun {
   readonly state: RunState = {
     rows: [],
@@ -170,6 +228,12 @@ export class BatchRun {
   /** Rows whose file had its password taken off */
   private unlockedRows = new Set<number>();
   private keepsPassword: boolean;
+  private removesPassword: boolean;
+  /** Every step converts files (Convert to PDF): a PDF has nothing done
+   *  to it, so it isn't even opened (no password asked for) */
+  private onlyConverts: boolean;
+  /** Rows whose file had its limits taken off */
+  private restrictedRows = new Set<number>();
   private nextRow = 1;
   private units = 0;
   private done = 0;
@@ -184,6 +248,18 @@ export class BatchRun {
   ) {
     this.state.rows = inputs.map((f) => this.row(f.name));
     this.keepsPassword = endsProtected(action);
+    this.removesPassword = removesPassword(action);
+    this.onlyConverts = action.steps.every(
+      (s) => s.type !== 'tool' || !!stepDef(s.tool)?.converts
+    );
+    // An Unlock step's password opens the locked files: asked once, when
+    // it starts, not again for each file
+    for (const s of action.steps)
+      if (s.type === 'tool' && s.tool === 'unlock-pdf') {
+        const pw = (values.get(s.id) ?? s.values).password;
+        if (typeof pw === 'string' && pw && !this.passwords.includes(pw))
+          this.passwords.push(pw);
+      }
   }
 
   private row(name: string): Row {
@@ -225,7 +301,10 @@ export class BatchRun {
   }
 
   /** The steps, split at each step that takes all the files */
-  private stages(): { steps: (ToolStep | InstructionStep)[]; all?: ToolStep }[] {
+  private stages(): {
+    steps: (ToolStep | InstructionStep)[];
+    all?: ToolStep;
+  }[] {
     const out: { steps: (ToolStep | InstructionStep)[]; all?: ToolStep }[] = [
       { steps: [] },
     ];
@@ -244,9 +323,7 @@ export class BatchRun {
       list.filter((s) => s.type === 'tool').length;
     this.units =
       this.inputs.length * Math.max(1, toolCount(stages[0].steps)) +
-      stages
-        .slice(1)
-        .reduce((n, st) => n + 1 + toolCount(st.steps), 0);
+      stages.slice(1).reduce((n, st) => n + 1 + toolCount(st.steps), 0);
     this.state.running = true;
     this.update();
     try {
@@ -265,6 +342,7 @@ export class BatchRun {
           const file = await this.guard(input.load());
           const item = await this.open(file, input, stages[0].steps);
           if (item.from.unlocked) this.unlockedRows.add(row.id);
+          if (item.from.restricted) this.restrictedRows.add(row.id);
           let items = await this.through(stages[0].steps, [item], row);
           // (a step on all the files takes PDFs: each converted here, so a
           // file that can't be is said on its own line)
@@ -278,8 +356,17 @@ export class BatchRun {
           this.ended(row, err);
           if (err instanceof Stopped) break;
         } finally {
-          if (row.outputs.length && this.unlockedRows.has(row.id) && !this.keepsPassword)
-            row.detail = row.detail ? `${row.detail} ${NO_PASSWORD}` : NO_PASSWORD;
+          const quiet = this.keepsPassword || this.removesPassword;
+          if (row.outputs.length && !quiet && this.unlockedRows.has(row.id))
+            row.detail = row.detail
+              ? `${row.detail} ${NO_PASSWORD}`
+              : NO_PASSWORD;
+          else if (
+            row.outputs.length &&
+            !quiet &&
+            this.restrictedRows.has(row.id)
+          )
+            row.detail = row.detail ? `${row.detail} ${NO_LIMITS}` : NO_LIMITS;
           this.current = null;
           // (a file that failed early counts as done for the bar)
           this.done = before + Math.max(1, toolCount(stages[0].steps));
@@ -368,9 +455,19 @@ export class BatchRun {
       path: input.path,
       several: false,
     };
-    if (!isPdfFile(file)) return { file, from };
+    if (!isPdfFile(file) || this.onlyConverts) return { file, from };
     const probe = await this.guard(this.hooks.probe(file));
-    if (probe.kind === 'ok') return { file, from };
+    if (probe.kind === 'ok') {
+      // (limits on printing or copying: taken off, as Remove restrictions
+      // does, or the tools can't change the file)
+      const open =
+        this.hooks.unrestrict && !this.removesPassword
+          ? await this.guard(this.hooks.unrestrict(file))
+          : null;
+      return open
+        ? { file: open, from: { ...from, restricted: true } }
+        : { file, from };
+    }
     if (probe.kind === 'broken') {
       // (Repair as the first step is there for files like this)
       const first = steps.find((s): s is ToolStep => s.type === 'tool');
@@ -452,13 +549,17 @@ export class BatchRun {
       this.update();
       const next: Item[] = [];
       for (const item of items) {
-        if (def.converts && !accepts(def.converts, item.file.name, item.file.type)) {
+        if (
+          def.converts &&
+          !accepts(def.converts, item.file.name, item.file.type)
+        ) {
           // (not a file this converter takes: it passes by)
           next.push(item);
           continue;
         }
         let it = item;
-        if (!def.converts && !isPdfFile(it.file)) it = await this.convert(it, row);
+        if (!def.converts && !isPdfFile(it.file))
+          it = await this.convert(it, row);
         next.push(...(await this.step(def, s, [it], row)));
       }
       items = next;
@@ -481,8 +582,15 @@ export class BatchRun {
     const res = await this.guard(
       def.run(this.context(row, def.label), [item.file], {})
     );
-    if (!res.pdfs[0]) throw new Error(`Couldn't make a PDF from ${item.file.name}`);
-    return { file: res.pdfs[0], from: item.from };
+    if (!res.pdfs[0])
+      throw new Error(`Couldn't make a PDF from ${item.file.name}`);
+    // (named after its file, not the converter: "notes.pdf", not
+    // "text_to_pdf.pdf", for a step that keeps the names it's given)
+    const name = `${splitName(item.file.name).base}.pdf`;
+    return {
+      file: new File([res.pdfs[0]], name, { type: 'application/pdf' }),
+      from: item.from,
+    };
   }
 
   /** One step on some items: what goes on (PDFs) and what's saved now */
@@ -493,24 +601,36 @@ export class BatchRun {
     row: Row
   ): Promise<Item[]> {
     const values = this.values.get(s.id) ?? s.values;
+    // Several files to one step (Bates numbering, Combine): each by a name
+    // of its own, or the tool keeps one of two "Report.pdf" (from two
+    // folders) and loses the other
+    const sent = uniqueNames(items.map((i) => i.file));
     const res = await this.guard(
-      def.run(
-        this.context(row, def.label),
-        items.map((i) => i.file),
-        values
-      )
+      def.run(this.context(row, def.label), sent, values)
     );
-    const said = res.messages.filter((m) => !/success/i.test(m));
+    // (a tool's "done" isn't news on a row that says Done)
+    const said = res.messages.filter((m) => !DONE_WORDS.test(m));
+    // (a file the step made nothing of is a failure, said as the tool said
+    // it, not a Done with nothing saved)
+    if (!res.pdfs.length && !res.files.length)
+      throw new Error(said.join(' ') || 'The step made nothing of this file.');
     if (said.length && !row.detail) row.detail = said.join(' ');
     // Several items in, one or several out (Combine): named by the first
     const from = items[0].from;
     const out: Item[] = [];
-    if (items.length === 1 && res.pdfs.length === 1)
-      out.push({ file: res.pdfs[0], from });
-    else if (items.length > 1 && res.pdfs.length === items.length)
-      // (Bates numbering: each file numbered, in order)
-      res.pdfs.forEach((file, i) => out.push({ file, from: items[i].from }));
-    else if (items.length > 1 && res.pdfs.length === 1)
+    if (items.length === 1 && res.pdfs.length === 1 && !def.parts)
+      out.push({ file: res.pdfs[0], from, made: true });
+    else if (items.length > 1 && res.pdfs.length === items.length) {
+      // (Bates numbering: each file numbered; matched by name, else in
+      // order)
+      const order = matchNames(
+        sent.map((f) => f.name),
+        res.pdfs.map((f) => f.name)
+      );
+      res.pdfs.forEach((file, i) =>
+        out.push({ file, from: items[order[i]].from, made: true })
+      );
+    } else if (items.length > 1 && res.pdfs.length === 1)
       // (all of them in one: "Combined.pdf", beside the first)
       out.push({
         file: res.pdfs[0],
@@ -519,23 +639,43 @@ export class BatchRun {
           path: from.path,
           several: false,
           unlocked: items.some((i) => i.from.unlocked),
+          restricted: items.some((i) => i.from.restricted),
         },
+        made: true,
       });
     else
       for (const file of res.pdfs)
         out.push({
           file,
-          from: { ...from, several: res.pdfs.length > 1 },
+          from: { ...from, several: res.pdfs.length > 1 || !!def.parts },
+          made: true,
         });
     // (one file exported keeps the original's name, with its own type)
     const several = res.files.length > 1 || items.length > 1;
     // (a save is waited for even after Stop: what's written is said)
-    for (const f of res.files) row.outputs.push(await this.hooks.save(f, { ...from, several }));
+    for (const f of res.files)
+      row.outputs.push(await this.hooks.save(f, { ...from, several }));
     if (res.files.length) this.update();
     return out;
   }
 
   private async saveAll(items: Item[], row: Row): Promise<void> {
+    for (const item of items)
+      if (item.from.restricted) this.restrictedRows.add(row.id);
+    // A file every step passed by isn't saved again: a PDF through Convert
+    // to PDF is one already; a file no step takes is said, not copied
+    const passed = items.filter((i) => !i.made);
+    if (passed.length && !row.detail)
+      row.detail = passed.every((i) => isPdfFile(i.file))
+        ? 'Already a PDF: left as it is.'
+        : 'None of the steps takes this kind of file, so nothing was made.';
+    items = items.filter((i) => i.made);
+    if (
+      passed.length &&
+      !items.length &&
+      !passed.every((i) => isPdfFile(i.file))
+    )
+      throw new Skip(row.detail);
     for (const item of items) {
       if (item.from.unlocked) this.unlockedRows.add(row.id);
       // (waited for even after Stop: a file written is said as saved)
@@ -548,7 +688,8 @@ export class BatchRun {
   /** Files that aren't PDFs made PDFs (before a step on all of them) */
   private async pdfs(items: Item[], row: Row): Promise<Item[]> {
     const out: Item[] = [];
-    for (const it of items) out.push(isPdfFile(it.file) ? it : await this.convert(it, row));
+    for (const it of items)
+      out.push(isPdfFile(it.file) ? it : await this.convert(it, row));
     return out;
   }
 }

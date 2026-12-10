@@ -36,6 +36,8 @@ import {
   runSpec,
   stepDef,
   allSteps,
+  accepts,
+  isEncrypted,
   type StepDef,
 } from '../acro/batch/steps';
 import { builtInActions } from '../acro/batch/builtins';
@@ -51,8 +53,11 @@ import {
 } from '../acro/batch/naming';
 import {
   BatchRun,
+  NO_LIMITS,
   NO_PASSWORD,
   endsProtected,
+  matchNames,
+  uniqueNames,
   type MadeFrom,
   type RunHooks,
 } from '../acro/batch/runner';
@@ -94,7 +99,10 @@ describe('the action model', () => {
       )
     ).toEqual([]);
     expect(
-      check(action([toolStep('pdf-to-word'), toolStep('compress-pdf')]), catalog)
+      check(
+        action([toolStep('pdf-to-word'), toolStep('compress-pdf')]),
+        catalog
+      )
     ).toHaveLength(1);
     // Instructions don't count as steps, and may stand anywhere
     expect(
@@ -141,8 +149,14 @@ describe('the action model', () => {
     expect(protect.type === 'tool' && protect.values).toEqual({});
     expect(protect.type === 'tool' && protect.prompt).toBe(false);
     expect(badCompress.type === 'tool' && badCompress.values).toEqual({});
-    expect(compress.type === 'tool' && compress.values).toEqual({ level: 'high' });
-    expect(note).toMatchObject({ type: 'instruction', text: 'Check the stamp', pause: false });
+    expect(compress.type === 'tool' && compress.values).toEqual({
+      level: 'high',
+    });
+    expect(note).toMatchObject({
+      type: 'instruction',
+      text: 'Check the stamp',
+      pause: false,
+    });
     expect(a.output).toMatchObject({
       saveTo: 'same',
       prefix: '',
@@ -152,10 +166,25 @@ describe('the action model', () => {
   });
 
   it('exports and imports, as a new action without paths', () => {
-    const a = action([toolStep('compress-pdf', { level: 'high' }, true)], 'Shrink');
+    const a = action(
+      [toolStep('compress-pdf', { level: 'high' }, true)],
+      'Shrink'
+    );
     a.description = 'Make them small';
-    a.sources = { open: true, ask: false, files: ['C:/a.pdf'], folders: [{ path: 'C:/in', subfolders: false }] };
-    a.output = { saveTo: 'folder', folder: 'C:/out', prefix: 'p_', suffix: '', overwrite: true, zip: true };
+    a.sources = {
+      open: true,
+      ask: false,
+      files: ['C:/a.pdf'],
+      folders: [{ path: 'C:/in', subfolders: false }],
+    };
+    a.output = {
+      saveTo: 'folder',
+      folder: 'C:/out',
+      prefix: 'p_',
+      suffix: '',
+      overwrite: true,
+      zip: true,
+    };
     const text = exportAction(a);
     const data = JSON.parse(text);
     expect(data.format).toBe(FORMAT);
@@ -167,28 +196,42 @@ describe('the action model', () => {
     expect(b.name).toBe('Shrink');
     expect(b.description).toBe('Make them small');
     expect(b.steps).toHaveLength(1);
-    expect(b.steps[0]).toMatchObject({ tool: 'compress-pdf', prompt: true, values: { level: 'high' } });
+    expect(b.steps[0]).toMatchObject({
+      tool: 'compress-pdf',
+      prompt: true,
+      values: { level: 'high' },
+    });
     // ("A specific folder" means nothing elsewhere: it asks)
-    expect(b.output).toMatchObject({ saveTo: 'ask', prefix: 'p_', overwrite: true, zip: true });
+    expect(b.output).toMatchObject({
+      saveTo: 'ask',
+      prefix: 'p_',
+      overwrite: true,
+      zip: true,
+    });
     expect(b.sources.open).toBe(true);
   });
 
   it('refuses files that are not actions, newer versions and unknown steps', () => {
     const bad = (text: string) => () => importAction(text, catalog);
     expect(bad('not json')).toThrow(ActionFileError);
-    expect(bad('{"format":"something-else","version":1}')).toThrow(/isn't a batch action/);
-    expect(bad(JSON.stringify({ format: FORMAT, version: VERSION + 1, action: {} }))).toThrow(
-      /newer version/
+    expect(bad('{"format":"something-else","version":1}')).toThrow(
+      /isn't a batch action/
     );
-    expect(bad(JSON.stringify({ format: FORMAT, version: 1, action: { steps: [] } }))).toThrow(
-      /no name/
-    );
+    expect(
+      bad(JSON.stringify({ format: FORMAT, version: VERSION + 1, action: {} }))
+    ).toThrow(/newer version/);
+    expect(
+      bad(JSON.stringify({ format: FORMAT, version: 1, action: { steps: [] } }))
+    ).toThrow(/no name/);
     expect(
       bad(
         JSON.stringify({
           format: FORMAT,
           version: 1,
-          action: { name: 'X', steps: [{ type: 'tool', tool: 'teleport-pdf' }] },
+          action: {
+            name: 'X',
+            steps: [{ type: 'tool', tool: 'teleport-pdf' }],
+          },
         })
       )
     ).toThrow(/doesn't have \(teleport-pdf\)/);
@@ -220,7 +263,10 @@ describe('the action model', () => {
     expect(c.name).toBe('Copy of A');
     expect(c.steps[0].id).not.toBe(a.steps[0].id);
     const moved = moveStep(a.steps, 1, 0);
-    expect(moved.map((s) => s.type === 'tool' && s.tool)).toEqual(['compress-pdf', 'rotate-pdf']);
+    expect(moved.map((s) => s.type === 'tool' && s.tool)).toEqual([
+      'compress-pdf',
+      'rotate-pdf',
+    ]);
     expect(moveStep(a.steps, 5, 0)).toBe(a.steps);
   });
 
@@ -230,7 +276,9 @@ describe('the action model', () => {
       expect(check(a, catalog), a.name).toEqual([]);
       for (const s of a.steps)
         if (s.type === 'tool')
-          expect(s.values, `${a.name}: ${s.tool}`).toEqual(catalog.clean(s.tool, s.values));
+          expect(s.values, `${a.name}: ${s.tool}`).toEqual(
+            catalog.clean(s.tool, s.values)
+          );
     }
   });
 });
@@ -339,7 +387,10 @@ describe('the step registry', () => {
       const spec = editSpec(def);
       if (!spec) continue;
       for (const f of fieldsOf(spec))
-        expect(f.kind === 'password' || f.kind === 'files', `${def.id}.${f.key}`).toBe(false);
+        expect(
+          f.kind === 'password' || f.kind === 'files',
+          `${def.id}.${f.key}`
+        ).toBe(false);
     }
     const protect = stepDef('protect-pdf')!;
     expect(askedFields(protect, {}).map((f) => f.kind)).toContain('password');
@@ -347,9 +398,13 @@ describe('the step registry', () => {
     // A watermark's image only when it's an image watermark
     const mark = stepDef('add-watermark')!;
     expect(askedFields(mark, { type: 'text' })).toEqual([]);
-    expect(askedFields(mark, { type: 'image' }).map((f) => f.key)).toEqual(['image']);
+    expect(askedFields(mark, { type: 'image' }).map((f) => f.key)).toEqual([
+      'image',
+    ]);
     // The overlay is asked for; the batch fills Compress's own file list
-    expect(askedFields(stepDef('overlay-pdf')!, {}).map((f) => f.key)).toEqual(['overlay']);
+    expect(askedFields(stepDef('overlay-pdf')!, {}).map((f) => f.key)).toEqual([
+      'overlay',
+    ]);
     expect(batchFilesField(nativeSpec('compress-pdf')!)?.key).toBe('files');
     expect(batchFilesField(nativeSpec('merge-pdf')!)?.includeDoc).toBe(true);
     expect(batchFilesField(nativeSpec('overlay-pdf')!)).toBeUndefined();
@@ -366,7 +421,10 @@ describe('the step registry', () => {
   });
 
   it('knows its finishing, all-file and converting steps', () => {
-    expect(stepDef('merge-pdf')).toMatchObject({ label: 'Combine files', all: true });
+    expect(stepDef('merge-pdf')).toMatchObject({
+      label: 'Combine files',
+      all: true,
+    });
     expect(stepDef('bates-numbering')?.all).toBe(true);
     expect(stepDef('protect-pdf')?.finish).toBe('protect');
     expect(stepDef('pdf-to-word')?.finish).toBe('export');
@@ -393,7 +451,9 @@ describe('the step registry', () => {
       run: async (_ctx, [file]) => ({ pdfs: [file], files: [], messages: [] }),
     });
     expect(catalog.has('test-redact-patterns')).toBe(true);
-    expect(check(action([toolStep('test-redact-patterns')]), catalog)).toEqual([]);
+    expect(check(action([toolStep('test-redact-patterns')]), catalog)).toEqual(
+      []
+    );
   });
 });
 
@@ -401,12 +461,29 @@ describe('file names', () => {
   const naming = { prefix: 'pre_', suffix: '_post' };
 
   it('adds before and after, with the made file’s type', () => {
-    expect(outputName('Report.pdf', 'Report.pdf', naming)).toBe('pre_Report_post.pdf');
-    expect(outputName('Report.pdf', 'Report.docx', { prefix: '', suffix: '' })).toBe('Report.docx');
-    expect(outputName('Report.PDF', 'whatever.ZIP', naming)).toBe('pre_Report_post.zip');
+    expect(outputName('Report.pdf', 'Report.pdf', naming)).toBe(
+      'pre_Report_post.pdf'
+    );
+    expect(
+      outputName('Report.pdf', 'Report.docx', { prefix: '', suffix: '' })
+    ).toBe('Report.docx');
+    expect(outputName('Report.PDF', 'whatever.ZIP', naming)).toBe(
+      'pre_Report_post.zip'
+    );
     // One became several: each keeps the step's name
-    expect(outputName('Report.pdf', 'Report_1-3.pdf', naming, true)).toBe('pre_Report_1-3_post.pdf');
-    expect(outputName('a.pdf', 'b.pdf', { prefix: 'x/y:', suffix: '' })).toBe('x_y_a.pdf');
+    expect(outputName('Report.pdf', 'Report_1-3.pdf', naming, true)).toBe(
+      'pre_Report_1-3_post.pdf'
+    );
+    expect(outputName('a.pdf', 'b.pdf', { prefix: 'x/y:', suffix: '' })).toBe(
+      'x_y_a.pdf'
+    );
+    // (a part named without its file's name gets it: Split's "page-1")
+    expect(outputName('Report.pdf', 'page-1.pdf', naming, true)).toBe(
+      'pre_Report_page-1_post.pdf'
+    );
+    expect(
+      outputName('Scan.pdf', 'page-1.pdf', { prefix: '', suffix: '' }, true)
+    ).toBe('Scan_page-1.pdf');
   });
 
   it('splits and cleans names as file systems need', () => {
@@ -431,14 +508,24 @@ describe('file names', () => {
   it('never names a made file as another file of the run (or its own, unless kept)', () => {
     expect(pathKey('C:\\Docs\\A.pdf')).toBe('c:/docs/a.pdf');
     expect(pathKey('/Home/x/')).toBe('/home/x');
-    const names = new RunNames(['C:\\Docs\\Report.pdf', 'C:/Docs/Report.docx', 'C:/Docs/b_x.pdf']);
+    const names = new RunNames([
+      'C:\\Docs\\Report.pdf',
+      'C:/Docs/Report.docx',
+      'C:/Docs/b_x.pdf',
+    ]);
     // Report.docx made a PDF: Report.pdf is another input, so it isn't used
-    expect(names.claim('C:/Docs', 'Report.pdf', 'C:/Docs/Report.docx')).toBe('Report (2).pdf');
+    expect(names.claim('C:/Docs', 'Report.pdf', 'C:/Docs/Report.docx')).toBe(
+      'Report (2).pdf'
+    );
     // A file replacing its own original (Replace said yes) keeps its name
     const own = new RunNames(['C:\\Docs\\Report.pdf']);
-    expect(own.claim('c:\\docs', 'Report.pdf', 'C:/Docs/Report.pdf')).toBe('Report.pdf');
+    expect(own.claim('c:\\docs', 'Report.pdf', 'C:/Docs/Report.pdf')).toBe(
+      'Report.pdf'
+    );
     // A suffix that makes another input's name doesn't take it
-    expect(names.claim('C:\\Docs\\', 'B_x.pdf', 'C:/Docs/b.pdf')).toBe('B_x (2).pdf');
+    expect(names.claim('C:\\Docs\\', 'B_x.pdf', 'C:/Docs/b.pdf')).toBe(
+      'B_x (2).pdf'
+    );
     // Not kept (no Replace, or it would lose a password): a number
     expect(new RunNames(['/d/a.pdf']).claim('/d', 'a.pdf')).toBe('a (2).pdf');
     // Slashes either way are one folder
@@ -483,17 +570,36 @@ describe('the ZIP file', () => {
     const read = await JSZip.loadAsync(all, { checkCRC32: true });
     expect(Object.keys(read.files)).toEqual(['Report.pdf', 'Ünïcode – é.pdf']);
     expect(await read.file('Report.pdf')!.async('string')).toBe('%PDF-1.7 a');
-    expect(await read.file('Ünïcode – é.pdf')!.async('uint8array')).toEqual(big);
+    expect(await read.file('Ünïcode – é.pdf')!.async('uint8array')).toEqual(
+      big
+    );
   });
 });
 
 describe('running an action', () => {
   /** Steps that work on the text in a fake PDF */
-  const fake = (id: string, run: StepDef['run'], extra: Partial<StepDef> = {}) =>
-    registerStep({ id, label: id, desc: '', group: 'Edit', icon: 'x', color: '#000', run, ...extra });
+  const fake = (
+    id: string,
+    run: StepDef['run'],
+    extra: Partial<StepDef> = {}
+  ) =>
+    registerStep({
+      id,
+      label: id,
+      desc: '',
+      group: 'Edit',
+      icon: 'x',
+      color: '#000',
+      run,
+      ...extra,
+    });
   const text = (f: File) => f.text();
   fake('t-upper', async (_c, [f]) => ({
-    pdfs: [new File([(await text(f)).toUpperCase()], f.name, { type: 'application/pdf' })],
+    pdfs: [
+      new File([(await text(f)).toUpperCase()], f.name, {
+        type: 'application/pdf',
+      }),
+    ],
     files: [],
     messages: [],
   }));
@@ -517,7 +623,11 @@ describe('running an action', () => {
   );
   fake(
     't-export',
-    async () => ({ pdfs: [], files: [new File(['x'], 'out.txt')], messages: [] }),
+    async () => ({
+      pdfs: [],
+      files: [new File(['x'], 'out.txt')],
+      messages: [],
+    }),
     { finish: 'export' }
   );
   let gate: (() => void) | null = null;
@@ -557,15 +667,21 @@ describe('running an action', () => {
   fake(
     't-conv',
     async (_c, [f]) => ({
-      pdfs: [pdf(f.name.replace(/\.tconv$/, '.pdf'), `made from ${await f.text()}`)],
+      pdfs: [
+        pdf(f.name.replace(/\.tconv$/, '.pdf'), `made from ${await f.text()}`),
+      ],
       files: [],
       messages: [],
     }),
     { converts: '.tconv' }
   );
-  fake('t-protect', async (_c, [f]) => ({ pdfs: [f], files: [], messages: [] }), {
-    finish: 'protect',
-  });
+  fake(
+    't-protect',
+    async (_c, [f]) => ({ pdfs: [f], files: [], messages: [] }),
+    {
+      finish: 'protect',
+    }
+  );
 
   it('says a file that had a password was saved without it (unless it ends with Protect)', async () => {
     const { h, saved } = hooks({ askPassword: async () => 'pw' });
@@ -587,11 +703,21 @@ describe('running an action', () => {
     expect(endsProtected(prot)).toBe(true);
     expect(endsProtected(action([toolStep('t-upper')]))).toBe(false);
     const again = hooks({ askPassword: async () => 'pw' });
-    const st2 = await new BatchRun(prot, inputs('locked1.pdf'), new Map(), again.h).run();
+    const st2 = await new BatchRun(
+      prot,
+      inputs('locked1.pdf'),
+      new Map(),
+      again.h
+    ).run();
     expect(st2.rows[0].detail ?? '').not.toContain(NO_PASSWORD);
     // Combined from a locked file: it too had a password
     const joined = hooks({ askPassword: async () => 'pw' });
-    await new BatchRun(action([toolStep('t-join')]), inputs('locked1.pdf', 'a.pdf'), new Map(), joined.h).run();
+    await new BatchRun(
+      action([toolStep('t-join')]),
+      inputs('locked1.pdf', 'a.pdf'),
+      new Map(),
+      joined.h
+    ).run();
     expect(joined.saved[0].from.unlocked).toBe(true);
   });
 
@@ -600,16 +726,27 @@ describe('running an action', () => {
     const st = await new BatchRun(
       action([toolStep('t-join')]),
       [
-        { name: 'notes.tconv', path: '/in/notes.tconv', load: async () => new File(['hi'], 'notes.tconv') },
+        {
+          name: 'notes.tconv',
+          path: '/in/notes.tconv',
+          load: async () => new File(['hi'], 'notes.tconv'),
+        },
         ...inputs('b.pdf'),
         { name: 'a.zip', load: async () => new File(['x'], 'a.zip') },
       ],
       new Map(),
       h
     ).run();
-    expect(st.rows.map((r) => r.status)).toEqual(['done', 'done', 'failed', 'done']);
+    expect(st.rows.map((r) => r.status)).toEqual([
+      'done',
+      'done',
+      'failed',
+      'done',
+    ]);
     expect(st.rows[2].detail).toMatch(/can't make a PDF from a\.zip/);
-    expect(await saved[0].file.text()).toBe('%PDF-1.7 %PDF-1.7 made from hi+%PDF-1.7 b.pdf');
+    expect(await saved[0].file.text()).toBe(
+      '%PDF-1.7 %PDF-1.7 made from hi+%PDF-1.7 b.pdf'
+    );
   });
 
   it('Stop during a save: the file written is said as saved', async () => {
@@ -635,7 +772,9 @@ describe('running an action', () => {
     expect(saved).toHaveLength(1);
     expect(st.rows[0].status).toBe('stopped');
     expect(st.rows[0].outputs.map((o) => o.name)).toEqual(['a.pdf-1.pdf']);
-    expect(st.rows[0].detail).toMatch(/a\.pdf-1\.pdf was saved before it stopped/);
+    expect(st.rows[0].detail).toMatch(
+      /a\.pdf-1\.pdf was saved before it stopped/
+    );
     expect(st.rows[1].detail).toBe('Not processed: the action was stopped.');
   });
 
@@ -684,12 +823,20 @@ describe('running an action', () => {
       new Map(),
       h
     ).run();
-    expect(st.rows.map((r) => r.status)).toEqual(['skipped', 'done', 'skipped']);
+    expect(st.rows.map((r) => r.status)).toEqual([
+      'skipped',
+      'done',
+      'skipped',
+    ]);
     expect(st.rows[2].detail).toMatch(/locked files were skipped/);
   });
 
   it('lets Repair take a damaged file', async () => {
-    fake('repair-pdf', async (_c, [f]) => ({ pdfs: [f], files: [], messages: [] }));
+    fake('repair-pdf', async (_c, [f]) => ({
+      pdfs: [f],
+      files: [],
+      messages: [],
+    }));
     const { h } = hooks();
     const st = await new BatchRun(
       action([toolStep('repair-pdf')]),
@@ -712,7 +859,9 @@ describe('running an action', () => {
     expect(st.rows.map((r) => r.status)).toEqual(['done', 'done', 'done']);
     // One file became two: each keeps its own name; saved beside the first
     expect(saved).toHaveLength(2);
-    expect(saved.every((s) => s.from.several && s.from.path === '/in/a.pdf')).toBe(true);
+    expect(
+      saved.every((s) => s.from.several && s.from.path === '/in/a.pdf')
+    ).toBe(true);
   });
 
   it('names a combined file "Combined" and saves exports as they come', async () => {
@@ -724,12 +873,19 @@ describe('running an action', () => {
       h
     ).run();
     expect(saved[0].from.original).toBe('Combined.pdf');
-    expect(await saved[0].file.text()).toBe('%PDF-1.7 %PDF-1.7 a.pdf+%PDF-1.7 b.pdf');
+    expect(await saved[0].file.text()).toBe(
+      '%PDF-1.7 %PDF-1.7 a.pdf+%PDF-1.7 b.pdf'
+    );
     const out = hooks();
-    await new BatchRun(action([toolStep('t-export')]), inputs('a.pdf'), new Map(), out.h).run();
-    expect(out.saved.map((s) => [s.file.name, s.from.original, s.from.several])).toEqual([
-      ['out.txt', 'a.pdf', false],
-    ]);
+    await new BatchRun(
+      action([toolStep('t-export')]),
+      inputs('a.pdf'),
+      new Map(),
+      out.h
+    ).run();
+    expect(
+      out.saved.map((s) => [s.file.name, s.from.original, s.from.several])
+    ).toEqual([['out.txt', 'a.pdf', false]]);
   });
 
   it('stops midway: what was saved stays, the rest isn’t processed', async () => {
@@ -748,7 +904,11 @@ describe('running an action', () => {
     run.stop();
     const st = await done;
     expect(st.stopped).toBe(true);
-    expect(st.rows.map((r) => r.status)).toEqual(['done', 'stopped', 'stopped']);
+    expect(st.rows.map((r) => r.status)).toEqual([
+      'done',
+      'stopped',
+      'stopped',
+    ]);
     expect(saved).toHaveLength(1);
   });
 
@@ -772,7 +932,12 @@ describe('running an action', () => {
     });
     const s = toolStep('t-values', { a: 1 });
     const { h } = hooks();
-    await new BatchRun(action([s]), inputs('a.pdf'), new Map([[s.id, { a: 2, pw: 'x' }]]), h).run();
+    await new BatchRun(
+      action([s]),
+      inputs('a.pdf'),
+      new Map([[s.id, { a: 2, pw: 'x' }]]),
+      h
+    ).run();
     expect(seen).toEqual({ a: 2, pw: 'x' });
   });
 
@@ -786,5 +951,189 @@ describe('running an action', () => {
     ).run();
     expect(st.rows[0].status).toBe('failed');
     expect(st.rows[0].detail).toMatch(/can't make a PDF from a\.zip/);
+  });
+  it('an Unlock step’s password opens the locked files: asked once, when it starts', async () => {
+    const { h, asked } = hooks();
+    const s = toolStep('unlock-pdf');
+    const st = await new BatchRun(
+      action([s]),
+      inputs('locked1.pdf', 'a.pdf', 'locked2.pdf'),
+      new Map([[s.id, { password: 'pw' }]]),
+      h
+    ).run();
+    expect(asked).toEqual([]);
+    // (taking passwords off is what it's for: nothing to warn about)
+    expect(st.rows.map((r) => [r.status, r.detail])).toEqual([
+      ['done', ''],
+      ['done', ''],
+      ['done', ''],
+    ]);
+  });
+
+  it('a file every step passes by isn’t saved again; one no step takes is skipped', async () => {
+    const { h, saved } = hooks();
+    const st = await new BatchRun(
+      action([toolStep('t-conv')]),
+      [
+        ...inputs('a.pdf'),
+        {
+          name: 'notes.tconv',
+          path: '/in/notes.tconv',
+          load: async () => new File(['hi'], 'notes.tconv'),
+        },
+        { name: 'a.zip', load: async () => new File(['x'], 'a.zip') },
+      ],
+      new Map(),
+      h
+    ).run();
+    expect(st.rows.map((r) => r.status)).toEqual(['done', 'done', 'skipped']);
+    expect(st.rows[0].detail).toBe('Already a PDF: left as it is.');
+    expect(st.rows[2].detail).toMatch(
+      /None of the steps takes this kind of file/
+    );
+    expect(saved.map((x) => x.file.name)).toEqual(['notes.pdf']);
+  });
+
+  it('Convert to PDF takes any file a converter takes, and leaves PDFs', () => {
+    const def = stepDef('convert-to-pdf')!;
+    expect(def.group).toBe('Create a PDF');
+    for (const name of ['a.docx', 'b.xlsx', 'c.png', 'd.txt', 'e.md', 'f.epub'])
+      expect(accepts(def.converts!, name), name).toBe(true);
+    expect(accepts(def.converts!, 'a.pdf')).toBe(false);
+    // (it never picks itself as a file's converter)
+    expect(converterFor('a.docx')?.id).toBe('word-to-pdf');
+    expect(converterFor('a.png')?.id).not.toBe('convert-to-pdf');
+  });
+
+  it('gives a step on all the files names of their own, and matches what it makes', async () => {
+    let got: string[] = [];
+    fake(
+      't-each',
+      async (_c, files) => {
+        got = files.map((f) => f.name);
+        // (made in another order, named as the tool names them)
+        return {
+          pdfs: [...files]
+            .reverse()
+            .map((f) => pdf(f.name.replace('.pdf', '_n.pdf'), f.name)),
+          files: [],
+          messages: [],
+        };
+      },
+      { all: true }
+    );
+    const { h, saved } = hooks();
+    await new BatchRun(
+      action([toolStep('t-each')]),
+      [
+        {
+          name: 'Report.pdf',
+          path: '/a/Report.pdf',
+          load: async () => pdf('Report.pdf'),
+        },
+        {
+          name: 'Report.pdf',
+          path: '/b/Report.pdf',
+          load: async () => pdf('Report.pdf'),
+        },
+        {
+          name: 'notes.tconv',
+          path: '/a/notes.tconv',
+          load: async () => new File(['hi'], 'notes.tconv'),
+        },
+      ],
+      new Map(),
+      h
+    ).run();
+    expect(got).toEqual(['Report.pdf', 'Report (2).pdf', 'notes.pdf']);
+    expect(saved.map((x) => x.from.path).sort()).toEqual([
+      '/a/Report.pdf',
+      '/a/notes.tconv',
+      '/b/Report.pdf',
+    ]);
+    expect(
+      uniqueNames([pdf('a.pdf'), pdf('A.pdf')]).map((f) => f.name)
+    ).toEqual(['a.pdf', 'A (2).pdf']);
+    expect(
+      matchNames(
+        ['Report.pdf', 'Report (2).pdf'],
+        ['Report (2)_x.pdf', 'Report_x.pdf']
+      )
+    ).toEqual([1, 0]);
+    expect(matchNames(['a.pdf', 'b.pdf'], ['x.pdf', 'y.pdf'])).toEqual([0, 1]);
+  });
+
+  it('takes limits on printing and copying off to process a file, and says so', async () => {
+    const { h, saved } = hooks({
+      unrestrict: async (f) =>
+        f.name.startsWith('limited') ? pdf(f.name, 'open') : null,
+    });
+    const st = await new BatchRun(
+      action([toolStep('t-upper')]),
+      inputs('limited.pdf', 'a.pdf'),
+      new Map(),
+      h
+    ).run();
+    expect(saved[0].from.restricted).toBe(true);
+    expect(await saved[0].file.text()).toBe('%PDF-1.7 OPEN');
+    expect(st.rows[0].detail).toBe(NO_LIMITS);
+    expect(st.rows[1].detail).toBe('');
+    // (Convert to PDF does nothing to PDFs: they aren't even opened)
+    const conv = hooks();
+    const st2 = await new BatchRun(
+      action([toolStep('t-conv')]),
+      inputs('locked1.pdf'),
+      new Map(),
+      conv.h
+    ).run();
+    expect(conv.asked).toEqual([]);
+    expect(st2.rows[0].detail).toBe('Already a PDF: left as it is.');
+  });
+
+  it('knows an encrypted PDF (an open password, or only limits)', () => {
+    const enc = new TextEncoder();
+    expect(
+      isEncrypted(enc.encode('%PDF-1.7 ... trailer << /Encrypt 5 0 R >>'))
+    ).toBe(true);
+    expect(
+      isEncrypted(enc.encode('%PDF-1.7 ... trailer << /Root 1 0 R >>'))
+    ).toBe(false);
+    const big = new Uint8Array(600 * 1024).fill(32);
+    big.set(enc.encode('/Encrypt'), big.length - 100);
+    expect(isEncrypted(big)).toBe(true);
+  });
+
+  it('a file a step makes nothing of fails, as the tool said it; "done" words aren’t news', async () => {
+    fake('t-nothing', async (_c, [f]) => ({
+      pdfs: [],
+      files: [],
+      messages: f.name.startsWith('quiet') ? [] : ['No text found.'],
+    }));
+    fake('t-chatty', async (_c, [f]) => ({
+      pdfs: [f],
+      files: [],
+      messages: ['PDF has been sanitized.', 'Deskewed 1 file(s).'],
+    }));
+    const { h, saved } = hooks();
+    const run = new BatchRun(
+      action([toolStep('t-nothing')]),
+      inputs('a.pdf', 'quiet.pdf'),
+      new Map(),
+      h
+    );
+    await run.run();
+    expect(saved).toEqual([]);
+    expect(run.state.rows.map((r) => [r.status, r.detail])).toEqual([
+      ['failed', 'No text found.'],
+      ['failed', 'The step made nothing of this file.'],
+    ]);
+    const chatty = new BatchRun(
+      action([toolStep('t-chatty')]),
+      inputs('a.pdf'),
+      new Map(),
+      hooks().h
+    );
+    await chatty.run();
+    expect(chatty.state.rows[0]).toMatchObject({ status: 'done', detail: '' });
   });
 });

@@ -3,6 +3,12 @@
  * what Paperwing can actually do (CHECKLIST.md says which of Acrobat's it
  * can't: Make accessible needs tagging and an accessibility check). They
  * can be run, copied and exported, not changed.
+ *
+ * First the jobs people batch most (make files smaller or searchable,
+ * combine, number, watermark, lock or unlock them), then Acrobat's own
+ * guided actions. A step with Prompt user shows its options when the
+ * action starts (a watermark's words, where the numbers go), so one
+ * built-in action does for every choice.
  */
 import {
   defaultOutput,
@@ -11,12 +17,16 @@ import {
   type Step,
 } from './model';
 
-const step = (tool: string, values: Record<string, unknown> = {}): Step => ({
+const step = (
+  tool: string,
+  values: Record<string, unknown> = {},
+  prompt = false
+): Step => ({
   id: `builtin-${tool}`,
   type: 'tool',
   tool,
   values,
-  prompt: false,
+  prompt,
 });
 
 function builtIn(
@@ -41,6 +51,83 @@ function builtIn(
 
 export function builtInActions(): BatchAction[] {
   return [
+    builtIn(
+      'reduce-file-size',
+      'Reduce file size',
+      'Make the files smaller (medium compression: they look as they did).',
+      [step('compress-pdf')],
+      '_compressed'
+    ),
+    builtIn(
+      'make-searchable',
+      'Make scanned files searchable',
+      'Recognize the text of scanned pages (OCR), so it can be searched and copied. Asks for the language when it starts.',
+      [step('ocr-pdf', {}, true)],
+      '_searchable'
+    ),
+    builtIn(
+      'convert-to-pdf',
+      'Convert files to PDF',
+      'Make a PDF of each file: Word, Excel, PowerPoint, images, text and more. PDFs are copied as they are.',
+      [step('convert-to-pdf')],
+      ''
+    ),
+    builtIn(
+      'combine-files',
+      'Combine files into one PDF',
+      'Put all the files into one PDF, in the order they’re listed (files that aren’t PDFs are converted first).',
+      [step('merge-pdf')],
+      ''
+    ),
+    builtIn(
+      'split-pages',
+      'Split into single pages',
+      'Save every page of each file as a PDF of its own.',
+      [step('split-pdf', { mode: 'all' })],
+      ''
+    ),
+    builtIn(
+      'add-page-numbers',
+      'Add page numbers',
+      'Number the pages of each file. Asks where and how when it starts.',
+      [step('page-numbers', {}, true)],
+      '_numbered'
+    ),
+    builtIn(
+      'add-watermark',
+      'Add a watermark',
+      'Put words such as CONFIDENTIAL or DRAFT across every page. Asks for the words and look when it starts.',
+      [step('add-watermark', { text: 'CONFIDENTIAL' }, true)],
+      '_watermarked'
+    ),
+    builtIn(
+      'add-bates-numbers',
+      'Add Bates numbers',
+      'Number every page of every file, the numbers running on from one file to the next. Asks for the style when it starts.',
+      [step('bates-numbering', {}, true)],
+      '_bates'
+    ),
+    builtIn(
+      'protect-with-password',
+      'Protect with a password',
+      'Encrypt the files, so a password is needed to open them (asked for when it starts).',
+      [step('protect-pdf')],
+      '_protected'
+    ),
+    builtIn(
+      'remove-passwords',
+      'Remove passwords',
+      'Save copies of password-protected files that open without one. The password is asked for when it starts.',
+      [step('unlock-pdf')],
+      '_unlocked'
+    ),
+    builtIn(
+      'flatten-forms-comments',
+      'Flatten forms and comments',
+      'Make form fields and comments part of the page, so they can’t be changed.',
+      [step('flatten-pdf')],
+      '_flattened'
+    ),
     builtIn(
       'prepare-for-distribution',
       'Prepare for distribution',

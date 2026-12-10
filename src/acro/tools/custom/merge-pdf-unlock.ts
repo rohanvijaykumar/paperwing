@@ -61,11 +61,71 @@ export async function unlockPdf(
     if (isPasswordError(err)) return null;
     throw err;
   }
+  const plain = await qpdfDecrypt(new Uint8Array(bytes), password).catch(
+    (): null => null
+  );
+  if (plain) return { bytes: plain.buffer as ArrayBuffer, pages };
   const { decryptPdfBytes } = await import('../../../js/utils/pdf-decrypt');
   const out = await decryptPdfBytes(new Uint8Array(bytes), password);
   const copy = new Uint8Array(out.bytes.byteLength);
   copy.set(out.bytes);
   return { bytes: copy.buffer, pages };
+}
+
+let qpdfModule: Promise<QpdfLike> | null = null;
+interface QpdfLike {
+  FS: {
+    writeFile(path: string, data: Uint8Array): void;
+    readFile(path: string): Uint8Array;
+    unlink(path: string): void;
+  };
+  callMain(args: string[]): number;
+}
+
+/**
+ * The PDF decrypted by qpdf (null when it can't). Tried before
+ * decryptPdfBytes (CoherentPDF): CoherentPDF's copy of an AES-256 file
+ * keeps the encrypted streams' lengths, which qpdf-based tools (Protect,
+ * Fast web view, Remove restrictions) then refuse ("expected endstream"):
+ * a locked file unlocked and then protected again came out empty.
+ */
+async function qpdfDecrypt(
+  bytes: Uint8Array,
+  password: string
+): Promise<Uint8Array | null> {
+  qpdfModule ??= import('@neslinesli93/qpdf-wasm').then(
+    (m) =>
+      m.default({
+        locateFile: () => import.meta.env.BASE_URL + 'qpdf.wasm',
+      }) as unknown as Promise<QpdfLike>
+  );
+  const qpdf = await qpdfModule.catch((err) => {
+    qpdfModule = null;
+    throw err;
+  });
+  const id = Math.random().toString(36).slice(2);
+  const inPath = `/unlock-${id}-in.pdf`;
+  const outPath = `/unlock-${id}-out.pdf`;
+  try {
+    qpdf.FS.writeFile(inPath, bytes);
+    const rc = qpdf.callMain([
+      `--password=${password}`,
+      '--decrypt',
+      inPath,
+      outPath,
+    ]);
+    // (3: warnings only, the file is written)
+    if (rc !== 0 && rc !== 3) return null;
+    const out = qpdf.FS.readFile(outPath);
+    return out.length ? new Uint8Array(out) : null;
+  } finally {
+    for (const p of [inPath, outPath])
+      try {
+        qpdf.FS.unlink(p);
+      } catch {
+        /* (not written) */
+      }
+  }
 }
 
 let uid = 0;

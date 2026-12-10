@@ -19,12 +19,7 @@ import {
   wholeBuffer,
 } from '../../batch/naming';
 import { ZipWriter } from '../../batch/zip';
-import type {
-  MadeFrom,
-  Row,
-  RunState,
-  SavedFile,
-} from '../../batch/runner';
+import type { MadeFrom, Row, RunState, SavedFile } from '../../batch/runner';
 
 const isPdf = (f: File) =>
   f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
@@ -77,7 +72,12 @@ export class Saver {
     private output: Output,
     private delivery: Delivery,
     actionName: string,
-    private run: SaverRun = { replace: false, token: null, inputs: [], keepsPassword: false }
+    private run: SaverRun = {
+      replace: false,
+      token: null,
+      inputs: [],
+      keepsPassword: false,
+    }
   ) {
     this.names = new RunNames(run.inputs);
     this.zipName = `${splitName(cleanName(actionName)).base || 'Files'}.zip`;
@@ -94,12 +94,19 @@ export class Saver {
           : d.fallback
         : d.folder;
     if (!folder)
-      throw new Error('There’s no folder to save it in. Choose one and run it again.');
+      throw new Error(
+        'There’s no folder to save it in. Choose one and run it again.'
+      );
     return folder;
   }
 
   async save(file: File, from: MadeFrom): Promise<SavedFile> {
-    const name = outputName(from.original, file.name, this.output, from.several);
+    const name = outputName(
+      from.original,
+      file.name,
+      this.output,
+      from.several
+    );
     if (this.output.zip) return this.addToZip(file, from, name);
     const d = this.delivery;
     if (d.kind === 'tabs' && isPdf(file)) {
@@ -107,20 +114,26 @@ export class Saver {
       this.tabs.push(new File([file], unique, { type: 'application/pdf' }));
       return { name: unique, where: 'tab' };
     }
-    if (d.kind === 'disk') return this.write(this.folderFor(from), name, file, from);
+    if (d.kind === 'disk')
+      return this.write(this.folderFor(from), name, file, from);
     // (a browser, or a file that isn't a PDF when they open in tabs)
     const unique = this.names.claim('download', name);
     this.host.saveFile(file, unique);
     return { name: unique, where: 'download' };
   }
 
-  private async addToZip(file: File, from: MadeFrom, name: string): Promise<SavedFile> {
+  private async addToZip(
+    file: File,
+    from: MadeFrom,
+    name: string
+  ): Promise<SavedFile> {
     if (!this.zip) {
       const d = this.delivery;
       if (d.kind === 'disk') {
         const folder = this.folderFor(from);
         const res = await desktop!.batch!.zipOpen(folder, this.zipName);
-        if (!res.ok || !res.id) throw new Error(this.why(res, folder, this.zipName));
+        if (!res.ok || !res.id)
+          throw new Error(this.why(res, folder, this.zipName));
         this.zipId = res.id;
         this.zipFolder = folder;
         const id = res.id;
@@ -139,7 +152,11 @@ export class Saver {
     return { name: unique, where: 'zip' };
   }
 
-  private why(res: { error?: string; message?: string }, folder: string, name: string): string {
+  private why(
+    res: { error?: string; message?: string },
+    folder: string,
+    name: string
+  ): string {
     return res.error === 'not-allowed'
       ? `Paperwing may not save in ${folder}. Choose the folder again (Save to) and run it again.`
       : res.error === 'missing'
@@ -147,11 +164,18 @@ export class Saver {
         : `Couldn't save ${name}${res.message ? `: ${res.message}` : ''}.`;
   }
 
-  private async write(folder: string, name: string, blob: Blob, from: MadeFrom): Promise<SavedFile> {
+  private async write(
+    folder: string,
+    name: string,
+    blob: Blob,
+    from: MadeFrom
+  ): Promise<SavedFile> {
     // A file's own original may be saved over when the app said so, but
-    // not by a copy without the password it had
+    // not by a copy without the password (or the limits) it had
     const keep =
-      this.run.replace && from.path && !(from.unlocked && !this.run.keepsPassword)
+      this.run.replace &&
+      from.path &&
+      !((from.unlocked || from.restricted) && !this.run.keepsPassword)
         ? from.path
         : undefined;
     const unique = this.names.claim(folder, name, keep);
@@ -176,11 +200,24 @@ export class Saver {
       if (this.zipId) {
         const id = this.zipId;
         this.zipId = null;
-        const res = await desktop!.batch!.zipClose(id, true, this.run.replace, this.run.token);
-        if (!res.ok) throw new Error(this.why(res, this.zipFolder ?? '', this.zipName));
-        out.push({ name: res.name ?? this.zipName, path: res.path, where: 'disk' });
+        const res = await desktop!.batch!.zipClose(
+          id,
+          true,
+          this.run.replace,
+          this.run.token
+        );
+        if (!res.ok)
+          throw new Error(this.why(res, this.zipFolder ?? '', this.zipName));
+        out.push({
+          name: res.name ?? this.zipName,
+          path: res.path,
+          where: 'disk',
+        });
       } else {
-        this.host.saveFile(new Blob(this.zipParts, { type: 'application/zip' }), this.zipName);
+        this.host.saveFile(
+          new Blob(this.zipParts, { type: 'application/zip' }),
+          this.zipName
+        );
         out.push({ name: this.zipName, where: 'download' });
       }
     }
@@ -202,7 +239,13 @@ export class Saver {
   }
 }
 
-const STATUS: Record<Row['status'], { label: string; icon: 'check' | 'alert' | 'close' | 'clock' | 'stop' | 'refresh' }> = {
+const STATUS: Record<
+  Row['status'],
+  {
+    label: string;
+    icon: 'check' | 'alert' | 'close' | 'clock' | 'stop' | 'refresh';
+  }
+> = {
   waiting: { label: 'Waiting', icon: 'clock' },
   running: { label: 'Working', icon: 'refresh' },
   done: { label: 'Done', icon: 'check' },
@@ -251,7 +294,11 @@ export class RunView {
     );
     this.stopBtn = el(
       'button',
-      { type: 'button', class: 'pill-btn ba-stop', onClick: () => this.onStop() },
+      {
+        type: 'button',
+        class: 'pill-btn ba-stop',
+        onClick: () => this.onStop(),
+      },
       icon('stop', 14),
       'Stop'
     );
@@ -289,7 +336,9 @@ export class RunView {
   update(state: RunState): void {
     const rows = state.rows;
     const n = rows.length;
-    const doneCount = rows.filter((r) => r.status !== 'waiting' && r.status !== 'running').length;
+    const doneCount = rows.filter(
+      (r) => r.status !== 'waiting' && r.status !== 'running'
+    ).length;
     this.bar.style.width = `${state.percent}%`;
     this.barWrap.setAttribute('aria-valuenow', String(state.percent));
     if (state.running) {
@@ -364,7 +413,8 @@ export class RunView {
 
   private summary(state: RunState): void {
     const files = state.rows.filter((r) => r.name !== 'ZIP file');
-    const count = (s: Row['status']) => files.filter((r) => r.status === s).length;
+    const count = (s: Row['status']) =>
+      files.filter((r) => r.status === s).length;
     const done = count('done');
     const failed = count('failed');
     const skipped = count('skipped');
@@ -408,12 +458,20 @@ export class RunView {
           : null,
         el(
           'button',
-          { type: 'button', class: 'pill-btn', onClick: () => this.actions.again() },
+          {
+            type: 'button',
+            class: 'pill-btn',
+            onClick: () => this.actions.again(),
+          },
           'Run again'
         ),
         el(
           'button',
-          { type: 'button', class: 'accent-btn', onClick: () => this.actions.done() },
+          {
+            type: 'button',
+            class: 'accent-btn',
+            onClick: () => this.actions.done(),
+          },
           'Done'
         )
       )

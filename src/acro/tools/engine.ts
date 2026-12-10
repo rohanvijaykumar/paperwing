@@ -61,6 +61,9 @@ export interface RunOptions {
   /** Keys after which the page takes longer to be quiet (a page shown in
    *  its own preview: it renders, then fills its options) */
   slow?: string[];
+  /** Rows the page shows once it has read the files (it reads them one
+   *  by one, its loader off between them): waited for before the button */
+  loaded?: { selector: string; count: number };
 }
 
 export interface Progress {
@@ -439,6 +442,7 @@ export class ToolEngine {
       const slow = Object.keys(values).some((k) => options.slow?.includes(k));
       await this.settle(slow ? SLOW_QUIET_MS : undefined);
     }
+    if (options.loaded) await this.settle(undefined, options.loaded);
     const earlier: EngineMessage[] = [];
     for (const b of options.before ?? []) {
       const r = await this.run(b, { ...options, info: undefined, quiet: true });
@@ -561,10 +565,13 @@ export class ToolEngine {
 
   /** Once the page has stopped changing for a moment (and no password
    *  prompt is waiting for an answer) */
-  async settle(quiet?: number): Promise<unknown> {
+  async settle(
+    quiet?: number,
+    loaded?: RunOptions['loaded']
+  ): Promise<unknown> {
     while (this.prompting) await this.prompting;
     const r = await this.ask(
-      { type: 'acro:settle', quiet },
+      { type: 'acro:settle', quiet, loaded },
       'id',
       // (a prompt waits for the person: its time isn't the page's)
       LOAD_TIMEOUT_MS * 4

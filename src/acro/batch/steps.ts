@@ -34,6 +34,8 @@ import { toolOutputs, unwrapLone } from '../tools/outputs';
 import type { ToolEngine } from '../tools/engine';
 import type { Finish, StepCatalog } from './model';
 import { wholeBuffer } from './naming';
+import type { MergeMessage, MergeResponse } from '@/types';
+import { workerReason } from '../tools/custom/merge-pdf-jobs';
 import {
   MARKDOWN_SPEC,
   markdownOptions,
@@ -89,6 +91,9 @@ export interface StepDef {
   all?: boolean;
   /** Where it may stand (model.ts: protecting, signing, exporting last) */
   finish?: Finish;
+  /** It makes parts of the file (Split): each part is named as a part,
+   *  even when there's only one */
+  parts?: boolean;
   /** Values it always runs with, not shown (a choice a batch can't make:
    *  per-page settings follow the page shown in the viewer) */
   fixed?: Values;
@@ -215,9 +220,7 @@ export function askedFields(def: StepDef, values: Values): Field[] {
   const spec = runSpec(def);
   if (!spec) return [];
   const v = { ...defaults(spec), ...values };
-  return fieldsOf(spec).filter(
-    (f) => asksEachRun(f) && (!f.when || f.when(v))
-  );
+  return fieldsOf(spec).filter((f) => asksEachRun(f) && (!f.when || f.when(v)));
 }
 
 /** A step's saved values made safe: only its own fields, of the right
@@ -295,10 +298,7 @@ export function summary(def: StepDef, values: Values): string {
       parts.push(`${f.label}: ${x.trim().slice(0, 40)}`);
     else if (f.kind === 'checkbox' && x !== f.default)
       parts.push(`${f.label}: ${x ? 'on' : 'off'}`);
-    else if (
-      (f.kind === 'number' || f.kind === 'range') &&
-      x !== f.default
-    )
+    else if ((f.kind === 'number' || f.kind === 'range') && x !== f.default)
       parts.push(`${f.label}: ${x}${f.unit ? ` ${f.unit}` : ''}`);
   }
   return parts.join(' · ');
@@ -339,7 +339,10 @@ function sendSpec(def: StepDef, spec: ToolSpec): ToolSpec {
 
 /** A question a tool asked, as said on the file's line */
 export function confirmNote(title: string, text: string): string {
-  const q = [title, text].map((t) => t.trim()).filter(Boolean).join(': ');
+  const q = [title, text]
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .join(': ');
   return q ? `Asked "${q}": went on.` : 'A question was asked: went on.';
 }
 
@@ -379,6 +382,11 @@ async function runToolStep(
       },
       onPassword: async (name) => ctx.password(name),
       onProgress: (p) => ctx.progress(p.text, p.percent),
+      // (the open document is one of the page's rows too)
+      loaded:
+        own?.kind === 'files' && own.loaded && files.length > 1
+          ? { selector: own.loaded, count: files.length }
+          : undefined,
     }
   );
   const messages = [
@@ -580,6 +588,8 @@ const EXTRA: Record<string, Partial<StepDef>> = {
     label: 'Combine files',
     desc: 'Combine all the files into one PDF, in the order they’re listed.',
     all: true,
+    // (Pages mode puts pages in order by hand: a batch has no hand)
+    fixed: { mode: 'file' },
   },
   'alternate-merge': {
     desc: 'Mix the pages of all the files into one PDF, taking them in turns.',
@@ -589,6 +599,7 @@ const EXTRA: Record<string, Partial<StepDef>> = {
     desc: 'Number every page of every file, the numbers running on from one file to the next.',
     all: true,
   },
+  'split-pdf': { parts: true },
   'protect-pdf': { finish: 'protect' },
   'change-permissions': { finish: 'protect' },
   'digital-sign-pdf': { label: 'Sign with an ID file', finish: 'sign' },
@@ -733,10 +744,42 @@ const REDACT_SPEC = defineTool({
           bento: 'text',
           when: (v) => v.redactMode !== 'area',
         },
-        num('x0', 'From the left', 0, 0, 14400, 'pt', (v) => v.redactMode === 'area'),
-        num('y0', 'From the top', 0, 0, 14400, 'pt', (v) => v.redactMode === 'area'),
-        num('x1', 'To the left edge at', 200, 0, 14400, 'pt', (v) => v.redactMode === 'area'),
-        num('y1', 'To the top edge at', 50, 0, 14400, 'pt', (v) => v.redactMode === 'area'),
+        num(
+          'x0',
+          'From the left',
+          0,
+          0,
+          14400,
+          'pt',
+          (v) => v.redactMode === 'area'
+        ),
+        num(
+          'y0',
+          'From the top',
+          0,
+          0,
+          14400,
+          'pt',
+          (v) => v.redactMode === 'area'
+        ),
+        num(
+          'x1',
+          'To the left edge at',
+          200,
+          0,
+          14400,
+          'pt',
+          (v) => v.redactMode === 'area'
+        ),
+        num(
+          'y1',
+          'To the top edge at',
+          50,
+          0,
+          14400,
+          'pt',
+          (v) => v.redactMode === 'area'
+        ),
         {
           kind: 'color',
           key: 'fillColor',
@@ -847,7 +890,15 @@ const IMAGES_SPEC = defineTool({
           bento: 'quality',
           when: (v) => v.format === 'jpg' || v.format === 'webp',
         },
-        num('dpi', 'Resolution', 150, 72, 600, 'DPI', (v) => v.format !== 'svg'),
+        num(
+          'dpi',
+          'Resolution',
+          150,
+          72,
+          600,
+          'DPI',
+          (v) => v.format !== 'svg'
+        ),
       ],
     },
   ],
@@ -878,6 +929,155 @@ registerStep(
   )
 );
 
+/* Unlock, in a batch ---------------------------------------------------- */
+
+/** The PDF is encrypted: an open password, or only an owner password that
+ *  limits printing and copying (its /Encrypt is in the trailer, at the
+ *  end, or near the start in a file saved for fast web view) */
+export function isEncrypted(bytes: Uint8Array): boolean {
+  const n = 256 * 1024;
+  const look = (b: Uint8Array) => {
+    let s = '';
+    for (let i = 0; i < b.length; i += 0x8000)
+      s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+    return s.includes('/Encrypt');
+  };
+  return bytes.length <= 2 * n
+    ? look(bytes)
+    : look(bytes.subarray(0, n)) || look(bytes.subarray(bytes.length - n));
+}
+
+// The run has already opened each locked file with the password given
+// (this step's own is tried first: runner.ts), so what reaches the step
+// opens without one; but it may still be encrypted with an owner password
+// (printing or copying limited). That's taken off too, with the password
+// given, else none (an owner-only file's open password is blank). A file
+// that isn't encrypted passes as it is, so a folder of mixed files works.
+{
+  const unlock = steps.get('unlock-pdf');
+  if (unlock)
+    registerStep({
+      ...unlock,
+      desc: 'Save files without their passwords (and without limits on printing or copying).',
+      async run(ctx, [file], values) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!isEncrypted(bytes))
+          return { pdfs: [file], files: [], messages: [] };
+        ctx.progress('Removing the password…');
+        // (qpdf first, as Combine files does: CoherentPDF's copy of an
+        // AES-256 file keeps lengths qpdf-based steps after this refuse)
+        const { unlockPdf } = await import('../tools/custom/merge-pdf-unlock');
+        const given = String(values.password ?? '');
+        let out: ArrayBuffer | null = null;
+        for (const pw of given ? [given, ''] : ['']) {
+          out =
+            (await unlockPdf(wholeBuffer(bytes), pw).catch((): null => null))
+              ?.bytes ?? null;
+          if (out) break;
+        }
+        if (!out) throw new Error('The password isn’t right for this file.');
+        return {
+          pdfs: [
+            new File([out], file.name, {
+              type: 'application/pdf',
+            }),
+          ],
+          files: [],
+          messages: [],
+        };
+      },
+    });
+}
+
+// Combine files: as the tool's own panel combines them (its merge worker,
+// in this window), not through BentoPDF's page, whose list fills in while
+// it checks each file for a password and may be empty still when pressed
+// (6 files or more: "No files or pages selected to merge")
+{
+  const merge = steps.get('merge-pdf');
+  if (merge)
+    registerStep({
+      ...merge,
+      async run(ctx, files, values) {
+        ctx.progress('Combining…');
+        const { WasmProvider } = await import('../../js/utils/wasm-provider');
+        const base = WasmProvider.isConfigured('cpdf')
+          ? WasmProvider.getUrl('cpdf')
+          : undefined;
+        if (!base)
+          throw new Error('CoherentPDF isn’t set up (see Engine settings)');
+        const cpdfUrl =
+          (base.endsWith('/') ? base : `${base}/`) +
+          'coherentpdf.browser.min.js';
+        const named = await Promise.all(
+          files.map(async (f, i) => ({
+            name: `${i}_${f.name}`,
+            data: await f.arrayBuffer(),
+          }))
+        );
+        const out = await mergeInWorker({
+          command: 'merge',
+          files: named,
+          jobs: named.map((f) => ({ fileName: f.name, rangeType: 'all' })),
+          cpdfUrl,
+          retainPageLabels: values.retainLabels === true,
+          removeDuplicateFonts: values.removeDuplicateFonts === true,
+        });
+        return {
+          pdfs: [new File([out], 'Combined.pdf', { type: 'application/pdf' })],
+          files: [],
+          messages: [],
+        };
+      },
+    });
+}
+
+/** One merge in a worker of its own (gone when it's done) */
+function mergeInWorker(message: MergeMessage): Promise<ArrayBuffer> {
+  const worker = new Worker(
+    import.meta.env.BASE_URL + 'workers/merge.worker.js'
+  );
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<MergeResponse>) => {
+      if (e.data.status === 'success') resolve(e.data.pdfBytes);
+      else reject(new Error(workerReason(e.data.message)));
+    };
+    worker.onerror = (e) => {
+      e.preventDefault?.();
+      reject(new Error(e.message || 'the merge worker stopped'));
+    };
+    worker.postMessage(
+      message,
+      message.files.map((f) => f.data)
+    );
+  }).finally(() => worker.terminate());
+}
+
+/* Convert to PDF: whatever the file is ---------------------------------- */
+
+{
+  const types = new Set<string>();
+  for (const def of steps.values())
+    for (const a of (def.converts ?? '').split(','))
+      if (a.trim()) types.add(a.trim().toLowerCase());
+  registerStep({
+    id: 'convert-to-pdf',
+    label: 'Convert to PDF',
+    desc: 'Make a PDF of each file that isn’t one: Word, Excel, PowerPoint, images, text and more. PDFs pass by.',
+    group: 'Create a PDF',
+    icon: getTool('word-to-pdf')?.icon ?? 'file-pdf',
+    color: getTool('word-to-pdf')?.color ?? '#e5322d',
+    converts: [...types].join(','),
+    // (each file by the converter for its type, with its usual options)
+    async run(ctx, [file]) {
+      const def = converterFor(file.name);
+      if (!def)
+        throw new Error(`Paperwing can't make a PDF from ${file.name}.`);
+      return def.run(ctx, [file], {});
+    },
+  });
+}
+
 /** The converter for a file nothing in the action converts (Acrobat
  *  converts what it's given), else undefined */
 export function converterFor(name: string): StepDef | undefined {
@@ -885,7 +1085,7 @@ export function converterFor(name: string): StepDef | undefined {
   if (ext === 'pdf') return undefined;
   for (const def of steps.values()) {
     if (!def.converts) continue;
-    if (def.id === 'image-to-pdf') continue;
+    if (def.id === 'image-to-pdf' || def.id === 'convert-to-pdf') continue;
     if (accepts(def.converts, name)) return def;
   }
   return steps.get('image-to-pdf') &&

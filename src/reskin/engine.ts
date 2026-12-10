@@ -632,8 +632,17 @@ function blocked(): boolean {
 
 /** Replies once the page has stopped changing for a moment (it has read
  *  its files and drawn their options) and shows no loader or password
- *  prompt, or after `max` regardless */
-function settle(reply: () => void, quiet = 400, max = 20000) {
+ *  prompt (and, when asked, shows a row for each file), or after `max`
+ *  regardless */
+function settle(
+  reply: () => void,
+  quiet = 400,
+  loaded?: { selector: string; count: number }
+) {
+  const max = loaded ? 60000 : 20000;
+  const short = () =>
+    !!loaded &&
+    document.querySelectorAll(loaded.selector).length < loaded.count;
   let timer = window.setTimeout(maybe, quiet);
   const cap = window.setTimeout(done, max);
   const obs = new MutationObserver(() => {
@@ -641,7 +650,7 @@ function settle(reply: () => void, quiet = 400, max = 20000) {
     timer = window.setTimeout(maybe, quiet);
   });
   function maybe() {
-    if (blocked()) timer = window.setTimeout(maybe, quiet);
+    if (blocked() || short()) timer = window.setTimeout(maybe, quiet);
     else done();
   }
   obs.observe(document.documentElement, {
@@ -855,9 +864,17 @@ export function initEngine(shell: string): void {
       b?.click();
       toShell({ type: 'acro:run', id: d.id, ok: !!b });
     } else if (d?.type === 'acro:settle') {
+      const loaded = d.loaded as
+        | { selector?: unknown; count?: unknown }
+        | undefined;
       settle(
         () => toShell({ type: 'acro:settle', id: d.id }),
-        typeof d.quiet === 'number' ? d.quiet : undefined
+        typeof d.quiet === 'number' ? d.quiet : undefined,
+        loaded &&
+          typeof loaded.selector === 'string' &&
+          typeof loaded.count === 'number'
+          ? { selector: loaded.selector, count: loaded.count }
+          : undefined
       );
     } else if (d?.type === 'acro:find' && Array.isArray(d.keys)) {
       toShell({

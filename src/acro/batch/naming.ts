@@ -42,11 +42,21 @@ export function outputName(
   several = false
 ): string {
   const ext = splitName(made).ext || splitName(original).ext || '.pdf';
-  const base = several ? splitName(made).base : splitName(original).base;
+  const own = splitName(original).base;
+  const base = several ? partName(own, splitName(made).base) : own;
   return (
     cleanName(`${naming.prefix}${base}${naming.suffix}${ext.toLowerCase()}`) ||
     `file${ext.toLowerCase()}`
   );
+}
+
+/** A part of a file that became several: the step's name for it, with
+ *  the original's in front when it hasn't got it ("page-1" from Report is
+ *  "Report_page-1"), so the parts of two files never take one name */
+export function partName(original: string, part: string): string {
+  return !part || part.toLowerCase().startsWith(original.toLowerCase())
+    ? part || original
+    : `${original}_${part}`;
 }
 
 /** "Report.pdf" → "Report (2).pdf", the k-th name tried */

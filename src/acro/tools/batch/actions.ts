@@ -41,19 +41,33 @@ import {
   acceptedTypes,
   askedFields,
   catalog,
+  isEncrypted,
   runSpec,
   stepDef,
   summary,
 } from '../../batch/steps';
 import { BatchRun, endsProtected, type RunInput } from '../../batch/runner';
-import { overwriteRisk, baseName, pathKey, wholeBuffer } from '../../batch/naming';
+import {
+  overwriteRisk,
+  baseName,
+  pathKey,
+  wholeBuffer,
+} from '../../batch/naming';
 import { defaults, type Values } from '../spec';
 import { ActionEditor } from './editor';
 import { RunView, Saver, type Delivery } from './run';
-import { askPassword, askStepOptions, askText, closeDialogs, dialog } from './ui';
+import {
+  askPassword,
+  askStepOptions,
+  askText,
+  closeDialogs,
+  dialog,
+} from './ui';
 
 /** The action picked last, picked again next time */
 const LAST_KEY = 'paperwing:batch-actions:last';
+/** The groups of the list folded away ('mine', 'builtin') */
+const FOLDED_KEY = 'paperwing:batch-actions:folded';
 /** Most files open in tabs before it asks first */
 const MANY_TABS = 20;
 
@@ -99,29 +113,57 @@ class BatchTool implements MountedTool {
   private importInput: HTMLInputElement;
 
   constructor(private host: CustomToolHost) {
-    this.listEl = el('div', { class: 'ba-list', role: 'list', 'aria-label': 'Actions' });
-    this.filesEl = el('ul', { class: 'tp-files ba-files', 'aria-label': 'Files to process' });
+    this.listEl = el('div', { class: 'ba-list' });
+    this.filesEl = el('ul', {
+      class: 'tp-files ba-files',
+      'aria-label': 'Files to process',
+    });
     this.filesNote = el('p', { class: 'tp-hint ba-files-note' });
     this.startBtn = el(
       'button',
-      { type: 'button', class: 'accent-btn tp-run ba-start', onClick: () => void this.start() },
+      {
+        type: 'button',
+        class: 'accent-btn tp-run ba-start',
+        onClick: () => void this.start(),
+      },
       el('span', { class: 'tp-run-label' }, 'Start')
     );
     const accept = acceptedTypes();
-    this.fileInput = el('input', { type: 'file', multiple: true, accept, hidden: true });
-    this.folderInput = el('input', { type: 'file', multiple: true, hidden: true });
+    this.fileInput = el('input', {
+      type: 'file',
+      multiple: true,
+      accept,
+      hidden: true,
+    });
+    this.folderInput = el('input', {
+      type: 'file',
+      multiple: true,
+      hidden: true,
+    });
     this.folderInput.setAttribute('webkitdirectory', '');
-    this.importInput = el('input', { type: 'file', accept: `${FILE_EXT},.json`, hidden: true });
+    this.importInput = el('input', {
+      type: 'file',
+      accept: `${FILE_EXT},.json`,
+      hidden: true,
+    });
     this.importInput.addEventListener('change', () => void this.importFile());
     const addFiles = el(
       'button',
-      { type: 'button', class: 'pill-btn', onClick: () => void this.addFiles() },
+      {
+        type: 'button',
+        class: 'pill-btn',
+        onClick: () => void this.addFiles(),
+      },
       icon('filePlus', 14),
       'Add files…'
     );
     const addFolder = el(
       'button',
-      { type: 'button', class: 'pill-btn', onClick: () => void this.addFolder() },
+      {
+        type: 'button',
+        class: 'pill-btn',
+        onClick: () => void this.addFolder(),
+      },
       icon('folder', 14),
       'Add folder…'
     );
@@ -157,16 +199,24 @@ class BatchTool implements MountedTool {
         this.listEl,
         el(
           'div',
-          { class: 'ba-btn-row' },
+          { class: 'ba-btn-row ba-fill' },
           el(
             'button',
-            { type: 'button', class: 'pill-btn ba-new', onClick: () => void this.edit(null) },
+            {
+              type: 'button',
+              class: 'pill-btn ba-new',
+              onClick: () => void this.edit(null),
+            },
             icon('plus', 14),
             'New action'
           ),
           el(
             'button',
-            { type: 'button', class: 'pill-btn ba-import', onClick: () => this.importInput.click() },
+            {
+              type: 'button',
+              class: 'pill-btn ba-import',
+              onClick: () => this.importInput.click(),
+            },
             icon('download', 14),
             'Import…'
           )
@@ -179,7 +229,13 @@ class BatchTool implements MountedTool {
         ),
         this.filesNote,
         this.filesEl,
-        el('div', { class: 'ba-btn-row' }, addFiles, addFolder, addOpen),
+        el(
+          'div',
+          { class: 'ba-btn-row ba-fill' },
+          addFiles,
+          addFolder,
+          addOpen
+        ),
         this.fileInput,
         this.folderInput,
         this.importInput
@@ -244,12 +300,14 @@ class BatchTool implements MountedTool {
             this.select(a);
           },
         },
-        el('span', { class: 'ba-action-name' }, a.name),
+        el('span', { class: 'ba-action-name', title: a.name }, a.name),
         el(
           'span',
           { class: 'ba-action-meta' },
           `${a.steps.filter((s) => s.type === 'tool').length} ${
-            a.steps.filter((s) => s.type === 'tool').length === 1 ? 'step' : 'steps'
+            a.steps.filter((s) => s.type === 'tool').length === 1
+              ? 'step'
+              : 'steps'
           }${a.builtIn ? ' · Built in' : ''}`
         )
       );
@@ -265,26 +323,123 @@ class BatchTool implements MountedTool {
         },
         icon('more', 16)
       );
-      return el('div', { class: 'ba-action-row', role: 'listitem' }, pick, more);
+      // (the row is the card: picked, its outline holds the ⋯ too)
+      return el(
+        'div',
+        {
+          class: `ba-action-row${a === this.selected ? ' is-selected' : ''}`,
+          role: 'listitem',
+        },
+        pick,
+        more
+      );
+    };
+    // A group folds away (a long list of built-in ones keeps the files in
+    // sight); the action picked stays in sight in a folded group
+    const group = (
+      key: 'mine' | 'builtin',
+      title: string,
+      list: BatchAction[]
+    ) => {
+      const open = !this.folded.has(key);
+      const shown = open ? list : list.filter((a) => a === this.selected);
+      const head = el(
+        'button',
+        {
+          type: 'button',
+          class: 'ba-list-toggle',
+          'aria-expanded': String(open),
+          'data-group': key,
+          onClick: () => {
+            if (open) this.folded.add(key);
+            else this.folded.delete(key);
+            try {
+              localStorage.setItem(
+                FOLDED_KEY,
+                JSON.stringify([...this.folded])
+              );
+            } catch {
+              /* (a full storage only loses the folding) */
+            }
+            this.drawList();
+            this.listEl
+              .querySelector<HTMLElement>(
+                `.ba-list-toggle[data-group="${key}"]`
+              )
+              ?.focus();
+          },
+        },
+        icon(open ? 'chevronDown' : 'chevronRight', 14),
+        el('span', { class: 'ba-list-name' }, title),
+        el(
+          'span',
+          { class: 'ba-list-count', 'aria-label': `${list.length} actions` },
+          String(list.length)
+        )
+      );
+      return [
+        el('h4', { class: 'ba-list-title' }, head),
+        el(
+          'div',
+          { class: 'ba-group', role: 'list', 'aria-label': title },
+          ...shown.map(row)
+        ),
+      ];
     };
     this.listEl.replaceChildren(
-      ...(mine.length ? [el('h4', { class: 'ba-list-title' }, 'My actions'), ...mine.map(row)] : []),
-      el('h4', { class: 'ba-list-title' }, 'Built-in actions'),
-      ...built.map(row)
+      ...(mine.length ? group('mine', 'My actions', mine) : []),
+      ...group('builtin', 'Built-in actions', built)
     );
   }
+
+  private folded = new Set<string>(
+    (() => {
+      try {
+        const v = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? '[]');
+        return Array.isArray(v)
+          ? v.filter((x) => x === 'mine' || x === 'builtin')
+          : [];
+      } catch {
+        return [];
+      }
+    })()
+  );
 
   /** An action's menu: Edit, Copy, Rename, Export, Delete (Acrobat's
    *  Manage Actions) */
   private menu(a: BatchAction, anchor: HTMLElement): void {
-    const items: { label: string; ic: Parameters<typeof icon>[0]; run: () => void; off?: boolean }[] = [
-      { label: 'Edit', ic: 'pencil', run: () => void this.edit(a), off: a.builtIn },
+    const items: {
+      label: string;
+      ic: Parameters<typeof icon>[0];
+      run: () => void;
+      off?: boolean;
+    }[] = [
+      {
+        label: 'Edit',
+        ic: 'pencil',
+        run: () => void this.edit(a),
+        off: a.builtIn,
+      },
       { label: 'Copy', ic: 'duplicate', run: () => void this.copy(a) },
-      { label: 'Rename…', ic: 'text', run: () => void this.rename(a), off: a.builtIn },
+      {
+        label: 'Rename…',
+        ic: 'text',
+        run: () => void this.rename(a),
+        off: a.builtIn,
+      },
       { label: 'Export…', ic: 'share', run: () => this.export(a) },
-      { label: 'Delete', ic: 'trash', run: () => void this.remove(a), off: a.builtIn },
+      {
+        label: 'Delete',
+        ic: 'trash',
+        run: () => void this.remove(a),
+        off: a.builtIn,
+      },
     ];
-    const list = el('div', { class: 'menu', role: 'menu', 'aria-label': a.name });
+    const list = el('div', {
+      class: 'menu',
+      role: 'menu',
+      'aria-label': a.name,
+    });
     let close = () => {};
     for (const it of items) {
       if (it.off) continue;
@@ -310,7 +465,9 @@ class BatchTool implements MountedTool {
       const i = all.indexOf(document.activeElement as HTMLButtonElement);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+        all[
+          (i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length
+        ]?.focus();
       }
     });
     close = this.host.popover(anchor, list);
@@ -340,7 +497,10 @@ class BatchTool implements MountedTool {
     };
   }
 
-  private diskEntry(p: { path: string; name: string; size: number }, where = ''): Entry {
+  private diskEntry(
+    p: { path: string; name: string; size: number },
+    where = ''
+  ): Entry {
     return {
       key: p.path,
       name: p.name,
@@ -361,7 +521,8 @@ class BatchTool implements MountedTool {
     // (one file once, however it was added: picked, in a folder, an
     // action's own)
     const same = (x: Entry) =>
-      x.key === e.key || (!!e.path && !!x.path && pathKey(x.path) === pathKey(e.path));
+      x.key === e.key ||
+      (!!e.path && !!x.path && pathKey(x.path) === pathKey(e.path));
     if (this.entries.some(same)) return;
     this.entries.push(e);
   }
@@ -401,8 +562,10 @@ class BatchTool implements MountedTool {
         const found = await desktop.batch.checkFiles(a.sources.files);
         const again: string[] = [];
         found.forEach((f, i) => {
-          if (f.state === 'ok') this.addEntry({ ...this.diskEntry(f), key: `src:${f.path}` });
-          else if (f.state === 'missing') notes.push(`Not found: ${a.sources.files[i]}`);
+          if (f.state === 'ok')
+            this.addEntry({ ...this.diskEntry(f), key: `src:${f.path}` });
+          else if (f.state === 'missing')
+            notes.push(`Not found: ${a.sources.files[i]}`);
           else again.push(baseName(a.sources.files[i]));
         });
         // (a file Paperwing no longer knows: picked again, it's kept)
@@ -412,7 +575,10 @@ class BatchTool implements MountedTool {
           );
       }
       for (const folder of a.sources.folders) {
-        const res = await desktop.batch.listFolder(folder.path, folder.subfolders);
+        const res = await desktop.batch.listFolder(
+          folder.path,
+          folder.subfolders
+        );
         if (!res?.ok) {
           notes.push(
             res?.error === 'not-allowed'
@@ -422,7 +588,10 @@ class BatchTool implements MountedTool {
           continue;
         }
         for (const f of res.files ?? [])
-          this.addEntry({ ...this.diskEntry(f, `In ${baseName(folder.path)}`), key: `src:${f.path}` });
+          this.addEntry({
+            ...this.diskEntry(f, `In ${baseName(folder.path)}`),
+            key: `src:${f.path}`,
+          });
       }
     }
     if (this.selected !== a) return;
@@ -457,7 +626,11 @@ class BatchTool implements MountedTool {
     );
     if (this.entries.length > MAX_LISTED)
       rows.push(
-        el('li', { class: 'tp-hint ba-more' }, `And ${this.entries.length - MAX_LISTED} more`)
+        el(
+          'li',
+          { class: 'tp-hint ba-more' },
+          `And ${this.entries.length - MAX_LISTED} more`
+        )
       );
     this.filesEl.replaceChildren(...rows);
     const n = this.entries.length;
@@ -475,7 +648,9 @@ class BatchTool implements MountedTool {
   private refreshStart(): void {
     const running = !!this.run?.state.running;
     this.startBtn.disabled = running || !!this.editor || !this.selected;
-    this.el.querySelector('.ba-clear')?.toggleAttribute('hidden', !this.entries.length);
+    this.el
+      .querySelector('.ba-clear')
+      ?.toggleAttribute('hidden', !this.entries.length);
   }
 
   private async addFiles(): Promise<number> {
@@ -514,7 +689,10 @@ class BatchTool implements MountedTool {
       const res = await desktop.batch.listFolder(dir.path, subs);
       const files = res?.files ?? [];
       for (const f of files) this.addEntry(this.diskEntry(f, `In ${dir.name}`));
-      if (!files.length) this.host.toast(`There are no files Paperwing can process in ${dir.name}.`);
+      if (!files.length)
+        this.host.toast(
+          `There are no files Paperwing can process in ${dir.name}.`
+        );
       this.drawFiles();
       return;
     }
@@ -539,7 +717,13 @@ class BatchTool implements MountedTool {
   private showOverview(): void {
     const a = this.selected;
     if (!a) {
-      this.show(el('div', { class: 'ba-view' }, el('div', { class: 'ba-view-inner' }, el('p', {}, 'No action.'))));
+      this.show(
+        el(
+          'div',
+          { class: 'ba-view' },
+          el('div', { class: 'ba-view-inner' }, el('p', {}, 'No action.'))
+        )
+      );
       return;
     }
     const tools = a.steps;
@@ -563,13 +747,21 @@ class BatchTool implements MountedTool {
       a.builtIn
         ? el(
             'button',
-            { type: 'button', class: 'pill-btn', onClick: () => void this.copy(a) },
+            {
+              type: 'button',
+              class: 'pill-btn',
+              onClick: () => void this.copy(a),
+            },
             icon('duplicate', 14),
             'Copy to change it'
           )
         : el(
             'button',
-            { type: 'button', class: 'pill-btn ba-edit', onClick: () => void this.edit(a) },
+            {
+              type: 'button',
+              class: 'pill-btn ba-edit',
+              onClick: () => void this.edit(a),
+            },
             icon('pencil', 14),
             'Edit'
           )
@@ -588,7 +780,9 @@ class BatchTool implements MountedTool {
             ? el(
                 'div',
                 { class: 'ba-problems' },
-                ...problems.map((p) => el('p', {}, icon('alert', 16), el('span', {}, p.message)))
+                ...problems.map((p) =>
+                  el('p', {}, icon('alert', 16), el('span', {}, p.message))
+                )
               )
             : null,
           el('h3', { class: 'tp-group-title' }, 'Steps'),
@@ -635,7 +829,9 @@ class BatchTool implements MountedTool {
                       'span',
                       { class: 'ba-step-sum' },
                       [
-                        def ? summary(def, s.values) || 'Usual options' : 'Not available in this version',
+                        def
+                          ? summary(def, s.values) || 'Usual options'
+                          : 'Not available in this version',
                         s.prompt && 'Prompt user',
                         asked.length &&
                           `Asks for ${asked.map((f) => f.label.toLowerCase()).join(', ')}`,
@@ -677,14 +873,18 @@ class BatchTool implements MountedTool {
 
   private taken(name: string, except?: string): boolean {
     const n = name.trim().toLowerCase();
-    return this.actions.some((a) => a.id !== except && a.name.trim().toLowerCase() === n);
+    return this.actions.some(
+      (a) => a.id !== except && a.name.trim().toLowerCase() === n
+    );
   }
 
   private async edit(a: BatchAction | null): Promise<void> {
     if (this.run?.state.running) return;
     if (this.editor && !(await this.editor.mayLeave())) return;
     if (a?.builtIn) return void this.copy(a);
-    const action = a ?? { ...newAction(freeActionName('New action', this.actions)) };
+    const action = a ?? {
+      ...newAction(freeActionName('New action', this.actions)),
+    };
     const editor = new ActionEditor(
       this.host,
       action,
@@ -724,7 +924,8 @@ class BatchTool implements MountedTool {
       label: 'Name',
       value: a.name,
       ok: 'Rename',
-      check: (v) => (this.taken(v, a.id) ? 'Another action has this name.' : null),
+      check: (v) =>
+        this.taken(v, a.id) ? 'Another action has this name.' : null,
     });
     if (!name || name === a.name) return;
     a.name = name;
@@ -776,7 +977,9 @@ class BatchTool implements MountedTool {
       await dialog({
         title: 'Couldn’t import the action',
         body: [
-          err instanceof ActionFileError ? err.message : `${file.name} couldn’t be read.`,
+          err instanceof ActionFileError
+            ? err.message
+            : `${file.name} couldn’t be read.`,
         ],
         buttons: [{ label: 'OK', value: true, kind: 'primary' }],
         cancel: true,
@@ -789,6 +992,10 @@ class BatchTool implements MountedTool {
   private engine(href: string): Promise<ToolEngine> {
     let e = this.engines.get(href);
     if (!e) {
+      // (one hidden page at a time: two heavy tool pages alive together
+      // can stall the second one's start, e.g. OCR's Tesseract after
+      // Deskew's PyMuPDF)
+      this.dropEngines();
       e = this.host.engine(href);
       this.engines.set(href, e);
       // (a page that failed to load is tried again next time)
@@ -800,7 +1007,8 @@ class BatchTool implements MountedTool {
   /** The hidden pages go (a stopped step stops working; passwords given
    *  to them go with them) */
   private dropEngines(): void {
-    for (const e of this.engines.values()) void e.then((x) => x.dispose()).catch(() => {});
+    for (const e of this.engines.values())
+      void e.then((x) => x.dispose()).catch(() => {});
     this.engines.clear();
   }
 
@@ -808,8 +1016,8 @@ class BatchTool implements MountedTool {
    *  passwords and files asked for; null when cancelled */
   private async runValues(a: BatchAction): Promise<Map<string, Values> | null> {
     const out = new Map<string, Values>();
-    const tools = a.steps.filter((s) => s.type === 'tool');
-    for (const [i, s] of tools.entries()) {
+    // (numbered as the overview and editor number them: instructions too)
+    for (const [i, s] of a.steps.entries()) {
       if (s.type !== 'tool') continue;
       const def = stepDef(s.tool);
       const spec = def && runSpec(def);
@@ -820,7 +1028,11 @@ class BatchTool implements MountedTool {
         title: `Step ${i + 1}: ${def.label}`,
         intro: s.prompt
           ? 'Check this step’s options for this run. They’re used for every file.'
-          : `This step needs ${asked.map((f) => f.label.toLowerCase()).join(' and ')} each time it runs (never saved).`,
+          : `This step asks for ${asked
+              .map((f) => `the ${f.label.toLowerCase()}`)
+              .join(
+                ' and '
+              )} each time it runs. ${asked.length > 1 ? 'They’re' : 'It’s'} never saved.`,
         spec,
         values: { ...defaults(spec), ...s.values },
         popover: (anchor, content) => void this.host.popover(anchor, content),
@@ -832,12 +1044,17 @@ class BatchTool implements MountedTool {
   }
 
   /** Where the files go, asked for now if it must be; null: cancelled */
-  private async delivery(a: BatchAction, inputs: Entry[]): Promise<Delivery | null> {
+  private async delivery(
+    a: BatchAction,
+    inputs: Entry[]
+  ): Promise<Delivery | null> {
     if (a.output.saveTo === 'tabs') {
       if (inputs.length > MANY_TABS) {
         const yes = await dialog({
           title: `Open ${inputs.length} files in tabs?`,
-          body: ['This action opens what it makes in Paperwing, a tab for each file.'],
+          body: [
+            'This action opens what it makes in Paperwing, a tab for each file.',
+          ],
           buttons: [
             { label: 'Cancel', value: false },
             { label: 'Open them', value: true, kind: 'primary' },
@@ -851,7 +1068,9 @@ class BatchTool implements MountedTool {
     if (!desktop?.batch) return { kind: 'download' };
     if (a.output.saveTo === 'ask') {
       const dir = await desktop.batch.pickFolder('output');
-      return dir ? { kind: 'disk', folder: dir.path, fallback: null, beside: new Set() } : null;
+      return dir
+        ? { kind: 'disk', folder: dir.path, fallback: null, beside: new Set() }
+        : null;
     }
     if (a.output.saveTo === 'folder') {
       // (its folder, when Paperwing may still save there: kept for the
@@ -861,7 +1080,9 @@ class BatchTool implements MountedTool {
         own && (await desktop.batch.canSave(own))
           ? { path: own }
           : await desktop.batch.pickFolder('output');
-      return dir ? { kind: 'disk', folder: dir.path, fallback: null, beside: new Set() } : null;
+      return dir
+        ? { kind: 'disk', folder: dir.path, fallback: null, beside: new Set() }
+        : null;
     }
     // Same folder: beside each file Paperwing was given (picked, in a
     // picked folder, opened through its own dialogs); the others (not
@@ -887,7 +1108,11 @@ class BatchTool implements MountedTool {
         body: problems.map((p) => p.message),
         buttons: [
           { label: 'Cancel', value: false },
-          ...(a.builtIn ? [] : [{ label: 'Edit action', value: true, kind: 'primary' as const }]),
+          ...(a.builtIn
+            ? []
+            : [
+                { label: 'Edit action', value: true, kind: 'primary' as const },
+              ]),
         ],
         cancel: false,
       });
@@ -924,17 +1149,13 @@ class BatchTool implements MountedTool {
       size: e.size,
       load: () => e.load(),
     }));
-    const view = new RunView(
-      a.name,
-      () => this.stopRun(),
-      {
-        again: () => void this.start(),
-        done: () => {
-          this.view = null;
-          this.showOverview();
-        },
-      }
-    );
+    const view = new RunView(a.name, () => this.stopRun(), {
+      again: () => void this.start(),
+      done: () => {
+        this.view = null;
+        this.showOverview();
+      },
+    });
     this.view = view;
     this.show(view.el);
     const run = new BatchRun(a, runInputs, values, {
@@ -942,7 +1163,18 @@ class BatchTool implements MountedTool {
       probe: async (file) => probePdf(await file.arrayBuffer()),
       unlock: async (file, password) => {
         const out = await unlockPdf(await file.arrayBuffer(), password);
-        return out ? new File([out.bytes], file.name, { type: 'application/pdf' }) : null;
+        return out
+          ? new File([out.bytes], file.name, { type: 'application/pdf' })
+          : null;
+      },
+      unrestrict: async (file) => {
+        const bytes = await file.arrayBuffer();
+        if (!isEncrypted(new Uint8Array(bytes))) return null;
+        // (its open password is blank: only the owner's limits are taken off)
+        const out = await unlockPdf(bytes, '').catch((): null => null);
+        return out
+          ? new File([out.bytes], file.name, { type: 'application/pdf' })
+          : null;
       },
       askPassword: (name, wrong) => askPassword(name, wrong),
       instruction: (step) => this.instruction(step, view),
@@ -961,7 +1193,8 @@ class BatchTool implements MountedTool {
       this.host.error(`The action stopped: ${(err as Error)?.message ?? err}`);
     } finally {
       await saver.abort();
-      if (desktop?.batch) void desktop.batch.runEnd(grant.token).catch(() => {});
+      if (desktop?.batch)
+        void desktop.batch.runEnd(grant.token).catch(() => {});
       // (the passwords and files asked for this run go with it)
       values.clear();
       this.dropEngines();
@@ -988,7 +1221,10 @@ class BatchTool implements MountedTool {
     closeDialogs();
   }
 
-  private async instruction(step: InstructionStep, view: RunView): Promise<boolean> {
+  private async instruction(
+    step: InstructionStep,
+    view: RunView
+  ): Promise<boolean> {
     if (!step.pause) {
       if (step.text.trim()) view.note(step.text);
       return true;
