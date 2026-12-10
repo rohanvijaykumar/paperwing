@@ -7,7 +7,7 @@
  */
 import {
   compiledSource,
-  findInText,
+  findPage,
   partOf,
   rectsFor,
   snippet,
@@ -24,11 +24,12 @@ export type FindRequest =
   | { type: 'page'; id: number; text: string };
 
 export type FindReply =
-  | { id: number; hits: Hit[] }
+  | { id: number; hits: Hit[]; capped?: boolean }
   | { id: number; error: string };
 
-/** A page's text, one character per glyph the engine counts (the line
- *  breaks it adds have no box) */
+/** A page's text and a box for each of its UTF-16 units: one character per
+ *  glyph the engine counts (the line breaks it adds have no box; a
+ *  character outside the BMP, an emoji or 𝑥, is two units with one box) */
 export interface PageText {
   text: string;
   boxes: Box[];
@@ -74,8 +75,12 @@ export async function readPageText(
   const [whole = ''] = await engine
     .getTextSlices(doc, [{ pageIndex, charIndex: 0, charCount: n }])
     .toPromise();
+  // One string per glyph. The whole text lines up with the glyphs only if
+  // it's as long and has no character outside the BMP (two units for one
+  // glyph; with a left-out hyphen it could still come out as long)
   let chars: string[];
-  if (whole.length === n) chars = whole.split('');
+  if (whole.length === n && !/[\ud800-\udfff]/.test(whole))
+    chars = whole.split('');
   else {
     const parts = await engine
       .getTextSlices(
@@ -87,20 +92,31 @@ export async function readPageText(
         }))
       )
       .toPromise();
-    chars = parts.map((c, i) => (c ? c[0] : glyphs[i] ? '\u0002' : ' '));
+    chars = parts.map((c, i) => {
+      if (!c) return glyphs[i] ? '\u0002' : ' ';
+      // (a pair of surrogates is one character: kept whole; anything else
+      // longer is one unit, so the boxes stay in line)
+      const cp = c.codePointAt(0)!;
+      return cp > 0xffff ? String.fromCodePoint(cp) : c[0];
+    });
   }
-  const boxes: Box[] = new Array(n);
+  const text: string[] = [];
+  const boxes: Box[] = [];
   for (let i = 0; i < n; i++) {
     const g = glyphs[i];
-    if (!g || !g.size?.width || !g.size?.height) {
-      boxes[i] = { x: 0, y: 0, w: 0, h: 0 };
-      continue;
+    let box: Box = { x: 0, y: 0, w: 0, h: 0 };
+    if (g && g.size?.width && g.size?.height) {
+      const t = g.tightSize?.width ? g.tightOrigin! : g.origin;
+      const ts = g.tightSize?.width ? g.tightSize : g.size;
+      box = { x: t.x, y: g.origin.y, w: ts.width, h: g.size.height };
     }
-    const t = g.tightSize?.width ? g.tightOrigin! : g.origin;
-    const ts = g.tightSize?.width ? g.tightSize : g.size;
-    boxes[i] = { x: t.x, y: g.origin.y, w: ts.width, h: g.size.height };
+    // (both units of a pair get the glyph's box)
+    for (const unit of chars[i].split('')) {
+      text.push(unit);
+      boxes.push(box);
+    }
   }
-  return { text: chars.join(''), boxes };
+  return { text: text.join(''), boxes };
 }
 
 /** What the search found: where, its text, and what's around it */
@@ -144,18 +160,44 @@ function defaultWorker(): WorkerLike | null {
   }
 }
 
+/** The worker couldn't start, and the search has a custom pattern (which
+ *  isn't run on the main thread: nothing could stop it there) */
+export class NoWorker extends Error {
+  constructor() {
+    super(
+      "Custom patterns are searched in the background, which couldn't start here"
+    );
+  }
+}
+
+/** What a page gave: its finds, and whether it had more than were given */
+export interface PageHits {
+  hits: Hit[];
+  capped: boolean;
+}
+
 /**
  * Searches page texts in a worker, one page at a time. A page that takes
  * longer than `timeoutMs` (a user's expression gone wild) stops the worker:
- * find() rejects with TooSlow. Without workers (tests) it searches here.
+ * find() rejects with TooSlow. If the worker can't be had (none, or it
+ * fails before answering), built-in patterns and words are searched here
+ * (they can't run away); a custom pattern rejects with NoWorker instead.
  */
 export class PageFinder {
   private worker: WorkerLike | null;
   private next = 0;
+  /** The worker has answered once (it's running) */
+  private answered = false;
   private waiting = new Map<
     number,
-    { resolve: (h: Hit[]) => void; reject: (e: Error) => void }
+    {
+      text: string;
+      resolve: (h: PageHits) => void;
+      reject: (e: Error) => void;
+    }
   >();
+  /** Where the last page was searched (benches check it's the worker) */
+  mode: 'worker' | 'here' | 'none' = 'none';
 
   constructor(
     private compiled: Compiled,
@@ -165,30 +207,50 @@ export class PageFinder {
     this.worker = createWorker();
     if (!this.worker) return;
     this.worker.onmessage = ({ data }) => {
+      this.answered = true;
       const w = this.waiting.get(data.id);
       if (!w) return;
       this.waiting.delete(data.id);
       if ('error' in data) w.reject(new Error(data.error));
-      else w.resolve(data.hits);
+      else {
+        this.mode = 'worker';
+        w.resolve({ hits: data.hits, capped: !!data.capped });
+      }
     };
     this.worker.onerror = (e) => {
-      for (const w of this.waiting.values())
-        w.reject(new Error(e.message || 'The search stopped'));
+      const waiting = [...this.waiting.values()];
       this.waiting.clear();
+      // Never started (a script it couldn't load): searched without it,
+      // if that's safe
+      const started = this.answered;
+      this.worker?.terminate();
+      this.worker = null;
+      for (const w of waiting) {
+        if (!started) this.here(w.text).then(w.resolve, w.reject);
+        else w.reject(new Error(e?.message || 'The search stopped'));
+      }
     };
     this.worker.postMessage({ type: 'spec', spec: compiledSource(compiled) });
   }
 
-  find(text: string, page: number): Promise<Hit[]> {
-    if (!this.worker) return Promise.resolve(findInText(text, this.compiled));
+  /** On this thread: words and built-in patterns only */
+  private here(text: string): Promise<PageHits> {
+    if (this.compiled.regex) return Promise.reject(new NoWorker());
+    this.mode = 'here';
+    return Promise.resolve(findPage(text, this.compiled));
+  }
+
+  find(text: string, page: number): Promise<PageHits> {
+    if (!this.worker) return this.here(text);
     const id = ++this.next;
-    return new Promise<Hit[]>((resolve, reject) => {
+    return new Promise<PageHits>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
         this.dispose();
         reject(new TooSlow(page));
       }, this.timeoutMs);
       this.waiting.set(id, {
+        text,
         resolve: (h) => {
           clearTimeout(timer);
           resolve(h);
@@ -221,6 +283,9 @@ export interface SearchResult {
   stopped: boolean;
   /** More than SEARCH_LIMIT finds: this many weren't listed */
   over: number;
+  /** Pages with more than PAGE_LIMIT finds (the rest of theirs weren't
+   *  listed) */
+  capped: number[];
 }
 
 /**
@@ -245,6 +310,7 @@ export async function searchDocument(opts: {
     textless: [],
     stopped: false,
     over: 0,
+    capped: [],
   };
   try {
     for (let k = 0; k < pages.length; k++) {
@@ -256,7 +322,8 @@ export async function searchDocument(opts: {
       const pt = await readPageText(opts.engine, opts.doc, p);
       if (!pt.text.trim()) out.textless.push(p);
       else {
-        const hits = await finder.find(pt.text, p);
+        const { hits, capped } = await finder.find(pt.text, p);
+        if (capped) out.capped.push(p);
         for (const h of hits) {
           const span = opts.partial ? partOf(pt.text, h, opts.partial) : h;
           const where = rectsFor(pt.boxes, span.start, span.end);
