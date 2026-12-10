@@ -141,7 +141,7 @@ test('a folder lists the files a step takes: not hidden ones, not links out of i
   const deep = await listFolder(dir, true, key);
   assert.deepEqual(names(deep), ['a.docx', ...(innerLink ? ['b-link.pdf'] : []), 'b.pdf', 'c.pdf']);
   // Each by its real path, inside the folder
-  assert.ok(deep.every((f) => key(f.real).startsWith(key(realpathSync(dir)))));
+  assert.ok(deep.every((f) => key(f.real).startsWith(key(realpathSync.native(dir)))));
   if (!fileLink || !dirLink) console.log('# links not allowed here: link checks partly skipped');
 });
 
