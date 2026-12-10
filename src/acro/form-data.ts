@@ -25,6 +25,43 @@ export interface DataField {
 
 export type DataFormat = 'fdf' | 'xfdf' | 'xml' | 'txt';
 
+/** What a data file may hold: past this it's refused, not read (a crafted
+ *  file mustn't hang or exhaust the window) */
+export const DATA_LIMITS = {
+  /** A data file's size, in bytes */
+  bytes: 16 * 1024 * 1024,
+  /** A filled-in PDF's, when merging */
+  pdfBytes: 256 * 1024 * 1024,
+  /** Fields (and rows times fields, in a text file) */
+  fields: 100_000,
+  /** Choices of one field */
+  values: 10_000,
+  /** How deep dictionaries, arrays and /Kids may nest */
+  depth: 64,
+};
+
+const tooBig = () =>
+  new Error('This file holds more form data than Paperwing can read');
+
+/** Refuses a file too big to read */
+export function checkDataSize(bytes: { length: number }, pdf = false): void {
+  if (bytes.length > (pdf ? DATA_LIMITS.pdfBytes : DATA_LIMITS.bytes))
+    throw tooBig();
+}
+
+/** Refuses more fields (or choices) than can be read */
+function checkCount(records: DataField[][]): DataField[][] {
+  let n = 0;
+  for (const r of records) {
+    n += r.length;
+    if (n > DATA_LIMITS.fields) throw tooBig();
+    for (const f of r)
+      if (Array.isArray(f.value) && f.value.length > DATA_LIMITS.values)
+        throw tooBig();
+  }
+  return records;
+}
+
 export const DATA_FORMATS: {
   value: DataFormat;
   label: string;
@@ -77,6 +114,20 @@ function tree(fields: DataField[]): Node[] {
     if (node) node.field = f;
   }
   return roots;
+}
+
+/**
+ * Which of the checkboxes (or radio buttons) sharing a name a value ticks:
+ * those whose export value it is ("Yes" for one with none known), as
+ * Acrobat does. "Off", "No", "0" or any other value ticks none.
+ */
+export function checkedBoxes(
+  value: string,
+  exports: (string | undefined)[]
+): boolean[] {
+  return exports.map(
+    (v) => value !== '' && value !== 'Off' && (v || 'Yes') === value
+  );
 }
 
 /* FDF -------------------------------------------------------------------- */
@@ -152,6 +203,14 @@ type PdfObj =
 
 /** PDFDocEncoding's characters past ASCII that differ from Latin-1 */
 const PDF_DOC: Record<number, number> = {
+  0x18: 0x02d8,
+  0x19: 0x02c7,
+  0x1a: 0x02c6,
+  0x1b: 0x02d9,
+  0x1c: 0x02dd,
+  0x1d: 0x02db,
+  0x1e: 0x02da,
+  0x1f: 0x02dc,
   0x80: 0x2022,
   0x81: 0x2020,
   0x82: 0x2021,
@@ -204,6 +263,7 @@ export function decodePdfText(bytes: Uint8Array): string {
 
 class PdfReader {
   i = 0;
+  private depth = 0;
   constructor(private b: Uint8Array) {}
 
   private isWs(c: number) {
@@ -234,10 +294,29 @@ class PdfReader {
     return String.fromCharCode(...b.subarray(start, this.i));
   }
 
+  /** The next object; null at the end or where the file is broken (the
+   *  position only ever moves forward, nesting is limited) */
   value(): PdfObj | null {
-    this.ws();
+    if (this.depth >= DATA_LIMITS.depth) return null;
+    this.depth++;
+    try {
+      return this.next();
+    } finally {
+      this.depth--;
+    }
+  }
+
+  private next(): PdfObj | null {
     const b = this.b;
-    if (this.i >= b.length) return null;
+    // (stray delimiters, like a ) or }, are skipped)
+    for (;;) {
+      this.ws();
+      if (this.i >= b.length) return null;
+      const c = b[this.i];
+      if (c === 0x29 || c === 0x5d || c === 0x7b || c === 0x7d || c === 0x3e)
+        this.i++;
+      else break;
+    }
     const c = String.fromCharCode(b[this.i]);
     if (c === '(') return { k: 'str', v: decodePdfText(this.literal()) };
     if (c === '<' && b[this.i + 1] === 0x3c) {
@@ -267,7 +346,9 @@ class PdfReader {
           len?.k === 'num' ? this.i + len.v : this.indexOf('endstream', this.i);
         if (end < 0 || end > b.length) end = this.indexOf('endstream', this.i);
         const data = b.slice(this.i, Math.max(this.i, end));
-        this.i = this.indexOf('endstream', end) + 9;
+        // (no endstream: the stream runs to the end of the file)
+        const close = this.indexOf('endstream', Math.max(this.i, end));
+        this.i = close < 0 ? b.length : close + 9;
         return { k: 'stream', dict, data };
       }
       this.i = save;
@@ -326,8 +407,9 @@ class PdfReader {
     }
     const w = this.word();
     if (!w) {
+      // (can't happen: every delimiter is handled above)
       this.i++;
-      return this.value();
+      return null;
     }
     if (w === 'true' || w === 'false') return { k: 'bool', v: w === 'true' };
     if (w === 'null') return { k: 'null' };
@@ -398,7 +480,8 @@ class PdfReader {
   objects(): Map<number, PdfObj> {
     const out = new Map<number, PdfObj>();
     const re = /(\d+)\s+(\d+)\s+obj\b/g;
-    const latin = Array.from(this.b, (c) => String.fromCharCode(c)).join('');
+    // (one character per byte, so the positions match)
+    const latin = new TextDecoder('windows-1252').decode(this.b);
     for (let m = re.exec(latin); m; m = re.exec(latin)) {
       this.i = m.index + m[0].length;
       const v = this.value();
@@ -411,6 +494,7 @@ class PdfReader {
 
 /** The fields of an FDF file */
 export function parseFdf(bytes: Uint8Array): DataField[] {
+  checkDataSize(bytes);
   const head = String.fromCharCode(...bytes.subarray(0, 1024));
   if (!head.includes('%FDF')) throw new Error("This isn't an FDF file");
   const reader = new PdfReader(bytes);
@@ -434,22 +518,27 @@ export function parseFdf(bytes: Uint8Array): DataField[] {
   if (fdf?.k !== 'dict') throw new Error('This FDF file has no form data');
   const list = resolve(fdf.v.get('Fields'));
   const out: DataField[] = [];
-  const valueOf = (v: PdfObj | undefined): DataField['value'] | null => {
+  const one = (v: PdfObj | undefined): string | null => {
     v = resolve(v);
-    if (!v) return null;
-    if (v.k === 'str') return v.v;
-    if (v.k === 'name') return v.v;
-    if (v.k === 'num') return String(v.v);
-    if (v.k === 'arr')
-      return v.v
-        .map((x) => valueOf(x))
-        .filter((x): x is string => typeof x === 'string');
-    if (v.k === 'stream') return new TextDecoder().decode(v.data);
+    if (v?.k === 'str' || v?.k === 'name') return v.v;
+    if (v?.k === 'num') return String(v.v);
+    if (v?.k === 'stream') return new TextDecoder().decode(v.data);
     return null;
   };
+  // (a list's choices: an array of texts, not arrays again)
+  const valueOf = (v: PdfObj | undefined): DataField['value'] | null => {
+    const r = resolve(v);
+    if (r?.k !== 'arr') return one(r);
+    if (r.v.length > DATA_LIMITS.values) throw tooBig();
+    return r.v.map(one).filter((x): x is string => x !== null);
+  };
+  // Each /Kids array once: one that holds itself, or is held twice at
+  // each level, would otherwise go on for ever (or 2^depth times)
+  const seen = new Set<PdfObj>();
   const walk = (kids: PdfObj | undefined, prefix: string, depth: number) => {
     const arr = resolve(kids);
-    if (arr?.k !== 'arr' || depth > 32) return;
+    if (arr?.k !== 'arr' || depth > DATA_LIMITS.depth || seen.has(arr)) return;
+    seen.add(arr);
     for (const item of arr.v) {
       const d = resolve(item);
       if (d?.k !== 'dict') continue;
@@ -458,12 +547,14 @@ export function parseFdf(bytes: Uint8Array): DataField[] {
       const name = prefix && part ? `${prefix}.${part}` : prefix || part;
       const raw = d.v.get('V');
       const value = valueOf(raw);
-      if (value !== null && name)
+      if (value !== null && name) {
+        if (out.length >= DATA_LIMITS.fields) throw tooBig();
         out.push({
           name,
           value,
           isName: resolve(raw)?.k === 'name' || undefined,
         });
+      }
       walk(d.v.get('Kids'), name, depth + 1);
     }
   };
@@ -475,13 +566,20 @@ export function parseFdf(bytes: Uint8Array): DataField[] {
 
 const xmlEscape = (s: string) =>
   s
+    // (characters XML can't hold at all, even as references: left out, or
+    // the file wouldn't read back)
+    .replace(
+      /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,
+      ''
+    )
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     // (line breaks as references, so XML's own line handling keeps them)
     .replace(/\r/g, '&#xD;')
-    .replace(/\n/g, '&#xA;');
+    .replace(/\n/g, '&#xA;')
+    .replace(/\t/g, '&#x9;');
 
 function xfdfNodes(nodes: Node[], indent: string): string {
   return nodes
@@ -682,6 +780,7 @@ export function parseTxt(text: string): DataField[][] {
   const rows = readDelimited(text, '\t');
   if (rows.length < 2) throw new Error('This text file has no rows of values');
   const names = rows[0].map((n) => n.trim());
+  if ((rows.length - 1) * names.length > DATA_LIMITS.fields) throw tooBig();
   return rows
     .slice(1)
     .map((r) =>
@@ -689,19 +788,28 @@ export function parseTxt(text: string): DataField[][] {
     );
 }
 
+/** A spreadsheet cell that can't run as a formula: one starting with
+ *  = + - @ (or a tab or return) gets a ' first, as spreadsheets read it;
+ *  a plain number is left alone */
+export function safeCell(v: string): string {
+  if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(v)) return v;
+  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+}
+
 /** Several forms' data as one spreadsheet: a column per field (in the
  *  order they're first met), a row per file */
 export function mergeToCsv(records: DataField[][]): string {
-  const names: string[] = [];
-  for (const r of records)
-    for (const f of r) if (!names.includes(f.name)) names.push(f.name);
-  const rows = records.map((r) =>
-    names.map((n) => {
-      const f = r.find((x) => x.name === n);
-      return f ? cellOf(f.value) : '';
-    })
-  );
-  return '\ufeff' + delimited([names, ...rows], ',');
+  const names = [...new Set(records.flatMap((r) => r.map((f) => f.name)))];
+  const rows = records.map((r) => {
+    // (a name twice: its first value, as before)
+    const byName = new Map<string, DataField>();
+    for (const f of r) if (!byName.has(f.name)) byName.set(f.name, f);
+    return names.map((n) => {
+      const f = byName.get(n);
+      return f ? safeCell(cellOf(f.value)) : '';
+    });
+  });
+  return '\ufeff' + delimited([names.map(safeCell), ...rows], ',');
 }
 
 /* Files ------------------------------------------------------------------ */
@@ -736,17 +844,21 @@ export function parseData(
   bytes: Uint8Array,
   name = ''
 ): { format: DataFormat; records: DataField[][] } {
+  checkDataSize(bytes);
   const format = detectFormat(bytes, name);
-  switch (format) {
-    case 'fdf':
-      return { format, records: [parseFdf(bytes)] };
-    case 'xfdf':
-      return { format, records: [parseXfdf(decodeText(bytes))] };
-    case 'xml':
-      return { format, records: [parseXml(decodeText(bytes))] };
-    default:
-      return { format, records: parseTxt(decodeText(bytes)) };
-  }
+  const read = (): DataField[][] => {
+    switch (format) {
+      case 'fdf':
+        return [parseFdf(bytes)];
+      case 'xfdf':
+        return [parseXfdf(decodeText(bytes))];
+      case 'xml':
+        return [parseXml(decodeText(bytes))];
+      default:
+        return parseTxt(decodeText(bytes));
+    }
+  };
+  return { format, records: checkCount(read()) };
 }
 
 /** The fields written in a format, as a file's contents */
@@ -773,14 +885,38 @@ export function writeData(
 /** The values of a filled-in PDF's form (for merging into a spreadsheet) */
 export async function readPdfData(bytes: Uint8Array): Promise<DataField[]> {
   const {
+    PDFArray,
+    PDFDict,
     PDFDocument,
+    PDFName,
+    PDFRef,
     PDFTextField,
     PDFCheckBox,
     PDFRadioGroup,
     PDFDropdown,
     PDFOptionList,
   } = await import('pdf-lib');
+  checkDataSize(bytes, true);
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  // The fields' tree walked first, each part once: pdf-lib's own walk has
+  // no end when a field is its own kid
+  {
+    const seen = new Set<unknown>();
+    const visit = (o: unknown, depth: number) => {
+      const arr = o instanceof PDFRef ? doc.context.lookup(o) : o;
+      if (!(arr instanceof PDFArray) || depth > DATA_LIMITS.depth) return;
+      for (const r of arr.asArray()) {
+        if (!(r instanceof PDFRef)) continue;
+        if (seen.has(r)) throw new Error("This PDF's form is broken");
+        seen.add(r);
+        if (seen.size > DATA_LIMITS.fields) throw tooBig();
+        const d = doc.context.lookup(r);
+        if (d instanceof PDFDict) visit(d.get(PDFName.of('Kids')), depth + 1);
+      }
+    };
+    const form = doc.catalog.lookup(PDFName.of('AcroForm'));
+    if (form instanceof PDFDict) visit(form.get(PDFName.of('Fields')), 0);
+  }
   const out: DataField[] = [];
   for (const f of doc.getForm().getFields()) {
     const name = f.getName();
