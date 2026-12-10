@@ -2,7 +2,7 @@
  * Prepare a form: the document's own fields, read to be edited. BentoPDF's
  * extraction (form-creator-extraction.ts) does the reading, as is; what it
  * loses is then read here too (PLACEMENT.md, Prepare a form, bugs): font
- * size and colours, borders and backgrounds, button actions, image
+ * size and colours, borders and backgrounds, every field's actions, image
  * buttons, date formats, checkbox export values, which radio is on, and a
  * field's other widgets (it kept only the first and deleted the rest).
  * Signed signature fields are left alone: writing them again would drop
@@ -51,7 +51,7 @@ import {
   parseValidate,
 } from './form-creator-scripts';
 import type { TabOrder } from './form-creator-build';
-import { actionKeys, readKept } from './form-creator-actions';
+import { actionKeys, readKept, triggersOf } from './form-creator-actions';
 
 export interface LoadedForm {
   fields: PrepField[];
@@ -257,17 +257,8 @@ function readOptions(pdfDoc: PDFDocument, field: PDFField, f: PrepField) {
   if (f.multiSelect && chosen.length) f.selected = chosen;
 }
 
-/** What BentoPDF writes for a show or hide button */
-const SHOW_HIDE =
-  /^var f = this\.getField\("((?:[^"\\]|\\.)*)"\); if\(f\) f\.display = (display\.visible|display\.hidden|\(f\.display === display\.visible\) \? display\.hidden : display\.visible);$/;
-
-function unescapeJs(s: string): string {
-  return s.replace(/\\(.)/g, (_, c: string) =>
-    c === 'r' ? '\r' : c === 'n' ? '\n' : c === '0' ? '\0' : c
-  );
-}
-
-/** A button's action, as one of BentoPDF's choices */
+/** A button's label; one whose click asks for a picture is an image
+ *  field (its actions are read with the others, form-creator-actions.ts) */
 function readButton(
   pdfDoc: PDFDocument,
   field: PDFField,
@@ -283,40 +274,15 @@ function readButton(
       PDFDict
     );
   f.label = caption || 'Button';
-  f.action = 'none';
-  // (a chain of actions isn't one of the choices: it's kept as it is)
-  if (!action || action.get(PDFName.of('Next'))) return;
-  const kind = action.get(PDFName.of('S'));
-  const s = kind instanceof PDFName ? kind.decodeText() : '';
-  if (s === 'ResetForm') f.action = 'reset';
-  else if (s === 'URI') {
-    f.action = 'url';
-    f.actionUrl = textOf(action.lookup(PDFName.of('URI')));
-  } else if (s === 'JavaScript') {
-    const js = textOf(action.lookup(PDFName.of('JS'))).trim();
-    const showHide = SHOW_HIDE.exec(js);
-    if (/^print\(\);?$/.test(js)) f.action = 'print';
-    else if (js.includes('buttonImportIcon')) {
-      f.type = 'image';
-      f.label = caption || IMAGE_PROMPT;
-      f.action = undefined;
-    } else if (showHide) {
-      f.action = 'showHide';
-      f.targetFieldName = unescapeJs(showHide[1]);
-      f.visibilityAction =
-        showHide[2] === 'display.visible'
-          ? 'show'
-          : showHide[2] === 'display.hidden'
-            ? 'hide'
-            : 'toggle';
-    } else {
-      f.action = 'js';
-      f.jsScript = js;
-    }
-  }
-  if (f.type === 'button') {
-    f.jsScript ??= 'app.alert("Hello World!");';
-    f.visibilityAction ??= 'toggle';
+  f.action = undefined;
+  const kind = action?.get(PDFName.of('S'));
+  if (
+    kind instanceof PDFName &&
+    kind.decodeText() === 'JavaScript' &&
+    textOf(action!.lookup(PDFName.of('JS'))).includes('buttonImportIcon')
+  ) {
+    f.type = 'image';
+    f.label = caption || IMAGE_PROMPT;
   }
 }
 
@@ -414,10 +380,10 @@ function keep(
   widget: PDFWidgetAnnotation,
   f: PrepField
 ) {
-  f.keptActions = {
-    ...readKept(pdfDoc, field.acroField.dict, widget.dict),
-    seen: actionKeys(f),
-  };
+  const kept = readKept(pdfDoc, field.acroField.dict, widget.dict);
+  const actions = triggersOf(kept, f.type === 'image');
+  f.actions = Object.keys(actions).length ? actions : undefined;
+  f.keptActions = { ...kept, seen: actionKeys(f) };
 }
 
 /** How much pdf-lib grew the box by, writing its border (a signature's
@@ -519,13 +485,6 @@ export async function loadForm(
       }
     }
   }
-
-  // A button's Show or hide target, by the field it names
-  for (const f of fields)
-    if (f.action === 'showHide' && f.targetFieldName)
-      f.targetFieldId = fields.find(
-        (t) => t.name === f.targetFieldName && t !== f
-      )?.id;
 
   // In each page's widget order (its tab order when ordered manually):
   // Apply writes them back in this order

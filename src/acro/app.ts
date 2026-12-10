@@ -7,7 +7,12 @@ import '@phosphor-icons/web/duotone';
 // (first: its Escape handler runs before the app's own)
 import './dropdowns';
 import { icon, toolIcon, type IconName } from './icons';
-import { linkPopover, linkTarget, plainAddress } from './links';
+import {
+  linkPopover,
+  linkTarget,
+  plainAddress,
+  type LinkTarget,
+} from './links';
 import {
   allToolGroups,
   convertTools,
@@ -1931,6 +1936,9 @@ async function inspectDoc(
       alert: (message) => void showScriptMessage(tab, message),
       print: () => {
         if (activeId === tab.id) void printActiveDoc();
+      },
+      link: (url, anchor) => {
+        if (activeId === tab.id) openFieldLink(tab.id, url, anchor);
       },
     });
     session.onChange((change) => onFormChange(tab, change));
@@ -8672,6 +8680,25 @@ viewer.onLinkClick((tabId, link) => {
         0
       );
     })();
+  showLinkPopover(tabId, t, r, true);
+});
+
+/** A form field's Open a web link (form-layer.ts): where it goes, with
+ *  Open and Copy, as for a link in the page */
+function openFieldLink(tabId: string, url: string, r: DOMRect) {
+  const t = linkTarget({ type: 'action', action: { type: 3, uri: url } });
+  if (t.kind === 'page' || t.kind === 'none') return;
+  showLinkPopover(tabId, t, r, false);
+}
+
+/** Where a link goes, under (or over) it: Open, Copy, and Remove for a
+ *  link annotation */
+function showLinkPopover(
+  tabId: string,
+  t: Exclude<LinkTarget, { kind: 'page' | 'none' }>,
+  r: DOMRect,
+  removable: boolean
+) {
   const anchor = h('div', { class: 'lk-anchor', 'aria-hidden': 'true' });
   Object.assign(anchor.style, {
     left: `${r.left}px`,
@@ -8704,11 +8731,13 @@ viewer.onLinkClick((tabId, link) => {
                 : 'Copied the link'
           );
         },
-        remove: () => {
-          // (while it's still selected: closing deselects it)
-          viewer.command(tabId, 'annotation:delete-selected');
-          done();
-        },
+        remove: removable
+          ? () => {
+              // (while it's still selected: closing deselects it)
+              viewer.command(tabId, 'annotation:delete-selected');
+              done();
+            }
+          : undefined,
       },
       h,
       icon
@@ -8737,7 +8766,7 @@ viewer.onLinkClick((tabId, link) => {
     if (pop.isConnected) done();
   };
   area?.addEventListener('scroll', onScroll, { passive: true });
-});
+}
 
 // Ctrl+C with a highlight (underline, strikethrough, squiggly) selected and
 // no text selected copies the text it marks (#38); a text selection is the
@@ -10143,6 +10172,10 @@ declare const __PAPERWING_REPO__: string;
         }
       : null;
   },
+  /** A form field's widgets being filled in, by pdf.js's ids (tests click
+   *  them on the page) */
+  fieldIds: (name: string) =>
+    activeTab()?.formSession?.objects?.[name]?.map((o) => o.id) ?? [],
   /** A page's box on the screen (tests measure against it) */
   pageBox: (tabId: string, index: number) => {
     const root = viewer.shadow();

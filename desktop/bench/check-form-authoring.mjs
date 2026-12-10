@@ -1468,29 +1468,47 @@ try {
     undefined,
     15000
   );
-  const keptShown = async (name) => {
+  // What the Actions tab lists: the editable actions by trigger, then
+  // the ones kept as they are
+  const actionsShown = async (name) => {
     await selectField(name);
     await sleep(300);
-    if (name === 'total') await propTab('General');
-    return page.evaluate(
-      () =>
+    await propTab('Actions');
+    await sleep(200);
+    return page.evaluate(() => ({
+      list:
+        [...document.querySelectorAll('#side-panel .ffa-group')]
+          .flatMap((g) =>
+            [...g.querySelectorAll('.ffa-title')].map(
+              (t) =>
+                `${g.querySelector('.ffa-group-title').textContent}: ${t.textContent}`
+            )
+          )
+          .join(' | ') || null,
+      kept:
         [...document.querySelectorAll('#side-panel .ffp-kept li')]
           .map((li) => li.textContent)
-          .join(' | ') || null
-    );
+          .join(' | ') || null,
+    }));
   };
-  const sendKept = await keptShown('send');
+  const sendShown = await actionsShown('send');
   check(
-    sendKept === 'Mouse up: Submit a form',
-    'a button that submits the form lists it as kept',
-    sendKept
+    sendShown.list === 'Mouse Up: Submit a form' && !sendShown.kept,
+    'a button that submits the form lists it on the Actions tab',
+    JSON.stringify(sendShown)
   );
-  const totalKept = await keptShown('total');
+  const agreeShown = await actionsShown('agree');
   check(
-    totalKept ===
-      'Format: Run a JavaScript, and more | On focus: Run a JavaScript',
-    'a chained format and a focus action are listed as kept',
-    totalKept
+    agreeShown.list === 'Mouse Up: Run a JavaScript',
+    "a checkbox's script is listed on the Actions tab",
+    JSON.stringify(agreeShown)
+  );
+  const totalShown = await actionsShown('total');
+  check(
+    totalShown.list === 'On Focus: Run a JavaScript' &&
+      totalShown.kept === 'Format: Run a JavaScript, and more',
+    'a focus action is listed; a chained format is kept as it is',
+    JSON.stringify(totalShown)
   );
   await propTab('Calculate');
   const calcShown = await propRadioValue();

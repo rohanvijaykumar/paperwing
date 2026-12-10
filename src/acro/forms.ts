@@ -21,6 +21,7 @@ import {
   PDFTextField,
 } from 'pdf-lib';
 import { hasScripts } from './scripts';
+import { widgetActions, type WidgetActions } from './form-actions';
 
 export interface FieldMeta {
   /** Fully qualified field name */
@@ -50,6 +51,8 @@ export interface FormInfo {
   locked: boolean;
   /** Each page's tab order (/Tabs: R, C, S, W, or '' for none) */
   tabs?: string[];
+  /** The widgets whose actions Paperwing runs itself (form-actions.ts) */
+  actions?: WidgetActions[];
 }
 
 /** The document's form (null if it has no fields) and whether it carries
@@ -128,9 +131,27 @@ function readForm(doc: PDFDocument, locked: boolean): FormInfo | null {
       : '';
   };
 
+  const actions: WidgetActions[] = [];
+  for (const f of all)
+    for (const w of f.acroField.getWidgets()) {
+      try {
+        const a = widgetActions(
+          doc,
+          f.getName(),
+          f.acroField.dict,
+          w.dict,
+          f instanceof PDFButton
+        );
+        if (a) actions.push(a);
+      } catch {
+        // (actions that can't be read: not run here)
+      }
+    }
+
   return {
     locked,
     tabs,
+    ...(actions.length ? { actions } : {}),
     fields: all.map((f) => {
       const kind = kindOf(f);
       const meta: FieldMeta = {

@@ -24,7 +24,7 @@ let uid = 0;
 
 /** A dialog: its content, Cancel and OK. Resolves with what `ok` gives
  *  (undefined keeps it open), or null when cancelled. */
-function dialog<T>(
+export function formDialog<T>(
   title: string,
   body: HTMLElement[],
   ok: () => T | undefined,
@@ -143,7 +143,7 @@ export function pickFieldsDialog(
     boxes.forEach((b) => (b.box.checked = false))
   );
   queueMicrotask(() => boxes[0]?.box.focus());
-  return dialog(
+  return formDialog(
     'Field selection',
     [
       el('p', {}, 'Select the fields to calculate from.'),
@@ -235,7 +235,7 @@ export function orderDialog(
   });
   draw();
   queueMicrotask(() => list.focus());
-  return dialog(
+  return formDialog(
     title,
     [
       el('p', {}, intro),
@@ -261,7 +261,7 @@ export function chooseDialog<T extends string>(
   for (const o of options)
     select.append(el('option', { value: o.value }, o.label));
   queueMicrotask(() => select.focus());
-  return dialog(
+  return formDialog(
     title,
     [
       el('p', {}, intro),

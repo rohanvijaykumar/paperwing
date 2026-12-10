@@ -26,6 +26,8 @@ import { FormScripts, type SandboxUpdate } from './form-scripts';
 import { checkedBoxes, type DataField } from './form-data';
 import { tabSort } from './tab-order';
 import { loadPdfjs } from './thumbnails';
+import { named, type WidgetActions } from './form-actions';
+import type { Trigger } from './tools/custom/form-creator-actions';
 
 /** Who changed a field: the person filling in, Ctrl+Z/Ctrl+Shift+Z, the
  *  document's scripts as a consequence (a total worked out), or its
@@ -52,6 +54,7 @@ interface FieldObject {
   page?: number;
   rect?: number[];
   type?: string;
+  defaultValue?: unknown;
   items?: { exportValue: string; displayValue: string }[];
   /** A checkbox's or radio button's value when it's on */
   exportValues?: string | string[];
@@ -128,6 +131,11 @@ export class FormSession {
   readonly linkService: Record<string, unknown>;
   /** Where the fields are (to give them what the scripts decided) */
   root: () => ShadowRoot | null;
+  /** Widgets whose actions are run from here (form-actions.ts), by
+   *  pdf.js's id */
+  private runnable = new Map<string, WidgetActions>();
+  /** Fields shown or hidden by an action, by name */
+  private hiddenBy = new Map<string, boolean>();
 
   constructor(
     private viewer: Viewer,
@@ -135,6 +143,9 @@ export class FormSession {
     private hooks: {
       alert: (message: string) => void;
       print: () => void;
+      /** A web link to open (a field's action): where it goes is shown
+       *  first, as for links in the page */
+      link?: (url: string, anchor: DOMRect) => void;
     }
   ) {
     this.root = () => viewer.shadow();
@@ -167,23 +178,43 @@ export class FormSession {
       get pagesCount() {
         return viewer.pageSizes(tabId).length;
       },
-      // A field's link isn't followed (a document's scripts and buttons
-      // can't send anything out); its address shows as a tooltip
-      addLinkAttributes(link: HTMLAnchorElement, url: string) {
+      // A button's link isn't followed at once: where it goes is shown
+      // first, with Open and Copy, as for links in the page (its address
+      // shows as a tooltip too)
+      addLinkAttributes: (link: HTMLAnchorElement, url: string) => {
         link.href = '#';
         link.title = url;
-        link.addEventListener('click', (e) => e.preventDefault());
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          this.hooks.link?.(url, link.getBoundingClientRect());
+        });
       },
       getDestinationHash: () => '#',
       getAnchorUrl: () => '#',
       setHash() {},
-      goToDestination: async () => {},
+      // A button's Go to a page view: to its page
+      goToDestination: async (dest: unknown) => {
+        const pdf = this.pdf;
+        if (!pdf) return;
+        try {
+          const explicit =
+            typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+          if (!Array.isArray(explicit)) return;
+          const ref: unknown = explicit[0];
+          const index =
+            ref && typeof ref === 'object'
+              ? await pdf.getPageIndex(ref as { num: number; gen: number })
+              : Number.isInteger(ref)
+                ? (ref as number)
+                : -1;
+          if (index >= 0) goTo(index + 1);
+        } catch {
+          // (a destination that isn't there)
+        }
+      },
       goToPage: goTo,
       goToXY: () => {},
-      executeNamedAction: (action: string) => {
-        if (action === 'FirstPage') goTo(1);
-        else if (action === 'LastPage') goTo(viewer.pageSizes(tabId).length);
-      },
+      executeNamedAction: (action: string) => this.named(action),
       executeSetOCGState: async () => {},
       cachePageRef() {},
       isPageVisible: () => true,
@@ -198,6 +229,8 @@ export class FormSession {
    */
   async load(info: FormInfo | null, bytes: ArrayBuffer): Promise<void> {
     this.meta = new Map((info?.fields ?? []).map((f) => [f.name, f]));
+    this.runnable = new Map((info?.actions ?? []).map((a) => [a.id, a]));
+    this.hiddenBy.clear();
     this.tabs = info?.tabs ?? [];
     this.pages = (await this.viewer.formWidgets(this.tabId)) ?? [];
     this.fields = buildFields(this.pages, this.meta);
@@ -262,6 +295,102 @@ export class FormSession {
 
   field(name: string): LiveField | undefined {
     return this.fields.find((f) => f.name === name);
+  }
+
+  /* Actions run from here (form-actions.ts) -------------------------- */
+
+  /** A widget's actions, when they're run from here */
+  actionsOf(id: string): WidgetActions | undefined {
+    return this.runnable.get(id);
+  }
+
+  /** Whether an action showed (false) or hid (true) a widget's field */
+  hiddenOf(id: string): boolean | undefined {
+    const name = this.names.get(id);
+    return name === undefined ? undefined : this.hiddenBy.get(name);
+  }
+
+  /** A menu item (Execute a menu item, or a button's Named action) */
+  named(action: string) {
+    const total = this.viewer.pageSizes(this.tabId).length;
+    const now = this.viewer.pageInfo(this.tabId)?.current ?? 1;
+    const goTo = (n: number) =>
+      this.viewer.goToPage(this.tabId, Math.max(1, Math.min(total, n)));
+    if (action === 'FirstPage') goTo(1);
+    else if (action === 'LastPage') goTo(total);
+    else if (action === 'NextPage') goTo(now + 1);
+    else if (action === 'PrevPage') goTo(now - 1);
+    else if (action === 'Print') this.hooks.print();
+  }
+
+  /**
+   * Runs a widget's actions on a trigger, in order. A button's scripts are
+   * run from here too (in the sandbox), as its click is handled here;
+   * other fields' scripts pdf.js runs itself.
+   */
+  runActions(id: string, trigger: Trigger, anchor: () => DOMRect) {
+    const w = this.runnable.get(id);
+    const steps = w?.triggers[trigger];
+    if (!w || !steps) return;
+    const ran = new Set<string>();
+    for (const step of steps) {
+      if (step.kind === 'js') {
+        if (!w.push || ran.has(step.event)) continue;
+        // (each of its scripts on the event, once)
+        ran.add(step.event);
+        (
+          this.linkService.eventBus as {
+            dispatch: (n: string, e: unknown) => void;
+          }
+        ).dispatch('dispatcheventinsandbox', {
+          detail: { id, name: step.event },
+        });
+      } else if (step.kind === 'goto')
+        this.viewer.goToPage(this.tabId, step.page + 1);
+      else if (step.kind === 'uri') this.hooks.link?.(step.url, anchor());
+      else if (step.kind === 'named') this.named(step.name);
+      else if (step.kind === 'reset')
+        this.resetFields(step.fieldSet, step.fields);
+      else if (step.kind === 'hide') this.showHide(step.fields, step.hide);
+    }
+  }
+
+  /** Reset a form: the fields back to their default values (as pdf.js
+   *  resets them for a button whose one action it is) */
+  private resetFields(fieldSet: 'all' | 'only' | 'except', fields: string[]) {
+    const storage = this.pdf?.annotationStorage;
+    if (!storage) return;
+    const ids: string[] = [];
+    for (const [name, list] of Object.entries(this.objects ?? {})) {
+      if (fieldSet !== 'all' && named(name, fields) !== (fieldSet === 'only'))
+        continue;
+      for (const o of list) {
+        const d = o.defaultValue;
+        if (o.type === 'text' || o.type === 'combobox' || o.type === 'listbox')
+          storage.setValue(o.id, { value: d || '' });
+        else if (o.type === 'checkbox' || o.type === 'radiobutton')
+          storage.setValue(o.id, { value: d === o.exportValues });
+        else continue;
+        ids.push(o.id);
+        this.element(o.id)?.dispatchEvent(new Event('resetform'));
+      }
+    }
+    this.scripts?.dispatch({ id: 'app', ids, name: 'ResetForm' });
+  }
+
+  /** Show/hide a field: its widgets on the page shown or hidden (in
+   *  view: the file's own flags aren't changed) */
+  private showHide(fields: string[], hide: boolean) {
+    for (const [name, list] of Object.entries(this.objects ?? {})) {
+      if (!named(name, fields)) continue;
+      this.hiddenBy.set(name, hide);
+      for (const o of list) {
+        const sec = this.root()?.querySelector<HTMLElement>(
+          `.pwf-layer [data-annotation-id="${CSS.escape(o.id)}"], .pwf-layer .pwf-sig[data-annot="${CSS.escape(o.id)}"]`
+        );
+        if (sec) sec.style.visibility = hide ? 'hidden' : 'visible';
+      }
+    }
   }
 
   /** Can this document's form be filled in at all (encryption can forbid it) */
@@ -1366,6 +1495,17 @@ export class FormLayer {
     if (this.session !== s) return;
     // (pdf.js empties the layer first)
     if (sink && !sink.isConnected) layer.div.prepend(sink);
+    // Actions run from here (form-actions.ts), and fields an action showed
+    // or hid
+    for (const sec of layer.div.querySelectorAll<HTMLElement>(
+      'section[data-annotation-id]'
+    )) {
+      const id = sec.getAttribute('data-annotation-id')!;
+      const hidden = s.hiddenOf(id);
+      if (hidden !== undefined)
+        sec.style.visibility = hidden ? 'hidden' : 'visible';
+      if (s.actionsOf(id)) this.wireActions(s, sec, id);
+    }
     // Signatures: PDFium's drawing, and a button to sign with Fill & Sign
     for (const a of annotations) {
       if (a.fieldType !== 'Sig' || a.hidden) continue;
@@ -1402,6 +1542,36 @@ export class FormLayer {
       const list = this.ordered(s, layer);
       (last ? list.at(-1) : list[0])?.focus();
     }
+  }
+
+  /** A widget's actions run on its triggers: a button's click is handled
+   *  here instead of by pdf.js (which runs only its first action) */
+  private wireActions(s: FormSession, sec: HTMLElement, id: string) {
+    const push = !!s.actionsOf(id)?.push;
+    const anchor = () => sec.getBoundingClientRect();
+    const run = (t: Trigger) => () => {
+      if (this.interactive) s.runActions(id, t, anchor);
+    };
+    if (push)
+      for (const type of ['click', 'mousedown', 'mouseup'])
+        sec.addEventListener(
+          type,
+          (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (type === 'click') run('U')();
+            else if (type === 'mousedown') run('D')();
+          },
+          true
+        );
+    else {
+      sec.addEventListener('mouseup', run('U'));
+      sec.addEventListener('mousedown', run('D'));
+    }
+    sec.addEventListener('mouseenter', run('E'));
+    sec.addEventListener('mouseleave', run('X'));
+    sec.addEventListener('focusin', run('Fo'));
+    sec.addEventListener('focusout', run('Bl'));
   }
 
   /** The fields' size follows the page's (the zoom) */

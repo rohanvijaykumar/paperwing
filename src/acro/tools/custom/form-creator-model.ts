@@ -9,7 +9,7 @@
  */
 import type { FormCreatorFieldType, FormField } from '@/types';
 import type { IconName } from '../../icons';
-import type { KeptActions } from './form-creator-actions';
+import type { FieldActions, KeptActions } from './form-creator-actions';
 import type {
   FieldCalculate,
   FieldFormat,
@@ -166,14 +166,13 @@ export interface PrepField extends FormField, FieldExtras {
   /** The widgets of one field shown in several places (read from the
    *  document): they share a name and everything but where they are */
   linkId?: string;
-  /** A button's Show or hide target, kept by the field (BentoPDF kept the
-   *  name, which broke when the target was renamed) */
-  targetFieldId?: string;
   /** Format, Validate and Calculate (text fields and dropdowns; a date
    *  field's format is its dateFormat) */
   format?: FieldFormat;
   validate?: FieldValidate;
   calculate?: FieldCalculate;
+  /** Acrobat's Actions tab: each trigger's actions, in order */
+  actions?: FieldActions;
   /** Its actions as they were in the file (read from the document):
    *  written back as they were, but for settings changed since */
   keptActions?: KeptActions;
@@ -317,9 +316,6 @@ export function newField(
         : type === 'image'
           ? IMAGE_PROMPT
           : undefined,
-    action: type === 'button' ? 'none' : undefined,
-    jsScript: type === 'button' ? 'app.alert("Hello World!");' : undefined,
-    visibilityAction: type === 'button' ? 'toggle' : undefined,
     dateFormat: type === 'date' ? 'mm/dd/yyyy' : undefined,
     pageIndex,
     multiline: type === 'text' ? false : undefined,

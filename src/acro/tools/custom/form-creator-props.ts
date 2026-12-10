@@ -59,7 +59,7 @@ import {
   type SymbolPlace,
 } from './form-creator-scripts';
 import type { TabOrder } from './form-creator-build';
-import { keptList } from './form-creator-actions';
+import { actionsRows } from './form-creator-action-ui';
 
 /** The tab orders a form's pages can have (Acrobat's Fields panel ▸
  *  Order) */
@@ -77,7 +77,8 @@ type PropTab =
   | 'options'
   | 'format'
   | 'validate'
-  | 'calculate';
+  | 'calculate'
+  | 'actions';
 /** The properties tab last shown (kept for the next field, as Acrobat's
  *  Properties dialog keeps it) */
 let lastTab: PropTab = 'general';
@@ -96,8 +97,12 @@ export interface PropsControl {
   removeSelected(): void;
   /** A page's size, in points */
   pageSize(index: number): { width: number; height: number };
-  /** A property changed (`redraw`: the list shows it too: its name) */
-  changed(f: PrepField, redraw?: boolean): void;
+  pageCount(): number;
+  /** The page shown, from 0 */
+  currentPage(): number;
+  /** A property changed (`redraw`: the list shows it too: its name;
+   *  `label`: the Undo step's name) */
+  changed(f: PrepField, redraw?: boolean, label?: string): void;
   remove(f: PrepField): void;
   /** What's wrong with this name for this field (null: nothing) */
   nameError(f: PrepField, name: string): string | null;
@@ -119,6 +124,8 @@ export interface PropsControl {
   renamed(from: string, to: string): void;
   /** The other fields' names, for a calculation */
   fieldNames(f: PrepField): string[];
+  /** Every field's name (for actions that show, hide, reset, submit) */
+  allFieldNames(): string[];
   /** Opens Set field calculation order */
   calcOrder(): void;
 }
@@ -630,24 +637,6 @@ export class PropsPanel {
       );
     }
     parts.push(...this.positionRows(f));
-    // Actions from the document there are no settings for: listed, and
-    // written back as they are
-    const kept = keptList(f);
-    if (kept.length)
-      parts.push(
-        el('hr', { class: 'ffp-rule' }),
-        el(
-          'div',
-          { class: 'ffp-kept', role: 'group', 'aria-label': 'Other actions' },
-          el('div', { class: 'ffp-kept-title' }, 'Other actions'),
-          el('ul', {}, ...kept.map((k) => el('li', {}, k))),
-          el(
-            'p',
-            { class: 'tp-hint' },
-            "Kept as they are. Paperwing can't edit these actions."
-          )
-        )
-      );
     parts.push(this.deleteRow(f));
 
     const general = parts.filter((p): p is HTMLElement => !!p);
@@ -681,6 +670,17 @@ export class PropsPanel {
         ...this.calculateRows(f, changed)
       );
     }
+    // Acrobat's Actions: each trigger's actions (every field type)
+    pages.actions = el(
+      'div',
+      { class: 'ffp-page' },
+      ...actionsRows(f, {
+        fieldNames: () => this.ctl.allFieldNames(),
+        pageCount: () => this.ctl.pageCount(),
+        currentPage: () => this.ctl.currentPage(),
+        changed: (label) => this.ctl.changed(f, false, label),
+      })
+    );
     const labels: Record<PropTab, string> = {
       general: 'General',
       appearance: 'Appearance',
@@ -688,6 +688,7 @@ export class PropsPanel {
       format: 'Format',
       validate: 'Validate',
       calculate: 'Calculate',
+      actions: 'Actions',
     };
     const shown = (Object.keys(labels) as PropTab[]).filter((k) => pages[k]);
     const show = (t: PropTab) => {
@@ -1844,94 +1845,6 @@ export class PropsPanel {
   }
 
   private buttonRows(f: PrepField, changed: () => void): HTMLElement[] {
-    const url = this.row(
-      'URL',
-      this.text(
-        f.actionUrl ?? '',
-        (v) => {
-          f.actionUrl = v;
-          changed();
-        },
-        'https://example.com'
-      )
-    );
-    const js = el('textarea', {
-      class: 'pref-select tp-control tp-textarea ffp-code',
-      rows: '5',
-      spellcheck: 'false',
-    });
-    js.value = f.jsScript ?? '';
-    js.addEventListener('input', () => {
-      f.jsScript = js.value;
-      changed();
-    });
-    const jsRow = this.row('JavaScript', js);
-    // The other fields, by name (kept by the field, so a rename follows)
-    const target = el('select', { class: 'pref-select tp-control' });
-    const fillTargets = () => {
-      const others = this.ctl.fields().filter((o) => o !== f);
-      target.replaceChildren(
-        el('option', { value: '' }, 'Choose a field…'),
-        ...others.map((o) =>
-          el('option', { value: o.id }, `${o.name} (${TYPES[o.type].label})`)
-        )
-      );
-      const known = others.some((o) => o.id === f.targetFieldId);
-      if (!known && f.targetFieldName && !f.targetFieldId) {
-        // (a field of the document not in the list)
-        target.append(el('option', { value: '__name__' }, f.targetFieldName));
-        target.value = '__name__';
-      } else target.value = known ? f.targetFieldId! : '';
-    };
-    target.addEventListener('pointerdown', fillTargets);
-    target.addEventListener('focus', fillTargets);
-    target.addEventListener('change', () => {
-      if (target.value === '__name__') return;
-      f.targetFieldId = target.value || undefined;
-      f.targetFieldName = undefined;
-      changed();
-    });
-    fillTargets();
-    const showHide = el(
-      'div',
-      { class: 'ffp-sub' },
-      this.row('Field', target),
-      this.seg(
-        'Visibility',
-        [
-          { value: 'show', label: 'Show' },
-          { value: 'hide', label: 'Hide' },
-          { value: 'toggle', label: 'Toggle' },
-        ],
-        f.visibilityAction ?? 'toggle',
-        (v) => {
-          f.visibilityAction = v as PrepField['visibilityAction'];
-          changed();
-        }
-      )
-    );
-    const show = () => {
-      url.hidden = f.action !== 'url';
-      jsRow.hidden = f.action !== 'js';
-      showHide.hidden = f.action !== 'showHide';
-    };
-    const action = this.select(
-      [
-        { value: 'none', label: 'None' },
-        { value: 'reset', label: 'Reset form' },
-        { value: 'print', label: 'Print form' },
-        { value: 'url', label: 'Open URL' },
-        { value: 'js', label: 'Run JavaScript' },
-        { value: 'showHide', label: 'Show or hide a field' },
-      ],
-      f.action ?? 'none',
-      (v) => {
-        f.action = v as PrepField['action'];
-        show();
-        changed();
-      }
-    );
-    show();
     return [
       this.row(
         'Label',
@@ -1946,12 +1859,8 @@ export class PropsPanel {
           f.highlight = v === 'invert' ? undefined : (v as Highlight);
           changed();
         }),
-        'How it looks while it’s clicked.'
+        'How it looks while it’s clicked. What it does is on the Actions tab.'
       ),
-      this.row('Action', action),
-      url,
-      jsRow,
-      showHide,
     ];
   }
 

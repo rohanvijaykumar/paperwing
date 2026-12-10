@@ -312,6 +312,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-form-prepare.mjs
 
+      - name: Prepare a form actions (triggers, action kinds, fill mode)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-actions.mjs
+
       - name: Screenshots
         if: ${{ always() }}
         uses: actions/upload-artifact@v7

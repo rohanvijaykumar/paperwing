@@ -50,7 +50,7 @@ import {
   type TabOrder,
 } from './form-creator-build';
 import { calculateScript } from './form-creator-scripts';
-import { actionKeys } from './form-creator-actions';
+import { actionKeys, renameInActions } from './form-creator-actions';
 import { tabSort } from '../../tab-order';
 import { checkedBoxes, type DataField } from '../../form-data';
 import {
@@ -374,12 +374,15 @@ class FormPrep {
         this.select(id, toggle ? 'toggle' : 'only');
         if (f && !toggle) this.host.goToPage(f.pageIndex + 1);
       },
-      changed: (f, redraw) => this.changed(f, redraw),
+      changed: (f, redraw, label) => this.changed(f, redraw, label),
       remove: (f) => this.remove(f),
       selectedFields: () => this.selectedFields(),
       arrange: (how) => this.arrange(how),
       removeSelected: () => this.removeSelected(),
       pageSize: (i) => this.host.pageSizes()[i] ?? { width: 612, height: 792 },
+      pageCount: () =>
+        this.host.pageCount() || this.host.pageSizes().length || 1,
+      currentPage: () => Math.max(0, this.host.currentPage() - 1),
       nameError: (f, name) => this.nameError(f, name),
       radioGroups: (f) => this.radioGroupsFor(f),
       popover: (a, c) => this.host.popover(a, c),
@@ -396,8 +399,11 @@ class FormPrep {
         this.calcOrderNames = this.calcOrderNames.map((n) =>
           n === from ? to : n
         );
+        // (actions that show, hide, reset or submit it follow)
+        renameInActions(this.fields, from, to);
       },
       fieldNames: (f) => this.fieldNames(f),
+      allFieldNames: () => this.allFieldNames(),
       calcOrder: () => void this.openCalcOrder(),
     });
     this.layer = new FieldLayer(this.host.viewer, this.tabId, {
@@ -666,7 +672,7 @@ class FormPrep {
     this.syncButtons();
   }
 
-  private changed(f: PrepField, redraw = false) {
+  private changed(f: PrepField, redraw = false, label = 'Change a property') {
     this.dirty = true;
     syncLinked(this.fields, f);
     if (f.linkId) this.layer?.refresh();
@@ -678,7 +684,7 @@ class FormPrep {
       active instanceof HTMLTextAreaElement ||
       (active instanceof HTMLInputElement &&
         /^(text|number|search)$/.test(active.type));
-    this.record('Change a property', typing ? `${f.id}:${boxId(active!)}` : '');
+    this.record(label, typing ? `${f.id}:${boxId(active!)}` : '');
     this.syncButtons();
   }
 
@@ -1224,14 +1230,7 @@ class FormPrep {
       return;
     }
     const written = [...this.fields];
-    const fields: BuildField[] = written.map((f) => ({
-      ...f,
-      targetFieldName:
-        f.action === 'showHide'
-          ? (written.find((t) => t.id === f.targetFieldId)?.name ??
-            (f.targetFieldId ? undefined : f.targetFieldName))
-          : f.targetFieldName,
-    }));
+    const fields: BuildField[] = written.map((f) => ({ ...f }));
     const replace = [...this.extracted];
     const n = fields.length;
     this.busy = true;
@@ -1338,6 +1337,15 @@ class FormPrep {
         !out.includes(o.name)
       )
         out.push(o.name);
+    return out;
+  }
+
+  /** Every field's name, once each, in tab order (for the actions that
+   *  show, hide, reset or submit fields) */
+  private allFieldNames(): string[] {
+    const out: string[] = [];
+    for (const o of this.ordered())
+      if (o.type !== 'barcode' && !out.includes(o.name)) out.push(o.name);
     return out;
   }
 

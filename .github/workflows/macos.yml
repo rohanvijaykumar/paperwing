@@ -218,6 +218,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-form-prepare.mjs
 
+      - name: Prepare a form actions bench (triggers, action kinds, fill mode)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-actions.mjs
+
       - name: Full screen, What's new and keyboard layouts
         if: ${{ !cancelled() }}
         working-directory: desktop

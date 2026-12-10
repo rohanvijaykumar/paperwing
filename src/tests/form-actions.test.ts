@@ -14,8 +14,9 @@ import {
 import { buildForm } from '../acro/tools/custom/form-creator-build';
 import { loadForm } from '../acro/tools/custom/form-creator-load';
 import {
-  keptList,
+  otherActions,
   rawOf,
+  type FieldAction,
   type RawPdf,
 } from '../acro/tools/custom/form-creator-actions';
 import { parseCalculate } from '../acro/tools/custom/form-creator-scripts';
@@ -194,23 +195,42 @@ describe('Apply keeps the actions of fields left alone', () => {
     // read, shows as the script it is)
     expect(by('total').calculate).toEqual({ kind: 'custom', script: CALC });
     expect(by('combo').calculate).toEqual({ kind: 'custom', script: MOD_CALC });
-    expect(by('send').action).toBe('none');
-    expect(by('next').action).toBe('none');
-    expect(keptList(by('send'))).toEqual(['Mouse up: Submit a form']);
-    expect(keptList(by('next'))).toEqual([
-      'Mouse enter: Run a JavaScript',
-      'Mouse up: Execute a menu item, and more',
+    // Each trigger's actions, in order (a chain read as its actions)
+    const plain = (list?: FieldAction[]) =>
+      list?.map(({ orig: _o, ...a }) => a);
+    expect(plain(by('send').actions?.U)).toEqual([
+      {
+        kind: 'submit',
+        url: 'https://example.com/submit',
+        format: 'HTML',
+        fieldSet: 'all',
+        fields: [],
+        empty: false,
+        flags: 4,
+      },
     ]);
-    expect(keptList(by('total'))).toEqual([
+    expect(plain(by('next').actions?.U)).toEqual([
+      { kind: 'named', name: 'NextPage' },
+      { kind: 'js', script: 'app.beep(0);' },
+    ]);
+    expect(plain(by('next').actions?.E)).toEqual([
+      { kind: 'js', script: 'app.alert("hover");' },
+    ]);
+    expect(Object.keys(by('total').actions ?? {})).toEqual(['E', 'Fo', 'Bl']);
+    expect(plain(by('total').actions?.Bl)).toEqual([
+      { kind: 'named', name: 'Print' },
+    ]);
+    expect(plain(by('agree').actions?.U)?.[0].kind).toBe('js');
+    expect(plain(by('pick').actions?.X)?.[0].kind).toBe('js');
+    // What the Actions tab doesn't list: kept as it is
+    expect(otherActions(by('send'))).toEqual([]);
+    expect(otherActions(by('next'))).toEqual([]);
+    expect(otherActions(by('total'))).toEqual([
       'Format: Run a JavaScript, and more',
-      'Mouse enter: Run a JavaScript',
-      'On focus: Run a JavaScript',
-      'On blur: Execute a menu item',
     ]);
-    expect(keptList(by('list'))).toEqual([
+    expect(otherActions(by('list'))).toEqual([
       'Keystroke: Run a JavaScript',
       'Validate: Run a JavaScript',
-      'On focus: Run a JavaScript',
     ]);
     expect(loaded.calcOrder).toEqual(['total', 'combo']);
   });
@@ -250,7 +270,9 @@ describe('Apply keeps the actions of fields left alone', () => {
     const loaded = await loadForm(before, id);
     const by = (name: string) => loaded.fields.find((f) => f.name === name)!;
     by('total').validate = { kind: 'range', min: 0, max: 50 };
-    by('send').action = 'reset';
+    by('send').actions = {
+      U: [{ kind: 'reset', fieldSet: 'all', fields: [] }],
+    };
     // (filled in with what it already was: still untouched)
     by('combo').calculate = { kind: 'custom', script: MOD_CALC };
     const out = await buildForm(before, loaded.fields, loaded.extracted, {

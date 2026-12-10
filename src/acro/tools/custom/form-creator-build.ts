@@ -16,6 +16,9 @@
  *   has no settings for, and those it does while they're left alone, are
  *   copied back as they were (form-creator-actions.ts); BentoPDF wrote
  *   each field anew, without them
+ * - every field's actions are Acrobat's (Actions tab: a list for each
+ *   trigger), written as Acrobat writes them; BentoPDF's single button
+ *   action is read as one of them
  */
 import {
   PDFArray,
@@ -67,8 +70,12 @@ import {
   type FieldValidate,
 } from './form-creator-scripts';
 import {
+  linkAddress,
+  pdfText,
   writeFieldAA,
   writeWidgetActions,
+  type FieldAction,
+  type FieldActions,
   type KeptActions,
 } from './form-creator-actions';
 
@@ -79,6 +86,7 @@ export type BuildField = FormField &
     format?: FieldFormat;
     validate?: FieldValidate;
     calculate?: FieldCalculate;
+    actions?: FieldActions;
     keptActions?: KeptActions;
   };
 
@@ -96,17 +104,7 @@ export interface BuildOptions {
 
 /** A script as a PDF string: literal (escaped) when it's plain ASCII, as
  *  Acrobat writes them, else UTF-16 (pdf-lib writes literals unescaped) */
-export function scriptString(js: string): PDFString | PDFHexString {
-  return /^[\x20-\x7e\t\r\n]*$/.test(js)
-    ? PDFString.of(
-        js
-          .replace(/\\/g, '\\\\')
-          .replace(/\(/g, '\\(')
-          .replace(/\)/g, '\\)')
-          .replace(/\r/g, '\\r')
-      )
-    : PDFHexString.fromText(js);
-}
+export const scriptString = pdfText;
 
 function jsAction(pdfDoc: PDFDocument, js: string): PDFDict {
   return pdfDoc.context.obj({
@@ -242,61 +240,47 @@ function removeField(pdfDoc: PDFDocument, field: PDFField) {
   for (const ref of refs) context.delete(ref);
 }
 
-/** The button action BentoPDF writes for each choice */
-function buttonAction(
-  field: FormField,
-  pdfDoc: PDFDocument
-): PDFDict | undefined {
-  if (field.action === 'reset')
-    return pdfDoc.context.obj({ Type: 'Action', S: 'ResetForm' });
-  if (field.action === 'print')
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'JavaScript',
-      JS: scriptString('print();'),
-    });
-  if (field.action === 'url' && field.actionUrl) {
-    let url = field.actionUrl.trim();
-    if (!url.startsWith('http://') && !url.startsWith('https://'))
-      url = 'https://' + url;
-    try {
-      url = encodeURI(url);
-    } catch (e) {
-      console.warn('Failed to encode URL:', e);
+/** BentoPDF's single button action (Reset, Print, Open URL, Run
+ *  JavaScript, Show or hide), as the Mouse Up actions it stands for */
+export function legacyActions(field: FormField): FieldActions | undefined {
+  const one = ((): FieldAction | undefined => {
+    switch (field.action) {
+      case 'reset':
+        return { kind: 'reset', fieldSet: 'all', fields: [] };
+      case 'print':
+        return { kind: 'named', name: 'Print' };
+      case 'url':
+        return field.actionUrl
+          ? { kind: 'uri', url: linkAddress(field.actionUrl) }
+          : undefined;
+      case 'js':
+        return field.jsScript
+          ? { kind: 'js', script: field.jsScript }
+          : undefined;
+      case 'showHide': {
+        const target = field.targetFieldName;
+        if (!target) return undefined;
+        if (field.visibilityAction !== 'toggle')
+          return {
+            kind: 'hide',
+            fields: [target],
+            hide: field.visibilityAction === 'hide',
+          };
+        const name = target
+          .replace(/\\/g, '\\\\')
+          .replace(/"/g, '\\"')
+          .replace(/\r/g, '\\r')
+          .replace(/\n/g, '\\n')
+          .replace(/\0/g, '\\0');
+        return {
+          kind: 'js',
+          script: `var f = this.getField("${name}"); if(f) f.display = (f.display === display.visible) ? display.hidden : display.visible;`,
+        };
+      }
     }
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'URI',
-      URI: PDFString.of(url),
-    });
-  }
-  if (field.action === 'js' && field.jsScript)
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'JavaScript',
-      JS: scriptString(field.jsScript),
-    });
-  if (field.action === 'showHide' && field.targetFieldName) {
-    const target = field.targetFieldName
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/\r/g, '\\r')
-      .replace(/\n/g, '\\n')
-      .replace(/\0/g, '\\0');
-    let script: string;
-    if (field.visibilityAction === 'show')
-      script = `var f = this.getField("${target}"); if(f) f.display = display.visible;`;
-    else if (field.visibilityAction === 'hide')
-      script = `var f = this.getField("${target}"); if(f) f.display = display.hidden;`;
-    else
-      script = `var f = this.getField("${target}"); if(f) f.display = (f.display === display.visible) ? display.hidden : display.visible;`;
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'JavaScript',
-      JS: scriptString(script),
-    });
-  }
-  return undefined;
+    return undefined;
+  })();
+  return one ? { U: [one] } : undefined;
 }
 
 /** The options a dropdown or list starts with selected (as shown) */
@@ -485,9 +469,14 @@ export async function buildForm(
     ? await loadBwip()
     : null;
 
-  for (const field of fields) {
-    if (field.pageIndex < 0 || field.pageIndex >= pdfDoc.getPageCount())
+  for (const given of fields) {
+    if (given.pageIndex < 0 || given.pageIndex >= pdfDoc.getPageCount())
       continue;
+    // (BentoPDF's button action, from a field made by its own tool)
+    const field: BuildField =
+      given.actions === undefined && given.action && given.action !== 'none'
+        ? { ...given, actions: legacyActions(given) }
+        : given;
     const pdfPage: PDFPage = pdfDoc.getPage(field.pageIndex);
     // (from the top left of the page as shown: its crop box)
     const box = pdfPage.getCropBox();
@@ -644,16 +633,9 @@ export async function buildForm(
       );
       if (!earlier) writeActions(pdfDoc, button.acroField.dict, field);
       const widget = lastWidget(button);
+      // (clicking an image field picks an image, which replaces the
+      // prompt: its Mouse Up, written with its actions)
       if (isImage) {
-        // Clicking it picks an image, which replaces the prompt
-        widget.dict.set(
-          PDFName.of('A'),
-          pdfDoc.context.obj({
-            Type: 'Action',
-            S: 'JavaScript',
-            JS: PDFString.of('event.target.buttonImportIcon();'),
-          })
-        );
         // (its prompt kept as the caption, and its own border colour:
         // BentoPDF's black border and no caption left the field blank)
         const mkDict = pdfDoc.context.obj({
@@ -672,9 +654,6 @@ export async function buildForm(
           mkDict.set(PDFName.of('BG'), pdfDoc.context.obj([c.r, c.g, c.b]));
         }
         widget.dict.set(PDFName.of('MK'), mkDict);
-      } else if (field.action && field.action !== 'none') {
-        const action = buttonAction(field, pdfDoc);
-        if (action) widget.dict.set(PDFName.of('A'), action);
       }
       tooltip(button);
       if (linkKey) linked.set(linkKey, button);
