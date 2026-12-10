@@ -34,6 +34,7 @@ import {
   type ViewMode,
 } from './viewer';
 import { Thumbnails, thumbUrl, loadPdfjs } from './thumbnails';
+import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
@@ -2542,7 +2543,8 @@ function saveView(tab: Tab): Promise<void> | undefined {
   const zoom = viewer.zoom(tab.id);
   const page = viewer.pageInfo(tab.id)?.current;
   if (!tab.tracksView || !tab.recentId || !zoom || !page) return undefined;
-  return updateRecent(tab.recentId, { view: { page, zoom } });
+  const { layout, cover } = viewer.pageDisplay(tab.id);
+  return updateRecent(tab.recentId, { view: { page, zoom, layout, cover } });
 }
 
 /** Save a pending view change now (before the document goes away) */
@@ -6236,19 +6238,13 @@ function renderRightRail(tab: Tab) {
     iconBtn(
       'chevronUp',
       pagesView ? 'Previous pages' : 'Previous page',
-      () =>
-        pagesView
-          ? pagesView.step(-1)
-          : viewer.command(tab.id, 'scroll:previous-page'),
+      () => (pagesView ? pagesView.step(-1) : viewer.stepPage(tab.id, -1)),
       'rr-btn'
     ),
     iconBtn(
       'chevronDown',
       pagesView ? 'Next pages' : 'Next page',
-      () =>
-        pagesView
-          ? pagesView.step(1)
-          : viewer.command(tab.id, 'scroll:next-page'),
+      () => (pagesView ? pagesView.step(1) : viewer.stepPage(tab.id, 1)),
       'rr-btn'
     ),
     h('div', { class: 'rr-div' }),
@@ -6260,6 +6256,13 @@ function renderRightRail(tab: Tab) {
         'Rotate view',
         () => viewer.command(tab.id, 'rotate:clockwise'),
         'rr-btn'
+      ),
+    !pagesView &&
+      iconBtn(
+        'pageDisplay',
+        'Page display',
+        (e) => showPageDisplayMenu(tab, e.currentTarget as HTMLElement),
+        'rr-btn rr-display'
       ),
     iconBtn('zoomIn', 'Zoom in', () => zoomStep(tab, 1), 'rr-btn'),
     zoomBtn,
@@ -6362,6 +6365,11 @@ function updateRailPanels(tab: Tab) {
 }
 
 viewer.onZoom((tabId) => {
+  const tab = tabs.find((t) => t.id === tabId);
+  if (tab) noteView(tab);
+});
+
+viewer.onPageDisplay((tabId) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (tab) noteView(tab);
 });
@@ -7490,6 +7498,11 @@ $('#menu-btn').addEventListener('click', (e) => {
       shortcut: sc('fullScreen'),
       disabled: !doc,
       onClick: () => void toggleFullScreen(),
+    },
+    {
+      label: 'Page display…',
+      disabled: !doc,
+      onClick: () => doc && showPageDisplayMenu(doc),
     },
     { divider: true },
     ...(readAloud.active && doc && readAloud.tabId === doc.id
@@ -8841,6 +8854,37 @@ function zoomStep(tab: Tab, dir: 1 | -1) {
   else viewer.command(tab.id, dir > 0 ? 'zoom:in' : 'zoom:out');
 }
 
+/** Page display, as Acrobat's View ▸ Page display: the layouts, and the
+ *  cover page on its own in two-page view */
+function showPageDisplayMenu(
+  doc: Tab,
+  anchor: HTMLElement = $('#right-rail .rr-display') ?? $('#menu-btn')
+) {
+  const now = viewer.pageDisplay(doc.id);
+  showMenu(
+    anchor,
+    [
+      ...LAYOUTS.map(
+        (layout): MenuItem => ({
+          label: LAYOUT_NAMES[layout],
+          checked: now.layout === layout,
+          onClick: () => viewer.setPageDisplay(doc.id, { layout }),
+        })
+      ),
+      { divider: true },
+      {
+        label: 'Show cover page in two-page view',
+        checked: now.cover,
+        hint: twoUp(now.layout)
+          ? undefined
+          : 'Applies in two-page view and two-page scrolling.',
+        onClick: () => viewer.setPageDisplay(doc.id, { cover: !now.cover }),
+      },
+    ],
+    anchor.closest('#right-rail') ? 'left' : 'below'
+  );
+}
+
 function showZoomMenu(
   doc: Tab,
   anchor: HTMLElement = $('#right-rail .rr-zoom') ?? $('#find-btn')
@@ -9027,6 +9071,33 @@ function showPreferences() {
           sel
         );
       })(),
+      (() => {
+        const sel = h(
+          'select',
+          { class: 'pref-select', 'aria-label': 'Page layout' },
+          h('option', { value: 'automatic' }, 'Automatic'),
+          ...LAYOUTS.map((l) => h('option', { value: l }, LAYOUT_NAMES[l]))
+        );
+        sel.value = getPrefs().pageLayout;
+        sel.addEventListener('change', () =>
+          setPrefs({ pageLayout: sel.value as Prefs['pageLayout'] })
+        );
+        return h(
+          'label',
+          { class: 'pref-row' },
+          h(
+            'span',
+            {},
+            h('b', {}, 'Page layout'),
+            h(
+              'small',
+              {},
+              'How new documents show their pages. Automatic: as the document asks, or scrolling.'
+            )
+          ),
+          sel
+        );
+      })(),
       h('div', { class: 'pref-group' }, 'Keyboard'),
       toggle(
         'Single-key accelerators',
@@ -9131,6 +9202,26 @@ function paletteCommands(): PaletteItem[] {
       icon: icon('theme', 16),
       run: () => setThemePref('system'),
     },
+    // Page display (as View ▸ Page display)
+    ...(doc
+      ? [
+          ...LAYOUTS.map((layout) => ({
+            label: `Page display: ${LAYOUT_NAMES[layout]}`,
+            icon: icon('pageDisplay', 16),
+            run: (): void => viewer.setPageDisplay(doc.id, { layout }),
+          })),
+          {
+            label: viewer.pageDisplay(doc.id).cover
+              ? 'Page display: Hide cover page in two-page view'
+              : 'Page display: Show cover page in two-page view',
+            icon: icon('pageDisplay', 16),
+            run: (): void =>
+              viewer.setPageDisplay(doc.id, {
+                cover: !viewer.pageDisplay(doc.id).cover,
+              }),
+          },
+        ]
+      : []),
     ...(desktop?.scan
       ? [
           {
