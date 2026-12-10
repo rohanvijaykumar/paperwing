@@ -15,6 +15,14 @@
  *  - the timestamps are real: Validate signatures reads them
  *
  *   node bench/check-custom-tsa.mjs        (PW_SCREENS=<dir>: screenshots)
+ *
+ * Against a real timestamp server instead of the one on this computer
+ * (what it was asked can't be seen then, so those checks are skipped):
+ *   PW_TSA_REMOTE=https://host/base   (POST base/login wants the login,
+ *                                      base/open doesn't)
+ *   PW_TSA_LOGIN=user:password
+ *   PW_TSA_REDIRECT=http://host/base/login   (an address that redirects)
+ *   PW_TSA_NAME="its certificate's name"
  */
 import {
   existsSync,
@@ -47,8 +55,19 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 if (SCREENS) mkdirSync(SCREENS, { recursive: true });
 
-const USER = 'stamp-user';
-const PASSWORD = 'Tr0ub4dor:&3 wörd';
+const REMOTE = process.env.PW_TSA_REMOTE?.replace(/\/+$/, '');
+const remoteLogin = process.env.PW_TSA_LOGIN ?? '';
+const USER = REMOTE
+  ? remoteLogin.slice(0, remoteLogin.indexOf(':'))
+  : 'stamp-user';
+const PASSWORD = REMOTE
+  ? remoteLogin.slice(remoteLogin.indexOf(':') + 1)
+  : 'Tr0ub4dor:&3 wörd';
+/** The login server's path, and its authority's name */
+const LOGIN_PATH = REMOTE ? '/login' : '/tsr';
+const TSA_NAME = new RegExp(
+  (REMOTE ? process.env.PW_TSA_NAME : null) ?? 'Company Timestamp Server'
+);
 const WRONG = 'not-the-password';
 const basic = (u, p) =>
   `Basic ${Buffer.from(`${u}:${p}`, 'utf8').toString('base64')}`;
@@ -554,7 +573,17 @@ async function open(files, profile) {
 
 /* ------------------------------------------------------------------ */
 
-const tsa = await timestampServer();
+const tsa = REMOTE
+  ? { asked: [], base: REMOTE, close: () => {} }
+  : await timestampServer();
+const MOVED = REMOTE ? process.env.PW_TSA_REDIRECT : `${tsa.base}/moved`;
+/** A check on what the server was asked (only for the server here) */
+const logged = (fn) => (REMOTE ? true : fn());
+/** The login server's address, and an http:// one for the agreement
+ *  checks (the same here; a real https server's redirecting address) */
+const LOGIN_URL = `${tsa.base}${LOGIN_PATH}`;
+const HTTP_LOGIN = tsa.base.startsWith('http:') ? LOGIN_URL : MOVED;
+if (REMOTE) note(`a real timestamp server: ${REMOTE}`);
 const pfx = idFile(join(OUT, 'tester.pfx'));
 const notice = await agreement(join(OUT, 'Notice.pdf'), 'Notice');
 const contract = await agreement(join(OUT, 'Contract.pdf'), 'Contract');
@@ -596,16 +625,19 @@ try {
     said
   );
   check(
-    askedSince(n).length === 1 &&
-      askedSince(n)[0].path === '/open' &&
-      askedSince(n)[0].auth === null,
+    logged(
+      () =>
+        askedSince(n).length === 1 &&
+        askedSince(n)[0].path === '/open' &&
+        askedSince(n)[0].auth === null
+    ),
     'it was asked once, with no login',
     JSON.stringify(askedSince(n))
   );
   await sleep(1500);
 
   // The login server, without a login
-  await u.fill('customUrl', `${tsa.base}/tsr`);
+  await u.fill('customUrl', `${tsa.base}${LOGIN_PATH}`);
   n = since();
   said = await u.run();
   check(
@@ -615,6 +647,7 @@ try {
   );
 
   // Username: the password and Remember appear; http:// needs agreement
+  await u.fill('customUrl', HTTP_LOGIN);
   await u.fill('username', USER);
   shown = await u.shown();
   check(
@@ -626,12 +659,13 @@ try {
   n = since();
   said = await u.run();
   check(
-    /unencrypted/.test(said ?? '') && askedSince(n).length === 0,
+    /unencrypted/.test(said ?? '') && logged(() => askedSince(n).length === 0),
     'a login over http:// not agreed to: refused before the server is asked',
     said
   );
   await u.shot('custom-server-http', '#left-panel');
   await u.tick('allowHttp', true);
+  await u.fill('customUrl', LOGIN_URL);
 
   // A wrong password
   await u.fill('password', WRONG);
@@ -643,7 +677,7 @@ try {
     said
   );
   check(
-    askedSince(n).some((a) => a.auth === basic(USER, WRONG)),
+    logged(() => askedSince(n).some((a) => a.auth === basic(USER, WRONG))),
     'the server was sent the login as typed',
     JSON.stringify(askedSince(n).map((a) => a.path))
   );
@@ -659,10 +693,13 @@ try {
     said
   );
   check(
-    askedSince(n).length >= 1 &&
-      askedSince(n).every(
-        (a) => a.path === '/tsr' && a.auth === basic(USER, PASSWORD)
-      ),
+    logged(
+      () =>
+        askedSince(n).length >= 1 &&
+        askedSince(n).every(
+          (a) => a.path === '/tsr' && a.auth === basic(USER, PASSWORD)
+        )
+    ),
     'the server got the login (Basic), for its own address only',
     JSON.stringify(askedSince(n).map((a) => [a.path, !!a.auth]))
   );
@@ -694,7 +731,7 @@ try {
   );
 
   // A redirect, with a login: not followed
-  await u.fill('customUrl', `${tsa.base}/moved`);
+  await u.fill('customUrl', MOVED);
   await u.fill('password', PASSWORD);
   n = since();
   said = await u.run();
@@ -704,7 +741,7 @@ try {
     said
   );
   check(
-    askedSince(n).every((a) => a.path === '/moved'),
+    logged(() => askedSince(n).every((a) => a.path === '/moved')),
     'the login never went where the redirect pointed',
     JSON.stringify(askedSince(n).map((a) => a.path))
   );
@@ -722,14 +759,14 @@ try {
     n = since();
     said = await u.run();
     check(
-      re.test(said ?? '') && askedSince(n).length === 0,
+      re.test(said ?? '') && logged(() => askedSince(n).length === 0),
       `${what}: refused, in plain words`,
       said
     );
   }
 
   // Remember it
-  await u.fill('customUrl', `${tsa.base}/tsr`);
+  await u.fill('customUrl', `${tsa.base}${LOGIN_PATH}`);
   await u.fill('password', PASSWORD);
   await u.tick('rememberPassword', true);
   said = await u.run();
@@ -801,7 +838,7 @@ try {
   };
   check(
     values.server === 'custom' &&
-      values.url === `${tsa.base}/tsr` &&
+      values.url === LOGIN_URL &&
       values.user === USER &&
       values.password === '' &&
       values.remember === true,
@@ -813,7 +850,9 @@ try {
   if (canRemember) {
     check(
       /Added a timestamp/.test(said ?? '') &&
-        askedSince(n).some((a) => a.auth === basic(USER, PASSWORD)),
+        logged(() =>
+          askedSince(n).some((a) => a.auth === basic(USER, PASSWORD))
+        ),
       'the remembered password is used without typing it',
       said
     );
@@ -831,7 +870,8 @@ try {
     await u.openTimestamp();
   } else
     check(
-      /Enter the password/.test(said ?? '') && askedSince(n).length === 0,
+      /Enter the password/.test(said ?? '') &&
+        logged(() => askedSince(n).length === 0),
       'nothing was remembered: asks for the password',
       said
     );
@@ -871,7 +911,7 @@ try {
     'Custom server…: address and username; the password once a username is typed',
     JSON.stringify(sas)
   );
-  await u.sasFill('#sas-tsa-url', `${tsa.base}/tsr`);
+  await u.sasFill('#sas-tsa-url', HTTP_LOGIN);
   await u.sasFill('#sas-tsa-user', USER);
   await u.sasFill('#sas-tsa-pass', PASSWORD);
   let res = await u.sign();
@@ -881,6 +921,7 @@ try {
     res?.message ?? res?.saved
   );
   await u.page.click('#sas-tsa-http');
+  await u.sasFill('#sas-tsa-url', LOGIN_URL);
   await u.sasFill('#sas-tsa-pass', WRONG);
   res = await u.sign();
   check(
@@ -899,8 +940,10 @@ try {
     res?.saved ?? res?.message
   );
   check(
-    askedSince(n2).some(
-      (a) => a.path === '/tsr' && a.auth === basic(USER, PASSWORD)
+    logged(() =>
+      askedSince(n2).some(
+        (a) => a.path === '/tsr' && a.auth === basic(USER, PASSWORD)
+      )
     ),
     'the server got the login',
     JSON.stringify(askedSince(n2).map((a) => [a.path, !!a.auth]))
@@ -923,7 +966,8 @@ try {
     !!inTab?.some(
       (c) =>
         /^Signature/.test(c.title) &&
-        /Timestamped by .*Company Timestamp Server/.test(c.explanation)
+        TSA_NAME.test(c.explanation) &&
+        /Timestamped by/.test(c.explanation)
     ),
     'in the tab: Validate signatures checks the signed document (timestamped by the company server)',
     inTab?.map((c) => `${c.title}: ${c.status}`).join(' | ')
@@ -949,7 +993,8 @@ try {
     !!cards?.some(
       (c) =>
         /^Signature/.test(c.title) &&
-        /Timestamped by .*Company Timestamp Server/.test(c.explanation)
+        TSA_NAME.test(c.explanation) &&
+        /Timestamped by/.test(c.explanation)
     ),
     'Validate signatures: the signature is timestamped by the company server',
     cards?.map((c) => `${c.title}: ${c.status} — ${c.explanation}`).join(' | ')
