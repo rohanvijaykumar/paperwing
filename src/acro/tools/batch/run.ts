@@ -4,7 +4,6 @@
  * what's happening, then what each made or why it failed, as Acrobat's
  * list of files with their check marks, then its summary.
  */
-import JSZip from 'jszip';
 import type { CustomToolHost } from '../custom';
 import { el } from '../dom';
 import { icon } from '../../icons';
@@ -12,10 +11,14 @@ import { desktop, revealLabel } from '../../desktop';
 import type { Output } from '../../batch/model';
 import {
   RunNames,
+  cleanName,
   folderOf,
   outputName,
+  pathKey,
   splitName,
+  wholeBuffer,
 } from '../../batch/naming';
+import { ZipWriter } from '../../batch/zip';
 import type {
   MadeFrom,
   Row,
@@ -28,31 +31,57 @@ const isPdf = (f: File) =>
 
 /** How the files are delivered */
 export type Delivery =
-  /** Saved into folders (desktop) */
-  | { kind: 'disk'; folder: string | null; fallback: string | null }
+  /** Saved into folders (desktop): `folder` for all of them, or each beside
+   *  its original when that's in `beside`, else in `fallback` */
+  | {
+      kind: 'disk';
+      folder: string | null;
+      fallback: string | null;
+      beside: Set<string>;
+    }
   /** Downloaded (a browser) */
   | { kind: 'download' }
   /** Opened in tabs at the end (Don't save) */
   | { kind: 'tabs' };
 
+export interface SaverRun {
+  /** The app said files may be replaced this run (desktop) */
+  replace: boolean;
+  token: string | null;
+  /** The paths of the run's files: none of them is saved over, but a
+   *  file's own original when replacing */
+  inputs: string[];
+  /** The action ends with Protect: a file that had a password gets one */
+  keepsPassword: boolean;
+}
+
 /**
  * Saves what a run makes: named as the action says (prefix, suffix, the
  * made file's type), into the folder it says, never two files of one run
- * under one name; in one ZIP when it says so.
+ * under one name, never over a file the run hasn't processed; in one ZIP
+ * when it says so, written as the files come.
  */
 export class Saver {
-  private names = new RunNames();
+  private names: RunNames;
   private tabs: File[] = [];
-  private zipped: { name: string; file: File }[] = [];
-  /** The first folder saved into (where the ZIP goes) */
-  private firstFolder: string | null = null;
+  private zip: ZipWriter | null = null;
+  /** Desktop: the ZIP being written (its id), and where */
+  private zipId: string | null = null;
+  private zipFolder: string | null = null;
+  /** Browser: the ZIP's parts */
+  private zipParts: Blob[] = [];
+  private zipName: string;
 
   constructor(
     private host: CustomToolHost,
     private output: Output,
     private delivery: Delivery,
-    private actionName: string
-  ) {}
+    actionName: string,
+    private run: SaverRun = { replace: false, token: null, inputs: [], keepsPassword: false }
+  ) {
+    this.names = new RunNames(run.inputs);
+    this.zipName = `${splitName(cleanName(actionName)).base || 'Files'}.zip`;
+  }
 
   /** The folder a file from `from` is saved in (disk) */
   private folderFor(from: MadeFrom): string {
@@ -60,7 +89,7 @@ export class Saver {
     if (d.kind !== 'disk') return '';
     const folder =
       this.output.saveTo === 'same'
-        ? from.path
+        ? from.path && d.beside.has(pathKey(from.path))
           ? folderOf(from.path)
           : d.fallback
         : d.folder;
@@ -71,65 +100,105 @@ export class Saver {
 
   async save(file: File, from: MadeFrom): Promise<SavedFile> {
     const name = outputName(from.original, file.name, this.output, from.several);
-    if (this.output.zip) {
-      const unique = this.names.claim('zip', name);
-      this.zipped.push({ name: unique, file });
-      if (this.delivery.kind === 'disk' && !this.firstFolder)
-        this.firstFolder = this.folderFor(from);
-      return { name: unique, where: 'zip' };
-    }
+    if (this.output.zip) return this.addToZip(file, from, name);
     const d = this.delivery;
     if (d.kind === 'tabs' && isPdf(file)) {
       const unique = this.names.claim('tabs', name);
       this.tabs.push(new File([file], unique, { type: 'application/pdf' }));
       return { name: unique, where: 'tab' };
     }
-    if (d.kind === 'disk') return this.write(this.folderFor(from), name, file);
+    if (d.kind === 'disk') return this.write(this.folderFor(from), name, file, from);
     // (a browser, or a file that isn't a PDF when they open in tabs)
     const unique = this.names.claim('download', name);
     this.host.saveFile(file, unique);
     return { name: unique, where: 'download' };
   }
 
-  private async write(folder: string, name: string, blob: Blob): Promise<SavedFile> {
-    const unique = this.names.claim(folder, name);
+  private async addToZip(file: File, from: MadeFrom, name: string): Promise<SavedFile> {
+    if (!this.zip) {
+      const d = this.delivery;
+      if (d.kind === 'disk') {
+        const folder = this.folderFor(from);
+        const res = await desktop!.batch!.zipOpen(folder, this.zipName);
+        if (!res.ok || !res.id) throw new Error(this.why(res, folder, this.zipName));
+        this.zipId = res.id;
+        this.zipFolder = folder;
+        const id = res.id;
+        this.zip = new ZipWriter(async (chunk) => {
+          if (!(await desktop!.batch!.zipAdd(id, chunk)))
+            throw new Error(`Couldn't write ${this.zipName}.`);
+        });
+      } else
+        // (a Blob of parts: kept by the browser, not in the page's memory)
+        this.zip = new ZipWriter(async (chunk) => {
+          this.zipParts.push(new Blob([wholeBuffer(chunk)]));
+        });
+    }
+    const unique = this.names.claim('zip', name);
+    await this.zip.add(unique, new Uint8Array(await file.arrayBuffer()));
+    return { name: unique, where: 'zip' };
+  }
+
+  private why(res: { error?: string; message?: string }, folder: string, name: string): string {
+    return res.error === 'not-allowed'
+      ? `Paperwing may not save in ${folder}. Choose the folder again (Save to) and run it again.`
+      : res.error === 'missing'
+        ? `The folder ${folder} isn't there any more.`
+        : `Couldn't save ${name}${res.message ? `: ${res.message}` : ''}.`;
+  }
+
+  private async write(folder: string, name: string, blob: Blob, from: MadeFrom): Promise<SavedFile> {
+    // A file's own original may be saved over when the app said so, but
+    // not by a copy without the password it had
+    const keep =
+      this.run.replace && from.path && !(from.unlocked && !this.run.keepsPassword)
+        ? from.path
+        : undefined;
+    const unique = this.names.claim(folder, name, keep);
     const res = await desktop!.batch!.write(
       folder,
       unique,
       new Uint8Array(await blob.arrayBuffer()),
-      this.output.overwrite
+      this.run.replace,
+      this.run.token
     );
-    if (!res.ok)
-      throw new Error(
-        res.error === 'not-allowed'
-          ? `Paperwing may not save in ${folder}. Choose the folder again (Save to) and run it again.`
-          : res.error === 'missing'
-            ? `The folder ${folder} isn't there any more.`
-            : `Couldn't save ${unique}${res.message ? `: ${res.message}` : ''}.`
-      );
-    this.firstFolder ??= folder;
+    if (!res.ok) throw new Error(this.why(res, folder, unique));
     return { name: res.name ?? unique, path: res.path, where: 'disk' };
   }
 
-  /** The run is over: the ZIP written, the tabs opened */
+  /** The run is over: the ZIP finished, the tabs opened */
   async finish(): Promise<SavedFile[]> {
     const out: SavedFile[] = [];
-    if (this.zipped.length) {
-      const zip = new JSZip();
-      for (const z of this.zipped) zip.file(z.name, z.file);
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const name = `${splitName(this.actionName.replace(/[\\/:*?"<>|]/g, '_')).base || 'Files'}.zip`;
-      if (this.delivery.kind === 'disk' && this.firstFolder)
-        out.push(await this.write(this.firstFolder, name, blob));
-      else {
-        this.host.saveFile(blob, name);
-        out.push({ name, where: 'download' });
+    const zip = this.zip;
+    this.zip = null;
+    if (zip?.files) {
+      await zip.finish();
+      if (this.zipId) {
+        const id = this.zipId;
+        this.zipId = null;
+        const res = await desktop!.batch!.zipClose(id, true, this.run.replace, this.run.token);
+        if (!res.ok) throw new Error(this.why(res, this.zipFolder ?? '', this.zipName));
+        out.push({ name: res.name ?? this.zipName, path: res.path, where: 'disk' });
+      } else {
+        this.host.saveFile(new Blob(this.zipParts, { type: 'application/zip' }), this.zipName);
+        out.push({ name: this.zipName, where: 'download' });
       }
     }
+    await this.abort();
     if (this.tabs.length) await this.host.openMany(this.tabs);
     this.tabs = [];
-    this.zipped = [];
     return out;
+  }
+
+  /** A ZIP left unfinished (the run failed) is thrown away */
+  async abort(): Promise<void> {
+    this.zip = null;
+    this.zipParts = [];
+    if (this.zipId) {
+      const id = this.zipId;
+      this.zipId = null;
+      await desktop?.batch?.zipClose(id, false, false, null).catch(() => {});
+    }
   }
 }
 

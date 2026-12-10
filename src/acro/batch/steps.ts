@@ -337,6 +337,12 @@ function sendSpec(def: StepDef, spec: ToolSpec): ToolSpec {
   };
 }
 
+/** A question a tool asked, as said on the file's line */
+export function confirmNote(title: string, text: string): string {
+  const q = [title, text].map((t) => t.trim()).filter(Boolean).join(': ');
+  return q ? `Asked "${q}": went on.` : 'A question was asked: went on.';
+}
+
 async function runToolStep(
   def: StepDef,
   spec: ToolSpec,
@@ -354,6 +360,9 @@ async function runToolStep(
   if (own)
     v[own.key] =
       own.includeDoc || spec.input === 'none' ? files : files.slice(1);
+  // (a question the page asks is answered as Continue would be, and said
+  // on the file's line: none of the tools' questions deletes anything)
+  const asked: string[] = [];
   const made = await engine.perform(
     doc,
     bentoSteps(sendSpec(def, spec), v),
@@ -364,16 +373,21 @@ async function runToolStep(
       status: spec.status,
       reveal: spec.reveal?.(v),
       optional: optionalKeys(spec, v),
-      // (a question the page asks: a batch goes on, as Continue would)
-      onConfirm: async () => true,
+      onConfirm: async (title, text) => {
+        asked.push(confirmNote(title, text));
+        return true;
+      },
       onPassword: async (name) => ctx.password(name),
       onProgress: (p) => ctx.progress(p.text, p.percent),
     }
   );
-  const messages = made.messages
-    .filter((m) => m.kind !== 'info')
-    .map((m) => m.text || m.title)
-    .filter(Boolean);
+  const messages = [
+    ...asked,
+    ...made.messages
+      .filter((m) => m.kind !== 'info')
+      .map((m) => m.text || m.title)
+      .filter(Boolean),
+  ];
   const result = resultOf(spec, v);
   if (def.finish === 'export') {
     // (a ZIP of one file is that file; images stay zipped, as the tool

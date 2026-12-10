@@ -56,25 +56,42 @@ export function numbered(name: string, k: number): string {
   return `${base} (${k})${ext}`;
 }
 
+/** A path to compare: one kind of slash, no slash at the end, any case
+ *  (Windows' and macOS's disks ignore case; on Linux two names differing
+ *  only in case are taken as one, which only ever adds a number) */
+export function pathKey(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
 /**
  * The names given in one run, by folder, so two files of the run never get
  * the same name (two "Report.pdf" from different folders saved in one):
- * with "Replace files" on, the second would replace the first.
+ * with "Replace files" on, the second would replace the first. Nor the
+ * name of a file the run processes (Report.docx made into Report.pdf
+ * beside a Report.pdf still waiting its turn): only a file's own original
+ * may be saved over, and only when `keep` says it may.
  */
 export class RunNames {
   private used = new Map<string, Set<string>>();
+  private inputs: Set<string>;
+
+  constructor(inputs: string[] = []) {
+    this.inputs = new Set(inputs.map(pathKey));
+  }
 
   /** A name for a file in this folder not given before in this run */
-  claim(folder: string, name: string): string {
-    const key = folder.toLowerCase();
+  claim(folder: string, name: string, keep?: string): string {
+    const key = pathKey(folder);
     let names = this.used.get(key);
     if (!names) this.used.set(key, (names = new Set()));
+    const own = keep ? pathKey(keep) : null;
     for (let k = 1; ; k++) {
       const candidate = numbered(name, k);
-      if (!names.has(candidate.toLowerCase())) {
-        names.add(candidate.toLowerCase());
-        return candidate;
-      }
+      const lower = candidate.toLowerCase();
+      const at = `${key}/${lower}`;
+      if (names.has(lower) || (this.inputs.has(at) && at !== own)) continue;
+      names.add(lower);
+      return candidate;
     }
   }
 }

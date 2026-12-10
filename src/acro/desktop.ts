@@ -537,35 +537,69 @@ export interface BatchFileInfo {
   size: number;
 }
 
+export interface BatchWritten {
+  ok: boolean;
+  path?: string;
+  name?: string;
+  replaced?: boolean;
+  error?: string;
+  message?: string;
+}
+
+/** A saved action's file: there, gone, or to be picked again (not one
+ *  picked in Paperwing, or no longer the file that was) */
+export type BatchFileState =
+  | ({ state: 'ok' } & BatchFileInfo)
+  | { state: 'missing' }
+  | { state: 'pick' };
+
 export interface BatchBridge {
   /** Add files… (any file a step takes) */
   pickFiles(): Promise<BatchFileInfo[]>;
-  /** Add folder… / A specific folder (remembered across restarts) */
-  pickFolder(title?: string): Promise<{ path: string; name: string } | null>;
-  /** The files in a picked folder (and its subfolders) */
+  /** A folder to process ('source': listed and read) or to save in
+   *  ('output': saved in only) */
+  pickFolder(
+    purpose: 'source' | 'output'
+  ): Promise<{ path: string; name: string } | null>;
+  /** The files in a folder picked to process (and its subfolders) */
   listFolder(
     dir: string,
     subfolders: boolean
   ): Promise<{ ok: boolean; files?: BatchFileInfo[]; error?: string } | null>;
-  /** Which of a saved action's files are still there (null: gone, or not
-   *  one it may read) */
-  checkFiles(paths: string[]): Promise<(BatchFileInfo | null)[]>;
+  checkFiles(paths: string[]): Promise<BatchFileState[]>;
   read(path: string): Promise<Uint8Array | null>;
-  /** Saves a made file into a folder it may write to; a number is added
-   *  to the name unless overwrite */
+  /** Which of these files Same folder may save beside */
+  beside(paths: string[]): Promise<boolean[]>;
+  /** A saved action's folder: may it still save there (else ask again) */
+  canSave(dir: string): Promise<boolean>;
+  /** A run starts: when it would replace files, the app asks (its own
+   *  dialog); the token lets this run's writes replace */
+  runStart(opts: {
+    action: string;
+    replace: boolean;
+    originals: boolean;
+  }): Promise<{ replace: boolean; token: string | null }>;
+  runEnd(token: string | null): Promise<void>;
+  /** Saves a made file; a number is added to the name unless the run may
+   *  replace (its token) */
   write(
     dir: string,
     name: string,
     data: Uint8Array,
-    overwrite: boolean
-  ): Promise<{
-    ok: boolean;
-    path?: string;
-    name?: string;
-    replaced?: boolean;
-    error?: string;
-    message?: string;
-  }>;
+    overwrite: boolean,
+    token: string | null
+  ): Promise<BatchWritten>;
+  /** One ZIP, written as the files come */
+  zipOpen(dir: string, name: string): Promise<{ ok: boolean; id?: string; error?: string; message?: string }>;
+  zipAdd(id: string, data: Uint8Array): Promise<boolean>;
+  zipClose(
+    id: string,
+    keep: boolean,
+    overwrite: boolean,
+    token: string | null
+  ): Promise<BatchWritten>;
+  /** The files and folders saved actions use, kept across restarts */
+  keep(use: { files: string[]; sources: string[]; outputs: string[] }): Promise<boolean>;
   /** Shows a saved file in its folder */
   show(path: string): Promise<boolean>;
 }

@@ -147,6 +147,13 @@ const pendingCommands = [];
  * write back to these, never to an arbitrary path.
  */
 const knownPaths = new Set();
+/**
+ * Of those, the files the person gave Paperwing themselves: through an
+ * open or save dialog, or the system opening a file with it (not a path
+ * the page names: Recent and dropped files come from the page). Batch
+ * actions may save beside these (batch.cjs).
+ */
+const givenPaths = new Set();
 // (paths are case-insensitive on Windows only)
 const pathKey = (p) =>
   process.platform === 'win32'
@@ -370,6 +377,7 @@ async function sendFile(filePath) {
   try {
     const data = await fsp.readFile(filePath);
     openedPath(filePath);
+    givenPaths.add(filePath);
     mainWindow.webContents.send('paperwing:open-file', {
       path: filePath,
       name: path.basename(filePath),
@@ -1241,6 +1249,7 @@ ipcMain.handle('paperwing:save-as', async (e, suggestedName, data, near) => {
   if (canceled || !filePath) return null;
   await writeAtomic(filePath, data);
   openedPath(filePath);
+  givenPaths.add(filePath);
   rememberFolder(filePath);
   return { path: filePath, name: path.basename(filePath) };
 });
@@ -1269,6 +1278,7 @@ ipcMain.handle('paperwing:open-dialog', async (e) => {
   return Promise.all(
     filePaths.map(async (p) => {
       openedPath(p);
+      givenPaths.add(p);
       return { path: p, name: path.basename(p), data: await fsp.readFile(p) };
     })
   );
@@ -1558,6 +1568,7 @@ ipcMain.handle('paperwing:save-files', async (e, dir, files) => {
     const full = path.join(dir, name);
     await writeAtomic(full, f.data);
     openedPath(full);
+    givenPaths.add(full);
     saved.push({ path: full, name });
   }
   if (saved[0]) rememberFolder(saved[0].path);
@@ -1573,8 +1584,7 @@ registerBatch({
   window: () => mainWindow,
   senderIsApp,
   pathKey,
-  knownPaths,
-  chosenFolders,
+  givenPaths,
   writeAtomic,
   lastFolder,
 });

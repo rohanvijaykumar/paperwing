@@ -45,8 +45,8 @@ import {
   stepDef,
   summary,
 } from '../../batch/steps';
-import { BatchRun, type RunInput } from '../../batch/runner';
-import { overwriteRisk, baseName, wholeBuffer } from '../../batch/naming';
+import { BatchRun, endsProtected, type RunInput } from '../../batch/runner';
+import { overwriteRisk, baseName, pathKey, wholeBuffer } from '../../batch/naming';
 import { defaults, type Values } from '../spec';
 import { ActionEditor } from './editor';
 import { RunView, Saver, type Delivery } from './run';
@@ -189,6 +189,9 @@ class BatchTool implements MountedTool {
     this.area = host.documentArea();
     this.area.classList.add('ba-area');
     this.actions = [...builtInActions(), ...loadActions(catalog)];
+    // (what the saved actions use, as main keeps it: actions deleted while
+    // the app was older are let go)
+    this.keepGrants();
     const last = localStorage.getItem(LAST_KEY);
     this.select(this.actions.find((a) => a.id === last) ?? this.actions[0]);
     // Files dropped on the window or picked from Create, and open documents
@@ -201,6 +204,23 @@ class BatchTool implements MountedTool {
   private persist(): void {
     if (!saveActions(this.actions))
       this.host.error("Couldn't save the actions: the app's storage is full.");
+    this.keepGrants();
+  }
+
+  /** Desktop: the files and folders the saved actions use stay allowed
+   *  after a restart; the ones no action uses any more don't */
+  private keepGrants(): void {
+    if (!desktop?.batch) return;
+    const mine = this.actions.filter((a) => !a.builtIn);
+    void desktop.batch
+      .keep({
+        files: mine.flatMap((a) => a.sources.files),
+        sources: mine.flatMap((a) => a.sources.folders.map((f) => f.path)),
+        outputs: mine
+          .filter((a) => a.output.saveTo === 'folder' && a.output.folder)
+          .map((a) => a.output.folder),
+      })
+      .catch(() => {});
   }
 
   private drawList(): void {
@@ -338,7 +358,11 @@ class BatchTool implements MountedTool {
   }
 
   private addEntry(e: Entry): void {
-    if (this.entries.some((x) => x.key === e.key)) return;
+    // (one file once, however it was added: picked, in a folder, an
+    // action's own)
+    const same = (x: Entry) =>
+      x.key === e.key || (!!e.path && !!x.path && pathKey(x.path) === pathKey(e.path));
+    if (this.entries.some(same)) return;
     this.entries.push(e);
   }
 
@@ -375,17 +399,24 @@ class BatchTool implements MountedTool {
     if (desktop?.batch) {
       if (a.sources.files.length) {
         const found = await desktop.batch.checkFiles(a.sources.files);
+        const again: string[] = [];
         found.forEach((f, i) => {
-          if (f) this.addEntry({ ...this.diskEntry(f), key: `src:${f.path}` });
-          else notes.push(`Not found: ${a.sources.files[i]}`);
+          if (f.state === 'ok') this.addEntry({ ...this.diskEntry(f), key: `src:${f.path}` });
+          else if (f.state === 'missing') notes.push(`Not found: ${a.sources.files[i]}`);
+          else again.push(baseName(a.sources.files[i]));
         });
+        // (a file Paperwing no longer knows: picked again, it's kept)
+        if (again.length)
+          notes.push(
+            `Pick ${again.length === 1 ? again[0] : `${again.length} of its files`} again (Edit ▸ Add files…) to let Paperwing read ${again.length === 1 ? 'it' : 'them'}.`
+          );
       }
       for (const folder of a.sources.folders) {
         const res = await desktop.batch.listFolder(folder.path, folder.subfolders);
         if (!res?.ok) {
           notes.push(
             res?.error === 'not-allowed'
-              ? `Choose ${folder.path} again (Edit ▸ Add folder…) to let Paperwing read it.`
+              ? `Pick ${folder.path} again (Edit ▸ Add folder…) to let Paperwing read it.`
               : `Folder not found: ${folder.path}`
           );
           continue;
@@ -469,7 +500,7 @@ class BatchTool implements MountedTool {
 
   private async addFolder(): Promise<void> {
     if (desktop?.batch) {
-      const dir = await desktop.batch.pickFolder('Add a folder to process');
+      const dir = await desktop.batch.pickFolder('source');
       if (!dir) return;
       const subs = await dialog({
         title: 'Include subfolders?',
@@ -819,20 +850,31 @@ class BatchTool implements MountedTool {
     }
     if (!desktop?.batch) return { kind: 'download' };
     if (a.output.saveTo === 'ask') {
-      const dir = await desktop.batch.pickFolder('Save the files in');
-      return dir ? { kind: 'disk', folder: dir.path, fallback: null } : null;
+      const dir = await desktop.batch.pickFolder('output');
+      return dir ? { kind: 'disk', folder: dir.path, fallback: null, beside: new Set() } : null;
     }
-    if (a.output.saveTo === 'folder')
-      return { kind: 'disk', folder: a.output.folder, fallback: null };
-    // Same folder: files with no folder (not saved yet) need one
-    if (inputs.some((e) => !e.path)) {
-      const dir = await desktop.batch.pickFolder(
-        'Save the files that aren’t in a folder yet in'
-      );
+    if (a.output.saveTo === 'folder') {
+      // (its folder, when Paperwing may still save there: kept for the
+      // action, or picked since; else asked again, e.g. an imported one)
+      const own = a.output.folder;
+      const dir =
+        own && (await desktop.batch.canSave(own))
+          ? { path: own }
+          : await desktop.batch.pickFolder('output');
+      return dir ? { kind: 'disk', folder: dir.path, fallback: null, beside: new Set() } : null;
+    }
+    // Same folder: beside each file Paperwing was given (picked, in a
+    // picked folder, opened through its own dialogs); the others (not
+    // saved yet, dropped in, from Recent) need a folder
+    const paths = inputs.filter((e) => e.path).map((e) => e.path!);
+    const ok = paths.length ? await desktop.batch.beside(paths) : [];
+    const beside = new Set(paths.filter((_, i) => ok[i]).map(pathKey));
+    if (inputs.some((e) => !e.path || !beside.has(pathKey(e.path)))) {
+      const dir = await desktop.batch.pickFolder('output');
       if (!dir) return null;
-      return { kind: 'disk', folder: null, fallback: dir.path };
+      return { kind: 'disk', folder: null, fallback: dir.path, beside };
     }
-    return { kind: 'disk', folder: null, fallback: null };
+    return { kind: 'disk', folder: null, fallback: null, beside };
   }
 
   private async start(): Promise<void> {
@@ -858,25 +900,24 @@ class BatchTool implements MountedTool {
     const values = await this.runValues(a);
     if (!values) return;
     const risk = overwriteRisk(a.output);
-    if (risk !== 'none' && desktop?.batch) {
-      const yes = await dialog({
-        title: risk === 'originals' ? 'Replace the original files?' : 'Replace files with the same name?',
-        body: [
-          risk === 'originals'
-            ? 'This action saves over the files it processes. Their old contents can’t be got back.'
-            : 'Files already in the folder with the same names as the new ones will be replaced. This can’t be undone.',
-        ],
-        buttons: [
-          { label: 'Cancel', value: false },
-          { label: 'Replace', value: true, kind: 'primary' },
-        ],
-        cancel: false,
-      });
-      if (!yes) return;
-    }
     const delivery = await this.delivery(a, inputs);
     if (!delivery) return;
-    const saver = new Saver(this.host, a.output, delivery, a.name);
+    // Replacing files: asked by the app itself (its own dialog, once a
+    // run), not only here; "no" adds numbers instead
+    const grant =
+      risk !== 'none' && desktop?.batch
+        ? await desktop.batch.runStart({
+            action: a.name,
+            replace: true,
+            originals: risk === 'originals',
+          })
+        : { replace: false, token: null };
+    const saver = new Saver(this.host, a.output, delivery, a.name, {
+      replace: grant.replace,
+      token: grant.token,
+      inputs: inputs.filter((e) => e.path).map((e) => e.path!),
+      keepsPassword: endsProtected(a),
+    });
     const runInputs: RunInput[] = inputs.map((e) => ({
       name: e.name,
       path: e.path,
@@ -919,6 +960,10 @@ class BatchTool implements MountedTool {
       console.error(err);
       this.host.error(`The action stopped: ${(err as Error)?.message ?? err}`);
     } finally {
+      await saver.abort();
+      if (desktop?.batch) void desktop.batch.runEnd(grant.token).catch(() => {});
+      // (the passwords and files asked for this run go with it)
+      values.clear();
       this.dropEngines();
       this.refreshStart();
       const st = run.state;

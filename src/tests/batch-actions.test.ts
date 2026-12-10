@@ -46,9 +46,19 @@ import {
   numbered,
   outputName,
   overwriteRisk,
+  pathKey,
   splitName,
 } from '../acro/batch/naming';
-import { BatchRun, type MadeFrom, type RunHooks } from '../acro/batch/runner';
+import {
+  BatchRun,
+  NO_PASSWORD,
+  endsProtected,
+  type MadeFrom,
+  type RunHooks,
+} from '../acro/batch/runner';
+import { confirmNote } from '../acro/batch/steps';
+import { ZipWriter, crc32 } from '../acro/batch/zip';
+import JSZip from 'jszip';
 import { fieldsOf } from '../acro/tools/spec';
 import { nativeSpec } from '../acro/tools/registry';
 
@@ -418,12 +428,62 @@ describe('file names', () => {
     expect(names.claim('C:/out', 'a.pdf')).toBe('a (3).pdf');
   });
 
+  it('never names a made file as another file of the run (or its own, unless kept)', () => {
+    expect(pathKey('C:\\Docs\\A.pdf')).toBe('c:/docs/a.pdf');
+    expect(pathKey('/Home/x/')).toBe('/home/x');
+    const names = new RunNames(['C:\\Docs\\Report.pdf', 'C:/Docs/Report.docx', 'C:/Docs/b_x.pdf']);
+    // Report.docx made a PDF: Report.pdf is another input, so it isn't used
+    expect(names.claim('C:/Docs', 'Report.pdf', 'C:/Docs/Report.docx')).toBe('Report (2).pdf');
+    // A file replacing its own original (Replace said yes) keeps its name
+    const own = new RunNames(['C:\\Docs\\Report.pdf']);
+    expect(own.claim('c:\\docs', 'Report.pdf', 'C:/Docs/Report.pdf')).toBe('Report.pdf');
+    // A suffix that makes another input's name doesn't take it
+    expect(names.claim('C:\\Docs\\', 'B_x.pdf', 'C:/Docs/b.pdf')).toBe('B_x (2).pdf');
+    // Not kept (no Replace, or it would lose a password): a number
+    expect(new RunNames(['/d/a.pdf']).claim('/d', 'a.pdf')).toBe('a (2).pdf');
+    // Slashes either way are one folder
+    const one = new RunNames();
+    expect(one.claim('C:\\out', 'a.pdf')).toBe('a.pdf');
+    expect(one.claim('C:/out/', 'a.pdf')).toBe('a (2).pdf');
+  });
+
   it('asks before replacing, and says when it’s the originals', () => {
     const o = { saveTo: 'same', prefix: '', suffix: '', overwrite: true };
     expect(overwriteRisk(o)).toBe('originals');
     expect(overwriteRisk({ ...o, suffix: '_x' })).toBe('maybe');
     expect(overwriteRisk({ ...o, overwrite: false })).toBe('none');
     expect(overwriteRisk({ ...o, saveTo: 'tabs' })).toBe('none');
+  });
+});
+
+describe('the ZIP file', () => {
+  it('has the standard checksum', () => {
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
+    expect(crc32(new Uint8Array())).toBe(0);
+  });
+
+  it('writes each file as it comes, and opens as a ZIP', async () => {
+    const chunks: Uint8Array[] = [];
+    const zip = new ZipWriter(async (c) => {
+      chunks.push(c.slice());
+    });
+    const big = new Uint8Array(300_000).map((_, i) => i % 251);
+    await zip.add('Report.pdf', new TextEncoder().encode('%PDF-1.7 a'));
+    // (the file's bytes went out already, not kept for the end)
+    expect(chunks.some((c) => c.length === 10)).toBe(true);
+    await zip.add('Ünïcode – é.pdf', big);
+    expect(zip.files).toBe(2);
+    await zip.finish();
+    const all = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    let at = 0;
+    for (const c of chunks) {
+      all.set(c, at);
+      at += c.length;
+    }
+    const read = await JSZip.loadAsync(all, { checkCRC32: true });
+    expect(Object.keys(read.files)).toEqual(['Report.pdf', 'Ünïcode – é.pdf']);
+    expect(await read.file('Report.pdf')!.async('string')).toBe('%PDF-1.7 a');
+    expect(await read.file('Ünïcode – é.pdf')!.async('uint8array')).toEqual(big);
   });
 });
 
@@ -494,6 +554,97 @@ describe('running an action', () => {
   }
   const inputs = (...names: string[]) =>
     names.map((n) => ({ name: n, path: `/in/${n}`, load: async () => pdf(n) }));
+  fake(
+    't-conv',
+    async (_c, [f]) => ({
+      pdfs: [pdf(f.name.replace(/\.tconv$/, '.pdf'), `made from ${await f.text()}`)],
+      files: [],
+      messages: [],
+    }),
+    { converts: '.tconv' }
+  );
+  fake('t-protect', async (_c, [f]) => ({ pdfs: [f], files: [], messages: [] }), {
+    finish: 'protect',
+  });
+
+  it('says a file that had a password was saved without it (unless it ends with Protect)', async () => {
+    const { h, saved } = hooks({ askPassword: async () => 'pw' });
+    const run = new BatchRun(
+      action([toolStep('t-upper')]),
+      inputs('locked1.pdf', 'a.pdf'),
+      new Map(),
+      h
+    );
+    const st = await run.run();
+    expect(saved[0].from.unlocked).toBe(true);
+    expect(saved[1].from.unlocked).toBeFalsy();
+    expect(st.rows[0].detail).toContain(NO_PASSWORD);
+    expect(st.rows[1].detail ?? '').not.toContain(NO_PASSWORD);
+    // (the password goes with the run)
+    expect((run as unknown as { passwords: string[] }).passwords).toEqual([]);
+    expect((run as unknown as { current: string | null }).current).toBeNull();
+    const prot = action([toolStep('t-upper'), toolStep('t-protect')]);
+    expect(endsProtected(prot)).toBe(true);
+    expect(endsProtected(action([toolStep('t-upper')]))).toBe(false);
+    const again = hooks({ askPassword: async () => 'pw' });
+    const st2 = await new BatchRun(prot, inputs('locked1.pdf'), new Map(), again.h).run();
+    expect(st2.rows[0].detail ?? '').not.toContain(NO_PASSWORD);
+    // Combined from a locked file: it too had a password
+    const joined = hooks({ askPassword: async () => 'pw' });
+    await new BatchRun(action([toolStep('t-join')]), inputs('locked1.pdf', 'a.pdf'), new Map(), joined.h).run();
+    expect(joined.saved[0].from.unlocked).toBe(true);
+  });
+
+  it('makes files PDFs before a step on all of them, even as the first step', async () => {
+    const { h, saved } = hooks();
+    const st = await new BatchRun(
+      action([toolStep('t-join')]),
+      [
+        { name: 'notes.tconv', path: '/in/notes.tconv', load: async () => new File(['hi'], 'notes.tconv') },
+        ...inputs('b.pdf'),
+        { name: 'a.zip', load: async () => new File(['x'], 'a.zip') },
+      ],
+      new Map(),
+      h
+    ).run();
+    expect(st.rows.map((r) => r.status)).toEqual(['done', 'done', 'failed', 'done']);
+    expect(st.rows[2].detail).toMatch(/can't make a PDF from a\.zip/);
+    expect(await saved[0].file.text()).toBe('%PDF-1.7 %PDF-1.7 made from hi+%PDF-1.7 b.pdf');
+  });
+
+  it('Stop during a save: the file written is said as saved', async () => {
+    let release: (() => void) | null = null;
+    const { h, saved } = hooks({
+      save: async (file, from) => {
+        await new Promise<void>((r) => (release = r));
+        saved.push({ file, from });
+        return { name: file.name, where: 'disk' };
+      },
+    });
+    const run = new BatchRun(
+      action([toolStep('t-split')]),
+      inputs('a.pdf', 'b.pdf'),
+      new Map(),
+      h
+    );
+    const done = run.run();
+    while (!release) await new Promise((r) => setTimeout(r, 1));
+    run.stop();
+    release!();
+    const st = await done;
+    expect(saved).toHaveLength(1);
+    expect(st.rows[0].status).toBe('stopped');
+    expect(st.rows[0].outputs.map((o) => o.name)).toEqual(['a.pdf-1.pdf']);
+    expect(st.rows[0].detail).toMatch(/a\.pdf-1\.pdf was saved before it stopped/);
+    expect(st.rows[1].detail).toBe('Not processed: the action was stopped.');
+  });
+
+  it('says a question a tool asked, instead of answering it silently', () => {
+    expect(confirmNote('Uneven pages', 'Proceed anyway?')).toBe(
+      'Asked "Uneven pages: Proceed anyway?": went on.'
+    );
+    expect(confirmNote('', '')).toBe('A question was asked: went on.');
+  });
 
   it('runs each file through the steps, going on past one that fails', async () => {
     const { h, saved } = hooks();
