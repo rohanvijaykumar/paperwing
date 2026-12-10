@@ -15,6 +15,10 @@
  *   takes an import back at once); merging data files into a spreadsheet
  * - a password-protected copy: filled in, its data exported and imported;
  *   Prepare a form says to remove its password first
+ * - a form with actions Paperwing has no settings for (Submit form, a
+ *   chained format, a hand-edited calculation, focus and checkbox actions)
+ *   applied untouched: they come out as they went in; checkbox values
+ *   and a field named twice imported, then Ctrl+Z and Ctrl+Shift+Z
  * - 64 pages: Tab from the first page's field to the last page's (not
  *   drawn yet), and Prepare a form lists both
  * - the dialogs in the light theme, and the panel in a small window
@@ -1391,6 +1395,217 @@ try {
     'its list has both fields, by page'
   );
   await closeTool();
+
+  /* Actions it can't edit, checkboxes, a field named twice --------------- */
+  const CALC =
+    '/** BVCALC a + b EVCALC **/ event.value = AFMakeNumber(getField("a").value) + AFMakeNumber(getField("b").value);\nif (event.value > 100) event.value = 100;';
+  {
+    const doc = await PDFDocument.create();
+    const p = doc.addPage([612, 792]);
+    const form = doc.getForm();
+    const ctx = doc.context;
+    const js = (s) => ctx.obj({ S: 'JavaScript', JS: PDFString.of(s) });
+    const at = (y, width = 160) => ({ x: 72, y, width, height: 22 });
+    for (const [i, n] of ['a', 'b', 'dup'].entries())
+      form.createTextField(n).addToPage(p, at(700 - i * 40));
+    // A hand-edited calculation, a format chaining a second script, a
+    // focus action on the widget
+    const total = form.createTextField('total');
+    total.addToPage(p, at(580));
+    total.acroField.dict.set(
+      PDFName.of('AA'),
+      ctx.obj({
+        F: ctx.obj({
+          S: 'JavaScript',
+          JS: PDFString.of('AFNumber_Format(0, 0, 0, 0, "", true);'),
+          Next: ctx.register(js('event.value += " units";')),
+        }),
+        C: js(CALC),
+      })
+    );
+    total.acroField
+      .getWidgets()[0]
+      .dict.set(
+        PDFName.of('AA'),
+        ctx.obj({ Fo: js('event.target.textColor = color.blue;') })
+      );
+    form.acroForm.dict.set(PDFName.of('CO'), ctx.obj([total.ref]));
+    const send = form.createButton('send');
+    send.addToPage('Send', p, at(540));
+    send.acroField.getWidgets()[0].dict.set(
+      PDFName.of('A'),
+      ctx.obj({
+        S: 'SubmitForm',
+        F: { FS: 'URL', F: PDFString.of('https://example.com/submit') },
+        Flags: 4,
+      })
+    );
+    const agree = form.createCheckBox('agree');
+    agree.addToPage(p, at(500, 22));
+    agree.acroField
+      .getWidgets()[0]
+      .dict.set(PDFName.of('A'), js('var agreed = event.target.value;'));
+    // Two boxes of one name, exported as M and F
+    const sex = form.createCheckBox('sex');
+    sex.addToPage(p, { x: 72, y: 460, width: 22, height: 22 });
+    sex.addToPage(p, { x: 120, y: 460, width: 22, height: 22 });
+    sex.acroField.getWidgets().forEach((w, i) => {
+      const ap = w.dict.lookup(PDFName.of('AP'), PDFDict);
+      for (const k of ['N', 'D']) {
+        const states = ap.lookup(PDFName.of(k));
+        if (!(states instanceof PDFDict)) continue;
+        const on = states.get(PDFName.of('Yes'));
+        states.delete(PDFName.of('Yes'));
+        states.set(PDFName.of(['M', 'F'][i]), on);
+      }
+    });
+    writeFileSync(join(root, 'Kept.pdf'), await doc.save());
+  }
+  await openFile(join(root, 'Kept.pdf'), 'Kept.pdf');
+  check(await openTool('Prepare a form'), 'Prepare a form opens on it');
+  await until(
+    () => document.querySelectorAll('#side-panel .ffp-row').length === 8,
+    undefined,
+    15000
+  );
+  const keptShown = async (name) => {
+    await selectField(name);
+    await sleep(300);
+    if (name === 'total') await propTab('General');
+    return page.evaluate(
+      () =>
+        [...document.querySelectorAll('#side-panel .ffp-kept li')]
+          .map((li) => li.textContent)
+          .join(' | ') || null
+    );
+  };
+  const sendKept = await keptShown('send');
+  check(
+    sendKept === 'Mouse up: Submit a form',
+    'a button that submits the form lists it as kept',
+    sendKept
+  );
+  const totalKept = await keptShown('total');
+  check(
+    totalKept ===
+      'Format: Run a JavaScript, and more | On focus: Run a JavaScript',
+    'a chained format and a focus action are listed as kept',
+    totalKept
+  );
+  await propTab('Calculate');
+  const calcShown = await propRadioValue();
+  check(
+    calcShown?.label === 'Custom calculation script' &&
+      calcShown.values.includes(CALC),
+    'notation followed by more script shows as a custom calculation',
+    JSON.stringify(calcShown)
+  );
+  await place('text', 0, 400, 100);
+  await page.evaluate(() =>
+    document.querySelector('#left-panel .tp-run')?.click()
+  );
+  check(
+    !!(await untilToast(/Added 9 fields/, 20000)),
+    'Apply writes the fields again'
+  );
+  await sleep(800);
+  {
+    const doc = await PDFDocument.load(await docBytes());
+    const form = doc.getForm();
+    const text = (o) =>
+      o instanceof PDFString || o instanceof PDFHexString ? o.decodeText() : '';
+    const widget = (name, i = 0) =>
+      form.getField(name).acroField.getWidgets()[i].dict;
+    const a = widget('send').lookup(PDFName.of('A'), PDFDict);
+    check(
+      a.get(PDFName.of('S'))?.decodeText() === 'SubmitForm' &&
+        text(a.lookup(PDFName.of('F'), PDFDict).lookup(PDFName.of('F'))) ===
+          'https://example.com/submit',
+      'the Submit form action comes out as it went in'
+    );
+    const aa = form.getField('total').acroField.dict.lookup(PDFName.of('AA'));
+    const f = aa?.lookup(PDFName.of('F'), PDFDict);
+    const next = f?.lookup(PDFName.of('Next'));
+    check(
+      text(aa?.lookup(PDFName.of('C'), PDFDict).lookup(PDFName.of('JS'))) ===
+        CALC &&
+        next instanceof PDFDict &&
+        text(next.lookup(PDFName.of('JS'))) === 'event.value += " units";',
+      'the hand-edited calculation and the chained format are unchanged'
+    );
+    const wAA = widget('total').lookup(PDFName.of('AA'));
+    check(
+      wAA instanceof PDFDict &&
+        !!wAA.get(PDFName.of('Fo')) &&
+        !aa.get(PDFName.of('Fo')),
+      'the focus action stays on the widget'
+    );
+    check(
+      calcOrderOf(doc).join() === 'total',
+      'the field stays in the calculation order',
+      calcOrderOf(doc).join()
+    );
+    const agreeA = widget('agree').lookup(PDFName.of('A'));
+    check(
+      agreeA instanceof PDFDict &&
+        text(agreeA.lookup(PDFName.of('JS'))) ===
+          'var agreed = event.target.value;',
+      'the checkbox keeps its action'
+    );
+    const ons = form
+      .getField('sex')
+      .acroField.getWidgets()
+      .map((w) => w.getOnValue()?.decodeText());
+    check(
+      ons.join() === 'M,F',
+      'boxes of one name keep their own export values',
+      ons.join()
+    );
+  }
+  await closeTool();
+
+  // Imported: "No" leaves a box clear, F ticks the F box, and a field
+  // named twice ends on its last value (after Undo and Redo too)
+  await page.evaluate(installField);
+  await until(() => !!window.__field('dup'), undefined, 15000);
+  const boxes = (name) =>
+    page.evaluate(
+      (name) =>
+        [
+          ...window.__acro.viewer
+            .shadow()
+            .querySelectorAll('.pwf-layer input[type="checkbox"]'),
+        ]
+          .filter((x) => x.getAttribute('name') === name)
+          .map((x) => (x.checked ? 'on' : 'off'))
+          .join(),
+      name
+    );
+  writeFileSync(
+    join(root, 'Twice.txt'),
+    'dup\tagree\tsex\tdup\r\nfirst\tNo\tF\tsecond\r\n'
+  );
+  await chooseFiles(() => formMenu('Import data…'), [join(root, 'Twice.txt')]);
+  await sleep(1200);
+  const imported = `${await onPage('dup')} ${await boxes('agree')} ${await boxes('sex')}`;
+  check(
+    imported === 'second off off,on',
+    'Import data: a field named twice ends on its last value, "No" leaves the box clear, F ticks the F box',
+    imported
+  );
+  await blur();
+  await press('z', [MOD]);
+  await sleep(1000);
+  const undone = `${await onPage('dup')} ${await boxes('sex')}`;
+  check(undone === ' off,off', 'Ctrl+Z takes the import back', undone);
+  await press('z', [MOD, 'Shift']);
+  await sleep(1000);
+  const redone = `${await onPage('dup')} ${await boxes('sex')}`;
+  check(
+    redone === 'second off,on',
+    'Ctrl+Shift+Z puts it back, the last value last',
+    redone
+  );
 
   /* The dialogs in the light theme, the panel in a small window ---------- */
   await page.evaluate(() => {
