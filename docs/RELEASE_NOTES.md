@@ -10,8 +10,9 @@ older version, everything new in 2.1 and 2.0 is listed below too.
 - **Find text & redact.** Redact a PDF now finds what to redact, as in Acrobat Pro: a word or
   phrase, a list of words (typed, or imported from a text or CSV file), or patterns — phone
   numbers, credit card numbers, social security numbers, email addresses and dates — or a regular
-  expression of your own, in this document or every open one. Check the results you want and mark
-  them. Redaction properties set the fill colour and overlay text (your own words or a FOIA /
+  expression of your own, in this document or every open one ("Jan 2026"-style dates too). Click
+  a result to see it on the page; the ones you check stay highlighted until you mark them. Or draw
+  a box to redact an area, pictures and scans included. Redaction properties set the fill colour and overlay text (your own words or a FOIA /
   Privacy Act code), and Apply can remove hidden information in the same step. Apply stops and
   says so if any mark didn't apply.
 - **Forms that format, check and calculate.** Prepare a form has Acrobat's Format, Validate and
@@ -19,11 +20,15 @@ older version, everything new in 2.1 and 2.0 is listed below too.
   ranges, sums and simplified field notation, with the calculation order. Set the tab order by
   row, column or by hand and see each field's number. Import and export form data as FDF, XFDF,
   XML or text, and merge data files into a spreadsheet. Tab follows a form's own order when you
-  fill it in.
+  fill it in. Fields get Acrobat's Appearance and Options settings (borders, fill, fonts, check
+  styles, export values and more), and you can select several to line them up, copy and paste
+  them, and undo each change.
 - **Batch actions.** Save a list of steps — any of Paperwing's tools with their options:
   compress, watermark, page numbers, Bates numbering, protect, OCR, PDF/A, convert and more — and
-  run it on the open documents, chosen files or a whole folder. Built-in actions prepare files for
-  distribution, archiving, scans and the web. Each file shows its progress; Stop, a list of what
+  run it on the open documents, chosen files or a whole folder. Seventeen built-in actions cover
+  the common jobs (reduce file size, make scans searchable, convert to PDF, combine, split, page
+  numbers, watermark, Bates numbers, add or remove passwords, flatten) and Acrobat's own
+  (distribution, archiving, scans, the web). Each file shows its progress; Stop, a list of what
   failed and why, and locked files ask for their password once. Export and import actions to share
   them. Files are never replaced without asking, and a password-protected original is never
   replaced by an unprotected copy.
@@ -44,6 +49,11 @@ older version, everything new in 2.1 and 2.0 is listed below too.
 
 ### Fixed in 2.2
 
+- **Zooming in Single page view and Two-page view** is now as smooth as in the scrolling views.
+- **Duplicated pages** keep working links, form fields, notes and page labels. Duplicate &
+  organize is now Organize pages opened at Page order, with all of its tasks.
+- **Forms on turned pages** put fields where you click, the right way up.
+- Tool panels, menus and narrow windows tidied to match Paperwing's look.
 - **The pages stopped drawing** after some changes, until Paperwing was restarted: a request still
   on its way for the version of a document just replaced (Organize pages makes a new one with
   each change) could crash the PDF engine. Most likely on a slower computer.

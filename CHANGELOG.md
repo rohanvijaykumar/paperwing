@@ -19,11 +19,19 @@ All notable changes to Paperwing are documented here. Paperwing follows
   the whole result or part of it. Results are grouped by page with checkboxes, Check all /
   Uncheck all, and Show more; a long search shows progress and can be stopped. Matches are found
   across lines and hyphenated line ends (card numbers, social security numbers and email addresses
-  too), with ligatures, curly and straight quotes alike. Marking is one undo step.
+  too), with ligatures, curly and straight quotes alike. Dates written as a month and year are
+  found too ("Jan 2026", "Sept. 2026", "03/2026", "05-Jan-2026", "März 2026", "enero de 2026").
+  Clicking a result jumps to it and outlines it on the page; checked results stay lightly
+  highlighted until they're marked (unchecking one takes its highlight away). Marking is one undo
+  step.
+- **Drag to mark: Text / Area** (Redact a PDF): drag over text to mark the words, or draw a box to
+  mark an area, pictures and scans included (applied, the pixels under it turn white). A document
+  whose permissions don't allow changes says so when the panel opens.
 - **Redaction properties:** fill colour (or none), overlay text (your own, or a U.S. FOIA /
   Privacy Act code) with font, size or auto-size, colour, repeat and alignment, the outline of
-  marks not yet applied, and Use for all marks. Each text mark in the Redactions panel can **Mark
-  every instance**.
+  marks not yet applied, and Use for all marks. Changing a property also restyles the mark
+  selected on the page; Repeat works with auto-size, and marks drawn by hand are auto-sized too.
+  Each text mark in the Redactions panel can **Mark every instance**.
 - **Apply redactions?** asks whether to **sanitize and remove hidden information** in the same
   step (one undo step). Apply checks that every mark reached the PDF engine and that none is left
   on the pages afterwards; if any is, nothing is sanitized and it says so.
@@ -34,6 +42,14 @@ All notable changes to Paperwing are documented here. Paperwing follows
   check; sum, product, average, minimum or maximum of picked fields, simplified field notation
   (with mistakes pointed out as you type) or a custom script; and Calculation order. Existing
   forms' scripts read back into the right tab.
+- **Prepare a form: Appearance and Options**, as in Acrobat: border thickness and style, fill
+  colour, the 12 standard fonts and auto font size, visibility (hidden, doesn't print), orientation,
+  the field's position; password, scroll long text, spelling and file selection for text fields;
+  check box and radio styles; export values, sort items, custom text, multiple selection and commit
+  at once for dropdowns and lists; a button's behaviour. **Select several fields** with Shift+click
+  to align, centre, spread out, make the same size, move or delete them; Ctrl+C / V / D / X copy,
+  paste, duplicate and cut; each change is a step in Undo until Apply. Editing a form made in
+  another app keeps its fonts, colours, settings and chosen options.
 - **Tab order** (Prepare a form): by row, by column, by structure, by hand (Up / Down, Alt+↑ / ↓)
   or unspecified, with **Show tab numbers**. Filling in a form, Tab follows the page's order and
   goes on to the next page.
@@ -44,9 +60,13 @@ All notable changes to Paperwing are documented here. Paperwing follows
   steps (any of Paperwing's tools with its options, Prompt user, instructions), choose which files
   it works on (open documents, files, or a folder with its subfolders) and where the results go
   (beside the originals, a folder chosen at the start or a set one, open in tabs, or one ZIP),
-  with text before or after the name and numbering. Built-in actions: Prepare for distribution,
-  Archive documents, Optimize scanned documents, Optimize for web and mobile, Remove hidden
-  information, Publish sensitive information. Files run one at a time, each saved as it's done;
+  with text before or after the name and numbering. Seventeen built-in actions: the common jobs
+  (Reduce file size, Make scanned files searchable, Convert files to PDF, Combine files into one
+  PDF, Split into single pages, Add page numbers, Add a watermark, Add Bates numbers, Protect with a
+  password, Remove passwords, Flatten forms and comments) and Acrobat's own (Prepare for
+  distribution, Archive documents, Optimize scanned documents, Optimize for web and mobile, Remove
+  hidden information, Publish sensitive information), listed under My actions and Built-in
+  actions. Files run one at a time, each saved as it's done;
   each shows its progress, Stop ends the run, damaged files fail with a reason and the run goes
   on, and locked files ask for their password once. Actions export and import as .pwaction files.
   Replacing files is asked first (by the app itself, once a run), a made file never takes the name
@@ -82,8 +102,31 @@ All notable changes to Paperwing are documented here. Paperwing follows
   forgets it when it quits. A refused login, a missing one, a redirect or an unreachable server
   each say what happened.
 
+### Changed
+
+- **Duplicate & organize** opens Organize pages at its new **Page order** task (type the order,
+  e.g. "3,1,2"): it gains Organize pages' tasks (Extract, Split, Page size, Page labels, Alternate
+  merge, Reverse), Extract as images, the mixed-size notice and starting from files.
+- **Menus** of choices tick them on the left, with the labels lined up; the Zoom menu ticks the
+  level it's at.
+- **Tool panels** line up and wrap cleanly in a narrow panel; Reset to defaults only shows when
+  there's something to reset; a dropdown's long choice shows in full on hover. Side panels shown
+  as a sheet in a narrow window, the Use a certificate bar on a narrow page, and the keyboard focus
+  ring on the page now match Paperwing's look; the right rail shows where it scrolls.
+
 ### Fixed
 
+- **Zooming in Single page view and Two-page view** is as smooth as in the scrolling views: the
+  page no longer jumps or snaps back, the point under the mouse stays put, and a page that fits
+  stays centred when the window is resized.
+- **Duplicated pages** (Organize pages, Duplicate & organize) keep working links, form fields
+  (another widget of the same field, so the same value), their own notes, and page labels that
+  carry on. After Ctrl+D, R or Delete in the page grid, the keys go on working it, and scrolling
+  quickly through a long document draws the pages where you stop first.
+- **Forms on turned pages:** a field placed while preparing goes where you click, and its text
+  reads the right way up, preparing and filling in (forms from other apps too). Clicking a field
+  on the page while preparing selects it reliably.
+- **Markdown to PDF** no longer squeezes the window while drawing diagrams.
 - **The pages stopped drawing until a restart** after some changes: closing a document left it in
   the PDF engine's list, and a request still on its way for it (as Organize pages, for one, swaps
   in a new version of the document after each change) read freed memory and crashed the engine.
@@ -103,9 +146,17 @@ All notable changes to Paperwing are documented here. Paperwing follows
 ### Tests and build
 
 - New benches, in CI on Windows, macOS and Linux: `check-page-display`, `check-redact-find`,
-  `check-form-authoring`, `check-batch`, `check-report-replies` and `check-custom-tsa` (a
-  login-protected timestamp server on the runner); `check-viewer` checks the
+  `check-form-authoring`, `check-form-prepare`, `check-batch`, `check-batch-actions` (every
+  built-in and eleven custom actions, end to end), `check-report-replies`, `check-custom-tsa` (a
+  login-protected timestamp server on the runner; it can also test a real server),
+  `check-organize-duplicate` and `check-ui-sweep` (every tool's panel, the menus and dialogs, in
+  both themes at two sizes); `check-viewer` checks the
   engine's closed-document fix.
+- **A generated test-PDF corpus** (`desktop/bench/corpus/`): 255 files in 17 groups (sizes and
+  rotations, real-looking documents, text to find and redact with an answer key, very large files,
+  links and bookmarks, annotations, forms, passwords and permissions, signatures, scans, images,
+  structure, compare pairs, merge and split sets, damaged files, a batch folder and files to
+  convert), with a verifier.
 - Benches print the address of any request the server refuses; the cert-sign bench waits for the
   Configure dialog's buttons, and the zoom bench's long fast spin allows a few pixels for a frame
   on a slow runner.
