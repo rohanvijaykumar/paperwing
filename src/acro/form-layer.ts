@@ -23,7 +23,7 @@ import {
   type LiveField,
 } from './form-model';
 import { FormScripts, type SandboxUpdate } from './form-scripts';
-import type { DataField } from './form-data';
+import { checkedBoxes, type DataField } from './form-data';
 import { tabSort } from './tab-order';
 import { loadPdfjs } from './thumbnails';
 
@@ -41,6 +41,9 @@ export interface FormChange {
   merge: boolean;
   /** Changes made together (Import data): undone and redone as one */
   group?: number;
+  /** Checkboxes sharing a name: which one was ticked before and after
+   *  (-1: none), as "ticked" alone doesn't say */
+  boxes?: { before: number; after: number };
 }
 
 /** pdf.js's description of a widget (getFieldObjects) */
@@ -105,6 +108,8 @@ export class FormSession {
   /** Text fields their scripts show otherwise than typed ("$1,234.50") */
   private shown = new Map<string, string>();
   private listeners = new Set<(change: FormChange) => void>();
+  /** Checkboxes sharing a name: the one ticked, as last noticed */
+  private boxes = new Map<string, number>();
   private queue: Promise<unknown> = Promise.resolve();
   /** Fields changed since the last look, and by whom */
   private touched = new Map<string, ChangeOrigin>();
@@ -454,13 +459,27 @@ export class FormSession {
       const own = (i: number) =>
         objects.find((o) => o.id === ids[i])?.exportValues;
       let want: FieldState | undefined;
+      let widget: number | undefined;
       switch (f.kind) {
         case 'text':
           want = value;
           break;
-        case 'checkbox':
-          want = value !== '' && value !== 'Off';
+        case 'checkbox': {
+          // Ticked only by its own export value ("Yes" when it has none
+          // known), as Acrobat does: "No", "0" or "false" leave it off.
+          // Boxes sharing a name, each with a value of its own: the one
+          // with that value
+          const at = checkedBoxes(
+            value,
+            f.widgets.map((_, i) => {
+              const v = own(i);
+              return typeof v === 'string' ? v : undefined;
+            })
+          ).indexOf(true);
+          want = at >= 0;
+          if (at >= 0) widget = at;
           break;
+        }
         case 'radio': {
           if (value === 'Off' || value === '') break;
           let at = f.options.indexOf(value);
@@ -481,7 +500,9 @@ export class FormSession {
           break;
       }
       if (want === undefined) continue;
-      if (want !== f.value) this.fill(f.name, want);
+      // (boxes sharing a name: another may be the one ticked)
+      if (want !== f.value || (f.kind === 'checkbox' && f.widgets.length > 1))
+        this.fill(f.name, want, 'user', widget);
       set++;
     }
     return { set, missing };
@@ -492,7 +513,13 @@ export class FormSession {
    * as if it were filled in on the page, so the document's scripts check,
    * format and work out other fields from it.
    */
-  fill(name: string, want: FieldState, origin: 'user' | 'undo' = 'user') {
+  fill(
+    name: string,
+    want: FieldState,
+    origin: 'user' | 'undo' = 'user',
+    /** A checkbox sharing its name: which one to tick */
+    widget?: number
+  ) {
     const f = this.field(name);
     const ids = this.ids.get(name) ?? [];
     const storage = this.pdf?.annotationStorage;
@@ -535,20 +562,34 @@ export class FormSession {
               storage.setValue(id, { value: text, formattedValue: null });
           });
       } else if (f.kind === 'checkbox') {
-        // (a widget on a page that's shown, which pdf.js keeps in step
-        // with the others)
-        const e = ids.map((_, i) => el(i)).find(Boolean);
+        // The box to tick (or any, to untick: pdf.js keeps the others in
+        // step, ticking those with the same export value, unticking the
+        // rest)
+        const exportOf = (i: number) => {
+          const v = this.objects?.[name]?.find(
+            (o) => o.id === ids[i]
+          )?.exportValues;
+          return typeof v === 'string' ? v : 'Yes';
+        };
+        const at =
+          widget !== undefined && want
+            ? widget
+            : ids.findIndex((_, i) => el(i));
+        const e = at >= 0 ? el(at) : null;
         if (e instanceof HTMLInputElement) {
           e.checked = !!want;
           e.dispatchEvent(new Event('change', { bubbles: true }));
         } else {
-          ids.forEach((id) => id && storage.setValue(id, { value: !!want }));
-          if (ids[0])
-            this.scripts?.dispatch({
-              id: ids[0],
-              name: 'Action',
-              value: !!want,
-            });
+          const on = (i: number) =>
+            !!want &&
+            (widget === undefined || exportOf(i) === exportOf(widget));
+          ids.forEach((id, i) => {
+            const r = el(i);
+            if (r instanceof HTMLInputElement) r.checked = on(i);
+            if (id) storage.setValue(id, { value: on(i) });
+          });
+          const id = ids[widget !== undefined && want ? widget : 0];
+          if (id) this.scripts?.dispatch({ id, name: 'Action', value: !!want });
         }
       } else if (f.kind === 'radio') {
         const at = typeof want === 'number' ? want : -1;
@@ -764,7 +805,16 @@ export class FormSession {
       const shownBefore = this.shown.get(name);
       const after = this.read(f);
       const shownChanged = this.shown.get(name) !== shownBefore;
-      if (after === undefined || after === f.value) {
+      // (boxes sharing a name: another box ticked is a change too)
+      const group = f.kind === 'checkbox' && f.widgets.length > 1;
+      const boxBefore = group
+        ? (this.boxes.get(name) ??
+          f.widgets.findIndex((w) => !!w.field.isChecked))
+        : -1;
+      const boxAfter = group ? this.tickedBox(f) : undefined;
+      if (boxAfter !== undefined) this.boxes.set(name, boxAfter);
+      const boxMoved = boxAfter !== undefined && boxAfter !== boxBefore;
+      if (after === undefined || (after === f.value && !boxMoved)) {
         // (a list's other choices, or which box of a group, changed
         // without its first choice or "ticked" changing)
         if (shownChanged || this.manyStates(f)) this.saveSoon(name);
@@ -777,8 +827,12 @@ export class FormSession {
         merge = this.typing.recorded;
         this.typing.recorded = true;
       }
+      const boxes =
+        boxAfter !== undefined
+          ? { before: boxBefore, after: boxAfter }
+          : undefined;
       this.listeners.forEach((fn) =>
-        fn({ name, before, after, origin, merge })
+        fn({ name, before, after, origin, merge, ...(boxes ? { boxes } : {}) })
       );
       this.saveSoon(name);
     }
@@ -839,6 +893,22 @@ export class FormSession {
       default:
         return undefined;
     }
+  }
+
+  /** Checkboxes sharing a name: the one ticked, as pdf.js keeps them
+   *  (-1: none; undefined: nothing kept) */
+  private tickedBox(f: LiveField): number | undefined {
+    const storage = this.pdf?.annotationStorage;
+    const kept = (this.ids.get(f.name) ?? []).map((id) =>
+      id
+        ? (storage?.getRawValue(id) as { value?: unknown } | undefined)
+        : undefined
+    );
+    if (!kept.some((v) => v && 'value' in v)) return undefined;
+    return kept.findIndex(
+      (v) =>
+        v?.value === true || (typeof v?.value === 'string' && v.value !== 'Off')
+    );
   }
 
   /** What each widget of a field shows, as pdf.js keeps it (undefined:
