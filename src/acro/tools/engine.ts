@@ -79,6 +79,11 @@ const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 /** Quiet time after the work seems done before the run counts as over
  *  (a tool may hide its loader, then download, then say so) */
 const SETTLE_MS = 700;
+/** Quiet time when the loader went away but nothing came of it yet (no
+ *  file, no verdict): many pages hide it to check for passwords between
+ *  loading their engine and the work (PDF to Word: load PyMuPDF, hide,
+ *  check each file, show again), and that check can take seconds */
+const GAP_MS = 5000;
 /** A tool that only shows something may never say it's done: how long
  *  without a sign of work before its run counts as over */
 const QUIET_MS = 1500;
@@ -737,8 +742,9 @@ export class ToolEngine {
         // (only a verdict counts: a remark ("Reading files…") doesn't end it
         // at once)
         const verdict = result.messages.some((m) => m.kind !== 'info');
-        if (result.files.length || verdict || worked || result.clipboard)
+        if (result.files.length || verdict || result.clipboard)
           settle = window.setTimeout(() => finish(), SETTLE_MS);
+        else if (worked) settle = window.setTimeout(() => finish(), GAP_MS);
         else if (options.info || options.quiet || result.messages.length)
           settle = window.setTimeout(() => finish(), QUIET_MS);
       };
