@@ -298,6 +298,16 @@ jobs:
         working-directory: desktop
         run: node bench/check-organize-duplicate.mjs
 
+      - name: Page changes (delete, insert, move, drop, cut and paste) keep page labels, form fields, links and bookmarks right
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-ops.mjs
+
+      - name: Bates numbering numbers every one of many files, some large
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-bates-files.mjs
+
       - name: Page display (single, two-page, cover page; a page at a time)
         if: ${{ !cancelled() }}
         working-directory: desktop
