@@ -5693,6 +5693,8 @@ function drawUndo() {
 /** The buttons do what the keys do, wherever focus is (a tool's own steps
  *  first, as Ctrl+Z there) */
 function pressUndoKey(action: 'undo' | 'redo') {
+  // (not while a dialog is open: as the keys, they wait)
+  if (document.querySelector('.dlg-backdrop')) return;
   document.body.dispatchEvent(
     new KeyboardEvent('keydown', {
       key: 'z',
@@ -9989,7 +9991,21 @@ window.addEventListener(
       )
         viewer.deselect(doc.id);
     }
-    if (document.querySelector('.dlg-backdrop')) return;
+    if (document.querySelector('.dlg-backdrop')) {
+      // Undo and Redo wait too: let through, the viewer took them as its
+      // own (its undo, behind the dialog, past the app's steps). Typing in
+      // the dialog's fields keeps its own undo
+      const t = deepTarget(e);
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        /^[zy]$/i.test(e.key) &&
+        !(isEditable(t) && !noOwnUndo(t))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (presenting?.key(e)) {
       e.preventDefault();
       e.stopImmediatePropagation();
