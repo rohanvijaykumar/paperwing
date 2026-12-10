@@ -152,16 +152,19 @@ const AVG_WIDTH: Record<RedactFont, number> = {
   courier: 0.6,
 };
 
+/** The fonts as the page shows them (metric-compatible with PDF's own:
+ *  Arial and Liberation Sans with Helvetica, and so on) */
+export const FONT_CSS: Record<RedactFont, string> = {
+  helvetica: 'Helvetica, Arial, "Liberation Sans", sans-serif',
+  times: '"Times New Roman", Times, "Liberation Serif", serif',
+  courier: '"Courier New", Courier, "Liberation Mono", monospace',
+};
+
 export type Measure = (text: string, font: RedactFont) => number;
 
 /** The width of `text` at 1pt, by a canvas in the window (or estimated) */
 export const measureText: Measure = (() => {
   let ctx: CanvasRenderingContext2D | null | undefined;
-  const css: Record<RedactFont, string> = {
-    helvetica: 'Helvetica, Arial, sans-serif',
-    times: '"Times New Roman", Times, serif',
-    courier: '"Courier New", Courier, monospace',
-  };
   return (text, font) => {
     if (ctx === undefined) {
       try {
@@ -174,14 +177,145 @@ export const measureText: Measure = (() => {
       }
     }
     if (!ctx) return text.length * AVG_WIDTH[font];
-    ctx.font = `100px ${css[font]}`;
+    ctx.font = `100px ${FONT_CSS[font]}`;
     return ctx.measureText(text).width / 100;
   };
 })();
 
+/* -- Laying out overlay text ----------------------------------------- */
+
 /**
- * Auto-size text: the size that fits `text` across the mark (with a little
- * room each side) and within its height; 4pt at the least, 72 at most.
+ * The height of a row of overlay text, of the font size. PDFium sets rows
+ * the font's ascent plus descent apart: 1.116 (Helvetica), 1.106 (Times),
+ * 1.132 (Courier). Rows are fitted at a little more, so they always fit.
+ */
+export const LINE_HEIGHT = 1.15;
+/** The row height PDFium gives each font (the page shows it the same) */
+export const ENGINE_LINE: Record<RedactFont, number> = {
+  helvetica: 1.116,
+  times: 1.106,
+  courier: 1.132,
+};
+/** The smallest overlay text: anything smaller isn't drawn at all */
+export const MIN_SIZE = 4;
+const MAX_SIZE = 72;
+/** Of the room across, what the text may take (the rest: slack for the
+ *  engine measuring a letter a little wider than the window does, so a
+ *  row never wraps) */
+const ACROSS = 0.95;
+
+const half = (n: number) => Math.floor(n * 2 + 1e-9) / 2;
+
+interface RectLike {
+  origin: { x: number; y: number };
+  size: { width: number; height: number };
+}
+
+/** Where a line's (or area's) overlay text goes: in whole points inside
+ *  it (the engine rounds a rect it's given down to whole points), with 5%
+ *  of its width left at each side */
+export interface Plate {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function overlayPlate(r: RectLike): Plate | null {
+  const e = 1e-3;
+  const x0 = Math.ceil(r.origin.x - e);
+  const y0 = Math.ceil(r.origin.y - e);
+  const x1 = Math.floor(r.origin.x + r.size.width + e);
+  const y1 = Math.floor(r.origin.y + r.size.height + e);
+  const w = x1 - x0;
+  const h = y1 - y0;
+  if (!(w > 0 && h > 0)) return null;
+  const pad = Math.floor(w * 0.05);
+  return { x: x0 + pad, y: y0, width: w - 2 * pad, height: h };
+}
+
+/** Words into rows no wider than `width` at `size` (whole words: null if
+ *  one is wider on its own) */
+function wrap(
+  words: string[],
+  size: number,
+  width: number,
+  font: RedactFont,
+  measure: Measure
+): string[] | null {
+  const rows: string[] = [];
+  let row = '';
+  for (const w of words) {
+    if (measure(w, font) * size > width) return null;
+    const next = row ? `${row} ${w}` : w;
+    if (row && measure(next, font) * size > width) {
+      rows.push(row);
+      row = w;
+    } else row = next;
+  }
+  if (row) rows.push(row);
+  return rows;
+}
+
+export interface OverlayLayout {
+  /** The font size */
+  size: number;
+  /** The rows, top to bottom (each fits across; all of them fit the
+   *  height) */
+  rows: string[];
+}
+
+/**
+ * Overlay text laid out in a box `width` by `height` (a plate's): at
+ * `size` or smaller, never outside the box, never a word broken. Repeated,
+ * the box is filled with whole rows of the text; once, the largest size
+ * (up to `size`) its words fit at, wrapped at spaces, or as many whole rows
+ * as fit. Null when not even one word fits at the smallest size: nothing
+ * is drawn then (rather than letters one under another).
+ */
+export function layoutOverlay(
+  text: string,
+  width: number,
+  height: number,
+  font: RedactFont,
+  size: number,
+  repeat: boolean,
+  measure: Measure = measureText
+): OverlayLayout | null {
+  const words = text.split(/\s+/).filter(Boolean);
+  const across = width * ACROSS;
+  if (!words.length || !(across > 0) || !(height > 0)) return null;
+  const top = half(Math.min(size || MAX_SIZE, MAX_SIZE, height / LINE_HEIGHT));
+  if (top < MIN_SIZE) return null;
+  const rowsAt = (s: number) => Math.floor(height / (s * LINE_HEIGHT) + 1e-9);
+  if (repeat) {
+    const unit = words.join(' ');
+    const w = measure(unit, font);
+    const s = half(Math.min(top, w > 0 ? across / w : top));
+    if (s >= MIN_SIZE) {
+      const gap = measure(' ', font);
+      const per = Math.max(1, Math.floor((across / s + gap) / (w + gap)));
+      const row = Array(per).fill(unit).join(' ');
+      return { size: s, rows: Array(rowsAt(s)).fill(row) };
+    }
+    // (not even once across: wrapped at its spaces, as if not repeated)
+  }
+  for (let s = top; s >= MIN_SIZE; s -= 0.5) {
+    const rows = wrap(words, s, across, font, measure);
+    if (rows && rows.length <= rowsAt(s)) return { size: s, rows };
+  }
+  // It doesn't all fit: the rows that do, at the largest size every word
+  // fits across at
+  const longest = Math.max(...words.map((w) => measure(w, font)));
+  const s = half(Math.min(top, longest > 0 ? across / longest : top));
+  if (s < MIN_SIZE) return null;
+  const rows = wrap(words, s, across, font, measure) ?? [];
+  return { size: s, rows: rows.slice(0, rowsAt(s)) };
+}
+
+/**
+ * Auto-size text: the largest size (72pt at most) the text fits the box
+ * at, wrapped at its spaces if that's bigger; 4pt at the least.
  */
 export function fitFontSize(
   text: string,
@@ -191,11 +325,8 @@ export function fitFontSize(
   measure: Measure = measureText
 ): number {
   if (!text) return 0;
-  const w = measure(text, font);
-  const across = w > 0 ? (width * 0.9) / w : 72;
-  const tall = height * 0.75;
-  const size = Math.min(across, tall, 72);
-  return Math.max(4, Math.floor(size * 2) / 2);
+  const l = layoutOverlay(text, width, height, font, MAX_SIZE, false, measure);
+  return l ? l.size : MIN_SIZE;
 }
 
 /** The largest size repeated overlay text is auto-sized to (a line of
@@ -203,10 +334,10 @@ export function fitFontSize(
 const REPEAT_MAX = 12;
 
 /**
- * Auto-size text with Repeat overlay text on: small enough that the text
- * shows at least twice across the mark (else repeating it would change
- * nothing), within the mark's height and no bigger than body text; 4pt at
- * the least.
+ * Auto-size text with Repeat overlay text on: body text (12pt at most),
+ * smaller only for a row to fit the mark's height or the text to fit once
+ * across it; the mark is then filled with as many rows and copies as fit
+ * (a line of text gets one row, an area rows of it). 4pt at the least.
  */
 export function fitRepeatSize(
   text: string,
@@ -216,16 +347,13 @@ export function fitRepeatSize(
   measure: Measure = measureText
 ): number {
   if (!text) return 0;
-  // (two copies and the space between them)
-  const twice = measure(`${text} ${text}`, font);
-  const across = twice > 0 ? (width * 0.9) / twice : REPEAT_MAX;
-  const size = Math.min(across, height * 0.75, REPEAT_MAX);
-  return Math.max(4, Math.floor(size * 2) / 2);
-}
-
-interface RectLike {
-  origin: { x: number; y: number };
-  size: { width: number; height: number };
+  const once = measure(text, font);
+  const size = Math.min(
+    REPEAT_MAX,
+    height / LINE_HEIGHT,
+    once > 0 ? (width * ACROSS) / once : REPEAT_MAX
+  );
+  return Math.max(MIN_SIZE, half(size));
 }
 
 /** Auto-size text for a mark: what fits its smallest line (a text mark's
@@ -238,9 +366,11 @@ export function autoFontSize(
   measure: Measure = measureText
 ): number {
   const fit = repeat ? fitRepeatSize : fitFontSize;
-  return Math.min(
-    ...lines.map((r) => fit(words, r.size.width, r.size.height, font, measure))
-  );
+  const sizes = lines
+    .map(overlayPlate)
+    .filter((p): p is Plate => !!p)
+    .map((p) => fit(words, p.width, p.height, font, measure));
+  return sizes.length ? Math.min(...sizes) : MIN_SIZE;
 }
 
 /**
@@ -296,11 +426,14 @@ export function toolDefaults(p: RedactProps): Record<string, unknown> {
   };
 }
 
-const FONT_OF: Record<number, RedactFont> = {
-  0: 'courier',
-  4: 'helvetica',
-  8: 'times',
-};
+/** A standard font's family (PdfStandardFont: 0-3 Courier, 4-7
+ *  Helvetica, 8-11 Times, each in its bold and italic too) */
+export function fontOf(id: unknown): RedactFont {
+  const n = Number(id);
+  if (n >= 0 && n <= 3) return 'courier';
+  if (n >= 8 && n <= 11) return 'times';
+  return 'helvetica';
+}
 
 /**
  * A Redact annotation drawn by hand, as it's made: with Auto-size text on
@@ -325,7 +458,7 @@ export function fitDrawnMark<T extends Record<string, any>>(
     ...rest,
     fontSize: autoFontSize(
       words,
-      FONT_OF[rest.fontFamily as number] ?? 'helvetica',
+      fontOf(rest.fontFamily),
       lines,
       !!rest.overlayTextRepeat,
       measure
@@ -334,10 +467,21 @@ export function fitDrawnMark<T extends Record<string, any>>(
 }
 
 const PROPS_KEY = 'paperwing:redact-props';
+/**
+ * Saved properties carry this. Those saved without it (by 2.2.0's test
+ * builds) had overlay text kept on from one try of it, so every mark after
+ * that, right-clicked ones too, came with words on: read back, their
+ * overlay text is off (its words, font and the rest are kept for when it's
+ * turned on again). Turned on from now on, it stays on.
+ */
+const PROPS_VERSION = 2;
 
 export function loadProps(): RedactProps {
   try {
-    return cleanProps(JSON.parse(localStorage.getItem(PROPS_KEY) ?? 'null'));
+    const raw = JSON.parse(localStorage.getItem(PROPS_KEY) ?? 'null');
+    const p = cleanProps(raw);
+    if (raw?.v !== PROPS_VERSION) p.overlay = false;
+    return p;
   } catch {
     return { ...DEFAULT_PROPS };
   }
@@ -345,7 +489,7 @@ export function loadProps(): RedactProps {
 
 export function saveProps(p: RedactProps): void {
   try {
-    localStorage.setItem(PROPS_KEY, JSON.stringify(p));
+    localStorage.setItem(PROPS_KEY, JSON.stringify({ ...p, v: PROPS_VERSION }));
   } catch {
     /* storage full or off: they last until the app closes */
   }

@@ -118,6 +118,7 @@ builds without them, `PAPERWING_VIEWER_SKIP="name,name"` without the ones named.
 | Zoom drawn ahead             | While zooming in, each new zoom is drawn for 1.6× more than is shown, so the next steps of the gesture already have sharp tiles; the last step draws only what is shown                                                                                                                                                     |
 | Tiles kept until replaced    | The viewer threw away the last sharp tiles as soon as a new zoom started drawing, so the page went blurry between steps. They now stay until every new tile is ready                                                                                                                                                        |
 | Tiles shown once loaded      | A tile was marked ready when its picture was made, a frame before the image had loaded: one blank or blurry frame. It is now ready when the image is on screen                                                                                                                                                              |
+| Redaction overlay text       | A redaction mark pointed at drew its overlay text as 10 copies wrapped in a box: in a narrow mark a word went down it a letter at a time, and the rows didn't match what applying draws. It's laid out as applying draws it (`src/acro/redact-overlay.ts`: whole rows that fit, no word broken, in the middle)              |
 
 `zgapdfsigner` (timestamps, digital signatures) is patched the same way:
 

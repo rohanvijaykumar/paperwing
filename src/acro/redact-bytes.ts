@@ -17,6 +17,7 @@ import {
   type TextEngine,
 } from './redact-find-run';
 import { markFields, type RedactProps } from './redact-props';
+import { drawOverlayOnApply } from './redact-overlay';
 
 /** The PDFium engine calls used here (the viewer's engine, or a worker's) */
 export interface RedactEngine extends TextEngine {
@@ -67,6 +68,8 @@ async function open(
   bytes: ArrayBuffer | Uint8Array,
   password?: string
 ) {
+  // (overlay text is drawn as on the open document: redact-overlay.ts)
+  drawOverlayOnApply(engine);
   // (the engine may take over the buffer it's given)
   const content = new Uint8Array(bytes).slice().buffer;
   try {

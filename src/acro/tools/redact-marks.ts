@@ -18,6 +18,7 @@ import {
   fitDrawnMark,
   loadProps,
   markFields,
+  toolDefaults,
   type RedactProps,
 } from '../redact-props';
 import {
@@ -53,6 +54,11 @@ export function installRedactMarks(v: Viewer, h: RedactHooks): void {
   hooks = h;
   // A mark drawn by hand: its overlay text fitted to it (Auto-size text)
   v.redactMarkFilter = (a) => fitDrawnMark(a);
+  // Marks made in the viewer (right-clicked text, the viewer's own
+  // redaction tools) get the redaction properties from the start, not
+  // only once Redact a PDF has been opened (which sets them as they change)
+  v.redactDefaults = () => toolDefaults(loadProps());
+  v.applyRedactDefaults?.();
 }
 
 export function redactHooks(): RedactHooks | null {

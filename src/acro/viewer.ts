@@ -7,6 +7,7 @@ import type { EmbedPdfContainer, PluginRegistry } from 'bentopdf-viewer';
 import { editorFontFallback } from '../js/config/editor-fonts.js';
 import { installWheelZoom } from './wheel-zoom';
 import { ZoomReserve } from './zoom-reserve';
+import { drawOverlayOnApply, installOverlayPreview } from './redact-overlay';
 import { VIEWER_PANELS_SKIN } from './viewer-panels-skin';
 import { isMac } from './desktop';
 import notoSansUrl from './fonts/NotoSans-Regular.ttf?url';
@@ -566,6 +567,13 @@ export class Viewer {
       this.hookRedactionApply();
       this.hookRedactCreate();
       applyRedactionsOneByOne(this.pdfEngine());
+      // Overlay text on redactions: laid out and drawn by Paperwing, on the
+      // page and once applied (redact-overlay.ts)
+      drawOverlayOnApply(this.pdfEngine());
+      installOverlayPreview();
+      // New marks (right-clicked text too) get the redaction properties,
+      // whether or not Redact a PDF has been opened
+      this.applyRedactDefaults();
 
       // Any undoable edit (annotations, redactions...) marks the doc changed
       this.cap('history').onHistoryChange((e: any) => {
@@ -954,6 +962,20 @@ export class Viewer {
   /** Changes a Redact annotation as it's made, by hand or otherwise
    *  (Redact a PDF sizes a hand-drawn mark's overlay text to fit it) */
   redactMarkFilter?: (annotation: any) => any;
+
+  /** The viewer's defaults for new redaction marks (the redaction
+   *  properties: tools/redact-marks.ts), set once it's ready */
+  redactDefaults?: () => Record<string, unknown>;
+
+  /** Sets the redaction marks' defaults (redactDefaults), if it's ready */
+  applyRedactDefaults(): void {
+    if (!this.redactDefaults || !this.registry) return;
+    try {
+      this.cap('annotation').setToolDefaults?.('redact', this.redactDefaults());
+    } catch {
+      /* not ready: set as it starts */
+    }
+  }
 
   private hookRedactCreate() {
     const plugin = (this.registry as any)?.getPlugin?.('annotation');

@@ -602,6 +602,27 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // A redaction mark pointed at shows how it will look applied, its
+    // overlay text too: 10 copies of it wrapped in a span, so in a narrow
+    // mark a word went down it a letter at a time, and rows didn't match
+    // what applying draws. It's now laid out as applying lays it out
+    // (src/acro/redact-overlay.ts: whole rows that fit, no word broken, in
+    // the middle). A text mark's lines, and an area mark.
+    name: 'redaction overlay text',
+    edits: [
+      [
+        'children:r&&p&&Ge("span",{style:{color:m,fontSize:Math.min(f*n,e.size.height*n*.8),',
+        'children:r&&p&&globalThis.__pwRedactText?globalThis.__pwRedactText(Ge,{text:p,repeat:g,size:f,font:v,align:y,color:m,rect:e,scale:n}):r&&p&&Ge("span",{style:{color:m,fontSize:Math.min(f*n,e.size.height*n*.8),',
+        1,
+      ],
+      [
+        'children:r&&h&&Ge("span",{style:{color:u,fontSize:p*n,',
+        'children:r&&h&&globalThis.__pwRedactText?globalThis.__pwRedactText(Ge,{text:h,repeat:m,size:p,font:g,align:f,color:u,rect:s.rect,scale:n}):r&&h&&Ge("span",{style:{color:u,fontSize:p*n,',
+        1,
+      ],
+    ],
+  },
 ];
 
 /**

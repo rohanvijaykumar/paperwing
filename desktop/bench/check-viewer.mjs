@@ -57,9 +57,12 @@ for (const m of source.matchAll(/\b(cap|getPlugin)(\?\.)?\('([a-z-]+)'\)/g)) {
   const call = /^(\?\.|\.)(\w+)/.exec(rest);
   if (call) used.methods.add(`${m[3]}${doc ? ' doc' : ''}.${call[2]}`);
 }
-// The viewer's PDFium engine is held in viewer.ts only (elsewhere, `engine`
+// The viewer's PDFium engine is held in viewer.ts, and redact-overlay.ts
+// (which draws redactions' overlay text) works on it (elsewhere, `engine`
 // is a native tool's BentoPDF page: tools/engine.ts)
-const viewerSource = readFileSync(join(acro, 'viewer.ts'), 'utf8');
+const viewerSource = ['viewer.ts', 'redact-overlay.ts']
+  .map((f) => readFileSync(join(acro, f), 'utf8'))
+  .join('\n');
 for (const m of viewerSource.matchAll(/\bengine\s*\.(\w+)\(/g))
   used.engine.add(m[1]);
 // Called on a capability held in a variable (viewer.ts)
