@@ -206,6 +206,8 @@ export class PageGrid {
   private anchor = -1;
   private lead = 0;
   private busy = false;
+  /** The focus was in the grid when it was last made again */
+  private hadFocus = false;
   private disposed = false;
   private offs: (() => void)[] = [];
   /** Keyboard move: the pages picked up and where they'd go */
@@ -288,7 +290,7 @@ export class PageGrid {
       b('cw', 'rotate', 'Rotate clockwise', () =>
         this.rotate(this.targets(), 90)
       ),
-      b('dup', 'copy', 'Duplicate', () => this.duplicate(this.targets())),
+      b('dup', 'duplicate', 'Duplicate', () => this.duplicate(this.targets())),
       b('del', 'trash', 'Delete', () => this.remove(this.targets())),
       el('span', { class: 'og-sep', 'aria-hidden': 'true' }),
       b('insert', 'filePlus', 'Insert', (e) =>
@@ -324,10 +326,16 @@ export class PageGrid {
     this.observer = new IntersectionObserver(
       (entries) => {
         for (const en of entries) {
-          if (!en.isIntersecting) continue;
           const i = Number((en.target as HTMLElement).dataset.index);
-          if (this.needsDrawing(i) && !this.queue.includes(i))
-            this.queue.push(i);
+          const k = this.queue.indexOf(i);
+          // (scrolled past before its turn: dropped, so a long document
+          // scrolled quickly draws the pages it stops at, not every page
+          // on the way)
+          if (!en.isIntersecting) {
+            if (k >= 0) this.queue.splice(k, 1);
+            continue;
+          }
+          if (this.needsDrawing(i) && k < 0) this.queue.push(i);
         }
         this.pump();
       },
@@ -420,6 +428,8 @@ export class PageGrid {
     this.observer.disconnect();
     const total = this.pageCount();
     const sizes = this.shownSizes();
+    // (the focused page is made again: the focus goes to the lead page)
+    this.hadFocus = this.list.contains(document.activeElement);
     this.sel = new Set([...this.sel].filter((p) => p < total));
     this.lead = Math.max(0, Math.min(this.lead, total - 1));
     this.cells = [];
@@ -437,6 +447,7 @@ export class PageGrid {
     for (const c of this.cells) this.observer.observe(c);
     this.paintSelection();
     this.updateHead();
+    if (this.hadFocus) this.focusLead();
     this.opts.onState?.();
     void this.readLabels();
   }
@@ -825,12 +836,15 @@ export class PageGrid {
     if (this.busy) return false;
     this.busy = true;
     this.root.classList.add('is-busy');
+    // (a change from the keyboard, Ctrl+D or R: the keys go on working the
+    // grid afterwards, though its pages were made again)
+    const hadFocus = this.list.contains(document.activeElement);
     try {
       const ok = await this.host.apply(fn, done, failed, page);
-      if (ok && !this.disposed && select) {
+      if (ok && !this.disposed && select)
         this.setSelection(select, select[select.length - 1] ?? this.lead);
-        this.focusLeadIfInside();
-      }
+      if (ok && !this.disposed && (hadFocus || this.hadFocus))
+        this.focusLeadIfLost();
       return ok;
     } finally {
       this.busy = false;
@@ -840,6 +854,12 @@ export class PageGrid {
 
   private focusLeadIfInside() {
     if (this.root.contains(document.activeElement)) this.focusLead();
+  }
+
+  /** The focus was in the grid and went with its pages: the lead page */
+  private focusLeadIfLost() {
+    const a = document.activeElement;
+    if (!a || a === document.body || this.root.contains(a)) this.focusLead();
   }
 
   rotate(pages: number[], by: 90 | -90) {
@@ -1083,7 +1103,16 @@ export class PageGrid {
         },
         el('span', { class: 'mi-icon' }, it.icon ? icon(it.icon, 16) : null),
         el('span', { class: 'mi-label' }, it.label ?? ''),
-        it.key ? el('span', { class: 'mi-key' }, it.key) : null
+        it.key
+          ? el(
+              'span',
+              { class: 'mi-key' },
+              // (⌘ and ⇧ on the Mac, as its menus show them)
+              MAC
+                ? it.key.replace(/Ctrl\+/g, '⌘').replace(/Shift\+/g, '⇧')
+                : it.key
+            )
+          : null
       );
       b.addEventListener('click', () => {
         this.host.closePopover();
