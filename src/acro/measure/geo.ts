@@ -398,12 +398,19 @@ export function geoPreset(map: GeoMap): (ScalePreset & { geo: true }) | null {
   return preset;
 }
 
-/** 51.5074° N, 0.1278° W; or 51° 30′ 26.6″ N, 0° 7′ 40.1″ W */
-export function latLonText(lat: number, lon: number, dms = false): string {
+/** 51.5074° N, 0.1278° W; or 51° 30′ 26.6″ N, 0° 7′ 40.1″ W; signed:
+ *  51.5074°, -0.1278° */
+export function latLonText(
+  lat: number,
+  lon: number,
+  dms = false,
+  signed = false
+): string {
   const one = (v: number, pos: string, neg: string) => {
-    const hemi = v < 0 ? neg : pos;
+    const hemi = signed ? '' : ` ${v < 0 ? neg : pos}`;
+    const sign = signed && v < 0 ? '-' : '';
     const a = Math.abs(v);
-    if (!dms) return `${a.toFixed(5)}° ${hemi}`;
+    if (!dms) return `${sign}${a.toFixed(5)}°${hemi}`;
     let d = Math.floor(a);
     let m = Math.floor((a - d) * 60);
     let s = Number(((a - d - m / 60) * 3600).toFixed(1));
@@ -415,7 +422,7 @@ export function latLonText(lat: number, lon: number, dms = false): string {
       m = 0;
       d++;
     }
-    return `${d}° ${m}′ ${s.toFixed(1)}″ ${hemi}`;
+    return `${sign}${d}° ${m}′ ${s.toFixed(1)}″${hemi}`;
   };
   return `${one(lat, 'N', 'S')}, ${one(lon, 'E', 'W')}`;
 }

@@ -441,6 +441,31 @@ describe('maps', () => {
   });
 });
 
+describe('level and upright lines, signed latitudes', () => {
+  it('keeps to 0° and 90° only when asked', () => {
+    const from = { x: 0, y: 0 };
+    const p = { x: 80, y: 60 };
+    expect(constrainAngle(from, p, 90)).toEqual({ x: 80, y: 0 });
+    const q = constrainAngle(from, p, 45);
+    expect(q.x).toBeCloseTo(q.y, 9);
+    const lock = new AngleLock();
+    lock.always = true;
+    lock.step = 90;
+    lock.handle('down', { x: 0, y: 0 }, false, 'line');
+    const r = { x: 30, y: 70 };
+    lock.handle('move', r, false, 'line');
+    expect(r).toEqual({ x: 0, y: 70 });
+  });
+
+  it('writes latitude and longitude signed', () => {
+    expect(latLonText(51.05, -0.9, false, true)).toBe('51.05000°, -0.90000°');
+    expect(latLonText(-33.5, 151.25, true, true)).toBe(
+      '-33° 30′ 0.0″, 151° 15′ 0.0″'
+    );
+    expect(latLonText(51.05, -0.9)).toBe('51.05000° N, 0.90000° W');
+  });
+});
+
 describe('finding a place on a map', () => {
   it('inverts a transform', () => {
     const m = fitTransform([0, 0, 0, 1, 1, 1, 1, 0], [5, 5, 5, 7, 9, 7, 9, 5])!;

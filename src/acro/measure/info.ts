@@ -49,6 +49,26 @@ export function setDmsPref(on: boolean): void {
   refreshInfo();
 }
 
+const SIGNED_PREF = 'paperwing:measure-geo-signed';
+
+/** Latitude and longitude signed (−0.9°), else with N, S, E or W */
+export function signedPref(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_PREF) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setSignedPref(on: boolean): void {
+  try {
+    localStorage.setItem(SIGNED_PREF, on ? '1' : '0');
+  } catch {
+    /* for this session only */
+  }
+  refreshInfo();
+}
+
 const HINTS: Record<MeasureKind, string> = {
   distance: 'Drag from one end to the other.',
   perimeter: 'Click each corner, then double-click the last.',
@@ -237,7 +257,9 @@ export function installMeasureInfo(
         const map = mapAt(docId, p.pageIndex, p.x, h - p.y);
         if (map) {
           const [lat, lon] = latLonAt(map, p.x, h - p.y);
-          rows.push(row('Pointer', latLonText(lat, lon, dmsPref())));
+          rows.push(
+            row('Pointer', latLonText(lat, lon, dmsPref(), signedPref()))
+          );
         }
       }
     }

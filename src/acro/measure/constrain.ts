@@ -1,6 +1,7 @@
 /**
  * Straight measurements: with Shift held (or "Lock angles" on), a
- * measurement's line keeps to 0°, 45° or 90°, from where it started (a
+ * measurement's line keeps to 0°, 45° or 90° (or only 0° and 90°: "Level
+ * and upright only"), from where it started (a
  * distance) or from the last corner placed (a perimeter or area). The
  * viewer calls the hook with each point it's about to use, after snapping
  * ("measuring with Shift", reskin/viewer-patches-measure.ts).
@@ -40,6 +41,8 @@ export class AngleLock {
   private kind: string | null = null;
   /** "Lock angles": every line keeps to the steps, Shift or not */
   always = false;
+  /** The steps (45°; 90° for level and upright lines only) */
+  step = 45;
 
   /** A measurement was made or abandoned: the next starts afresh */
   reset(): void {
@@ -56,7 +59,7 @@ export class AngleLock {
     const lock = this.always || shift;
     const move = () => {
       if (!lock || !this.anchor) return false;
-      const q = constrainAngle(this.anchor, p);
+      const q = constrainAngle(this.anchor, p, this.step);
       const moved = q.x !== p.x || q.y !== p.y;
       p.x = q.x;
       p.y = q.y;
@@ -107,9 +110,30 @@ export function setLockAnglesPref(on: boolean): void {
   }
 }
 
+const ORTHO_PREF = 'paperwing:measure-ortho';
+
+/** Level and upright lines only (90° steps, no 45°) */
+export function orthoPref(): boolean {
+  try {
+    return localStorage.getItem(ORTHO_PREF) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setOrthoPref(on: boolean): void {
+  angleLock.step = on ? 90 : 45;
+  try {
+    localStorage.setItem(ORTHO_PREF, on ? '1' : '0');
+  } catch {
+    /* storage off: for this session */
+  }
+}
+
 /** Puts the hook where the viewer looks for it */
 export function installAngleLock(): void {
   angleLock.always = lockAnglesPref();
+  angleLock.step = orthoPref() ? 90 : 45;
   (
     globalThis as {
       __pwMeasureConstrain?: (

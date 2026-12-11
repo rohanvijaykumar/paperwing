@@ -99,7 +99,7 @@ export function cleanPrefs(raw: unknown): MeasurePrefs {
     },
     snapPx: Math.round(num(r.snapPx, 8, SNAP_PX.min, SNAP_PX.max)),
     snapColor:
-      typeof r.snapColor === 'string' && /^(#[0-9a-f]{6})?$/i.test(r.snapColor)
+      typeof r.snapColor === 'string' && /^#[0-9a-f]{6}$/i.test(r.snapColor)
         ? r.snapColor
         : '',
     pointerXY: r.pointerXY === true,

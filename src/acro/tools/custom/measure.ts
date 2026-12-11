@@ -48,7 +48,12 @@ import {
   measurementRows,
   type MeasureAnnot,
 } from '../../measure/collect';
-import { lockAnglesPref, setLockAnglesPref } from '../../measure/constrain';
+import {
+  lockAnglesPref,
+  orthoPref,
+  setLockAnglesPref,
+  setOrthoPref,
+} from '../../measure/constrain';
 import {
   KIND_NAMES,
   PRECISIONS,
@@ -64,7 +69,12 @@ import {
   scaleText,
 } from '../../measure/format';
 import { pageMaps } from '../../measure/geo-store';
-import { dmsPref, setDmsPref } from '../../measure/info';
+import {
+  dmsPref,
+  setDmsPref,
+  setSignedPref,
+  signedPref,
+} from '../../measure/info';
 import {
   SNAP_COLORS,
   SNAP_PX,
@@ -611,6 +621,9 @@ class MeasurePanel {
     const dms = el('input', { type: 'checkbox' });
     dms.checked = dmsPref();
     dms.addEventListener('change', () => setDmsPref(dms.checked));
+    const signed = el('input', { type: 'checkbox' });
+    signed.checked = signedPref();
+    signed.addEventListener('change', () => setSignedPref(signed.checked));
     const system = maps.find((m) => m.vp.system)?.vp.system;
     this.mapsBox.replaceChildren(
       el('h3', { class: 'tp-group-title' }, 'Map'),
@@ -630,6 +643,7 @@ class MeasurePanel {
         ),
         dms
       ),
+      this.check(signed, 'Signed', 'As 51.05°, -0.9°, else 51.05° N, 0.9° W.'),
       this.findField()
     );
   }
@@ -1008,6 +1022,22 @@ class MeasurePanel {
           )
         ),
         lock
+      )
+    );
+    const ortho = el('input', { type: 'checkbox' });
+    ortho.checked = orthoPref();
+    ortho.addEventListener('change', () => setOrthoPref(ortho.checked));
+    items.push(
+      el(
+        'label',
+        { class: 'tp-field tp-check ms-sub' },
+        el(
+          'span',
+          {},
+          el('span', { class: 'tp-label' }, 'Level and upright only'),
+          el('span', { class: 'tp-hint' }, 'Locked lines keep to 0° and 90°.')
+        ),
+        ortho
       )
     );
     this.aidsBox.replaceChildren(...items);

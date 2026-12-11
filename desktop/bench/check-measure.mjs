@@ -1169,28 +1169,6 @@ if (part('3')) {
     st.info.replace(/\n/g, ' | ')
   );
   await H.shot('map-pointer');
-  // Copy coordinates (right-click while measuring): the app's clipboard
-  // path, caught here (the real clipboard is left alone)
-  await page.evaluate(() => {
-    window.__copied = [];
-    navigator.clipboard.writeText = async (t) => void window.__copied.push(t);
-  });
-  await page.mouse.click(P(306, 396).x, P(306, 396).y, { button: 'right' });
-  await sleep(400);
-  const items3 = await H.menuItems();
-  check(
-    items3.includes('Copy coordinates'),
-    'right-click on the map while measuring: Copy coordinates',
-    JSON.stringify(items3)
-  );
-  await H.clickMenu('Copy coordinates');
-  await sleep(300);
-  const copied = await page.evaluate(() => window.__copied);
-  check(
-    copied.length === 1 && copied[0] === '51.05000, -0.90000',
-    'it copies the latitude and longitude under the pointer',
-    JSON.stringify(copied)
-  );
   // The map's bottom edge: 0.2° of longitude along latitude 51°
   await H.hover(P(80, 80));
   await H.drag(P(73, 73), P(539, 73));
@@ -1231,6 +1209,39 @@ if (part('3')) {
     /^1,Distance,[\d.]+ km,[\d.]+,km,.*,Map,1[34]\.\d+ km,,/.test(row),
     'Export measurements to CSV (from the palette): the map row has its distance along the earth',
     row
+  );
+  // Copy coordinates (right-click while measuring): the app's clipboard
+  // path, caught here (the real clipboard is left alone)
+  await page.evaluate(() => {
+    window.__copied = [];
+    navigator.clipboard.writeText = async (t) => void window.__copied.push(t);
+  });
+  await page.mouse.click(P(306, 396).x, P(306, 396).y, { button: 'right' });
+  await sleep(400);
+  const items3 = await H.menuItems();
+  check(
+    items3.includes('Copy coordinates'),
+    'right-click on the map while measuring: Copy coordinates',
+    JSON.stringify(items3)
+  );
+  await H.clickMenu('Copy coordinates');
+  await sleep(300);
+  const copied = await page.evaluate(() => window.__copied);
+  check(
+    copied.length === 1 && copied[0] === '51.05000, -0.90000',
+    'it copies the latitude and longitude under the pointer',
+    JSON.stringify(copied)
+  );
+  // (measuring goes on as before after the menu)
+  await sleep(300);
+  const tool3 = await H.state();
+  const before3 = (await H.annots(0)).length;
+  await H.hover(P(210, 410));
+  await H.drag(P(200, 400), P(300, 400));
+  check(
+    (await H.annots(0)).length === before3 + 1,
+    'and measuring goes on after it',
+    `${before3} → ${(await H.annots(0)).length}, mode ${tool3.mode}`
   );
   // Find a location (the palette): a place on the map, marked
   await page.keyboard.press('Escape');
@@ -1301,6 +1312,17 @@ if (part('3')) {
     said
   );
   await H.shot('map-find-panel');
+  // Signed latitude and longitude
+  await H.panelCheck('Signed', true);
+  const g4 = await H.pageGeom(0);
+  await H.hover(H.screen(g4, 306, 396));
+  const signed = await H.state();
+  check(
+    /51\.05000°, -0\.90000°/.test(signed.info),
+    'Signed: the pointer as 51.05000°, -0.90000°',
+    signed.info.replace(/\n/g, ' | ')
+  );
+  await H.panelCheck('Signed', false);
   await app.close();
 }
 
@@ -1784,6 +1806,23 @@ if (part('5')) {
     'both are kept as preferences'
   );
   await setSelect('#ms-snap-color', '');
+
+  // Lock angles, level and upright only
+  await H.panelCheck('Lock angles', true);
+  await H.panelCheck('Level and upright only', true);
+  await H.ensureDistance();
+  await H.hover(P(360, 610));
+  await H.drag(P(350, 600), P(430, 660));
+  m = await newest();
+  check(
+    !!m?.line &&
+      near(m.line.start.y, m.line.end.y) &&
+      near(m.line.end.x, 430, 0.5),
+    'Level and upright only: a line drawn at 37° keeps level',
+    JSON.stringify(m?.line)
+  );
+  await H.panelCheck('Level and upright only', false);
+  await H.panelCheck('Lock angles', false);
 
   // The pointer's position, in the scale's units
   await H.panelCheck('Show the pointer position', true);
