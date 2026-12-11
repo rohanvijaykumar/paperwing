@@ -6,7 +6,7 @@
 import { categories } from '../js/config/tools';
 import { desktop } from './desktop';
 
-export type ViewerAction = 'comment' | 'redact' | 'certificate';
+export type ViewerAction = 'comment' | 'redact' | 'certificate' | 'measure';
 
 export interface AppTool {
   id: string;
@@ -267,6 +267,15 @@ const viewerTools: AppTool[] = [
     desc: 'Permanently remove sensitive text and images.',
     action: 'redact',
   },
+  // (tools/custom/measure.ts)
+  {
+    id: 'measure',
+    name: 'Measure',
+    icon: 'ruler',
+    color: C.review,
+    desc: "Measure distances, perimeters and areas at the drawing's scale, and export them to CSV.",
+    action: 'measure',
+  },
 ];
 viewerTools.forEach((t) => byId.set(t.id, t));
 
@@ -425,6 +434,7 @@ export const quickTools = (): AppTool[] => [
     'Reorder, rotate, insert and delete pages.'
   ),
   byId.get('comment')!,
+  byId.get('measure')!,
   scanAndOcr(),
   alias('protect-pdf', 'Protect a PDF', 'Add a password to restrict access.'),
   byId.get('redact')!,
@@ -463,6 +473,7 @@ export const editTools = (): ToolGroup[] => [
       byId.get('comment')!,
       byId.get('redact')!,
       alias('edit-pdf', 'Annotate & draw'),
+      byId.get('measure')!,
       ...[
         'add-watermark',
         'header-footer',
@@ -524,6 +535,7 @@ export const allToolGroups = (): ToolGroup[] => [
       alias('edit-pdf-text', 'Edit a PDF'),
       alias('pdf-multi-tool', 'Organize pages'),
       byId.get('comment')!,
+      byId.get('measure')!,
       alias('form-creator', 'Prepare a form'),
     ],
   },

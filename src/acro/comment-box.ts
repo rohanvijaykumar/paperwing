@@ -174,6 +174,9 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 const hasComment = (a: Annot) => !!a.contents?.trim();
+/** A measurement: its text is its value (the measurement info card shows
+ *  it), not a comment to open on a click or show on hover */
+const isMeasurement = (a: Annot) => /Dimension$/.test(a.intent ?? '');
 
 /** A pointer event's place and path, kept past its handling */
 interface Pointer {
@@ -337,7 +340,7 @@ export class Comments {
     const hit = e.buttons ? null : this.hitAt(e);
     const shown =
       hit &&
-      (hasComment(hit.a) ||
+      ((hasComment(hit.a) && !isMeasurement(hit.a)) ||
         this.host.viewer.replies(hit.tabId, hit.a.id).length) &&
       this.open?.id !== hit.a.id
         ? hit
@@ -413,7 +416,9 @@ export class Comments {
     const marked = tabId && mark && v.annotation(tabId, mark.dataset.cmtMark!);
     if (tabId && marked) return { tabId, a: marked };
     // (with a tool in hand a click makes something; hovering still shows)
-    if (!tabId || (click && v.annotTool(tabId))) return null;
+    // (or points are being placed: calibrating, drawing a scale area)
+    if (!tabId || (click && (v.annotTool(tabId) || v.placing(tabId))))
+      return null;
     const size = v.pageSizes(tabId)[p.index];
     const at = size && pagePoint(p.box, e.clientX, e.clientY);
     if (!size || !at) return null;
@@ -471,6 +476,7 @@ export class Comments {
     // A comment, or a note (a note is there to hold one): its box. A
     // markup or shape with none yet: the viewer's menu over it has Comment
     if (!hasComment(p.a) && !replies && p.a.type !== 1) return;
+    if (isMeasurement(p.a) && !replies) return;
     // (after the viewer has picked it)
     requestAnimationFrame(() =>
       requestAnimationFrame(() => this.show(p.tabId, p.a.id))

@@ -1,0 +1,75 @@
+/* Measure's left panel (measure.ts): panel.css's controls, and its scale
+   row (number, unit = number, unit) */
+.ms-ratio {
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(0, 1.4fr);
+  gap: 6px;
+  align-items: center;
+}
+.ms-ratio .ms-eq {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: -2px 0 -2px 8px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.ms-number,
+.ms-unit {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.ms-number[aria-invalid='true'] {
+  border-color: var(--danger, #d7373f);
+}
+.tp-check.ms-sub {
+  padding-left: 14px;
+}
+.ms-calibrate.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.pill-btn .ic,
+.ms-calibrate .ic {
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+.ms-area-list {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.ms-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.ms-area:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.ms-area-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.ms-area-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pill-btn.ms-small {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.ms-count {
+  margin: 4px 0 8px;
+}

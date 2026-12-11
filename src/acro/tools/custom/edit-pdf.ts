@@ -23,6 +23,14 @@ import { showRedactionsPanel } from '../redactions-panel';
 import { icon } from '../../icons';
 import { menuList, quickButton } from './edit-menu';
 import { installRedactionTracking } from './edit-pdf-save';
+import { measureBridge } from '../../measure/bridge';
+import {
+  AID_LABELS,
+  applyAids,
+  onAidsChange,
+  readAids,
+  writeAids,
+} from '../../measure/aids';
 
 interface Tool {
   id: string;
@@ -274,37 +282,6 @@ const lastInGroup = new Map<string, string>();
 const shownTool = (g: Group) =>
   g.tools.find((t) => t.id === lastInGroup.get(g.id)) ?? g.tools[0];
 
-/* The measuring aids (BentoPDF's Snap menu and Magnifier toggle). The
-   viewer keeps them per document in localStorage under
-   "measurement:snap:<document id>" and reads them when measuring starts
-   on that document (its toolbar's own buttons, which Paperwing doesn't
-   show, are the only other way in). */
-type Snap = {
-  enabled: boolean;
-  loupe: boolean;
-  path: boolean;
-  endpoint: boolean;
-  midpoint: boolean;
-  intersection: boolean;
-};
-const SNAP_DEFAULT: Snap = {
-  enabled: true,
-  loupe: true,
-  path: true,
-  endpoint: true,
-  midpoint: true,
-  intersection: true,
-};
-const SNAP_PREF = 'paperwing:measure-aids';
-
-function readSnap(): Snap {
-  try {
-    return { ...SNAP_DEFAULT, ...JSON.parse(localStorage.getItem(SNAP_PREF)!) };
-  } catch {
-    return { ...SNAP_DEFAULT };
-  }
-}
-
 class AnnotateDraw {
   readonly el: HTMLElement;
   /** The picked tool (null: selecting, or the hand) */
@@ -312,7 +289,6 @@ class AnnotateDraw {
   /** A command was run for this tool: the viewer's next tool is it */
   private pending: string | null = null;
   private offs: (() => void)[] = [];
-  private snap = readSnap();
 
   constructor(private host: CustomToolHost) {
     const v = host.viewer;
@@ -321,6 +297,14 @@ class AnnotateDraw {
     this.offs.push(
       v.onActiveTool((tabId, toolId) => {
         if (tabId !== host.tabId) return;
+        // (measuring draws with the line tools: none of these is picked)
+        const docId = v.docIdOf(tabId);
+        if (toolId && docId && measureBridge()?.mode.get(docId)) {
+          this.active = null;
+          this.pending = null;
+          this.refresh(host.tabId);
+          return;
+        }
         if (toolId) {
           this.active = this.pending ?? this.active ?? toolId;
         } else if (
@@ -340,7 +324,8 @@ class AnnotateDraw {
         this.active = null;
         this.writeSnap();
         this.refresh(host.tabId);
-      })
+      }),
+      onAidsChange(() => this.syncAids?.())
     );
     this.writeSnap();
     setQuickMode(host.tabId, this.quickMode());
@@ -476,21 +461,14 @@ class AnnotateDraw {
     return this.host.viewer.isShowing(this.host.tabId);
   }
 
+  /** The measuring aids (measure/aids.ts) to the tab's document */
   private writeSnap() {
-    try {
-      localStorage.setItem(SNAP_PREF, JSON.stringify(this.snap));
-      const id = this.host.viewer
-        .cap('document-manager')
-        .getActiveDocumentId?.();
-      if (id && this.isFront())
-        localStorage.setItem(
-          `measurement:snap:${id}`,
-          JSON.stringify(this.snap)
-        );
-    } catch {
-      /* storage full or off: the viewer's defaults (all on) stay */
-    }
+    const id = this.host.viewer.docIdOf(this.host.tabId);
+    if (id) applyAids(id);
   }
+
+  /** The aids' checkboxes, as set now (another panel changed them) */
+  private syncAids: (() => void) | null = null;
 
   /** Every tool, by group, to pick from the left panel (the toolbar
    *  keeps only Select, the picked tool and Close) */
@@ -539,18 +517,22 @@ class AnnotateDraw {
 
   private render(): HTMLElement {
     const check = (
-      key: keyof Snap,
+      key: keyof ReturnType<typeof readAids>,
       label: string,
       hint?: string,
       dependsOnSnap = false
     ) => {
       const input = el('input', { type: 'checkbox' });
-      input.checked = this.snap[key];
-      const sync = () => (input.disabled = dependsOnSnap && !this.snap.enabled);
+      const sync = () => {
+        const s = readAids();
+        input.checked = s[key];
+        input.disabled = dependsOnSnap && !s.enabled;
+      };
       input.addEventListener('change', () => {
-        this.snap[key] = input.checked;
-        this.writeSnap();
-        for (const fn of syncs) fn();
+        writeAids(
+          { ...readAids(), [key]: input.checked },
+          this.host.viewer.docIdOf(this.host.tabId)
+        );
       });
       syncs.push(sync);
       return el(
@@ -579,19 +561,16 @@ class AnnotateDraw {
         'div',
         { class: 'tp-group' },
         el('h3', { class: 'tp-group-title' }, 'Measuring'),
-        check('enabled', 'Snap', 'Measurements snap to the drawing.'),
-        check('path', 'Snap to paths', undefined, true),
-        check('endpoint', 'Snap to endpoints', undefined, true),
-        check('midpoint', 'Snap to midpoints', undefined, true),
-        check('intersection', 'Snap to intersections', undefined, true),
-        check(
-          'loupe',
-          'Magnifier',
-          'A close-up beside the pointer as you measure.'
+        ...AID_LABELS.map((a) => check(a.key, a.label, a.hint, a.sub)),
+        el(
+          'p',
+          { class: 'tp-hint' },
+          'Scale, calibration and export: All tools ▸ Measure.'
         )
       )
     );
     for (const fn of syncs) fn();
+    this.syncAids = () => syncs.forEach((fn) => fn());
     return el('div', { class: 'tp' }, body);
   }
 

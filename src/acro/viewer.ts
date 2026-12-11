@@ -244,6 +244,8 @@ export interface Annot {
   };
   segmentRects?: Annot['rect'][];
   contents?: string;
+  /** What it's for (/IT): "LineDimension" for a distance measurement… */
+  intent?: string;
   author?: string;
   created?: Date | string;
   modified?: Date | string;
@@ -354,7 +356,9 @@ export class Viewer {
   private toolListeners = new Set<
     (tabId: string, toolId: string | null) => void
   >();
-  private changeListeners = new Set<(tabId: string) => void>();
+  private changeListeners = new Set<
+    (tabId: string, amended: boolean) => void
+  >();
   private modeListeners = new Set<(tabId: string, mode: ViewMode) => void>();
   private swapListeners = new Set<(tabId: string, closed: boolean) => void>();
   /** The right-hand panel (comments, thumbnails, find…) opened or closed */
@@ -577,11 +581,14 @@ export class Viewer {
       // whether or not Redact a PDF has been opened
       this.applyRedactDefaults();
 
-      // Any undoable edit (annotations, redactions...) marks the doc changed
+      // Any undoable edit (annotations, redactions...) marks the doc changed.
+      // `amended`: the change went into the step before it, no new step
+      // (the "amended history steps" patch: a measurement's value written
+      // just after it's drawn)
       this.cap('history').onHistoryChange((e: any) => {
         this.reserve?.reset();
         const tabId = this.tabFor(e.documentId);
-        if (tabId) this.changeListeners.forEach((fn) => fn(tabId));
+        if (tabId) this.changeListeners.forEach((fn) => fn(tabId, !!e.amended));
       });
 
       // The viewer prints by loading the document into a hidden frame and
@@ -858,8 +865,9 @@ export class Viewer {
     });
   }
 
-  /** Fires after every undoable edit in a document */
-  onChange(fn: (tabId: string) => void): Unsub {
+  /** Fires after every undoable edit in a document (`amended`: it went
+   *  into the edit before, as one undo step) */
+  onChange(fn: (tabId: string, amended: boolean) => void): Unsub {
     this.changeListeners.add(fn);
     return () => this.changeListeners.delete(fn);
   }
@@ -2738,6 +2746,19 @@ export class Viewer {
       : m === 'marqueeZoom'
         ? 'marquee'
         : 'select';
+  }
+
+  /** Clicks on the page place points for something other than a tool
+   *  (calibrating a scale, drawing a scale area): another plugin's mode */
+  placing(tabId: string): boolean {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return false;
+    const m = this.cap('interaction-manager').forDocument(id).getActiveMode();
+    return (
+      !!m &&
+      !['pointerMode', 'panMode', 'marqueeZoom', 'default'].includes(m) &&
+      !this.annotTool(tabId)
+    );
   }
 
   setMode(tabId: string, mode: ViewMode) {

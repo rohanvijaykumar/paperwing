@@ -201,6 +201,16 @@ import {
   showRedactionsPanel,
 } from './tools/redactions-panel';
 import { installRedactMarks } from './tools/redact-marks';
+import { exportMeasurements, measurePanelOn } from './tools/custom/measure';
+import { installMeasuring } from './measure';
+import { readAids, writeAids } from './measure/aids';
+import { lockAnglesPref, setLockAnglesPref } from './measure/constrain';
+import {
+  COMMAND_OF,
+  KIND_OF_INTENT,
+  measureBridge,
+  type MeasureKind,
+} from './measure/bridge';
 import { ToolPreviewer } from './tools/preview';
 import { engineSettingsSection } from './tools/engine-settings';
 
@@ -4292,8 +4302,138 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     }
     viewer.command(tab.id, 'redaction:redact');
     showRedactionsPanel(tab.id);
+  } else if (tool.action === 'measure') {
+    // Its left panel (tools/custom/measure.ts) starts Distance
+    const custom = customTool('measure');
+    if (!custom || tab.loading) return;
+    if (measurePanelOn(tab.id)) return;
+    if (!(await mayCloseCustomTool(tab))) return;
+    mountCustomTool(tab, tool, custom);
   }
 }
+
+/** Measure ▸ Measure settings: the Measure panel (with the tool picked,
+ *  if one is) */
+function openMeasurePanel(tab: Tab) {
+  const tool = getTool('measure');
+  if (tool) void openToolOnDoc(tab, tool);
+}
+
+/** Starts a measuring tool: in the Measure panel if it's open, else from
+ *  the floating toolbar's Measure button */
+function startMeasuring(tab: Tab, kind: MeasureKind) {
+  const panel = measurePanelOn(tab.id);
+  if (panel) return panel.use(kind);
+  useQuickTool(tab, 'measure', kind);
+}
+
+/** Every measurement in the document, as a CSV file */
+function exportMeasurementsOf(tab: Tab) {
+  const ok = exportMeasurements({
+    viewer,
+    tabId: tab.id,
+    docName: () => tab.name,
+    saveFile: (blob, name) => saveBlob(blob, name),
+  });
+  if (!ok) toast('There are no measurements in this document yet.');
+}
+
+/**
+ * Right-click on the page while measuring: finish or cancel the perimeter
+ * or area being drawn, another kind, snapping and Lock angles, the Measure
+ * panel and the CSV export.
+ */
+function measureMenu(tab: Tab, e: MouseEvent) {
+  const b = measureBridge();
+  const docId = viewer.docIdOf(tab.id);
+  const kind = docId ? b?.mode.get(docId) : null;
+  if (!b || !docId || !kind) return;
+  const drawing = b.preview.get();
+  const unfinished = !!drawing && drawing.toolId !== 'distance';
+  // (the page under the pointer gets the double-click that finishes it)
+  const target = e.composedPath()[0];
+  const at = { x: e.clientX, y: e.clientY };
+  const aids = readAids();
+  const items: MenuItem[] = [];
+  if (unfinished)
+    items.push(
+      {
+        label: 'Finish measurement',
+        icon: icon('check', 16),
+        onClick: () =>
+          target instanceof Element &&
+          target.dispatchEvent(
+            new MouseEvent('dblclick', {
+              bubbles: true,
+              composed: true,
+              clientX: at.x,
+              clientY: at.y,
+            })
+          ),
+      },
+      {
+        label: 'Cancel measurement',
+        icon: icon('close', 16),
+        onClick: () => {
+          viewer.setTool(tab.id, null);
+          startMeasuring(tab, kind);
+        },
+      },
+      { divider: true }
+    );
+  items.push(
+    ...(['distance', 'perimeter', 'area'] as const).map((k) => ({
+      label: `Measure ${k}`,
+      icon: icon(
+        k === 'distance' ? 'distance' : k === 'area' ? 'area' : 'polyline',
+        16
+      ),
+      checked: k === kind,
+      onClick: () => {
+        if (k !== kind) startMeasuring(tab, k);
+      },
+    })),
+    { divider: true },
+    {
+      label: 'Snap to the drawing',
+      toggle: true,
+      checked: aids.enabled,
+      onClick: () => writeAids({ ...aids, enabled: !aids.enabled }, docId),
+    },
+    {
+      label: 'Lock angles',
+      toggle: true,
+      checked: lockAnglesPref(),
+      hint: 'Lines at 45° steps (else hold Shift)',
+      onClick: () => setLockAnglesPref(!lockAnglesPref()),
+    },
+    { divider: true },
+    {
+      label: 'Measure settings…',
+      icon: icon('ruler', 16),
+      hint: 'Scale, calibration, snapping',
+      onClick: () => openMeasurePanel(tab),
+    },
+    {
+      label: 'Export measurements to CSV…',
+      icon: icon('download', 16),
+      onClick: () => exportMeasurementsOf(tab),
+    }
+  );
+  showMenu(menuPoint(at.x, at.y), items, 'below');
+}
+
+$('#viewer-host').addEventListener(
+  'contextmenu',
+  (e) => {
+    const tab = activeDoc();
+    if (!tab || tab.activeAnnot !== 'measure') return;
+    e.preventDefault();
+    e.stopPropagation();
+    measureMenu(tab, e);
+  },
+  true
+);
 
 /* ------------------------------------------------------------------ */
 /* Document view                                                       */
@@ -4800,6 +4940,30 @@ const QUICK_GROUPS: { id: string; tools: QuickTool[] }[] = [
       },
     ],
   },
+  // (its menu also has Measure settings: the Measure panel)
+  {
+    id: 'measure',
+    tools: [
+      {
+        id: 'distance',
+        label: 'Measure distance',
+        icon: 'distance',
+        command: COMMAND_OF.distance,
+      },
+      {
+        id: 'perimeter',
+        label: 'Measure perimeter',
+        icon: 'polyline',
+        command: COMMAND_OF.perimeter,
+      },
+      {
+        id: 'area',
+        label: 'Measure area',
+        icon: 'area',
+        command: COMMAND_OF.area,
+      },
+    ],
+  },
   {
     id: 'sign',
     tools: [{ id: 'sign', label: 'Fill & Sign', icon: 'sign' }],
@@ -4870,9 +5034,18 @@ function setAnnot(tab: Tab, groupId: string) {
 viewer.onActiveTool((tabId, toolId) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
-  if (toolId && pendingButton) buttonForTool.set(toolId, pendingButton);
+  // (a measuring tool draws with the line, polyline or polygon: the
+  // viewer's measuring mode tells it apart)
+  const docId = viewer.docIdOf(tabId);
+  const measuring = !!(toolId && docId && measureBridge()?.mode.get(docId));
+  if (toolId && pendingButton && pendingButton !== 'measure')
+    buttonForTool.set(toolId, pendingButton);
   pendingButton = null;
-  tab.activeAnnot = toolId ? (buttonForTool.get(toolId) ?? 'more') : null;
+  tab.activeAnnot = toolId
+    ? measuring
+      ? 'measure'
+      : (buttonForTool.get(toolId) ?? 'more')
+    : null;
   if (activeId === tabId) {
     renderQuickbar(tab);
     syncFormLayer(tab);
@@ -4895,17 +5068,24 @@ const withShortcut = (t: QuickTool) =>
 
 function quickMenu(tab: Tab, groupId: string, anchor: HTMLElement) {
   const current = quickTool(groupId).id;
-  showMenu(
-    anchor,
-    quickGroup(groupId).tools.map((t) => ({
-      label: t.label,
-      icon: icon(t.icon, 16),
-      shortcut: t.shortcut ? shortcutLabel(t.shortcut) : undefined,
-      checked: t.id === current,
-      onClick: () => useQuickTool(tab, groupId, t.id),
-    })),
-    'right'
-  );
+  const items: MenuItem[] = quickGroup(groupId).tools.map((t) => ({
+    label: t.label,
+    icon: icon(t.icon, 16),
+    shortcut: t.shortcut ? shortcutLabel(t.shortcut) : undefined,
+    checked: t.id === current,
+    onClick: () => useQuickTool(tab, groupId, t.id),
+  }));
+  if (groupId === 'measure')
+    items.push(
+      { divider: true },
+      {
+        label: 'Measure settings…',
+        icon: icon('ruler', 16),
+        hint: 'Scale, snapping, export',
+        onClick: () => openMeasurePanel(tab),
+      }
+    );
+  showMenu(anchor, items, 'right');
 }
 
 function renderQuickbar(tab: Tab) {
@@ -7240,6 +7420,16 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   password: ['protect', 'unlock'],
   shrink: ['compress'],
   smaller: ['compress'],
+  measurement: ['measure'],
+  measurements: ['measure'],
+  measuring: ['measure'],
+  length: ['measure'],
+  ruler: ['measure'],
+  calibrate: ['measure'],
+  calibration: ['measure'],
+  dimension: ['measure'],
+  dimensions: ['measure'],
+  perimeter: ['measure'],
 };
 
 function searchTools(q: string): AppTool[] {
@@ -8909,7 +9099,11 @@ function watchAnnotNames() {
   if (watchingAnnots) return;
   let cap: {
     onAnnotationEvent?(
-      fn: (e: { type: string; annotation?: { type?: number } }) => void
+      fn: (e: {
+        type: string;
+        documentId?: string;
+        annotation?: { type?: number; intent?: string };
+      }) => void
     ): unknown;
   };
   try {
@@ -8929,7 +9123,23 @@ function watchAnnotNames() {
             ? 'Change'
             : null;
     if (!verb) return;
-    const what = ANNOT_NAMES[e.annotation?.type ?? -1] ?? 'comment';
+    // (a measurement is made, then given its value at once: still "Add")
+    if (
+      verb === 'Change' &&
+      lastAnnot?.name.startsWith('Add ') &&
+      performance.now() - lastAnnot.at < 600
+    )
+      return;
+    // A measurement: by its kind (it's made as a plain line, polyline or
+    // polygon, while the viewer measures)
+    const kind =
+      KIND_OF_INTENT[e.annotation?.intent ?? ''] ??
+      (e.type === 'create' && e.documentId
+        ? measureBridge()?.mode.get(e.documentId)
+        : null);
+    const what = kind
+      ? `${kind} measurement`
+      : (ANNOT_NAMES[e.annotation?.type ?? -1] ?? 'comment');
     lastAnnot = { name: `${verb} ${what}`, at: performance.now() };
   });
 }
@@ -8950,12 +9160,14 @@ function viewerStepName(): string {
     : 'Edit comments and markup';
 }
 
-viewer.onChange((tabId) => {
+viewer.onChange((tabId, amended) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
   // (applying redactions changes the viewer's history too: one step for it
-  // all, see viewer.onRedactionApply)
-  if (!viewerStepping && !tab.committing)
+  // all, see viewer.onRedactionApply. A change that went into the step
+  // before is no step of its own: a measurement's value, just after it's
+  // drawn)
+  if (!viewerStepping && !tab.committing && !amended)
     pushStep(tab, { kind: 'viewer', name: viewerStepName() });
   renderUndo();
   const wasDirty = isDirty(tab);
@@ -9506,6 +9718,32 @@ function paletteCommands(): PaletteItem[] {
             label: split.isOn(doc.id) ? 'Close split view' : 'Split view',
             icon: icon('pageDisplay', 16),
             run: (): void => split.toggle(doc.id),
+          },
+          // Measure (as the floating toolbar's Measure button)
+          ...(['distance', 'perimeter', 'area'] as const).map((kind) => ({
+            label: `Measure ${kind}`,
+            icon: icon(
+              kind === 'distance'
+                ? 'distance'
+                : kind === 'area'
+                  ? 'area'
+                  : 'polyline',
+              16
+            ),
+            run: (): void => startMeasuring(doc, kind),
+            keywords: 'ruler length scale dimension measurement',
+          })),
+          {
+            label: 'Measure settings',
+            icon: icon('ruler', 16),
+            run: (): void => openMeasurePanel(doc),
+            keywords: 'scale calibrate snap units precision measurement',
+          },
+          {
+            label: 'Export measurements to CSV',
+            icon: icon('download', 16),
+            run: (): void => exportMeasurementsOf(doc),
+            keywords: 'excel spreadsheet measure measurement',
           },
         ]
       : []),
@@ -10266,4 +10504,9 @@ void desktop?.ready();
 void restoreSession().then(recoverUnsaved);
 // Start the PDF engine straight away (it compiles in a worker), so the first
 // document doesn't wait for it
-void viewer.warmUp();
+void viewer.warmUp().then(() =>
+  installMeasuring(viewer, $('#doc-stage'), () => {
+    const t = activeTab();
+    return t && !t.blank && !t.loading && activeId === t.id ? t.id : null;
+  })
+);
