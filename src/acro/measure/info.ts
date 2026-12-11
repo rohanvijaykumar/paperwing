@@ -4,8 +4,11 @@
  * far across and up (ΔX, ΔY) and at what angle for a distance, the scale
  * it's measured at and where that scale comes from, the precision; on a
  * map also where the pointer is (latitude, longitude) and the distance
- * along the earth. It shows while a measuring tool is picked or a
- * measurement is selected, and lets the pointer through. (It replaces
+ * along the earth; the pointer's position in the scale's units (if
+ * chosen); a selected measurement's label and comment. With "Keep
+ * measurements on the page" off, the last measurement read out stays in
+ * it until the next is started. It shows while a measuring tool is
+ * picked or a measurement is selected, and lets the pointer through. (It replaces
  * the viewer's own card, hidden in viewer.ts.)
  */
 import './measure.css';
@@ -17,10 +20,14 @@ import {
   type ScaleArea,
   type ScalePreset,
 } from './bridge';
+import { labelOf } from './caption';
 import { geodesicOf, kindOf, type MeasureAnnot } from './collect';
+import { pointerXYText } from './coords';
 import { KIND_NAMES, precisionLabel, scaleText } from './format';
 import { latLonAt, latLonText } from './geo';
 import { mapAt } from './geo-store';
+import { measurePrefs, onMeasurePrefs } from './prefs';
+import { clearReadout, lastReadout, onReadout } from './transient';
 
 const DMS_PREF = 'paperwing:measure-dms';
 
@@ -155,8 +162,12 @@ export function installMeasureInfo(
     const selected = b!.selected.get();
     // (the one just drawn stays selected: its value shows until the next
     // is started)
+    // (a measurement read out, not kept: until the next one starts)
+    if (preview) clearReadout();
+    const isSelected = !preview && !!selected && viewer.hasSelection(tabId);
+    const readout = preview || isSelected ? null : lastReadout(docId);
     const snap =
-      preview ?? (selected && viewer.hasSelection(tabId) ? selected : null);
+      preview ?? (isSelected ? selected : (readout?.snapshot ?? null));
     if (!mode && !snap) {
       card.hidden = true;
       return;
@@ -165,17 +176,36 @@ export function installMeasureInfo(
     const rows: HTMLElement[] = [];
     const title = document.createElement('div');
     title.className = 'mic-title';
-    title.textContent = KIND_NAMES[kind];
+    title.textContent = readout
+      ? `${KIND_NAMES[kind]} (not kept)`
+      : KIND_NAMES[kind];
     if (snap) {
       rows.push(...valueRows(snap));
-      // Along the earth, for a measurement selected on a map
-      if (!preview) {
+      // Along the earth, for a measurement selected on a map; its label
+      // and comment
+      if (isSelected) {
         const a = viewer.selectedAnnot(tabId) as MeasureAnnot | null;
         const k = kindOf(a);
         const geo = a && k ? geodesicOf(docId, a, k) : null;
         if (geo)
           rows.push(
             row(k === 'area' ? 'Geodesic area' : 'Geodesic distance', geo.text)
+          );
+        const label = a && k ? labelOf(a) : '';
+        if (label) rows.push(row('Label', label));
+        const comment =
+          a && k
+            ? viewer
+                .replies(tabId, a.id)
+                .map((r) => r.contents?.trim() ?? '')
+                .filter(Boolean)
+            : [];
+        if (comment.length)
+          rows.push(
+            row(
+              comment.length > 1 ? `Comments (${comment.length})` : 'Comment',
+              comment[0]
+            )
           );
       }
       rows.push(...scaleRows(snap.preset, snap.areaName));
@@ -194,8 +224,13 @@ export function installMeasureInfo(
       if (ctx.preset)
         rows.push(...scaleRows(ctx.preset, ctx.area?.name || undefined));
     }
-    // Where the pointer is on a map
+    // Where the pointer is: on the page, in the scale's units (if
+    // chosen), and on a map
     const p = b!.pointer.get();
+    if (mode && p && p.documentId === docId && measurePrefs().pointerXY) {
+      const xy = pointerXYText(docId, p.pageIndex, p);
+      if (xy) rows.push(row('Position', xy));
+    }
     if (mode && p && p.documentId === docId) {
       const h = b!.pageMeta(docId, p.pageIndex)?.pageHeightPdf;
       if (h !== undefined) {
@@ -214,6 +249,13 @@ export function installMeasureInfo(
   b.preview.sub(schedule);
   b.selected.sub(schedule);
   b.pointer.sub(schedule);
-  viewer.onActiveTool(schedule);
+  viewer.onActiveTool((tabId: string) => {
+    // (measuring stopped: what was read out goes with it)
+    const docId = viewer.docIdOf(tabId);
+    if (docId && !b.mode.get(docId) && lastReadout(docId)) clearReadout();
+    schedule();
+  });
   viewer.onAnnotations?.(schedule);
+  onReadout(schedule);
+  onMeasurePrefs(schedule);
 }

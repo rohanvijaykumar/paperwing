@@ -177,6 +177,19 @@ const hasComment = (a: Annot) => !!a.contents?.trim();
 /** A measurement: its text is its value (the measurement info card shows
  *  it), not a comment to open on a click or show on hover */
 const isMeasurement = (a: Annot) => /Dimension$/.test(a.intent ?? '');
+/** Its own comment (a measurement's comments are all replies: its text
+ *  stays its value) */
+const ownComment = (a: Annot) => hasComment(a) && !isMeasurement(a);
+/** What a measurement is called on its comment */
+const MEASURE_KIND: Record<string, string> = {
+  LineDimension: 'Distance',
+  PolyLineDimension: 'Perimeter',
+  PolygonDimension: 'Area',
+};
+const kindName = (a: Annot) =>
+  (isMeasurement(a) && MEASURE_KIND[a.intent ?? '']) ||
+  KIND[a.type] ||
+  'Comment';
 
 /** A pointer event's place and path, kept past its handling */
 interface Pointer {
@@ -578,7 +591,7 @@ export class Comments {
   /** The comment's text, or the first reply */
   private post(tabId: string, a: Annot, text: string) {
     const v = this.host.viewer;
-    if (!hasComment(a) && !v.replies(tabId, a.id).length)
+    if (!isMeasurement(a) && !hasComment(a) && !v.replies(tabId, a.id).length)
       v.setComment(tabId, a, text);
     else v.addReply(tabId, a, text);
   }
@@ -644,12 +657,12 @@ export class Comments {
       el(
         'span',
         { class: 'cmt-kind' },
-        `${KIND[a.type] ?? 'Comment'} · Page ${a.pageIndex + 1}`
+        `${kindName(a)} · Page ${a.pageIndex + 1}`
       ),
       this.iconButton('close', 'Close', () => this.close(true))
     );
     const items: (Node | null)[] = [];
-    if (hasComment(a) || o.editing === a.id) items.push(this.item(a, true));
+    if (ownComment(a) || o.editing === a.id) items.push(this.item(a, true));
     for (const r of replies) items.push(this.item(r, false));
     const field = o.editing ? null : this.field(a, replies.length);
     box.replaceChildren(
@@ -751,7 +764,7 @@ export class Comments {
 
   /** The field at the bottom: the comment, or a reply */
   private field(a: Annot, replies: number): HTMLElement {
-    const first = !hasComment(a) && !replies;
+    const first = !ownComment(a) && !replies;
     return this.form(
       'new',
       '',

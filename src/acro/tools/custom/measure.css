@@ -29,10 +29,15 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-.pill-btn .ic,
-.ms-calibrate .ic {
-  margin-right: 6px;
-  vertical-align: -3px;
+/* (a button's icon beside its words, never above them) */
+.ms-panel .pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ms-panel .pill-btn .ic {
+  flex: none;
 }
 .ms-area-list {
   margin: 4px 0 8px;
@@ -72,4 +77,37 @@
 }
 .ms-count {
   margin: 4px 0 8px;
+}
+.ms-pt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ms-pt-unit,
+.ms-co-axis {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.ms-co {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+.ms-find-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ms-find-row .tp-control {
+  flex: 1;
+  min-width: 0;
+}
+.ms-label[aria-invalid='true'],
+#ms-find[aria-invalid='true'] {
+  border-color: var(--danger, #d7373f);
+}
+.ms-selected[hidden] {
+  display: none;
 }

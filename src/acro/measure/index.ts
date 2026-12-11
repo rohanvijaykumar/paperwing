@@ -10,7 +10,12 @@
  * - maps: latitude and longitude, distances along the earth, a scale for
  *   the map's area (geo*.ts),
  * - the snapping and magnifier settings for every document (aids.ts),
- * - the CSV export (collect.ts, format.ts).
+ * - the CSV export (collect.ts, format.ts),
+ * - preferences (prefs.ts): measurements kept on the page or only read
+ *   out (transient.ts), leader lines and captions for new distances
+ *   (caption.ts), snap distance and colour, the pointer's position,
+ * - rulers along the page view, with guides (rulers.ts), and on maps,
+ *   Copy coordinates and Find a location (coords.ts, view.ts).
  */
 import type { Viewer } from '../viewer';
 import { applyAids } from './aids';
@@ -18,7 +23,12 @@ import { measureBridge } from './bridge';
 import { angleLock, installAngleLock } from './constrain';
 import { readGeoViewports } from './geo-read';
 import { forgetMaps, installGeoHook, setMaps } from './geo-store';
+import { installCaptions } from './caption';
 import { installMeasureInfo } from './info';
+import { installMeasurePrefs } from './prefs';
+import { installRulers } from './rulers';
+import { installTransient } from './transient';
+import { pageFrame } from './view';
 
 /** Reads a document's maps, if it has any (the engine says which pages'
  *  viewports are geographic; their points come from the file) */
@@ -52,6 +62,9 @@ export function installMeasuring(
 ): void {
   installAngleLock();
   installGeoHook();
+  installMeasurePrefs();
+  installCaptions();
+  installTransient();
   // A measurement made, or another tool: the next one starts afresh
   try {
     viewer.cap('annotation').onAnnotationEvent?.((e: { type?: string }) => {
@@ -72,4 +85,22 @@ export function installMeasuring(
     if (docId) forgetMaps(docId);
   });
   installMeasureInfo(viewer, stage, shownTab);
+  installRulers({
+    stage,
+    shownTab,
+    docIdOf: (tabId) => viewer.docIdOf(tabId),
+    currentPage: (tabId) =>
+      Math.max(0, (viewer.pageInfo(tabId)?.current ?? 1) - 1),
+    frame: (tabId, page) => pageFrame(viewer, tabId, page),
+    scroller: () => viewer.scrollArea(),
+    onViewChange: (fn) => {
+      const offs = [
+        viewer.onPagesMoved(() => fn()),
+        viewer.onPageDisplay(() => fn()),
+        viewer.onZoom(() => fn()),
+        viewer.onPage(() => fn()),
+      ];
+      return () => offs.forEach((off) => off());
+    },
+  });
 }

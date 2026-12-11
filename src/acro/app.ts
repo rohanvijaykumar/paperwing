@@ -205,6 +205,10 @@ import { exportMeasurements, measurePanelOn } from './tools/custom/measure';
 import { installMeasuring } from './measure';
 import { readAids, writeAids } from './measure/aids';
 import { lockAnglesPref, setLockAnglesPref } from './measure/constrain';
+import { coordinatesText } from './measure/coords';
+import { parseLatLon } from './measure/geo';
+import { measurePrefs, setMeasurePrefs } from './measure/prefs';
+import { findLocation } from './measure/view';
 import {
   COMMAND_OF,
   KIND_OF_INTENT,
@@ -4338,6 +4342,35 @@ function exportMeasurementsOf(tab: Tab) {
   if (!ok) toast('There are no measurements in this document yet.');
 }
 
+/** Copy coordinates: a latitude and longitude on the clipboard */
+function copyCoordinates(text: string) {
+  void navigator.clipboard.writeText(text).then(
+    () => toast(`Copied ${text}`),
+    () => toast("The coordinates couldn't be copied.")
+  );
+}
+
+/** Find a location: asks for a latitude and longitude, then marks it on
+ *  the document's map */
+function askLocation(tab: Tab) {
+  void import('./tools/batch/ui').then(async ({ askText }) => {
+    const typed = await askText({
+      title: 'Find a location',
+      label: 'Latitude and longitude (as 39.9, -104.7)',
+      value: '',
+      ok: 'Find',
+      empty: 'Type a latitude and longitude.',
+      check: (v) =>
+        parseLatLon(v)
+          ? null
+          : 'Type a latitude and longitude, as 39.9, -104.7.',
+    });
+    if (typed === null) return;
+    const r = findLocation(viewer, tab.id, typed);
+    if ('why' in r) toast(r.why);
+  });
+}
+
 /**
  * Right-click on the page while measuring: finish or cancel the perimeter
  * or area being drawn, another kind, snapping and Lock angles, the Measure
@@ -4355,6 +4388,20 @@ function measureMenu(tab: Tab, e: MouseEvent) {
   const at = { x: e.clientX, y: e.clientY };
   const aids = readAids();
   const items: MenuItem[] = [];
+  // On a map: where the pointer is, to paste elsewhere
+  const p = b.pointer.get();
+  const coords =
+    p && p.documentId === docId ? coordinatesText(docId, p.pageIndex, p) : null;
+  if (coords)
+    items.push(
+      {
+        label: 'Copy coordinates',
+        icon: icon('copy', 16),
+        hint: coords,
+        onClick: () => copyCoordinates(coords),
+      },
+      { divider: true }
+    );
   if (unfinished)
     items.push(
       {
@@ -7937,6 +7984,12 @@ $('#menu-btn').addEventListener('click', (e) => {
       disabled: !doc,
       onClick: () => doc && showPageDisplayMenu(doc),
     },
+    {
+      label: 'Rulers',
+      toggle: true,
+      checked: measurePrefs().rulers,
+      onClick: () => setMeasurePrefs({ rulers: !measurePrefs().rulers }),
+    },
     { divider: true },
     ...(readAloud.active && doc && readAloud.tabId === doc.id
       ? [
@@ -9371,6 +9424,13 @@ function showPageDisplayMenu(
         hint: 'The document again below, to read one part while working on another.',
         onClick: () => split.toggle(doc.id),
       },
+      {
+        label: 'Rulers',
+        checked: measurePrefs().rulers,
+        toggle: true,
+        hint: "Along the page, in the measuring scale's units.",
+        onClick: () => setMeasurePrefs({ rulers: !measurePrefs().rulers }),
+      },
     ],
     anchor.closest('#right-rail') ? 'left' : 'below'
   );
@@ -9719,6 +9779,13 @@ function paletteCommands(): PaletteItem[] {
             icon: icon('pageDisplay', 16),
             run: (): void => split.toggle(doc.id),
           },
+          {
+            label: measurePrefs().rulers ? 'Hide rulers' : 'Show rulers',
+            icon: icon('ruler', 16),
+            run: (): void =>
+              void setMeasurePrefs({ rulers: !measurePrefs().rulers }),
+            keywords: 'ruler guides scale measure view',
+          },
           // Measure (as the floating toolbar's Measure button)
           ...(['distance', 'perimeter', 'area'] as const).map((kind) => ({
             label: `Measure ${kind}`,
@@ -9744,6 +9811,12 @@ function paletteCommands(): PaletteItem[] {
             icon: icon('download', 16),
             run: (): void => exportMeasurementsOf(doc),
             keywords: 'excel spreadsheet measure measurement',
+          },
+          {
+            label: 'Find a location on the map',
+            icon: icon('crosshair', 16),
+            run: (): void => askLocation(doc),
+            keywords: 'latitude longitude coordinates geo map gps place',
           },
         ]
       : []),

@@ -137,6 +137,8 @@ export async function askText(opts: {
   value: string;
   ok: string;
   max?: number;
+  /** Said when nothing's typed (else "Type a name.") */
+  empty?: string;
   check?: (v: string) => string | null;
 }): Promise<string | null> {
   const id = `ba-text-${++uid}`;
@@ -166,7 +168,9 @@ export async function askText(opts: {
     enter: true,
     accept: () => {
       const v = input.value.trim();
-      const problem = !v ? 'Type a name.' : (opts.check?.(v) ?? null);
+      const problem = !v
+        ? (opts.empty ?? 'Type a name.')
+        : (opts.check?.(v) ?? null);
       error.textContent = problem ?? '';
       error.hidden = !problem;
       if (problem) input.focus();

@@ -9,9 +9,16 @@
  *   areas on the page (the file's own viewports, with their scales, and
  *   Draw a scale area); More options (named scales, a vertical scale: the
  *   viewer's dialog);
- * - Snapping and the magnifier, Lock angles;
+ * - Keep measurements on the page (else only read out in the info card);
+ * - the measurement selected: its label (before its value) and comment;
+ * - Distance lines: leader length, extension and offset, the caption's
+ *   place (on the line or above it) and offset, for new distances or the
+ *   one selected;
+ * - Snapping and the magnifier, Lock angles, how near the pointer snaps
+ *   and the snap mark's colour;
  * - Maps (a page with a geographic viewport): how latitude and longitude
- *   are written;
+ *   are written, Find a location;
+ * - View: the pointer's position in the info card, rulers;
  * - Export to CSV: every measurement in the document.
  * The measurement info card (measure/info.ts) shows what's measured.
  */
@@ -34,7 +41,13 @@ import {
   type ScalePreset,
   type Unit,
 } from '../../measure/bridge';
-import { measurementCount, measurementRows } from '../../measure/collect';
+import { labelOf } from '../../measure/caption';
+import {
+  kindOf,
+  measurementCount,
+  measurementRows,
+  type MeasureAnnot,
+} from '../../measure/collect';
 import { lockAnglesPref, setLockAnglesPref } from '../../measure/constrain';
 import {
   KIND_NAMES,
@@ -52,6 +65,18 @@ import {
 } from '../../measure/format';
 import { pageMaps } from '../../measure/geo-store';
 import { dmsPref, setDmsPref } from '../../measure/info';
+import {
+  SNAP_COLORS,
+  SNAP_PX,
+  leaderOf,
+  leaderPatch,
+  measurePrefs,
+  onMeasurePrefs,
+  setMeasurePrefs,
+  type LeaderFields,
+  type LeaderStyle,
+} from '../../measure/prefs';
+import { findLocation } from '../../measure/view';
 
 const KINDS: { id: MeasureKind; icon: IconName }[] = [
   { id: 'distance', icon: 'distance' },
@@ -134,6 +159,14 @@ class MeasurePanel {
         this.drawAll();
       }),
       onAidsChange(() => this.drawAids()),
+      onMeasurePrefs(() => {
+        this.syncPrefs();
+        this.drawStyle();
+      }),
+      ...(b ? [b.selected.sub(() => this.drawSelected())] : []),
+      v.onAnnotations((tabId) => {
+        if (tabId === host.tabId) this.drawSelected();
+      }),
       () => {
         for (const off of this.docOffs) off();
       }
@@ -251,6 +284,8 @@ class MeasurePanel {
     this.drawScale();
     this.drawAids();
     this.drawCount();
+    this.drawSelected();
+    this.syncPrefs();
   }
 
   private drawCount() {
@@ -594,7 +629,339 @@ class MeasurePanel {
           el('span', { class: 'tp-hint' }, 'Else decimal degrees.')
         ),
         dms
+      ),
+      this.findField()
+    );
+  }
+
+  /** Find a location: a latitude and longitude on the document's maps */
+  private findField() {
+    const input = el('input', {
+      class: 'pref-select tp-control',
+      type: 'text',
+      id: 'ms-find',
+      placeholder: '39.9, -104.7',
+      spellcheck: 'false',
+      'aria-describedby': 'ms-find-hint',
+    });
+    const go = el(
+      'button',
+      { type: 'button', class: 'pill-btn ms-small' },
+      'Find'
+    );
+    const find = () => {
+      const r = findLocation(this.host.viewer, this.host.tabId, input.value);
+      if ('why' in r) {
+        input.setAttribute('aria-invalid', 'true');
+        this.host.toast(r.why);
+      } else input.removeAttribute('aria-invalid');
+    };
+    go.addEventListener('click', find);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') find();
+    });
+    return el(
+      'div',
+      { class: 'tp-field' },
+      el('label', { class: 'tp-label', for: 'ms-find' }, 'Find a location'),
+      el('div', { class: 'ms-find-row' }, input, go),
+      el(
+        'span',
+        { class: 'tp-hint', id: 'ms-find-hint' },
+        'Latitude, longitude: marks the place on the map. Right-click a map while measuring to copy where the pointer is.'
       )
+    );
+  }
+
+  /* The measurement selected ---------------------------------------- */
+
+  private selBox = el('div', { class: 'tp-group ms-selected' });
+  /** A label being typed: the box isn't drawn again under it */
+  private labelling = false;
+
+  private selectedMeasure(): MeasureAnnot | null {
+    const v = this.host.viewer;
+    if (!v.hasSelection(this.host.tabId)) return null;
+    const a = v.selectedAnnot(this.host.tabId) as MeasureAnnot | null;
+    return a && kindOf(a) ? a : null;
+  }
+
+  private drawSelected() {
+    this.drawStyle();
+    if (this.labelling) return;
+    const a = this.selectedMeasure();
+    this.selBox.hidden = !a;
+    if (!a) return this.selBox.replaceChildren();
+    const v = this.host.viewer;
+    const tabId = this.host.tabId;
+    const label = el('input', {
+      class: 'pref-select tp-control ms-label',
+      type: 'text',
+      id: 'ms-label',
+      maxlength: '120',
+      placeholder: 'Kitchen, Wall A…',
+      spellcheck: 'false',
+    });
+    label.value = labelOf(a);
+    label.addEventListener('focus', () => (this.labelling = true));
+    const commit = () => {
+      const now = this.selectedMeasure();
+      if (!now || now.id !== a.id) return;
+      const text = label.value.trim();
+      if (text === labelOf(now)) return;
+      v.updateAnnot(tabId, now, {
+        custom: { ...(now.custom ?? {}), label: text },
+      });
+    };
+    label.addEventListener('change', commit);
+    label.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') commit();
+    });
+    label.addEventListener('blur', () => {
+      this.labelling = false;
+      this.drawSelected();
+    });
+    const replies = v.replies(tabId, a.id).length;
+    const comment = el(
+      'button',
+      { type: 'button', class: 'pill-btn ms-comment' },
+      icon('comment', 15),
+      replies ? `Comments (${replies})…` : 'Add a comment…'
+    );
+    comment.addEventListener('click', () => v.onCommentAnnotation?.(tabId));
+    this.selBox.replaceChildren(
+      el('h3', { class: 'tp-group-title' }, 'Selected measurement'),
+      el(
+        'label',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Label'),
+        label,
+        el(
+          'span',
+          { class: 'tp-hint' },
+          'Shown before the value, which always comes from the drawing.'
+        )
+      ),
+      el('div', { class: 'tp-btn-row' }, comment)
+    );
+  }
+
+  /* Distance lines ---------------------------------------------------- */
+
+  private styleBox = el('div', { class: 'ms-style' });
+  /** A distance setting being typed in */
+  private styling = false;
+
+  private signedInput(
+    value: number,
+    label: string,
+    range: [number, number],
+    onChange: (n: number) => void
+  ) {
+    const i = el('input', {
+      class: 'pref-select tp-number ms-number',
+      type: 'text',
+      inputmode: 'decimal',
+      'aria-label': label,
+      spellcheck: 'false',
+    });
+    i.value = plainNumber(value);
+    i.addEventListener('focus', () => (this.styling = true));
+    const commit = () => {
+      const n = readNumber(i.value);
+      if (Number.isFinite(n) && n >= range[0] && n <= range[1]) {
+        i.removeAttribute('aria-invalid');
+        if (n !== value) onChange(n);
+      } else i.setAttribute('aria-invalid', 'true');
+    };
+    i.addEventListener('change', commit);
+    i.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') commit();
+    });
+    i.addEventListener('blur', () => {
+      this.styling = false;
+      this.drawStyle();
+    });
+    return i;
+  }
+
+  private drawStyle() {
+    if (this.styling) return;
+    const sel = this.selectedMeasure();
+    const dist = sel && kindOf(sel) === 'distance' ? sel : null;
+    const cur: LeaderStyle = dist
+      ? leaderOf(dist as LeaderFields)
+      : measurePrefs().leader;
+    const apply = (patch: Partial<LeaderStyle>) => {
+      const next: LeaderStyle = {
+        ...cur,
+        ...patch,
+        co: { ...cur.co, ...patch.co },
+      };
+      if (dist)
+        this.host.viewer.updateAnnot(
+          this.host.tabId,
+          dist,
+          leaderPatch(dist as LeaderFields, next) as Record<string, unknown>
+        );
+      else setMeasurePrefs({ leader: next });
+    };
+    const field = (name: string, hint: string, input: HTMLElement) =>
+      el(
+        'label',
+        { class: 'tp-field ms-pt' },
+        el('span', { class: 'tp-label' }, name),
+        el(
+          'span',
+          { class: 'ms-pt-row' },
+          input,
+          el('span', { class: 'ms-pt-unit' }, 'pt')
+        ),
+        el('span', { class: 'tp-hint' }, hint)
+      );
+    const caption = el('select', {
+      class: 'pref-select tp-control',
+      id: 'ms-caption',
+    });
+    caption.append(
+      el('option', { value: 'inline' }, 'On the line'),
+      el('option', { value: 'top' }, 'Above the line')
+    );
+    caption.value = cur.caption;
+    caption.addEventListener('change', () =>
+      apply({ caption: caption.value === 'top' ? 'top' : 'inline' })
+    );
+    this.styleBox.replaceChildren(
+      el(
+        'p',
+        { class: 'tp-hint' },
+        dist
+          ? 'For the distance selected.'
+          : 'For new distances. Select a distance to change its own.'
+      ),
+      field(
+        'Leader length',
+        'How far the line stands off the points measured (below zero: the other side). Or drag the line or its value.',
+        this.signedInput(cur.ll, 'Leader length', [-500, 500], (n) =>
+          apply({ ll: n })
+        )
+      ),
+      field(
+        'Leader extension',
+        'How far the leader lines run past the line.',
+        this.signedInput(cur.lle, 'Leader extension', [0, 200], (n) =>
+          apply({ lle: n })
+        )
+      ),
+      field(
+        'Leader offset',
+        'A gap between the points measured and the leader lines.',
+        this.signedInput(cur.llo, 'Leader offset', [0, 200], (n) =>
+          apply({ llo: n })
+        )
+      ),
+      el(
+        'label',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label' }, 'Value'),
+        caption
+      ),
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('span', { class: 'tp-label', id: 'ms-co-label' }, 'Value moved'),
+        el(
+          'div',
+          {
+            class: 'ms-co',
+            role: 'group',
+            'aria-labelledby': 'ms-co-label',
+          },
+          el('span', { class: 'ms-co-axis' }, 'Along'),
+          this.signedInput(
+            cur.co.dx,
+            'Value moved along the line',
+            [-500, 500],
+            (n) => apply({ co: { dx: n, dy: cur.co.dy } })
+          ),
+          el('span', { class: 'ms-co-axis' }, 'Up'),
+          this.signedInput(
+            cur.co.dy,
+            'Value moved up from the line',
+            [-500, 500],
+            (n) => apply({ co: { dx: cur.co.dx, dy: n } })
+          )
+        ),
+        el('span', { class: 'tp-hint' }, 'In points, from its place.')
+      )
+    );
+  }
+
+  /* Preferences kept for every document ------------------------------- */
+
+  private keepBox = el('input', { type: 'checkbox', id: 'ms-keep' });
+  private snapRange = el('input', {
+    type: 'range',
+    class: 'tp-range',
+    id: 'ms-snap-px',
+    min: String(SNAP_PX.min),
+    max: String(SNAP_PX.max),
+    step: '1',
+  });
+  private snapOut = el('output', {
+    class: 'tp-range-value',
+    for: 'ms-snap-px',
+  });
+  private snapColor = el('select', {
+    class: 'pref-select tp-control',
+    id: 'ms-snap-color',
+  });
+  private pointerBox = el('input', { type: 'checkbox', id: 'ms-pointer-xy' });
+  private rulersBox = el('input', { type: 'checkbox', id: 'ms-rulers' });
+
+  /** The preference controls show the preferences (changed anywhere) */
+  private syncPrefs() {
+    const p = measurePrefs();
+    this.keepBox.checked = p.keep;
+    if (document.activeElement !== this.snapRange)
+      this.snapRange.value = String(p.snapPx);
+    this.snapOut.textContent = `${p.snapPx} px`;
+    this.snapColor.value = p.snapColor;
+    this.pointerBox.checked = p.pointerXY;
+    this.rulersBox.checked = p.rulers;
+  }
+
+  private wirePrefs() {
+    this.keepBox.addEventListener('change', () =>
+      setMeasurePrefs({ keep: this.keepBox.checked })
+    );
+    this.snapRange.addEventListener('input', () =>
+      setMeasurePrefs({ snapPx: Number(this.snapRange.value) })
+    );
+    for (const c of SNAP_COLORS)
+      this.snapColor.append(el('option', { value: c.value }, c.name));
+    this.snapColor.addEventListener('change', () =>
+      setMeasurePrefs({ snapColor: this.snapColor.value })
+    );
+    this.pointerBox.addEventListener('change', () =>
+      setMeasurePrefs({ pointerXY: this.pointerBox.checked })
+    );
+    this.rulersBox.addEventListener('change', () =>
+      setMeasurePrefs({ rulers: this.rulersBox.checked })
+    );
+  }
+
+  private check(input: HTMLInputElement, label: string, hint?: string) {
+    return el(
+      'label',
+      { class: 'tp-field tp-check' },
+      el(
+        'span',
+        {},
+        el('span', { class: 'tp-label' }, label),
+        hint && el('span', { class: 'tp-hint' }, hint)
+      ),
+      input
     );
   }
 
@@ -663,6 +1030,7 @@ class MeasurePanel {
       btn.addEventListener('click', onClick);
       return btn;
     };
+    this.wirePrefs();
     const exportBtn = el(
       'button',
       { type: 'button', class: 'pill-btn' },
@@ -699,6 +1067,12 @@ class MeasurePanel {
           "Distance: drag from end to end. Perimeter and area: click each corner, double-click the last. Hold Shift for 45° steps. Drag a measurement's ends to change it."
         )
       ),
+      this.check(
+        this.keepBox,
+        'Keep measurements on the page',
+        'Off: the info card shows each one, and nothing is added to the document.'
+      ),
+      this.selBox,
       el(
         'div',
         { class: 'tp-group' },
@@ -715,8 +1089,50 @@ class MeasurePanel {
       el(
         'div',
         { class: 'tp-group' },
+        el('h3', { class: 'tp-group-title' }, 'Distance lines'),
+        this.styleBox
+      ),
+      el(
+        'div',
+        { class: 'tp-group' },
         el('h3', { class: 'tp-group-title' }, 'Snapping'),
-        this.aidsBox
+        this.aidsBox,
+        el(
+          'div',
+          { class: 'tp-field' },
+          el(
+            'label',
+            { class: 'tp-label', for: 'ms-snap-px' },
+            'Snap distance'
+          ),
+          el('div', { class: 'tp-range-row' }, this.snapRange, this.snapOut),
+          el(
+            'span',
+            { class: 'tp-hint' },
+            'How near the pointer has to be to snap, on the screen.'
+          )
+        ),
+        el(
+          'label',
+          { class: 'tp-field' },
+          el('span', { class: 'tp-label' }, 'Snap mark colour'),
+          this.snapColor
+        )
+      ),
+      el(
+        'div',
+        { class: 'tp-group' },
+        el('h3', { class: 'tp-group-title' }, 'View'),
+        this.check(
+          this.pointerBox,
+          'Show the pointer position',
+          "In the info card: across and up from the page's bottom left, or the scale area's corner, in the scale's units."
+        ),
+        this.check(
+          this.rulersBox,
+          'Rulers',
+          "Along the page, in the scale's units. Drag from a ruler to place a guide."
+        )
       ),
       el(
         'div',

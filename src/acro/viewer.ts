@@ -254,7 +254,7 @@ export interface Annot {
   opacity?: number;
   strokeColor?: string;
   color?: string;
-  custom?: { text?: string };
+  custom?: { text?: string; [key: string]: unknown };
 }
 
 /** A picture resampled to width × height pixels (null: no canvas) */
@@ -2068,6 +2068,18 @@ export class Viewer {
       .forDocument(docId)
       ?.updateAnnotation?.(a.pageIndex, a.id, {
         contents: text,
+        modified: new Date(),
+      });
+  }
+
+  /** Changes an annotation's properties (one Undo step) */
+  updateAnnot(tabId: string, a: Annot, patch: Record<string, unknown>) {
+    const docId = this.docIds.get(tabId);
+    if (!docId) return;
+    this.cap('annotation')
+      .forDocument(docId)
+      ?.updateAnnotation?.(a.pageIndex, a.id, {
+        ...patch,
         modified: new Date(),
       });
   }

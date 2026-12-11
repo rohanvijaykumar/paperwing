@@ -11,6 +11,7 @@ import {
   type Pos,
   type ScaleContext,
 } from './bridge';
+import { labelOf } from './caption';
 import { isoDate, scaleText, type MeasurementRow } from './format';
 import { areaSquareMetres, metresIn, pathMetres, type GeoMap } from './geo';
 import { mapAt } from './geo-store';
@@ -126,11 +127,13 @@ export function measurementRows(
         scale: v ? scaleText(v.ctx.preset) : '',
         scaleArea: v?.ctx.area?.name ?? '',
         geodesic: geo?.text ?? '',
-        // (its text, when it's more than the value written on it)
+        // (its label; else its text, when it's more than the value
+        // written on it: another app's)
         label:
-          (a.contents ?? '').trim() === (v?.value ?? '')
+          labelOf(a) ||
+          ((a.contents ?? '').trim() === (v?.value ?? '')
             ? ''
-            : (a.contents ?? ''),
+            : (a.contents ?? '')),
         author: a.author ?? '',
         date: isoDate(a.modified ?? a.created),
         replies: viewer
