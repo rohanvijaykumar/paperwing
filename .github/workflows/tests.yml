@@ -207,6 +207,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-note-picture.mjs
 
+      - name: Markups from other PDF apps on drawings (page boxes not at 0 0, turned pages; #82)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-foreign-markups.mjs
+
       - name: Comments in print, and Summarize comments, through the print dialog
         if: ${{ !cancelled() }}
         working-directory: desktop
