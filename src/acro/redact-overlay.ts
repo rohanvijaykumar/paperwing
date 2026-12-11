@@ -138,9 +138,36 @@ interface EngineTask<T> {
   };
 }
 
-/** Is a page (the engine's) turned a quarter? (Rotation: 0-3 quarters) */
-const turnedPage = (page: unknown) =>
-  (((page as { rotation?: number })?.rotation ?? 0) & 1) === 1;
+/** How far a page (the engine's) is turned, in quarters (0-3) */
+const pageTurn = (page: unknown) =>
+  (Number((page as { rotation?: number })?.rotation) || 0) & 3;
+
+/**
+ * Where a draw's rows go on a page turned `turn` quarters, so that they
+ * read across it as it's shown: a box the size the rows were laid out for
+ * (on a quarter turn, the plate's height wide and its width high), in the
+ * middle of the plate, and how far the words turn back, clockwise in
+ * degrees as the viewer counts.
+ */
+export function turnedBox(
+  d: OverlayDraw,
+  turn: number
+): { box: RectLike; rotation: number } {
+  const { origin, size } = d.rect;
+  const q = turn & 3;
+  const w = q & 1 ? size.height : size.width;
+  const h = q & 1 ? size.width : size.height;
+  return {
+    box: {
+      origin: {
+        x: origin.x + (size.width - w) / 2,
+        y: origin.y + (size.height - h) / 2,
+      },
+      size: { width: w, height: h },
+    },
+    rotation: (360 - q * 90) % 360,
+  };
+}
 
 /** Draws rows into a page: a FreeText annotation, flattened at once */
 async function drawRows(
@@ -151,12 +178,15 @@ async function drawRows(
   a: RedactMark
 ): Promise<void> {
   const id = crypto.randomUUID();
+  // (on a turned page the words turn back, to read across it as it's shown)
+  const { box, rotation } = turnedBox(d, pageTurn(page));
   await engine
     .createPageAnnotation(doc, page, {
       type: FREETEXT,
       id,
       pageIndex: (page as { index?: number })?.index ?? 0,
       rect: d.rect,
+      ...(rotation ? { rotation, unrotatedRect: box } : {}),
       contents: d.rows.join('\r'),
       fontFamily: a.fontFamily ?? 4,
       fontSize: d.size,
@@ -205,7 +235,7 @@ export function drawOverlayOnApply(target: unknown): void {
     const a = annotation as RedactMark;
     if (a?.type !== REDACT || !a.overlayText?.trim())
       return apply(doc, page, annotation);
-    const draws = overlayDraws(a, turnedPage(page));
+    const draws = overlayDraws(a, (pageTurn(page) & 1) === 1);
     const plain = { ...a, overlayText: '' };
     const first = engine.updatePageAnnotation(doc, page, plain);
     // (a task of the engine's own kind, which the viewer waits on)
@@ -243,6 +273,8 @@ export interface PreviewArgs {
   /** The line (or area) drawn, in page units */
   rect: RectLike;
   scale: number;
+  /** The page's index, for how far it's turned */
+  page?: number;
 }
 
 /** The viewer's own jsx(): type, props (children among them), key */
@@ -260,7 +292,8 @@ type H = (
 export function overlayPreview(
   h: H,
   o: PreviewArgs,
-  measure: Measure = measureText
+  measure: Measure = measureText,
+  turn = 0
 ): unknown {
   const [d] = overlayDraws(
     {
@@ -271,20 +304,23 @@ export function overlayPreview(
       fontSize: o.size,
       textAlign: o.align,
     },
-    false,
+    (turn & 1) === 1,
     measure
   );
   if (!d) return null;
   const s = o.scale || 1;
   const font = fontOf(o.font);
+  // (the page is drawn turned, the mark with it: the words turn back)
+  const { box, rotation } = turnedBox(d, turn);
   return h('div', {
     className: 'pw-redact-text',
     style: {
       position: 'absolute',
-      left: `${(d.rect.origin.x - o.rect.origin.x) * s}px`,
-      top: `${(d.rect.origin.y - o.rect.origin.y) * s}px`,
-      width: `${d.rect.size.width * s}px`,
-      height: `${d.rect.size.height * s}px`,
+      left: `${(box.origin.x - o.rect.origin.x) * s}px`,
+      top: `${(box.origin.y - o.rect.origin.y) * s}px`,
+      width: `${box.size.width * s}px`,
+      height: `${box.size.height * s}px`,
+      ...(rotation ? { transform: `rotate(${rotation}deg)` } : {}),
       display: 'flex',
       flexDirection: 'column',
       justifyContent: 'center',
@@ -303,10 +339,13 @@ export function overlayPreview(
   });
 }
 
-/** The viewer patch finds the preview here */
-export function installOverlayPreview(): void {
+/** The viewer patch finds the preview here; `turnOf` says how far a page
+ *  of the document shown is turned, in quarters */
+export function installOverlayPreview(
+  turnOf: (page: number) => number = () => 0
+): void {
   (globalThis as { __pwRedactText?: unknown }).__pwRedactText = (
     h: H,
     o: PreviewArgs
-  ) => overlayPreview(h, o);
+  ) => overlayPreview(h, o, measureText, o.page == null ? 0 : turnOf(o.page));
 }

@@ -3,6 +3,7 @@ import {
   drawOverlayOnApply,
   overlayDraws,
   overlayPreview,
+  turnedBox,
 } from '../acro/redact-overlay';
 import { LINE_HEIGHT } from '../acro/redact-props';
 
@@ -206,6 +207,43 @@ describe('applying a mark with overlay text', () => {
     expect(calls[1].a.overlayText).toBe('Redacted');
   });
 
+  it('on a turned page the words turn back to read across it', async () => {
+    for (const [rotation, turn, swapped] of [
+      [1, 270, true],
+      [2, 180, false],
+      [3, 90, true],
+    ] as const) {
+      const { engine, calls } = fakeEngine();
+      drawOverlayOnApply(engine);
+      await engine.applyRedaction({}, { index: 0, rotation }, mark).toPromise();
+      const ft = calls.find((c) => c.name === 'create')!.a;
+      expect(ft.rotation).toBe(turn);
+      const u = ft.unrotatedRect;
+      // the box the rows were laid out for, in the middle of the plate
+      expect(u.size.width).toBeCloseTo(
+        swapped ? ft.rect.size.height : ft.rect.size.width
+      );
+      expect(u.size.height).toBeCloseTo(
+        swapped ? ft.rect.size.width : ft.rect.size.height
+      );
+      expect(u.origin.x + u.size.width / 2).toBeCloseTo(
+        ft.rect.origin.x + ft.rect.size.width / 2
+      );
+      expect(u.origin.y + u.size.height / 2).toBeCloseTo(
+        ft.rect.origin.y + ft.rect.size.height / 2
+      );
+    }
+    // not turned: no rotation at all
+    const { engine, calls } = fakeEngine();
+    drawOverlayOnApply(engine);
+    await engine
+      .applyRedaction({}, { index: 0, rotation: 0 }, mark)
+      .toPromise();
+    const ft = calls.find((c) => c.name === 'create')!.a;
+    expect(ft.rotation).toBeUndefined();
+    expect(ft.unrotatedRect).toBeUndefined();
+  });
+
   it('is put on an engine once', async () => {
     const { engine, calls } = fakeEngine();
     drawOverlayOnApply(engine);
@@ -250,6 +288,50 @@ describe('the preview on the page', () => {
     expect(v.props.style.left).toBe(`${(d.rect.origin.x - 120.2) * 2}px`);
     expect(v.props.style.height).toBe(`${d.rect.size.height * 2}px`);
     expect(v.props.children[0].props.style.whiteSpace).toBe('pre');
+  });
+
+  it('on a turned page, the box turned back and in the middle', () => {
+    const args = {
+      text: 'Redacted',
+      repeat: true,
+      size: 12,
+      font: 4,
+      align: 1,
+      color: '#FFFFFF',
+      rect: rect(100, 100, 120, 300),
+      scale: 2,
+    };
+    const flat: any = overlayPreview(h, args, measure, 0);
+    expect(flat.props.style.transform).toBeUndefined();
+    for (const [turn, deg] of [
+      [1, 270],
+      [3, 90],
+    ]) {
+      const v: any = overlayPreview(h, args, measure, turn);
+      const [d] = overlayDraws(
+        {
+          rect: args.rect,
+          overlayText: 'Redacted',
+          overlayTextRepeat: true,
+          fontSize: 12,
+          fontFamily: 4,
+        },
+        true,
+        measure
+      );
+      const { box } = turnedBox(d, turn);
+      expect(v.props.style.transform).toBe(`rotate(${deg}deg)`);
+      expect(v.props.style.width).toBe(`${d.rect.size.height * 2}px`);
+      expect(v.props.style.height).toBe(`${d.rect.size.width * 2}px`);
+      expect(v.props.style.left).toBe(`${(box.origin.x - 100) * 2}px`);
+      // rows laid out across the plate's height
+      expect(v.props.children).toHaveLength(d.rows.length);
+      for (const r of d.rows)
+        expect(measure(r) * d.size).toBeLessThanOrEqual(d.rect.size.height);
+    }
+    const upside: any = overlayPreview(h, args, measure, 2);
+    expect(upside.props.style.transform).toBe('rotate(180deg)');
+    expect(upside.props.style.width).toBe(flat.props.style.width);
   });
 
   it('nothing when no word fits', () => {

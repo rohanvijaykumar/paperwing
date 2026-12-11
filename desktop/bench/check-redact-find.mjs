@@ -2380,6 +2380,10 @@ async function makeOverlay() {
     size: 12,
     font: overlayFont,
   });
+  // A page turned a quarter: the overlay text reads across it as shown
+  const t = doc.addPage([612, 792]);
+  t.setRotation(degrees(90));
+  t.drawText('Sidewaysword', { x: 300, y: 500, size: 12, font: overlayFont });
   return doc.save();
 }
 const OVERLAY = join(src, 'Overlay.pdf');
@@ -2425,6 +2429,8 @@ const inBox = (a, b, slack = 1) =>
 
 await start([OVERLAY]);
 let overlayMarks = [];
+let turnedMarks = 0;
+let turnedRect = null;
 try {
   check(!!(await ready()), 'overlay: the document opened');
   await sleep(1500);
@@ -2582,6 +2588,55 @@ try {
     bad.slice(0, 3).join(' | ')
   );
 
+  // On the page turned a quarter: a mark wide as shown (tall on the page
+  // as it's stored) shows its rows across the screen, as applying draws
+  // them, not turned with the page
+  const turnedAt = await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const s = v.pageSizes(v.current)[1];
+    return { w: s.width, h: s.height };
+  });
+  const before = (await markObjects()).length;
+  const turnedDrag = await dragOnPage(
+    1,
+    [turnedAt.w * 0.2, turnedAt.h * 0.25],
+    [turnedAt.w * 0.75, turnedAt.h * 0.5]
+  );
+  turnedMarks = (await markObjects()).length - before;
+  check(
+    turnedDrag.ok && turnedMarks === 1,
+    'overlay: a mark drawn on the turned page',
+    JSON.stringify({ turnedAt, where: turnedDrag.where, turnedMarks })
+  );
+  if (turnedDrag.ok) {
+    const o = (await markObjects()).at(-1);
+    const r = o.rect;
+    turnedRect = r;
+    await letMarksGo();
+    const mid = [turnedAt.w * 0.475, turnedAt.h * 0.375];
+    const where = await pointsInView(1, mid, mid);
+    if (where) await page.mouse.move(where.a.x, where.a.y);
+    await sleep(400);
+    await page.screenshot({ path: join(SHOTS, 'overlay-hover-turned.png') });
+    const shownT = await overlayShown();
+    const rows = shownT.flatMap((x) => x.rows);
+    check(
+      rows.length >= 2 &&
+        rows.every(
+          (row) =>
+            row.r - row.l > (row.b - row.t) * 2 &&
+            /^Redacted( Redacted)*$/.test(row.text)
+        ) &&
+        shownT.every((x) => inBox(x.text, x.mark, 2)),
+      'overlay: on the turned page, the rows run across the screen, inside the mark',
+      JSON.stringify({
+        stored: [r.size.width, r.size.height],
+        rows: rows.slice(0, 3),
+      })
+    );
+    await page.mouse.move(5, 300);
+  }
+
   // Undo waits while a dialog is open: neither Ctrl+Z nor the button
   // takes a mark away behind it
   await page.evaluate(() => panel().querySelector('.rf-apply').click());
@@ -2594,7 +2649,7 @@ try {
   await clickUndo();
   await sleep(800);
   check(
-    (await markObjects()).length === 7 &&
+    (await markObjects()).length === 7 + turnedMarks &&
       (await page.evaluate(() => !!document.querySelector('.rd-apply-dlg'))),
     'overlay: with the Apply dialog open, Undo takes no mark away behind it'
   );
@@ -2612,6 +2667,13 @@ try {
   await sleep(800);
   await page.mouse.move(5, 300);
   await page.screenshot({ path: join(SHOTS, 'overlay-applied.png') });
+  if (turnedRect) {
+    await pointsInView(1, [300, 300], [300, 300]);
+    await sleep(800);
+    await page.screenshot({
+      path: join(SHOTS, 'overlay-applied-turned.png'),
+    });
+  }
   await saveAs();
   check(
     !!(await until(async () => /Saved Overlay/.test(await toasts()), 30000)),
@@ -2711,6 +2773,60 @@ try {
       Math.abs(top - bottom) < inTall[0].size * 1.2,
       'overlay saved: the rows sit in the middle of the mark',
       `${top.toFixed(1)} above, ${bottom.toFixed(1)} below`
+    );
+  }
+  // The turned page: its rows read across the page as it's shown
+  if (turnedRect) {
+    const p2 = await pdf.getPage(2);
+    const vp = p2.getViewport({ scale: 1 });
+    const rowsT = (await p2.getTextContent()).items.filter((t) =>
+      t.str.includes('Redacted')
+    );
+    const upright = rowsT.filter((t) => {
+      const m = pdfjs.Util.transform(vp.transform, t.transform);
+      return m[0] > 0 && Math.abs(m[1]) < 0.01 * m[0];
+    });
+    check(
+      rowsT.length >= 2 && upright.length === rowsT.length,
+      'overlay saved: on the turned page, the rows read across it as shown',
+      `${upright.length} upright of ${rowsT.length}`
+    );
+    // (and inside the mark, as the page is shown)
+    const H2 = p2.view[3];
+    const [ml, mt, mr, mb] = vp.convertToViewportRectangle([
+      turnedRect.origin.x,
+      H2 - turnedRect.origin.y - turnedRect.size.height,
+      turnedRect.origin.x + turnedRect.size.width,
+      H2 - turnedRect.origin.y,
+    ]);
+    const markBox = {
+      l: Math.min(ml, mr),
+      r: Math.max(ml, mr),
+      t: Math.min(mt, mb),
+      b: Math.max(mt, mb),
+    };
+    const outsideT = rowsT.filter((t) => {
+      const m = pdfjs.Util.transform(vp.transform, t.transform);
+      const size = Math.hypot(m[0], m[1]);
+      const box = {
+        l: m[4],
+        r: m[4] + t.width,
+        t: m[5] - 0.72 * size,
+        b: m[5] + 0.21 * size,
+      };
+      return !inBox(box, markBox, 0.5);
+    });
+    check(
+      !outsideT.length,
+      'overlay saved: on the turned page, every row inside its mark',
+      JSON.stringify({
+        markBox,
+        outside: outsideT.slice(0, 2).map((t) => t.str),
+      })
+    );
+    check(
+      !(await pdfText(saved)).join(' ').includes('Sidewaysword'),
+      'overlay saved: the word under the turned page’s mark is gone'
     );
   }
   const narrow = boxes.find((b) => b.b - b.t > 150 && b.r - b.l < 25);

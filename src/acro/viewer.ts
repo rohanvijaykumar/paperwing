@@ -570,7 +570,9 @@ export class Viewer {
       // Overlay text on redactions: laid out and drawn by Paperwing, on the
       // page and once applied (redact-overlay.ts)
       drawOverlayOnApply(this.pdfEngine());
-      installOverlayPreview();
+      installOverlayPreview((page) =>
+        this.current ? (this.pageRotations(this.current)[page] ?? 0) : 0
+      );
       // New marks (right-clicked text too) get the redaction properties,
       // whether or not Redact a PDF has been opened
       this.applyRedactDefaults();
