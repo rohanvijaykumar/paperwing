@@ -31,6 +31,9 @@ export interface Prefs {
   quickbarTools: Record<string, string>;
   /** The version last run, to say what's new after an update */
   seenVersion: string;
+  /** The version updated from into the tour's (tour-deck.ts; '0.0.0' for
+   *  one too old to say, '' for a first install): its cards follow it */
+  tourFrom: string;
   /** Scanning's presets, per-scanner choices and last choices (scan.ts
    *  checks what it reads back) */
   scan: unknown;
@@ -56,6 +59,7 @@ const DEFAULTS: Prefs = {
   defaultZoom: 'automatic',
   pageLayout: 'automatic',
   seenVersion: '',
+  tourFrom: '',
   scan: {},
   readAloud: {},
 };

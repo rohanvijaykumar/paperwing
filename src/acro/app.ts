@@ -41,6 +41,7 @@ import {
 import { Thumbnails, thumbUrl, loadPdfjs } from './thumbnails';
 import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
 import { SplitView } from './split-view';
+import { hasTour, launchNotice, updatedFrom } from './tour-deck';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
@@ -65,7 +66,6 @@ import {
   type AvailableUpdate,
   checkForUpdates,
   knownUpdate,
-  isNewer,
   isRemindLater,
   onUpdateAvailable,
   remindLater,
@@ -8313,16 +8313,15 @@ async function enhanceScanned(): Promise<void> {
 
 /* What's new ---------------------------------------------------------- */
 
-/** The tour of what's new (tour.ts) is about 2.0: What's new shows it in
- *  any 2.0.x, and later versions get their release notes until it's
- *  replaced */
-const TOUR_FOR = '2.0.';
-const hasTour = () => __PAPERWING_VERSION__.startsWith(TOUR_FOR);
+/** The tour of what's new (tour.ts): tour-deck.ts says which version it's
+ *  about (2.2: What's new shows it in any 2.2.x) and when it opens by
+ *  itself; later versions get their release notes until it's replaced */
 
 async function openTour(welcome = false) {
   const tour = await import('./tour');
   tour.showTour({
     welcome,
+    from: getPrefs().tourFrom || undefined,
     readAloud: () => {
       const doc = activeDoc();
       if (!doc) return false;
@@ -8330,6 +8329,15 @@ async function openTour(welcome = false) {
       return true;
     },
     report: () => openReport(),
+    myReports: () => void showMyReports(),
+    tool: (id) => {
+      const tool = getTool(id);
+      // (Batch actions opens a workspace of its own; the others work on
+      // the open document)
+      if (!tool || (id !== 'pdf-workflow' && !activeDoc())) return false;
+      void runTool(tool);
+      return true;
+    },
     notes: () => void showReleaseNotes(),
     say: (message) => toast(message, undefined, 6000),
     shortcut: (id) => shortcutLabel(id),
@@ -8337,7 +8345,7 @@ async function openTour(welcome = false) {
 }
 
 async function showWhatsNew() {
-  return hasTour() ? openTour() : showReleaseNotes();
+  return hasTour(__PAPERWING_VERSION__) ? openTour() : showReleaseNotes();
 }
 
 async function showReleaseNotes() {
@@ -8370,32 +8378,30 @@ async function showReleaseNotes() {
 function noteUpdated() {
   const seen = getPrefs().seenVersion;
   const now = __PAPERWING_VERSION__;
+  const notice = launchNotice(now, seen, ranBefore);
   if (seen === now) return;
   setPrefs({ seenVersion: now });
-  // A first launch of 2.0: a welcome that offers the tour. (A toast, not
-  // the tour itself: someone opening a PDF with Paperwing for the first
-  // time wants the PDF.)
-  if (!seen && !ranBefore) {
-    if (hasTour())
-      toast(
-        'Welcome to Paperwing',
-        { label: 'Take the tour', onClick: () => void openTour(true) },
-        12000
-      );
+  // A first launch: a welcome that offers the tour. (A toast, not the tour
+  // itself: someone opening a PDF with Paperwing for the first time wants
+  // the PDF.)
+  if (notice === 'welcome') {
+    toast(
+      'Welcome to Paperwing',
+      { label: 'Take the tour', onClick: () => void openTour(true) },
+      12000
+    );
     return;
   }
-  // Nothing to tell going back to an older version. (1.2.3 and earlier
-  // didn't note their version: having run before is enough.)
-  if (seen && !isNewer(now, seen)) return;
-  // Updated into 2.0 from an older version: the tour, once (unless a
-  // dialog is up already)
-  if (
-    hasTour() &&
-    !seen.startsWith(TOUR_FOR) &&
-    !document.querySelector('.dlg-backdrop')
-  ) {
-    void openTour();
-    return;
+  if (notice === 'nothing') return;
+  // Updated into the tour's version from an older one: where from is
+  // kept (an earlier version's cards are for those it may not have
+  // reached), and the tour opens, once (unless a dialog is up already)
+  if (notice === 'tour') {
+    setPrefs({ tourFrom: updatedFrom(seen) });
+    if (!document.querySelector('.dlg-backdrop')) {
+      void openTour();
+      return;
+    }
   }
   toast(
     `Paperwing was updated to ${now}`,
