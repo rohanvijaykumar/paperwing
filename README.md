@@ -140,7 +140,8 @@ Your private key never leaves Windows, the Keychain or the card: the system sign
 PIN itself. Signatures validate in Acrobat too.
 
 - Windows certificate store, **smart cards and USB tokens**, the macOS Keychain, or a .pfx file
-- Choose how the signature looks, lock the document after signing, add a trusted timestamp
+- Choose how the signature looks, lock the document after signing, add a trusted timestamp (from
+  your organisation's own timestamp server too, with a login if it needs one)
 - **Validate signatures** tells you who signed, whether anything changed since, and what it means
 
 <table>
@@ -157,7 +158,9 @@ PIN itself. Signatures validate in Acrobat too.
 ## Edit and annotate
 
 Change text and images right on the page, then mark it up with highlights, comments, shapes,
-drawings, stamps and measurements. Redaction really deletes what's under it.
+drawings, stamps and measurements. Redaction really deletes what's under it, and **Find text &
+redact** finds what to remove: a phrase, a list of words, or patterns such as phone numbers, email
+addresses, card numbers and dates, in one document or every open one.
 
 <table>
   <tr>
@@ -173,7 +176,9 @@ drawings, stamps and measurements. Redaction really deletes what's under it.
 ## Fill in forms and print
 
 Click a field and type, with a Form fields panel beside it; form scripts run (totals add up, dates
-format), sandboxed. Print with a dialog that previews exactly what comes out.
+format), sandboxed. **Prepare a form** builds your own, as in Acrobat: fields that format, check
+and calculate, actions, tab order, and form data in and out as FDF, XFDF, XML or text. Print with a
+dialog that previews exactly what comes out.
 
 <table>
   <tr>
@@ -256,7 +261,11 @@ that follow your system.
 - Read mode (<kbd>Ctrl</kbd>+<kbd>H</kbd>) and full screen (<kbd>Ctrl</kbd>+<kbd>L</kbd>)
 - Documents reopen at the page and zoom you left them at; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed tab
 - Unsaved-change markers, session restore and recovery after a crash
-- Batch tools run Compress, Flatten, PDF to Word and more on many files at once
+- **Batch actions**: save a list of steps (any tools, with their options) and run it on the open
+  documents, chosen files or a folder; ten built-in actions do whole jobs, like preparing documents
+  for court or combining scans into one searchable PDF
+- Single page and two-page views (with a cover page), a page at a time or scrolling, and a split
+  view of the same document
 - Native file dialogs and a real Save back to the original file
 - PDF thumbnails in File Explorer (Windows), filled-in forms included
 - Updates itself on Windows (installer) and Linux (AppImage), when you choose **Update**
@@ -411,7 +420,8 @@ goes online only for updates, a few one-time engine downloads and problem report
 - **Word, Excel and PowerPoint to PDF** download the LibreOffice engine (about 75 MB, once) from this
   repository's Releases, checked against a SHA-256 hash.
 - **Timestamps** (and digital signatures with one) contact the timestamp server you pick, sending only
-  a hash of the document.
+  a hash of the document (and, for a server that needs one, its username and password, to that
+  server only).
 - **Signing with a certificate** and **Validate signatures** may fetch a certificate's issuers and
   revocation status from the addresses written in the certificate.
 - **Report a problem** (Help menu) sends what you write and the pictures you add, only when you press
@@ -420,7 +430,8 @@ goes online only for updates, a few one-time engine downloads and problem report
   give one, goes privately to the maintainer and isn't posted. While update checks are on, the
   last step also sends your summary line to look for the same problem already reported, and
   **My reports** asks what became of your own reports and fetches the maintainer's replies to them (when
-  Paperwing starts and when you open it).
+  Paperwing starts and when you open it). A reply you write there is posted, without your name, on
+  the report's issue.
 - **Scanning** talks only to your scanner: over USB, or on your local network for network scanners.
 - **OCR** in English works offline. Other languages download their Tesseract data (a few MB each) from
   jsDelivr on first use; for non-Latin scripts, the font for the text layer comes from a CDN.
