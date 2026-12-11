@@ -5,7 +5,7 @@
  *  - a high-resolution wheel (a notch in eighths) zooms the same
  *  - the page eases to each step (several frames, no overshoot)
  *  - the point under the mouse stays under it (up and down; across, a page
- *    narrower than the window stays centred, as in Acrobat)
+ *    narrower than the window stays centred)
  *  - it stops at the smallest and largest zoom, also while previewing
  *  - a trackpad pinch (ctrlKey without the Ctrl key held) follows the
  *    fingers, a quick one too (9% an event, as when the browser merges

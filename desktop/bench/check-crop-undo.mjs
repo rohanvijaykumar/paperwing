@@ -250,7 +250,7 @@ check(!!marked, 'the mark is listed', shown ? '' : 'no page found');
 await page.evaluate(() =>
   document.querySelector('#side-panel .rd-apply')?.click()
 );
-// Apply asks first, as Acrobat's does (left unsanitized: the viewer's own step)
+// Apply asks first (left unsanitized: the viewer's own step)
 const asked = await until(page, () => {
   const d = document.querySelector('.rd-apply-dlg');
   if (!d) return false;

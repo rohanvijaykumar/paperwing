@@ -14,18 +14,15 @@ const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 });
 
 // Paperwing's first commit
-const FIRST = 'Add Acrobat-style desktop shell (step 1)';
-const first = git(
-  'log',
-  '--format=%H',
-  `--grep=${FIRST}`,
-  '--fixed-strings',
-  ref
-)
-  .trim()
-  .split('\n')
-  .pop();
-if (!first) throw new Error(`Paperwing's first commit ("${FIRST}") not found`);
+const FIRST = '603a7f99bb86c93d885b1369e24aa1c1d2a42f02';
+let first = '';
+try {
+  git('merge-base', '--is-ancestor', FIRST, ref);
+  first = FIRST;
+} catch {
+  // not in ref's history
+}
+if (!first) throw new Error(`Paperwing's first commit (${FIRST}) not found`);
 
 const SEP = '\u001f';
 const END = '\u001e';

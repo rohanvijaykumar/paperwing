@@ -346,7 +346,7 @@ describe('Paperwing UI', () => {
     assert.ok(await page.$('#left-panel .lp-tool'), 'tools panel shown');
   });
 
-  test('mirrors Acrobat shortcuts', async () => {
+  test('handles the standard shortcuts', async () => {
     const tool = () =>
       page.evaluate(() => {
         const v = window.__acro?.viewer;

@@ -327,7 +327,7 @@ const deskewOn = await page.evaluate(
       '.dlg-scan input[aria-label="Deskew (straighten crooked pages)"]'
     ).checked
 );
-check(deskewOn, 'Deskew is on to begin with, like Acrobat');
+check(deskewOn, 'Deskew is on to begin with');
 await choose(page, 'Rotate all pages', '180°');
 await choose(page, 'Background removal', 'Medium');
 await L.tick(page, 'Despeckle (remove stray dots)', true);
@@ -768,7 +768,7 @@ check(
 );
 await click(page, '[aria-label="Back to tools"]');
 await sleep(500);
-// Add metadata: Edit metadata opens on the new scan, like Acrobat
+// Add metadata: Edit metadata opens on the new scan
 await L.openDialog(page);
 await choose(page, 'Scanner', 'Paperwing Test Scanner');
 await L.waitReady(page);
@@ -867,7 +867,7 @@ check(
       'Scan a document',
       'Enhance scanned pages',
     ]),
-  "Scan & OCR: Acrobat's start page",
+  'Scan & OCR: the start page',
   JSON.stringify(tiles)
 );
 check(

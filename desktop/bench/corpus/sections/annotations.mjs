@@ -333,7 +333,7 @@ function kit(d, { ap = true } = {}) {
         OverlayText: T(o.overlay || 'REDACTED'),
         DA: S('/Helv 9 Tf 1 1 1 rg'),
       };
-      // Unapplied redaction marks show as a red outline (like Acrobat)
+      // Unapplied redaction marks show as a red outline
       if (ap)
         dict.AP = apRef(
           [x, y, x + w, y + h],
@@ -1059,14 +1059,12 @@ export async function build(c) {
     );
     for (let i = 1; i <= 3; i++) {
       const inner = await newDoc({ title: `Portfolio item ${i}` });
-      inner
-        .addPage(SIZES.A5)
-        .drawText(`Portfolio document ${i}`, {
-          x: 40,
-          y: 500,
-          size: 20,
-          font: await inner.embedFont(StandardFonts.HelveticaBold),
-        });
+      inner.addPage(SIZES.A5).drawText(`Portfolio document ${i}`, {
+        x: 40,
+        y: 500,
+        size: 20,
+        font: await inner.embedFont(StandardFonts.HelveticaBold),
+      });
       await d.attach(await inner.save(), `item-${i}.pdf`, {
         mimeType: 'application/pdf',
         description: `Portfolio item ${i}`,

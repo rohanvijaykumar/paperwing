@@ -1,7 +1,7 @@
 /**
  * Use a certificate ▸ Digitally sign in the real app, with real clicks:
  * All tools ▸ Use a certificate ▸ Digitally sign, drag a box on the page,
- * the Sign with a Digital ID list (Acrobat's filters, Show all
+ * the Sign with a Digital ID list (only IDs that can sign, Show all
  * certificates, View details), Sign as (reason, location, lock, a new
  * appearance), Sign, Save As; then a second signature with a new
  * self-signed ID (Configure New Digital ID ▸ Create), a wrong password on

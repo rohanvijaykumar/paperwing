@@ -1242,7 +1242,7 @@ ipcMain.handle('paperwing:write-file', async (e, filePath, data) => {
   return true;
 });
 
-// The folder the Open and Save As dialogs start in, as in Acrobat: the
+// The folder the Open and Save As dialogs start in: the
 // last one a PDF was opened from or saved to (Save As starts in the
 // document's own folder when it has one)
 const foldersFile = () => path.join(app.getPath('userData'), 'folders.json');

@@ -3,7 +3,7 @@
  * a person would (Format, Validate, Calculate, tab order and form data are
  * check-form-authoring.mjs's):
  * - every field type placed on a three-page PDF (the second page turned),
- *   with the General, Appearance and Options settings Acrobat's Properties
+ *   with the General, Appearance and Options settings a field's Properties
  *   has: tooltip, visibility, orientation, read only, required, border
  *   colour, thickness and style, fill, font, auto size, text colour,
  *   alignment, max length, boxes (comb), password, multi-line, scrolling,

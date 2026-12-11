@@ -1,13 +1,13 @@
 /**
  * Prepare a form's Actions tab, in the real desktop app, as a person would:
- * - on a three-page PDF, fields given actions through the tab (Acrobat's
+ * - on a three-page PDF, fields given actions through the tab (the
  *   Field Properties ▸ Actions): every kind (Run a JavaScript, Go to a
  *   page view, Open a web link, Submit a form, Reset a form, Show/hide a
  *   field, Execute a menu item, Import form data), on Mouse Up, Mouse
  *   Down, Mouse Enter, On Focus and On Blur, several in a row; a dialog
  *   that's missing something says so; each change undone and done again
  * - applied: the PDF checked with pdf-lib (/A and /AA, chained by /Next,
- *   as Acrobat writes them); reopened, the actions read back in the tab;
+ *   written the standard way); reopened, the actions read back in the tab;
  *   edited, moved and deleted, and what's left alone written back as it
  *   was
  * - filled in: Paperwing runs them (a script's message, a field hidden and
@@ -825,7 +825,7 @@ try {
         'Hide:email > JavaScript:app.alert("Hello from the button"); > GoTo:2' &&
         a('actions').A[0].H === true &&
         a('actions').A[2].fit === 'FitH',
-      'actions: Mouse Up is the widget’s /A, chained by /Next, as Acrobat writes it',
+      'actions: Mouse Up is the widget’s /A, chained by /Next, the standard way',
       words(a('actions').A)
     );
     check(

@@ -1,5 +1,5 @@
 /**
- * Batch actions (Acrobat's Action Wizard; the Workflow Builder made
+ * Batch actions (guided actions; the Workflow Builder made
  * native), in the real desktop app:
  *   node bench/check-batch.mjs
  * - an action of three steps (Remove metadata, Add watermark, Compress) is
@@ -34,7 +34,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDict, PDFDocument, PDFName, PDFStream, StandardFonts, degrees } from 'pdf-lib';
+import {
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFStream,
+  StandardFonts,
+  degrees,
+} from 'pdf-lib';
 import { launch, sleep } from './harness.mjs';
 
 let failures = 0;
@@ -51,7 +58,8 @@ const OUT = join(work, 'out');
 const OPEN = join(work, 'open');
 const SAVES = join(work, 'saves');
 const profile = join(work, 'profile');
-for (const d of [IN, OUT, OPEN, SAVES, profile]) mkdirSync(d, { recursive: true });
+for (const d of [IN, OUT, OPEN, SAVES, profile])
+  mkdirSync(d, { recursive: true });
 
 const META = { title: 'Bench secret title', author: 'Bench author' };
 async function withMeta(doc) {
@@ -79,19 +87,28 @@ execFileSync(process.execPath, [
   heavy,
   '6',
 ]);
-writeFileSync(heavy, await withMeta(await PDFDocument.load(readFileSync(heavy))));
+writeFileSync(
+  heavy,
+  await withMeta(await PDFDocument.load(readFileSync(heavy)))
+);
 const long = join(IN, 'long.pdf');
 writeFileSync(long, await textPdf(64, (i) => `Long page ${i + 1}`));
 const turned = join(IN, 'turned.pdf');
 writeFileSync(
   turned,
-  await textPdf(3, (i) => `Turned page ${i + 1}`, (i) => (i === 1 ? 90 : 0))
+  await textPdf(
+    3,
+    (i) => `Turned page ${i + 1}`,
+    (i) => (i === 1 ? 90 : 0)
+  )
 );
 const broken = join(IN, 'broken.pdf');
 writeFileSync(broken, 'This is not a PDF, whatever its name says.\n');
 const locked = join(IN, 'locked.pdf');
 copyFileSync(
-  fileURLToPath(new URL('../../src/tests/fixtures/protected.pdf', import.meta.url)),
+  fileURLToPath(
+    new URL('../../src/tests/fixtures/protected.pdf', import.meta.url)
+  ),
   locked
 );
 const redact = join(OPEN, 'redact.pdf');
@@ -144,7 +161,9 @@ const until = async (fn, arg, timeout = 30000) => {
 };
 const click = (sel) =>
   page.evaluate((sel) => {
-    const b = [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length);
+    const b = [...document.querySelectorAll(sel)].find(
+      (x) => x.getClientRects().length
+    );
     b?.click();
     return !!b;
   }, sel);
@@ -164,11 +183,15 @@ const dlgButton = (text) => clickText('.dlg-backdrop button', text);
 const dlgText = () =>
   page.evaluate(() => document.querySelector('.dlg-backdrop')?.innerText ?? '');
 const toasts = () =>
-  page.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => t.textContent.trim()));
+  page.evaluate(() =>
+    [...document.querySelectorAll('.toast')].map((t) => t.textContent.trim())
+  );
 const setValue = (sel, value) =>
   page.evaluate(
     ({ sel, value }) => {
-      const i = [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length);
+      const i = [...document.querySelectorAll(sel)].find(
+        (x) => x.getClientRects().length
+      );
       if (!i) return false;
       i.value = value;
       i.dispatchEvent(new Event('input', { bubbles: true }));
@@ -179,10 +202,14 @@ const setValue = (sel, value) =>
   );
 const actionNames = () =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.ba-action .ba-action-name')].map((e) => e.textContent)
+    [...document.querySelectorAll('.ba-action .ba-action-name')].map(
+      (e) => e.textContent
+    )
   );
 const stored = () =>
-  page.evaluate(() => JSON.parse(localStorage.getItem('paperwing:batch-actions') || 'null'));
+  page.evaluate(() =>
+    JSON.parse(localStorage.getItem('paperwing:batch-actions') || 'null')
+  );
 
 async function openBatch() {
   // (its own workspace: back to it if it's open)
@@ -196,11 +223,13 @@ async function openBatch() {
   if (!tab) {
     await page.evaluate(async () => {
       const s = (ms) => new Promise((r) => setTimeout(r, ms));
-      document.querySelector('#left-panel .lp-head-tool [aria-label="Back to tools"]')?.click();
+      document
+        .querySelector('#left-panel .lp-head-tool [aria-label="Back to tools"]')
+        ?.click();
       await s(400);
-      const inp = [...document.querySelectorAll('#left-panel .lp-search input')].find(
-        (i) => i.getClientRects().length
-      );
+      const inp = [
+        ...document.querySelectorAll('#left-panel .lp-search input'),
+      ].find((i) => i.getClientRects().length);
       if (!inp) return;
       inp.value = 'Batch actions';
       inp.dispatchEvent(new Event('input', { bubbles: true }));
@@ -211,7 +240,11 @@ async function openBatch() {
         ?.click();
     });
   }
-  return until(() => !!document.querySelector('.ba-left .ba-action'), null, 20000);
+  return until(
+    () => !!document.querySelector('.ba-left .ba-action'),
+    null,
+    20000
+  );
 }
 
 /** Waits for a run's summary; answers the password dialog with `password` */
@@ -256,7 +289,10 @@ const facts = async (file) => {
       if (!(xo instanceof PDFDict)) return 0;
       return [...xo.entries()].filter(([, ref]) => {
         const x = doc.context.lookup(ref);
-        return x instanceof PDFStream && x.dict.get(PDFName.of('Subtype'))?.toString() === '/Image';
+        return (
+          x instanceof PDFStream &&
+          x.dict.get(PDFName.of('Subtype'))?.toString() === '/Image'
+        );
       }).length;
     }),
     title: doc.getTitle() ?? '',
@@ -266,7 +302,11 @@ const facts = async (file) => {
 
 /* 1. Make an action ------------------------------------------------------- */
 
-await until(() => [...document.querySelectorAll('#tabs .tab')].some((t) => /redact/.test(t.textContent)));
+await until(() =>
+  [...document.querySelectorAll('#tabs .tab')].some((t) =>
+    /redact/.test(t.textContent)
+  )
+);
 await sleep(1500);
 check(await openBatch(), 'Batch actions opens, in its own tab');
 check(
@@ -277,14 +317,19 @@ check(
 );
 
 await click('.ba-new');
-check(await until(() => !!document.querySelector('.ba-editor .ba-name-input')), 'New action opens the editor');
+check(
+  await until(() => !!document.querySelector('.ba-editor .ba-name-input')),
+  'New action opens the editor'
+);
 await setValue('.ba-name-input', 'Bench clean-up');
 async function addStep(id) {
   await click('.ba-add-step');
   await until(() => !!document.querySelector('.dlg-backdrop .ba-pick'));
   await click(`.dlg-backdrop .ba-pick[data-step="${id}"]`);
   return until(
-    () => !document.querySelector('.dlg-backdrop') && document.querySelectorAll('.ba-editor .ba-step').length
+    () =>
+      !document.querySelector('.dlg-backdrop') &&
+      document.querySelectorAll('.ba-editor .ba-step').length
   );
 }
 await addStep('remove-metadata');
@@ -296,16 +341,22 @@ check(
 // Compress, with the keyboard only: Add a step, type, Tab, Enter
 await page.focus('.ba-add-step');
 await page.keyboard.press('Enter');
-await until(() => document.activeElement?.matches('.dlg-backdrop input[type=search]'));
+await until(() =>
+  document.activeElement?.matches('.dlg-backdrop input[type=search]')
+);
 await page.keyboard.type('compress');
 await sleep(300);
 await page.keyboard.press('Tab');
-const focused = await page.evaluate(() => document.activeElement?.dataset?.step ?? '');
+const focused = await page.evaluate(
+  () => document.activeElement?.dataset?.step ?? ''
+);
 await page.keyboard.press('Enter');
 await sleep(500);
 const stepNames = () =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.ba-editor .ba-step .ba-step-name')].map((e) => e.textContent)
+    [...document.querySelectorAll('.ba-editor .ba-step .ba-step-name')].map(
+      (e) => e.textContent
+    )
   );
 check(
   focused === 'compress-pdf' && (await stepNames()).length === 3,
@@ -349,12 +400,20 @@ await page.evaluate(() => {
   i.dispatchEvent(new Event('input', { bubbles: true }));
 });
 check(
-  /Report_bench\.pdf/.test(await page.evaluate(() => document.querySelector('.ba-example')?.textContent)),
+  /Report_bench\.pdf/.test(
+    await page.evaluate(
+      () => document.querySelector('.ba-example')?.textContent
+    )
+  ),
   'the example name follows'
 );
 await click('.ba-save');
 check(
-  await until(() => !document.querySelector('.ba-editor') && !!document.querySelector('.ba-overview')),
+  await until(
+    () =>
+      !document.querySelector('.ba-editor') &&
+      !!document.querySelector('.ba-overview')
+  ),
   'Save action saves it'
 );
 let saved = (await stored())?.actions?.find((a) => a.name === 'Bench clean-up');
@@ -372,14 +431,23 @@ check(
 await app.close({ keepProfile: true });
 app = await launch({ profile, env, args: [redact] });
 page = app.page;
-await until(() => [...document.querySelectorAll('#tabs .tab')].some((t) => /redact/.test(t.textContent)));
+await until(() =>
+  [...document.querySelectorAll('#tabs .tab')].some((t) =>
+    /redact/.test(t.textContent)
+  )
+);
 await sleep(1500);
 check(await openBatch(), 'Batch actions opens after a restart');
-check((await actionNames()).includes('Bench clean-up'), 'the action is still there after a restart');
+check(
+  (await actionNames()).includes('Bench clean-up'),
+  'the action is still there after a restart'
+);
 // (picked last: picked again)
 check(
   await page.evaluate(
-    () => document.querySelector('.ba-action[aria-pressed="true"] .ba-action-name')?.textContent === 'Bench clean-up'
+    () =>
+      document.querySelector('.ba-action[aria-pressed="true"] .ba-action-name')
+        ?.textContent === 'Bench clean-up'
   ),
   'and picked, as it was last'
 );
@@ -388,14 +456,20 @@ check(
 
 await clickText('.ba-left button', 'Add files…');
 check(
-  await until(() => document.querySelectorAll('.ba-files .tp-file').length === 5),
+  await until(
+    () => document.querySelectorAll('.ba-files .tp-file').length === 5
+  ),
   'Add files… lists the five files'
 );
 const t0 = Date.now();
 await click('.ba-start');
 const asked = await waitRun('secret');
 const secs = Math.round((Date.now() - t0) / 1000);
-check(asked === 1, 'the locked file’s password is asked once', `asked ${asked}, ${secs} s`);
+check(
+  asked === 1,
+  'the locked file’s password is asked once',
+  `asked ${asked}, ${secs} s`
+);
 const first = await rows();
 const status = Object.fromEntries(first.map((r) => [r.name, r.status]));
 check(
@@ -408,30 +482,40 @@ check(
 );
 check(
   status['broken.pdf'] === 'failed' &&
-    /damaged|isn.t a PDF/.test(first.find((r) => r.name === 'broken.pdf')?.detail),
+    /damaged|isn.t a PDF/.test(
+      first.find((r) => r.name === 'broken.pdf')?.detail
+    ),
   'the damaged file fails with a reason, and the rest go on',
   first.find((r) => r.name === 'broken.pdf')?.detail
 );
 check(
-  /1 failed|failed/.test(await page.evaluate(() => document.querySelector('.ba-run')?.innerText ?? '')),
+  /1 failed|failed/.test(
+    await page.evaluate(
+      () => document.querySelector('.ba-run')?.innerText ?? ''
+    )
+  ),
   'the summary says what failed'
 );
 check(
-  /without its password/.test(first.find((r) => r.name === 'locked.pdf')?.detail ?? ''),
+  /without its password/.test(
+    first.find((r) => r.name === 'locked.pdf')?.detail ?? ''
+  ),
   'the unlocked file’s line says it was saved without its password',
   first.find((r) => r.name === 'locked.pdf')?.detail
 );
 const outs = readdirSync(OUT).sort();
 check(
-  ['heavy_bench.pdf', 'locked_bench.pdf', 'long_bench.pdf', 'turned_bench.pdf'].every((n) => outs.includes(n)) &&
-    !outs.some((n) => n.startsWith('broken')),
+  [
+    'heavy_bench.pdf',
+    'locked_bench.pdf',
+    'long_bench.pdf',
+    'turned_bench.pdf',
+  ].every((n) => outs.includes(n)) && !outs.some((n) => n.startsWith('broken')),
   'the files are saved in the folder chosen, "_bench" after their names',
   outs.join(', ')
 );
 const inputs = Object.fromEntries(
-  await Promise.all(
-    [heavy, long, turned].map(async (f) => [f, await facts(f)])
-  )
+  await Promise.all([heavy, long, turned].map(async (f) => [f, await facts(f)]))
 );
 for (const [src, name] of [
   [heavy, 'heavy_bench.pdf'],
@@ -471,18 +555,25 @@ for (const [src, name] of [
 }
 const turnedOut = await facts(join(OUT, 'turned_bench.pdf')).catch(() => null);
 check(
-  JSON.stringify(turnedOut?.rotations) === JSON.stringify(inputs[turned].rotations),
+  JSON.stringify(turnedOut?.rotations) ===
+    JSON.stringify(inputs[turned].rotations),
   'a turned page stays turned',
   JSON.stringify(turnedOut?.rotations)
 );
-const heavyOut = statSync(join(OUT, 'heavy_bench.pdf'), { throwIfNoEntry: false });
+const heavyOut = statSync(join(OUT, 'heavy_bench.pdf'), {
+  throwIfNoEntry: false,
+});
 check(
   !!heavyOut && heavyOut.size < inputs[heavy].size * 0.8,
   'the heavy file is compressed',
   `${inputs[heavy].size} -> ${heavyOut?.size}`
 );
 check(
-  /Show in folder|Run again/.test(await page.evaluate(() => document.querySelector('.ba-run-buttons')?.innerText ?? '')),
+  /Show in folder|Run again/.test(
+    await page.evaluate(
+      () => document.querySelector('.ba-run-buttons')?.innerText ?? ''
+    )
+  ),
   'the summary offers Run again'
 );
 
@@ -491,8 +582,16 @@ check(
 const firstHeavy = statSync(join(OUT, 'heavy_bench.pdf'));
 await click('.ba-start');
 // (the new run's list, not the last one's)
-await until(() => !!document.querySelector('.ba-run .ba-row.is-running'), null, 60000);
-await until(() => !!document.querySelector('.ba-run .ba-row.is-done'), null, 300000);
+await until(
+  () => !!document.querySelector('.ba-run .ba-row.is-running'),
+  null,
+  60000
+);
+await until(
+  () => !!document.querySelector('.ba-run .ba-row.is-done'),
+  null,
+  300000
+);
 await click('.ba-stop');
 const askedAgain = await waitRun('secret', 120000);
 const stoppedRows = await rows();
@@ -503,12 +602,17 @@ check(
 );
 check(
   (await toasts()).some((t) => /Stopped/.test(t)) ||
-    /Stopped/.test(await page.evaluate(() => document.querySelector('.ba-run')?.innerText ?? '')),
+    /Stopped/.test(
+      await page.evaluate(
+        () => document.querySelector('.ba-run')?.innerText ?? ''
+      )
+    ),
   'and says it stopped'
 );
 const after = statSync(join(OUT, 'heavy_bench.pdf'));
 check(
-  after.mtimeMs === firstHeavy.mtimeMs && existsSync(join(OUT, 'heavy_bench (2).pdf')),
+  after.mtimeMs === firstHeavy.mtimeMs &&
+    existsSync(join(OUT, 'heavy_bench (2).pdf')),
   'the first run’s file isn’t replaced: the new one has a number',
   readdirSync(OUT).join(', ')
 );
@@ -562,21 +666,33 @@ check(
     !(await stored())?.actions?.some((a) => a.name === 'Bench clean-up'),
   'Delete deletes it'
 );
-const importInput = await page.$('.ba-left input[type=file][accept*=".pwaction"]');
+const importInput = await page.$(
+  '.ba-left input[type=file][accept*=".pwaction"]'
+);
 if (exported) await importInput.uploadFile(exported);
 check(
   await until(() =>
-    [...document.querySelectorAll('.ba-action .ba-action-name')].some((e) => e.textContent === 'Bench clean-up')
+    [...document.querySelectorAll('.ba-action .ba-action-name')].some(
+      (e) => e.textContent === 'Bench clean-up'
+    )
   ),
   'Import… brings it back'
 );
 saved = (await stored())?.actions?.find((a) => a.name === 'Bench clean-up');
 check(
-  saved?.steps?.[1]?.values?.text === 'BENCH DRAFT' && saved.output.suffix === '_bench',
+  saved?.steps?.[1]?.values?.text === 'BENCH DRAFT' &&
+    saved.output.suffix === '_bench',
   'with its options'
 );
 const newer = join(work, 'newer.pwaction');
-writeFileSync(newer, JSON.stringify({ format: 'paperwing-batch-action', version: 99, action: { name: 'X' } }));
+writeFileSync(
+  newer,
+  JSON.stringify({
+    format: 'paperwing-batch-action',
+    version: 99,
+    action: { name: 'X' },
+  })
+);
 await importInput.uploadFile(newer);
 await until(() => !!document.querySelector('.dlg-backdrop'));
 check(
@@ -589,7 +705,10 @@ const junk = join(work, 'junk.pwaction');
 writeFileSync(junk, 'not an action at all');
 await importInput.uploadFile(junk);
 await until(() => !!document.querySelector('.dlg-backdrop'));
-check(/Couldn.t import/.test(await dlgText()), 'and so is a file that isn’t an action');
+check(
+  /Couldn.t import/.test(await dlgText()),
+  'and so is a file that isn’t an action'
+);
 await dlgButton('OK');
 
 /* 6. The Workflow Builder's own steps, results in tabs -------------------- */
@@ -605,8 +724,16 @@ writeFileSync(
       name: 'Bench crop and redact',
       sources: { open: true, ask: false },
       steps: [
-        { type: 'tool', tool: 'crop-margins', values: { top: 36, bottom: 36, left: 36, right: 36 } },
-        { type: 'tool', tool: 'redact-text', values: { redactMode: 'text', text: 'SECRET-123' } },
+        {
+          type: 'tool',
+          tool: 'crop-margins',
+          values: { top: 36, bottom: 36, left: 36, right: 36 },
+        },
+        {
+          type: 'tool',
+          tool: 'redact-text',
+          values: { redactMode: 'text', text: 'SECRET-123' },
+        },
       ],
       output: { saveTo: 'tabs' },
     },
@@ -615,17 +742,29 @@ writeFileSync(
 await importInput.uploadFile(nodes);
 check(
   await until(() =>
-    [...document.querySelectorAll('.ba-files .tp-file-name')].some((e) => e.textContent === 'redact.pdf')
+    [...document.querySelectorAll('.ba-files .tp-file-name')].some(
+      (e) => e.textContent === 'redact.pdf'
+    )
   ),
   'an action of documents open in Paperwing lists the open one'
 );
-const tabsBefore = await page.evaluate(() => document.querySelectorAll('#tabs .tab').length);
+const tabsBefore = await page.evaluate(
+  () => document.querySelectorAll('#tabs .tab').length
+);
 await click('.ba-start');
 await waitRun('', 300000);
 const nodeRows = await rows();
-check(nodeRows[0]?.status === 'done', 'Crop margins and Redact run', JSON.stringify(nodeRows));
 check(
-  await until((n) => document.querySelectorAll('#tabs .tab').length > n, tabsBefore, 20000),
+  nodeRows[0]?.status === 'done',
+  'Crop margins and Redact run',
+  JSON.stringify(nodeRows)
+);
+check(
+  await until(
+    (n) => document.querySelectorAll('#tabs .tab').length > n,
+    tabsBefore,
+    20000
+  ),
   'the result opens in a tab'
 );
 await sleep(2500);
@@ -635,7 +774,8 @@ const resultB64 = await page.evaluate(async () => {
     await new Promise((r) => setTimeout(r, 250));
   const bytes = new Uint8Array(await v.exportBytes(v.current));
   let s = '';
-  for (let k = 0; k < bytes.length; k += 0x8000) s += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+  for (let k = 0; k < bytes.length; k += 0x8000)
+    s += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
   return btoa(s);
 });
 const result = Buffer.from(resultB64, 'base64');
@@ -666,24 +806,37 @@ await sleep(500);
 await clickText('.ba-left button', 'Add open files');
 await page.evaluate(() => {
   for (const b of document.querySelectorAll('.ba-files .tp-file'))
-    if (b.querySelector('.tp-file-name')?.textContent !== 'redact.pdf') b.querySelector('.tp-file-btn')?.click();
+    if (b.querySelector('.tp-file-name')?.textContent !== 'redact.pdf')
+      b.querySelector('.tp-file-btn')?.click();
 });
 await sleep(300);
 check(
   (await page.evaluate(() =>
-    [...document.querySelectorAll('.ba-files .tp-file-name')].map((e) => e.textContent).join()
+    [...document.querySelectorAll('.ba-files .tp-file-name')]
+      .map((e) => e.textContent)
+      .join()
   )) === 'redact.pdf',
   'Add open files adds the open documents'
 );
 await click('.ba-start');
 await waitRun('', 300000);
 const dist = join(OPEN, 'redact_distributed.pdf');
-check(existsSync(dist), 'Prepare for distribution runs; saved beside the original', readdirSync(OPEN).join(', '));
+check(
+  existsSync(dist),
+  'Prepare for distribution runs; saved beside the original',
+  readdirSync(OPEN).join(', ')
+);
 if (existsSync(dist)) {
   const f = await facts(dist);
-  check(f.pages === 2 && !f.title.includes('Bench'), 'its file has every page and no title');
+  check(
+    f.pages === 2 && !f.title.includes('Bench'),
+    'its file has every page and no title'
+  );
 }
-check(readFileSync(redact).length > 0 && existsSync(redact), 'the original is left as it was');
+check(
+  readFileSync(redact).length > 0 && existsSync(redact),
+  'the original is left as it was'
+);
 
 /* 7b. Replacing the originals; one ZIP ----------------------------------- */
 
@@ -713,36 +866,81 @@ app = await launch({
   args: [redact],
 });
 page = app.page;
-await until(() => [...document.querySelectorAll('#tabs .tab')].some((t) => /redact/.test(t.textContent)));
+await until(() =>
+  [...document.querySelectorAll('#tabs .tab')].some((t) =>
+    /redact/.test(t.textContent)
+  )
+);
 await sleep(1500);
 // A copy made of a one-step built-in action of 2.2.0's test builds (gone
 // now), and that built-in picked last: the copy stays, the list opens on
 // another (stored before Batch actions opens in this run of the app)
 await page.evaluate(() => {
-  const store = JSON.parse(localStorage.getItem('paperwing:batch-actions') || '{"version":1,"actions":[]}');
+  const store = JSON.parse(
+    localStorage.getItem('paperwing:batch-actions') ||
+      '{"version":1,"actions":[]}'
+  );
   store.actions.push({
     id: 'oldcopy1',
     name: 'Copy of Reduce file size',
-    description: 'Make the files smaller (medium compression: they look as they did).',
+    description:
+      'Make the files smaller (medium compression: they look as they did).',
     sources: { open: false, ask: true, files: [], folders: [] },
-    steps: [{ id: 'oldstep1', type: 'tool', tool: 'compress-pdf', values: {}, prompt: false }],
-    output: { saveTo: 'same', folder: '', prefix: '', suffix: '_compressed', overwrite: false, zip: false },
+    steps: [
+      {
+        id: 'oldstep1',
+        type: 'tool',
+        tool: 'compress-pdf',
+        values: {},
+        prompt: false,
+      },
+    ],
+    output: {
+      saveTo: 'same',
+      folder: '',
+      prefix: '',
+      suffix: '_compressed',
+      overwrite: false,
+      zip: false,
+    },
     created: 1,
     modified: 1,
   });
   localStorage.setItem('paperwing:batch-actions', JSON.stringify(store));
-  localStorage.setItem('paperwing:batch-actions:last', 'builtin:reduce-file-size');
+  localStorage.setItem(
+    'paperwing:batch-actions:last',
+    'builtin:reduce-file-size'
+  );
 });
 check(await openBatch(), 'Batch actions opens again');
 const gone = await page.evaluate(() => {
   const mine = document.querySelector('.ba-group[aria-label="My actions"]');
-  const built = document.querySelector('.ba-group[aria-label="Built-in actions"]');
-  const names = (g) => [...(g?.querySelectorAll('.ba-action-name') ?? [])].map((e) => e.textContent);
+  const built = document.querySelector(
+    '.ba-group[aria-label="Built-in actions"]'
+  );
+  const names = (g) =>
+    [...(g?.querySelectorAll('.ba-action-name') ?? [])].map(
+      (e) => e.textContent
+    );
   const picked = document.querySelector('.ba-action[aria-pressed="true"]');
-  const ok = names(mine).includes('Copy of Reduce file size') && !names(built).includes('Reduce file size') && !!picked;
-  return ok || JSON.stringify({ mine: names(mine), built: names(built), picked: picked?.textContent });
+  const ok =
+    names(mine).includes('Copy of Reduce file size') &&
+    !names(built).includes('Reduce file size') &&
+    !!picked;
+  return (
+    ok ||
+    JSON.stringify({
+      mine: names(mine),
+      built: names(built),
+      picked: picked?.textContent,
+    })
+  );
 });
-check(gone === true, 'a copy of a built-in that’s gone stays in My actions; the list opens on another', String(gone));
+check(
+  gone === true,
+  'a copy of a built-in that’s gone stays in My actions; the list opens on another',
+  String(gone)
+);
 const replaceAction = join(work, 'replace.pwaction');
 writeFileSync(
   replaceAction,
@@ -753,13 +951,24 @@ writeFileSync(
       name: 'Bench replace',
       sources: { open: false, ask: true },
       steps: [{ type: 'tool', tool: 'remove-metadata', values: {} }],
-      output: { saveTo: 'same', folder: '', prefix: '', suffix: '', overwrite: true, zip: false },
+      output: {
+        saveTo: 'same',
+        folder: '',
+        prefix: '',
+        suffix: '',
+        overwrite: true,
+        zip: false,
+      },
     },
   })
 );
-await (await page.$('.ba-left input[type=file][accept*=".pwaction"]')).uploadFile(replaceAction);
+await (
+  await page.$('.ba-left input[type=file][accept*=".pwaction"]')
+).uploadFile(replaceAction);
 await until(() =>
-  [...document.querySelectorAll('.ba-action .ba-action-name')].some((e) => e.textContent === 'Bench replace')
+  [...document.querySelectorAll('.ba-action .ba-action-name')].some(
+    (e) => e.textContent === 'Bench replace'
+  )
 );
 await click('.ba-clear');
 await clickText('.ba-left button', 'Add files…');
@@ -768,14 +977,17 @@ await click('.ba-start');
 const replaceAsked = await waitRun('secret', 300000);
 const replRows = await rows();
 check(
-  replaceAsked === 1 && replRows.filter((r) => r.status === 'done').length === 4,
+  replaceAsked === 1 &&
+    replRows.filter((r) => r.status === 'done').length === 4,
   'the replace run runs every file (no question in the page)',
   JSON.stringify(replRows)
 );
 const replFiles = readdirSync(REPL).sort();
 const plainAfter = await facts(plain).catch(() => null);
 check(
-  !!plainAfter && !plainAfter.title.includes('Bench') && !readFileSync(plain).equals(plainBefore) &&
+  !!plainAfter &&
+    !plainAfter.title.includes('Bench') &&
+    !readFileSync(plain).equals(plainBefore) &&
     !replFiles.includes('plain (2).pdf'),
   'an original is replaced when the app’s own Replace? says so',
   replFiles.join(', ')
@@ -786,7 +998,9 @@ check(
   replFiles.join(', ')
 );
 check(
-  /without its password/.test(replRows.find((r) => r.name === 'lk.pdf')?.detail ?? ''),
+  /without its password/.test(
+    replRows.find((r) => r.name === 'lk.pdf')?.detail ?? ''
+  ),
   'and its line says it was saved without its password',
   replRows.find((r) => r.name === 'lk.pdf')?.detail
 );
@@ -795,12 +1009,17 @@ const report2 = existsSync(join(REPL, 'Report (2).pdf'))
   ? await pdfText(readFileSync(join(REPL, 'Report (2).pdf'))).catch(() => [])
   : [];
 check(
-  reportAfter.join(' ').includes('Report as PDF') && report2.join(' ').includes('Report as text'),
+  reportAfter.join(' ').includes('Report as PDF') &&
+    report2.join(' ').includes('Report as text'),
   'Report.txt made a PDF doesn’t replace the run’s Report.pdf',
   `${replFiles.join(', ')} | ${reportAfter.join(' ').slice(0, 40)} | ${report2.join(' ').slice(0, 40)}`
 );
 check(
-  /without its password/.test(await page.evaluate(() => document.querySelector('.ba-run')?.innerText ?? '')),
+  /without its password/.test(
+    await page.evaluate(
+      () => document.querySelector('.ba-run')?.innerText ?? ''
+    )
+  ),
   'the run says a file was saved without its password'
 );
 
@@ -816,13 +1035,24 @@ writeFileSync(
       name: 'Bench zip',
       sources: { open: false, ask: true },
       steps: [{ type: 'tool', tool: 'remove-metadata', values: {} }],
-      output: { saveTo: 'ask', folder: '', prefix: '', suffix: '_z', overwrite: false, zip: true },
+      output: {
+        saveTo: 'ask',
+        folder: '',
+        prefix: '',
+        suffix: '_z',
+        overwrite: false,
+        zip: true,
+      },
     },
   })
 );
-await (await page.$('.ba-left input[type=file][accept*=".pwaction"]')).uploadFile(zipAction);
+await (
+  await page.$('.ba-left input[type=file][accept*=".pwaction"]')
+).uploadFile(zipAction);
 await until(() =>
-  [...document.querySelectorAll('.ba-action .ba-action-name')].some((e) => e.textContent === 'Bench zip')
+  [...document.querySelectorAll('.ba-action .ba-action-name')].some(
+    (e) => e.textContent === 'Bench zip'
+  )
 );
 await click('.ba-clear');
 await clickText('.ba-left button', 'Add files…');
@@ -831,13 +1061,22 @@ await click('.ba-start');
 await waitRun('secret', 300000);
 const zipFile = join(OUT, 'Bench zip.zip');
 const zipBytes = existsSync(zipFile) ? readFileSync(zipFile) : Buffer.alloc(0);
-const zipNames = ['plain_z.pdf', 'lk_z.pdf', 'Report_z.pdf', 'Report_z (2).pdf'];
+const zipNames = [
+  'plain_z.pdf',
+  'lk_z.pdf',
+  'Report_z.pdf',
+  'Report_z (2).pdf',
+];
 check(
-  zipBytes.subarray(0, 2).toString() === 'PK' && zipNames.every((n) => zipBytes.includes(Buffer.from(n))),
+  zipBytes.subarray(0, 2).toString() === 'PK' &&
+    zipNames.every((n) => zipBytes.includes(Buffer.from(n))),
   'Save as one ZIP: one file with every file in it',
   `${readdirSync(OUT).join(', ')} (${zipBytes.length} bytes)`
 );
-check(!readdirSync(OUT).some((n) => n.endsWith('.part')), 'and nothing half-written is left');
+check(
+  !readdirSync(OUT).some((n) => n.endsWith('.part')),
+  'and nothing half-written is left'
+);
 await clickText('.ba-run-buttons button', 'Done');
 
 /* 8. Dark theme, a small window, no other app's name ---------------------- */
@@ -851,8 +1090,12 @@ await page.evaluate(async () => {
 await sleep(600);
 const dark = await page.evaluate(() => {
   const lum = (c) => {
-    const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(Number);
-    const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const [r, g, b] = c
+      .match(/[\d.]+/g)
+      .slice(0, 3)
+      .map(Number);
+    const f = (v) =>
+      (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
   };
   const bgOf = (e) => {
@@ -863,10 +1106,13 @@ const dark = await page.evaluate(() => {
     return 'rgb(255, 255, 255)';
   };
   const ratio = (e) => {
-    const [a, b] = [lum(getComputedStyle(e).color), lum(bgOf(e))].sort((x, y) => y - x);
+    const [a, b] = [lum(getComputedStyle(e).color), lum(bgOf(e))].sort(
+      (x, y) => y - x
+    );
     return (a + 0.05) / (b + 0.05);
   };
-  const pick = (sel) => [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length);
+  const pick = (sel) =>
+    [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length);
   return ['.ba-action-name', '.ba-overview h2', '.ba-step-name', '.ba-step-sum']
     .map((s) => [s, pick(s)])
     .map(([s, e]) => [s, e ? Math.round(ratio(e) * 10) / 10 : 0]);
@@ -900,7 +1146,8 @@ await page.evaluate(async () => {
   await window.paperwing?.setTheme('light');
 });
 const words = await page.evaluate(
-  () => `${document.querySelector('#left-panel')?.innerText} ${document.querySelector('.ba-area')?.innerText}`
+  () =>
+    `${document.querySelector('#left-panel')?.innerText} ${document.querySelector('.ba-area')?.innerText}`
 );
 check(!/bento/i.test(words), 'no other app’s name in the tool');
 
@@ -909,7 +1156,12 @@ await app.close();
 if (failures) console.log(`\nThe files are in ${work}`);
 else
   try {
-    rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    rmSync(work, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
   } catch {
     /* a helper process still holds a file */
   }

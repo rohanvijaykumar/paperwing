@@ -833,7 +833,7 @@ try {
       s.qty?.F === 'AFNumber_Format(0, 0, 0, 0, "", true);' &&
         s.qty?.K === 'AFNumber_Keystroke(0, 0, 0, 0, "", true);' &&
         s.qty?.V === 'AFRange_Validate(true, 1, true, 100);',
-      `${label}: a number with a range (Acrobat's scripts)`,
+      `${label}: a number with a range (the standard AF scripts)`,
       JSON.stringify(s.qty)
     );
     check(
@@ -845,7 +845,7 @@ try {
       /^\/\*\* BVCALC qty \* price EVCALC \*\*\/ event\.value = AFMakeNumber\(getField\("qty"\)\.value\) \* AFMakeNumber\(getField\("price"\)\.value\)/.test(
         s.subtotal?.C ?? ''
       ),
-      `${label}: simplified field notation, stored as Acrobat stores it`,
+      `${label}: simplified field notation, stored the standard way`,
       s.subtotal?.C
     );
     check(
@@ -872,7 +872,7 @@ try {
     );
     check(
       s.ref?.K === 'AFSpecial_KeystrokeEx("AA-999");' && !s.ref?.F,
-      `${label}: an arbitrary mask (a keystroke script only, as Acrobat writes it)`,
+      `${label}: an arbitrary mask (a keystroke script only, the standard way)`,
       JSON.stringify(s.ref)
     );
     check(

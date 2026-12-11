@@ -1,5 +1,5 @@
 /**
- * Page display, as Acrobat's (page-display.ts):
+ * Page display (page-display.ts):
  *   node bench/check-page-display.mjs
  * - the rail's Page display button and the menu offer the four layouts and
  *   "Show cover page in two-page view", the current ones ticked
@@ -238,7 +238,7 @@ check(
       'Split view',
     ]
   ),
-  'Page display: the four layouts, the cover page and Split view, as Acrobat names them',
+  'Page display: the four layouts, the cover page and Split view, by name',
   JSON.stringify(items.map((i) => i.label))
 );
 check(

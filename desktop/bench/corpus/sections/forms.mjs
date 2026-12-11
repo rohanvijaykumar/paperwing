@@ -1,5 +1,5 @@
 /**
- * forms/: AcroForms of every kind, Acrobat JavaScript formats and
+ * forms/: AcroForms of every kind, JavaScript (AF function) formats and
  * calculations, filled/flattened variants, form data files to import, and
  * a form-shaped PDF with no fields.
  */
@@ -566,7 +566,7 @@ export async function build(c) {
     });
     c.add('forms/all-field-types-data.fdf', meta('FDF'));
     c.add('forms/all-field-types-data.xfdf', meta('XFDF'));
-    c.add('forms/all-field-types-data.xml', meta('Acrobat XML'));
+    c.add('forms/all-field-types-data.xml', meta('XML'));
     c.add('forms/all-field-types-data.txt', meta('tab-delimited text'));
   }
 
@@ -578,7 +578,7 @@ export async function build(c) {
     const form = d.getForm();
     const page = d.addPage(SIZES.Letter);
     const L = labeller(page, font);
-    page.drawText('Order form — Acrobat formats, validation and calculations', {
+    page.drawText('Order form — formats, validation and calculations', {
       x: 50,
       y: 750,
       size: 15,
@@ -733,7 +733,7 @@ export async function build(c) {
       'forms/calculations-formats-validation.pdf',
       await d.save({ useObjectStreams: false }),
       {
-        desc: 'Order form with Acrobat JavaScript: AFDate_FormatEx (two patterns), AFSpecial_Format (phone, ZIP+4, SSN), AFNumber_Format currency, AFPercent_Format, AFRange_Validate, a custom regex validate script, per-line calculated totals, AFSimple_Calculate SUM subtotal and count, custom tax/discount/grand-total scripts, a set calculation order (/CO) and a document-level script.',
+        desc: 'Order form with form JavaScript: AFDate_FormatEx (two patterns), AFSpecial_Format (phone, ZIP+4, SSN), AFNumber_Format currency, AFPercent_Format, AFRange_Validate, a custom regex validate script, per-line calculated totals, AFSimple_Calculate SUM subtotal and count, custom tax/discount/grand-total scripts, a set calculation order (/CO) and a document-level script.',
         tools: [
           'fill form (formatting as you type)',
           'calculated fields',

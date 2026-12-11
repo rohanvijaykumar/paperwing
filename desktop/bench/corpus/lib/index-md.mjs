@@ -20,7 +20,7 @@ export const SECTION_INFO = {
   annotations:
     'Every common annotation type with appearance streams, comment threads with replies and review states, attachments (annotation and document level), annotation flags.',
   forms:
-    'AcroForms: every field type and flag, Acrobat format/keystroke/validate/calculate scripts, filled, flattened, multi-page, tab order, Unicode values, and a form-shaped PDF with no fields.',
+    'AcroForms: every field type and flag, format/keystroke/validate/calculate scripts (AF functions), filled, flattened, multi-page, tab order, Unicode values, and a form-shaped PDF with no fields.',
   security:
     'Encrypted PDFs (qpdf): open passwords with AES-256, AES-128, RC4-128, RC4-40; owner-password restrictions; Unicode password; unencrypted metadata.',
   signatures:

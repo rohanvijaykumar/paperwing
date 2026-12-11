@@ -235,7 +235,7 @@ export function socialPreviewBody() {
         <div style="font-size: 84px; line-height: 1; font-weight: 700; letter-spacing: -1.5px">Paperwing</div>
       </div>
       <div style="font-size: 31px; line-height: 1.25; margin: 28px 0 26px; color: #e9e6f2">The
-        <b>free, open-source</b> alternative to Adobe Acrobat.</div>
+        <b>free, open-source</b> PDF app for your desktop.</div>
       <div style="display: flex; flex-wrap: wrap; gap: 10px; width: 480px">${chips}</div>
     </div>
     <div style="position: absolute; left: 72px; bottom: 50px; color: #a9a3bd; font-size: 21px;

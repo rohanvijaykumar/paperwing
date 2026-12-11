@@ -1,5 +1,5 @@
 /**
- * Comments on the page, as in Acrobat (comment-box.ts), with the real
+ * Comments on the page (comment-box.ts), with the real
  * mouse and keys:
  * - selected text: "Add comment" in the menu over it highlights exactly
  *   that text (its words only, not the line) and opens its comment box,

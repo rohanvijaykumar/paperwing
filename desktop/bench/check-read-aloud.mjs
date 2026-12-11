@@ -1,6 +1,6 @@
 /**
  * Read aloud (#60), with the computer's real voices (turned down):
- *  - Main menu and shortcuts (Acrobat's Read Out Loud keys) start it; the
+ *  - Main menu and shortcuts (⇧+Ctrl+V and ⇧+Ctrl+B) start it; the
  *    control bar shows the voices on this computer, the speed and colour
  *  - the word being read is highlighted where it is on the page (checked
  *    against PDFium's character boxes, and by the pixels under it: dark
@@ -19,7 +19,7 @@
  *  - clicking a word reads on from it; selected text can be read on its
  *    own (the selection's own menu, ⇧⌃V) or from its start on (⇧⌃B)
  *  - volume, and a custom colour from the app's own colour picker
- *  - Read previous / next paragraph (Acrobat's |< and >|), also paused
+ *  - Read previous / next paragraph (|< and >|), also paused
  *  - the window is the size of a Mac build machine's (1024×677), where a
  *    turned page is wider than the window: the reading follows across
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
@@ -106,14 +106,12 @@ let softFont;
   softFont = await doc.embedFont(StandardFonts.Helvetica);
   doc.addPage([612, 792]);
   doc.addPage([612, 792]);
-  doc
-    .addPage([612, 792])
-    .drawText(SOFT, {
-      x: SOFT_AT.x,
-      y: 700,
-      size: SOFT_AT.size,
-      font: softFont,
-    });
+  doc.addPage([612, 792]).drawText(SOFT, {
+    x: SOFT_AT.x,
+    y: 700,
+    size: SOFT_AT.size,
+    font: softFont,
+  });
   await softFont.embed();
   const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
@@ -722,7 +720,7 @@ await sleep(200);
 // (back to Green: checked as remembered at the end)
 await colourMenu('Green');
 
-// Read previous / next paragraph (Acrobat's |< and >|)
+// Read previous / next paragraph (|< and >|)
 const paras = await page.evaluate(
   async () =>
     (
