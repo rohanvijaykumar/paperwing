@@ -1,17 +1,16 @@
 /**
- * Comments on the page, as in Acrobat (review/research: Acrobat's
- * commenting, 2026-12):
+ * Comments on the page (2026-12):
  * - hovering a comment shows it: who wrote it, when, its words, and how
- *   many replies (Acrobat's text indicators and tooltips);
+ *   many replies (text indicators and tooltips);
  * - clicking one opens its comment box beside it: the comment, its
- *   replies, a reply field (the text it marks isn't repeated, as in
- *   Acrobat: it crowded the comment); Edit and Delete in each one's ⋯
+ *   replies, a reply field (the text it marks isn't repeated: it
+ *   crowded the comment); Edit and Delete in each one's ⋯
  *   menu. With the Comments panel open, its card is picked there instead
- *   (Acrobat: "Hide comment pop-ups when Comments list is open");
- * - "Add comment" over selected text highlights exactly that text (as
- *   Acrobat's: a highlight holding the comment) and opens its box; the Comment button over a selected
- *   annotation opens its box too.
- * Comments are stored as Acrobat stores them: the comment in the
+ *   ("Hide comment pop-ups when Comments list is open");
+ * - "Add comment" over selected text highlights exactly that text (a
+ *   highlight holding the comment) and opens its box; the Comment button
+ *   over a selected annotation opens its box too.
+ * Comments are stored the standard way: the comment in the
  * annotation's /Contents, replies as notes in reply to it (/IRT), with
  * the author (/T) and dates (/CreationDate, /M); the viewer saves them.
  */
@@ -55,7 +54,7 @@ const KIND: Record<number, string> = {
 };
 /** Before the hover card shows, and how far a click may slip */
 const HOVER_MS = 350;
-/** Text markups: commented ones get a small comment mark, as in Acrobat */
+/** Text markups: commented ones get a small comment mark */
 const MARKUP = new Set([9, 10, 11, 12]);
 const SVG = 'http://www.w3.org/2000/svg';
 /** A note's icon and a comment's mark: the same bubble, this size (px) at
@@ -270,7 +269,7 @@ export class Comments {
 
   /**
    * A small comment mark at the start of each commented highlight,
-   * underline, squiggly or strikethrough (Acrobat's bubble): on the page
+   * underline, squiggly or strikethrough (a bubble): on the page
    * itself, so it moves and scales with it; hovering shows the comment,
    * a click opens it
    */
@@ -692,7 +691,7 @@ export class Comments {
           },
         },
         {
-          // (as Acrobat's card: the comment with what it's on, and its
+          // (the whole card: the comment with what it's on, and its
           // replies; Undo brings them back)
           label: main ? 'Delete' : 'Delete reply',
           icon: icon('trash'),
@@ -966,7 +965,7 @@ function markEl(id: string, color: string, u: number, v: number) {
   // (the viewer doesn't take it for a press on the page: no text selection
   // starts, nothing's unpicked; the comment box sees it first)
   m.addEventListener('pointerdown', (e) => e.stopPropagation());
-  // (a little larger under the pointer, as Acrobat's)
+  // (a little larger under the pointer)
   m.addEventListener('pointerenter', () => {
     m.style.transform = `${MARK_AT} scale(1.18)`;
   });

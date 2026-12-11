@@ -1,4 +1,4 @@
-/* BentoPDF desktop shell — Acrobat-style workspace */
+/* BentoPDF desktop shell — Paperwing's workspace */
 
 /* This release's look for Home and About: colours in edition/edition.css */
 @import './edition/edition.css';
@@ -991,7 +991,7 @@ body.is-dragging .drop-inner {
 .gb-actions .dark-pill {
   margin-left: 8px;
 }
-/* Share: a word and its icon on blue, as in Acrobat. (The same blue in
+/* Share: a word and its icon on blue. (The same blue in
    both themes: white text on dark mode's lighter accent would be too
    faint) */
 .gb-pill {
@@ -1449,7 +1449,7 @@ body.is-dragging .drop-inner {
   background: var(--accent);
   color: var(--on-accent);
 }
-/* A button with related tools: its small arrow opens them (as in Acrobat) */
+/* A button with related tools: its small arrow opens them */
 .qb-item {
   position: relative;
 }
@@ -4300,7 +4300,7 @@ body.is-dragging-page * {
 }
 
 /* Comments on the page (comment-box.ts): the hover card and the comment
-   box beside a comment, as Acrobat's */
+   box beside a comment */
 .cmt-tip {
   position: fixed;
   z-index: 60;

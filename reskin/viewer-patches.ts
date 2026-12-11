@@ -138,7 +138,7 @@ export const VIEWER_PATCHES: CodePatch[] = [
   {
     // A page smaller than the window was centred across it but sat at the
     // top: zooming out, the page shrank towards the mouse and then jumped
-    // up once the zoom was done. As in Acrobat, it now sits in the middle
+    // up once the zoom was done. Now it sits in the middle
     // both ways (the viewer's own scroll arithmetic already counted on it:
     // computeScrollForZoomChange). Auto margins in a column: centred while
     // it fits, at the top as soon as it's taller than the window. The scroll
@@ -475,7 +475,7 @@ export const VIEWER_PATCHES: CodePatch[] = [
     // A comment's note on the page was a hard-edged box with three black
     // lines and a black outline: now the small rounded speech bubble that
     // also marks commented text (comment-box.ts), in the note's colour,
-    // 16 px at any zoom (Acrobat-like, Paperwing's own drawing). Its box
+    // 16 px at any zoom (Paperwing's own drawing). Its box
     // (and so its selection outline) is the icon's size, however large
     // the note's place in the file; new notes are made that size
     name: 'note icon',
@@ -506,7 +506,7 @@ export const VIEWER_PATCHES: CodePatch[] = [
         'const a={origin:{x:i.x-8,y:i.y-8},size:{width:16,height:16}};',
         1,
       ],
-      // New notes in the comment lilac, as commented text (Acrobat's
+      // New notes in the comment lilac, as commented text (Paperwing's
       // comment colour), not the highlighter's yellow
       [
         'defaults:{type:Ut.TEXT,strokeColor:"#FFCD45",opacity:1}',
@@ -544,8 +544,8 @@ export const VIEWER_PATCHES: CodePatch[] = [
   },
   {
     // Two-page view with a cover page (spread mode "even"): the cover sits
-    // alone on the right, where a book's first page is (Acrobat: "the first
-    // page appears alone on the right side"), not centred over the spreads.
+    // alone on the right, where a book's first page is, not centred over the
+    // spreads.
     // The row keeps a spread's width, and its row is drawn with the room on
     // its left (rows are centred: without it, the page would be too).
     name: 'cover page on the right',

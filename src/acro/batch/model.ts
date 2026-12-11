@@ -1,5 +1,5 @@
 /**
- * Batch actions (Acrobat's Action Wizard, "Use guided actions"): a named
+ * Batch actions ("Use guided actions"): a named
  * list of steps run on many files, saved for next time.
  *
  * This is the model only: what an action is, how it's kept (localStorage,
@@ -11,7 +11,7 @@ import type { Values } from '../tools/spec';
 /** The file format's name and version (exported actions, storage) */
 export const FORMAT = 'paperwing-batch-action';
 export const VERSION = 1;
-/** Exported actions' file extension (Acrobat's are .sequ) */
+/** Exported actions' file extension */
 export const FILE_EXT = '.pwaction';
 const STORE_KEY = 'paperwing:batch-actions';
 
@@ -33,7 +33,7 @@ export interface ToolStep {
   tool: string;
   /** Its options (what the tool's panel gathers; never passwords or files) */
   values: Values;
-  /** Acrobat's "Prompt user": its options are shown when the action
+  /** "Prompt user": its options are shown when the action
    *  starts, to change for that run */
   prompt: boolean;
 }
@@ -41,7 +41,7 @@ export interface ToolStep {
 export interface InstructionStep {
   id: string;
   type: 'instruction';
-  /** What the person running it reads (Acrobat's "Add instruction") */
+  /** What the person running it reads ("Add instruction") */
   text: string;
   /** The run waits for Continue (else it's only shown as it passes) */
   pause: boolean;
@@ -51,22 +51,22 @@ export type Step = ToolStep | InstructionStep;
 
 export interface FolderSource {
   path: string;
-  /** Files in its subfolders too (Acrobat goes through them all) */
+  /** Files in its subfolders too (all of them, however deep) */
   subfolders: boolean;
 }
 
-/** Acrobat's "Files to be processed" */
+/** "Files to be processed" */
 export interface Sources {
   /** The documents open in Paperwing when it starts */
   open: boolean;
-  /** Asked for when it starts (Acrobat's "Ask when action is started") */
+  /** Asked for when it starts ("Ask when action is started") */
   ask: boolean;
   /** Files always processed (desktop: their paths) */
   files: string[];
   folders: FolderSource[];
 }
 
-/** Acrobat's "Save to" */
+/** "Save to" */
 export type SaveTo =
   /** Beside each file it came from */
   | 'same'
@@ -74,14 +74,14 @@ export type SaveTo =
   | 'ask'
   /** The folder in `folder` */
   | 'folder'
-  /** Opened in Paperwing, not saved (Acrobat's "Don't save changes") */
+  /** Opened in Paperwing, not saved ("Don't save changes") */
   | 'tabs';
 
 export interface Output {
   saveTo: SaveTo;
   /** For 'folder' (desktop) */
   folder: string;
-  /** Acrobat's "Add to original file names": before and after the name
+  /** "Add to original file names": before and after the name
    *  (blank keeps the original names) */
   prefix: string;
   suffix: string;
@@ -375,7 +375,7 @@ function plain(a: BatchAction): Omit<BatchAction, 'builtIn'> {
 }
 
 /**
- * An action as a file to share (Acrobat exports .sequ files): JSON with the
+ * An action as a file to share: JSON with the
  * format's name and version. Paths are left out: they mean nothing on
  * another computer.
  */
@@ -391,7 +391,8 @@ export function exportAction(a: BatchAction): string {
         output: {
           ...action.output,
           folder: '',
-          saveTo: action.output.saveTo === 'folder' ? 'ask' : action.output.saveTo,
+          saveTo:
+            action.output.saveTo === 'folder' ? 'ask' : action.output.saveTo,
         },
       },
     },
@@ -481,9 +482,7 @@ export function freeActionName(
   except?: string
 ): string {
   const taken = new Set(
-    list
-      .filter((a) => a.id !== except)
-      .map((a) => a.name.trim().toLowerCase())
+    list.filter((a) => a.id !== except).map((a) => a.name.trim().toLowerCase())
   );
   const base = name.trim().slice(0, MAX_NAME - 5) || 'New action';
   if (!taken.has(base.toLowerCase())) return base;

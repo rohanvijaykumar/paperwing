@@ -1,6 +1,6 @@
 /**
- * Create a PDF from a scanner (#35), the way Acrobat's Create ▸ Scanner
- * works, in a dialog laid out like Paperwing's print dialog: the settings in
+ * Create a PDF from a scanner (#35), File ▸ Create PDF from scanner,
+ * in a dialog laid out like Paperwing's print dialog: the settings in
  * titled groups on the left (a preset at the top; Scanner, Pages, Image,
  * Clean-up, File size, Output), the flatbed preview and the scanned pages on
  * the right, the actions at the bottom. After each pass: Scan more pages,

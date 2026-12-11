@@ -38,7 +38,7 @@ export type JpegEncoder = (
 
 export interface EncodeOptions {
   /** color and gray pages: JPEG (size set by quality) or Flate (lossless,
-   *  Acrobat's "ZIP"); black and white pages are always CCITT Group 4 */
+   *  shown as "ZIP"); black and white pages are always CCITT Group 4 */
   compression: Compression;
   /** JPEG quality, 0.3 (small) to 0.95 (high), from the file size slider */
   quality: number;

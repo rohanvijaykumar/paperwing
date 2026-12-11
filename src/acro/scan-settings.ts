@@ -68,8 +68,8 @@ export interface ScanSettings {
   quality: number;
   /** Color and grayscale pages (black and white: always CCITT Group 4) */
   compression: 'jpeg' | 'zip';
-  /** Open Compress a PDF on the new document (Acrobat's adaptive
-   *  compression isn't here: this is the plan's way to smaller files) */
+  /** Open Compress a PDF on the new document (there's no adaptive
+   *  compression: this is the plan's way to smaller files) */
   compressAfter: boolean;
   /* Output (kept for every preset) */
   output: Output;
@@ -156,7 +156,7 @@ export function defaultSettings(locale = 'en-US'): ScanSettings {
     brightness: 0,
     contrast: 0,
     sharpness: 0,
-    // Acrobat straightens pages unless told not to
+    // Pages are straightened unless told not to
     deskew: true,
     autoCrop: false,
     background: 'off',
@@ -189,7 +189,7 @@ export interface Preset {
   settings: Partial<ScanSettings>;
 }
 
-/** Acrobat's presets, and "My settings" (Acrobat's Default settings) */
+/** The built-in presets, and "My settings" (the default settings) */
 export const BUILTIN_PRESETS: Preset[] = [
   { id: 'mine', label: 'My settings', settings: {} },
   { id: 'auto', label: 'Autodetect colour mode', settings: { color: 'auto' } },
@@ -382,7 +382,7 @@ export function colorChoices(source: ScanSource | undefined): ColorMode[] {
   ];
 }
 
-/** Resolutions offered when the scanner has them (Acrobat's usual set) */
+/** Resolutions offered when the scanner has them (the usual set) */
 const USUAL_DPI = [75, 100, 150, 200, 300, 400, 600, 1200];
 
 /** The resolutions to offer: the usual ones it has, else all it has */
@@ -821,7 +821,7 @@ export function fileNames(prefix: string, files: number): string[] {
   );
 }
 
-/** Where inserted pages go (Acrobat's Insert Pages): before or after the
+/** Where inserted pages go (Insert Pages): before or after the
  *  first, last or nth page. Returns insertPagesFrom's "after" (-1: at the
  *  start) */
 export interface InsertAt {
@@ -869,7 +869,7 @@ export function settingsSummary(s: ScanSettings): string {
 }
 
 /** The choice offered first after a pass: the last one made (not always
- *  "complete", as Acrobat does), when it applies */
+ *  "complete"), when it applies */
 export function defaultAfterPass(
   last: AfterPass | undefined,
   canReverse: boolean

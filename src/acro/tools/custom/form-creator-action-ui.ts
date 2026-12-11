@@ -1,8 +1,8 @@
 /**
- * Prepare a form: the Actions tab of a field's properties, as Acrobat's
- * Field Properties ▸ Actions has it. A trigger and an action are chosen
- * and added (each action's settings in a dialog of its own, as Acrobat
- * asks for them); the list shows every trigger's actions in the order
+ * Prepare a form: the Actions tab of a field's properties
+ * (Field Properties ▸ Actions). A trigger and an action are chosen
+ * and added (each action's settings in a dialog of its own, asked
+ * for as each is added); the list shows every trigger's actions in the order
  * they run, to edit, delete or move up and down. Actions Paperwing can't
  * edit (play a sound…) stay in the list as they are, and the field's
  * other actions (a list box's scripts, page events) are listed under it.
@@ -45,7 +45,7 @@ export interface ActionsHost {
 type AddKind = Exclude<ActionKind, 'raw'>;
 
 /** The trigger and action chosen last: kept for the next field, as
- *  Acrobat's Properties dialog keeps them */
+ *  a Properties dialog keeps them */
 let lastTrigger: Trigger = 'U';
 let lastKind: AddKind = 'js';
 
@@ -394,7 +394,7 @@ const FIELD_SETS: { value: FieldSet; label: string }[] = [
 ];
 
 /**
- * An action's settings, in a dialog (Acrobat asks for them as each is
+ * An action's settings, in a dialog (asked for as each is
  * added). The action as set, keeping what it was read as (null:
  * cancelled).
  */
@@ -441,7 +441,7 @@ export function editAction(
         row(
           'JavaScript',
           area,
-          'Runs in Acrobat and other apps that run form scripts, Paperwing too.'
+          'Runs in Paperwing and other apps that run form scripts.'
         ),
       ];
       read = () =>
@@ -681,7 +681,7 @@ export function editAction(
           el(
             'small',
             { class: 'tp-hint' },
-            'Acrobat looks for it in the folder the PDF is in.'
+            'It’s looked for in the folder the PDF is in.'
           )
         ),
       ];

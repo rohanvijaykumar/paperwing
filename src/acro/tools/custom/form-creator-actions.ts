@@ -1,5 +1,5 @@
 /**
- * Prepare a form: a field's actions. Acrobat's Field Properties ▸ Actions:
+ * Prepare a form: a field's actions (Field Properties ▸ Actions):
  * on each trigger (Mouse Up, Mouse Down, Mouse Enter, Mouse Exit, On
  * Focus, On Blur: the widget's /A and /AA U D E X Fo Bl) a list of
  * actions, run in order (chained by /Next): run a JavaScript, go to a
@@ -42,7 +42,7 @@ import {
 
 /* The model --------------------------------------------------------------- */
 
-/** The events a field's actions run on (Acrobat's Select Trigger) */
+/** The events a field's actions run on (Select Trigger) */
 export type Trigger = 'U' | 'D' | 'E' | 'X' | 'Fo' | 'Bl';
 export const TRIGGERS: { value: Trigger; label: string }[] = [
   { value: 'U', label: 'Mouse Up' },
@@ -102,7 +102,7 @@ export type FieldAction = ActionBody & {
 
 export type FieldActions = Partial<Record<Trigger, FieldAction[]>>;
 
-/** The actions that can be added (Acrobat's Select Action) */
+/** The actions that can be added (Select Action) */
 export const ACTION_KINDS: {
   value: Exclude<ActionKind, 'raw'>;
   label: string;
@@ -134,7 +134,7 @@ export const SUBMIT_FORMATS: { value: SubmitFormat; label: string }[] = [
 ];
 
 /** The menu items a form can run (the PDF standard's named actions, and
- *  Acrobat's most used) */
+ *  the most used others) */
 export const MENU_ITEMS: { value: string; label: string }[] = [
   { value: 'NextPage', label: 'Next page' },
   { value: 'PrevPage', label: 'Previous page' },
@@ -149,7 +149,7 @@ export const MENU_ITEMS: { value: string; label: string }[] = [
   { value: 'Find', label: 'Find' },
 ];
 
-/** A new action of a kind, as Acrobat starts it */
+/** A new action of a kind, with its usual starting values */
 export function newAction(
   kind: Exclude<ActionKind, 'raw'>,
   page = 0
@@ -315,8 +315,8 @@ export function pdfOf(pdfDoc: PDFDocument, raw: RawPdf): PDFObject {
   return dictOf(raw.d);
 }
 
-/** Text as a PDF string: literal (escaped) when it's plain ASCII, as
- *  Acrobat writes it, else UTF-16 (pdf-lib writes literals unescaped) */
+/** Text as a PDF string: literal (escaped) when it's plain ASCII,
+ *  else UTF-16 (pdf-lib writes literals unescaped) */
 export function pdfText(text: string): PDFString | PDFHexString {
   return /^[\x20-\x7e\t\r\n]*$/.test(text)
     ? PDFString.of(
@@ -629,7 +629,7 @@ export const PART_KEYS: Record<
 
 /**
  * The actions of a field and one of its widgets, as they are in the file.
- * A widget's events go on the widget, as Acrobat keeps them: when the
+ * A widget's events go on the widget: when the
  * field and its widget are one dictionary they're split by event, and a
  * widget's event found on a separate field dictionary (as older Paperwing
  * wrote them) is moved to the widget.
@@ -812,7 +812,7 @@ export function writeFieldAA(
 /**
  * A widget's actions: each trigger left alone copied as it was in the
  * file, each one changed (or every one, for a new field) written from its
- * list: a Mouse Up as the widget's /A, as Acrobat writes it (an image
+ * list: a Mouse Up as the widget's /A (an image
  * field's picture prompt first), the others in its /AA. Its other events
  * (page open and close…) are copied as they were.
  */

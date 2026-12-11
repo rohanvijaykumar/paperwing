@@ -277,7 +277,7 @@ function markSvg(style: string, px: number, color: string): SVGSVGElement {
   return svg;
 }
 
-/** CSS border styles for Acrobat's line styles */
+/** CSS border styles for the line styles */
 function borderCss(f: PrepField, s: number): Partial<CSSStyleDeclaration> {
   if (f.hideBorder || f.type === 'barcode') return {};
   const w = `${Math.max(1, (f.borderWidth || 1) * s)}px`;

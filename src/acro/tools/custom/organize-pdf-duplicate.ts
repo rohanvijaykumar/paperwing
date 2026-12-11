@@ -15,7 +15,7 @@
  *   its comment, on the page are copied together; each copy gets a new
  *   /NM (annotation names are ids);
  * - form fields: each widget's copy is another widget of the same field
- *   (same name and value, as when Acrobat duplicates a page). A field that
+ *   (same name and value, as when a page is duplicated). A field that
  *   is its own widget is first split into a field with that widget;
  * - is left out of the structure tree (no /StructParents) and of articles.
  */

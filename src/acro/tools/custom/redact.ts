@@ -1,11 +1,11 @@
 /**
- * Redact a PDF, its left panel (Acrobat's Redact tool): what the tool does
+ * Redact a PDF, its left panel: what the tool does
  * and its options, beside the pages; the marks waiting to be applied are
  * the Redactions panel on the right (redactions-panel.ts), as before.
  * - Redact text & images: drag over text or around an area (the viewer's
  *   redaction mode, on while the tool is open), or with Area picked, a
  *   box dragged over anything (text, pictures and drawings alike);
- * - Mark pages: whole pages (Acrobat's Redact pages);
+ * - Mark pages: whole pages (Redact pages);
  * - Find text & redact: a word or phrase, a list of them (typed or
  *   imported from a text file), or patterns (phone numbers, credit card
  *   numbers, social security numbers, email addresses, dates, or a regular
@@ -1571,9 +1571,9 @@ class RedactTool {
 
   private restyleTimer: ReturnType<typeof setTimeout> | undefined;
 
-  /** The selected mark takes the properties too (as a mark's own
-   *  properties are changed in Acrobat): one step Ctrl+Z undoes, once
-   *  they've settled (a colour dragged about is one change, not dozens) */
+  /** The selected mark takes the properties too: one step Ctrl+Z
+   *  undoes, once they've settled (a colour dragged about is one change,
+   *  not dozens) */
   private restyleSelected() {
     clearTimeout(this.restyleTimer);
     const sel = this.selectedMark();

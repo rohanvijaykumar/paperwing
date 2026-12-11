@@ -4,8 +4,8 @@
  * changes in pages.ts (Page thumbnails, Organize pages' grid, Remove blank
  * pages…) and organize-pdf-ops.ts.
  *
- * Page labels (/PageLabels) are ranges that start at a page index. As in
- * Acrobat, a page change keeps each range with its pages:
+ * Page labels (/PageLabels) are ranges that start at a page index. A
+ * page change keeps each range with its pages:
  * - deleted pages leave their range; a range whose first page went starts
  *   at its next page (with the same first number); a range with no pages
  *   left is gone;
@@ -19,8 +19,8 @@
  * - their form widgets leave the form: out of their field's /Kids, and a
  *   field with no widgets left out of its parent's /Kids or the form's
  *   /Fields (and the calculation order);
- * - bookmarks that went to them stay, without a destination (Acrobat keeps
- *   such a bookmark too; it no longer goes anywhere);
+ * - bookmarks that went to them stay, without a destination (the
+ *   bookmark is kept; it no longer goes anywhere);
  * - links on other pages that went to them are removed (they'd go
  *   nowhere), named destinations for them are removed, and an open action
  *   to one of them is dropped.
@@ -28,8 +28,8 @@
  * Pages copied from another document (copyPagesFrom) come with their form
  * fields, which join this document's form (pdf-lib's copyPages leaves them
  * outside it, where they can't be filled in): a field with the same name
- * and kind as one here becomes another widget of it (as when Acrobat
- * inserts pages), one of another kind gets a name of its own. The copies
+ * and kind as one here becomes another widget of it (as when
+ * pages are inserted), one of another kind gets a name of its own. The copies
  * don't bring along the other pages of that document, their annotations
  * or its articles; their links to pages not copied are removed.
  */

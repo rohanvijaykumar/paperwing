@@ -3,7 +3,7 @@
  * (OCSP replies, else certificate revocation lists, and the issuers'
  * certificates) gathered when signing and stored in the PDF's DSS, so the
  * signature can still be checked after the certificates expire or the
- * servers are gone (Acrobat's "LTV enabled"). Best effort: a server that
+ * servers are gone ("LTV enabled"). Best effort: a server that
  * can't be reached leaves that check out; it never stops the signing.
  *
  * zgapdfsigner writes the DSS (see reskin/signer-patches.ts); this is the

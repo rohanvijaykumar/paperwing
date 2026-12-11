@@ -1,5 +1,5 @@
 /**
- * Split view, as Acrobat's (View ▸ Split): the document in a second pane
+ * Split view (View ▸ Split): the document in a second pane
  * below the first, scrolled and zoomed on its own, to read one part while
  * working on another (a contract's definitions while reading its clauses).
  * The pane shows the document as it is now, edits and comments included:

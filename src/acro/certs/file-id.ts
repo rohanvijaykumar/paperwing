@@ -406,7 +406,7 @@ function looksLikePem(data: Uint8Array): boolean {
  * A password-protected PKCS#12 file (.pfx) holding a key and its
  * certificate(s): the key encrypted with AES-256 (PBES2, PBKDF2 with
  * HMAC-SHA-256), integrity by an HMAC-SHA-256 MAC. Windows, macOS,
- * OpenSSL and Acrobat read it.
+ * OpenSSL and PDF apps read it.
  */
 export function makePfx(
   keyDer: Uint8Array,

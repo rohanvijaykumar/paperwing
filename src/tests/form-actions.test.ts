@@ -27,11 +27,11 @@ const id = () => `f${++n}`;
 
 const CALC =
   '/** BVCALC a + b EVCALC **/ event.value = AFMakeNumber(getField("a").value) + AFMakeNumber(getField("b").value);\nif (event.value > 100) event.value = 100;';
-// (Paperwing's notation has no %: Acrobat's own scripts may still use it)
+// (Paperwing's notation has no %: scripts from other files may still use it)
 const MOD_CALC =
   '/** BVCALC a % b EVCALC **/ event.value = AFMakeNumber(getField("a").value) % AFMakeNumber(getField("b").value)';
 
-/** A form with actions of every kind, as Acrobat and others write them */
+/** A form with actions of every kind, in every form they're written in */
 async function make(): Promise<ArrayBuffer> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([612, 792]);
@@ -243,8 +243,8 @@ describe('Apply keeps the actions of fields left alone', () => {
     });
     const was = await actionsOf(before);
     const now = await actionsOf(out);
-    // Widget events found on the field go on its widget, as Acrobat
-    // keeps them; nothing else moves
+    // Widget events found on the field go on its widget; nothing else
+    // moves
     const total = was.total;
     const e = (total.field as { d: Record<string, RawPdf> }).d.E;
     delete (total.field as { d: Record<string, RawPdf> }).d.E;
@@ -285,7 +285,7 @@ describe('Apply keeps the actions of fields left alone', () => {
       d: {
         Type: { n: 'Action' },
         S: { n: 'JavaScript' },
-        // (as written: brackets escaped, as Acrobat writes them)
+        // (as written: brackets escaped)
         JS: { s: 'AFRange_Validate\\(true, 0, true, 50\\);' },
       },
     });

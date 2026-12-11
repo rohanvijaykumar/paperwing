@@ -7,7 +7,7 @@
  * - A regular (AcroForm) form is filled in Paperwing's own viewer: the tool
  *   opens the Form fields panel, and its left panel only says how. Saving
  *   is Paperwing's Save, as for any form.
- * - An Adobe XFA form (with no regular fields beside it), which Paperwing's
+ * - An XFA form (with no regular fields beside it), which Paperwing's
  *   viewer can't draw, is drawn by PDF.js in the document area, as
  *   BentoPDF's tool does, but without any of PDF.js's own interface: no
  *   toolbar, sidebar, find or Download. Paperwing's zoom and page box drive
@@ -29,7 +29,7 @@ const FAILED = "Couldn't keep what you entered in the form";
 
 const BASE = import.meta.env.BASE_URL;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
-const XFA_HINT = `This is an Adobe XFA form. Fill it in on the page; Save (${MAC ? '⌘S' : 'Ctrl+S'}) keeps what you enter.`;
+const XFA_HINT = `This is an XFA form. Fill it in on the page; Save (${MAC ? '⌘S' : 'Ctrl+S'}) keeps what you enter.`;
 
 /** Paperwing's viewer allows zooms between these (as its wheel zoom) */
 const ZOOM_MIN = 0.2;

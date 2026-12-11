@@ -1,7 +1,7 @@
 /**
  * Wrapper around BentoPDF's bundled EmbedPDF viewer. One viewer instance hosts
  * every open document; its own toolbars are hidden so the shell's
- * Acrobat-style chrome (quick toolbar, right rail) drives it via commands.
+ * chrome (quick toolbar, right rail) drives it via commands.
  */
 import type { EmbedPdfContainer, PluginRegistry } from 'bentopdf-viewer';
 import { editorFontFallback } from '../js/config/editor-fonts.js';
@@ -77,7 +77,7 @@ const zoomLevel = () => {
   return z === '100' ? 1 : z;
 };
 
-/** Acrobat-like neutral greys for both themes */
+/** Neutral greys for both themes */
 function viewerTheme() {
   return {
     preference: getThemePref(),
@@ -226,11 +226,11 @@ const PASSWORD_REQUIRED = 4;
 const WIDGET = 20;
 /** Annotations that mark text: highlight, underline, squiggly, strikethrough */
 const TEXT_MARKUP = new Set([9, 10, 11, 12]);
-/** Annotations the Comments panel lists, as Acrobat does: notes, text
+/** Annotations the Comments panel lists: notes, text
  *  boxes, shapes, lines, markups, stamps, carets, drawings (PDFium's
  *  subtypes; replies and a group's members are part of another's) */
 const COMMENTED = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-/** What "Add comment" marks selected text with (Acrobat's comment lilac) */
+/** What "Add comment" marks selected text with (the comment lilac) */
 export const COMMENT_COLOR = '#CBA6FF';
 
 /** An annotation as the viewer holds it (the fields comments use) */
@@ -526,7 +526,7 @@ export class Viewer {
       );
 
       // Thumbnails/bookmarks and annotation styles live on the right, beside
-      // the rail (as in Acrobat), clear of the floating annotation toolbar
+      // the rail, clear of the floating annotation toolbar
       const ui = this.cap('ui');
       const sidebars = ui.getSchema().sidebars ?? {};
       const moved = Object.fromEntries(
@@ -1415,7 +1415,7 @@ export class Viewer {
   }
 
   /**
-   * Comments as in Acrobat: "Add comment" in the menu over selected text
+   * Comments: "Add comment" in the menu over selected text
    * (next to Copy), and the Comment button over a selected annotation
    * opens its comment box (comment-box.ts) rather than only the panel
    */
@@ -2103,7 +2103,7 @@ export class Viewer {
 
   /**
    * "Add comment" on selected text: a highlight on exactly that text (one
-   * a page), selected, as Acrobat's. Its comment is written next.
+   * a page), selected. Its comment is written next.
    */
   async commentSelection(tabId: string): Promise<Annot | null> {
     const docId = this.docIds.get(tabId);
@@ -2142,7 +2142,7 @@ export class Viewer {
         flags: ['print'],
         type: 9, // HIGHLIGHT
         blendMode: 1, // Multiply
-        // (as Acrobat: commented text is marked in the comment colour, not
+        // (commented text is marked in the comment colour, not
         // the highlighter's yellow)
         strokeColor: COMMENT_COLOR,
         color: COMMENT_COLOR,
@@ -2828,7 +2828,7 @@ export class Viewer {
    * `pdf` ready to be laid out for printing (print-layout.ts): comments,
    * stamps and form fields become part of the pages, as they print (PDFium
    * flattens them, on a copy of its own; the open document isn't touched).
-   * What's kept follows Acrobat's Comments & Forms (forPrint); `true` is
+   * What's kept follows Print's Comments & Forms (forPrint); `true` is
    * "Document and markups", `false` "Document".
    */
   async printReady(

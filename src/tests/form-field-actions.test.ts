@@ -1,5 +1,5 @@
 /** Prepare a form's Actions tab (form-creator-actions.ts): each kind of
- *  action written as Acrobat writes it, read back the same, in chains, on
+ *  action written in its standard form, read back the same, in chains, on
  *  every trigger; edited, moved and deleted; and what's left alone (or
  *  can't be edited) written back as it was */
 import { describe, it, expect } from 'vitest';
@@ -86,7 +86,7 @@ async function threePages(): Promise<ArrayBuffer> {
 }
 
 describe('writing each kind of action', () => {
-  it('writes every kind as Acrobat does, in one chain, and reads it back', async () => {
+  it('writes every kind in its standard form, in one chain, and reads it back', async () => {
     const bytes = await threePages();
     const name = newField(id(), 'text', 1, 0, 50, 50);
     name.name = 'name';
@@ -115,7 +115,7 @@ describe('writing each kind of action', () => {
     ]);
     const [js, fit, fitH, xyz, uri, submit, reset, hide, named, imp] =
       chain.map(d);
-    // (escaped, as Acrobat writes scripts)
+    // (escaped, as scripts are written)
     expect(js.JS).toEqual({ s: 'app.alert\\("Hi \\(there\\)"\\);' });
     expect(fit.D).toEqual([{ p: 2 }, { n: 'Fit' }]);
     expect(fitH.D).toEqual([{ p: 1 }, { n: 'FitH' }, 500]);
@@ -163,7 +163,7 @@ describe('writing each kind of action', () => {
     ]);
   });
 
-  it('writes each trigger where Acrobat keeps it', async () => {
+  it('writes each trigger where it belongs', async () => {
     const bytes = await blankPdf(612, 792);
     const box = newField(id(), 'checkbox', 1, 0, 50, 50);
     box.name = 'box';
@@ -231,9 +231,9 @@ describe('writing each kind of action', () => {
   });
 });
 
-/** A form as Acrobat and others write it: chains, both /A and /AA /U,
+/** A form as other apps write it: chains, both /A and /AA /U,
  *  actions Paperwing can't edit, field references, scripts in streams */
-async function acrobatForm(): Promise<ArrayBuffer> {
+async function foreignForm(): Promise<ArrayBuffer> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([612, 792]);
   doc.addPage([612, 792]);
@@ -283,7 +283,7 @@ async function acrobatForm(): Promise<ArrayBuffer> {
 
 describe('reading what other apps write', () => {
   it('reads chains, both Mouse Ups, references and streams', async () => {
-    const loaded = await loadForm(await acrobatForm(), id);
+    const loaded = await loadForm(await foreignForm(), id);
     const b = loaded.fields.find((f) => f.name === 'b')!;
     const up = b.actions?.U ?? [];
     expect(up.map((a) => a.kind)).toEqual(['hide', 'raw', 'named', 'js']);
@@ -301,7 +301,7 @@ describe('reading what other apps write', () => {
   });
 
   it('writes it back unchanged when left alone, and each trigger changed anew', async () => {
-    const before = await acrobatForm();
+    const before = await foreignForm();
     const loaded = await loadForm(before, id);
     const was = await widgetActions(before, 'b');
     const same = await buildForm(before, loaded.fields, loaded.extracted);
@@ -336,7 +336,7 @@ describe('reading what other apps write', () => {
   });
 
   it('edits and deletes, and writes only what changed anew', async () => {
-    const before = await acrobatForm();
+    const before = await foreignForm();
     const loaded = await loadForm(before, id);
     const b = loaded.fields.find((f) => f.name === 'b')!;
     const up = b.actions!.U!;

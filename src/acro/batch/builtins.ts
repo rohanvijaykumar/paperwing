@@ -1,13 +1,13 @@
 /**
- * Paperwing's own actions, as Acrobat's built-in guided actions, made of
- * what Paperwing can actually do (CHECKLIST.md says which of Acrobat's it
- * can't: Make accessible needs tagging and an accessibility check). They
+ * Paperwing's built-in guided actions, made of what Paperwing can
+ * actually do (CHECKLIST.md says which it can't: Make accessible needs
+ * tagging and an accessibility check). They
  * can be run, copied and exported, not changed.
  *
  * Only jobs of several steps: a one-step job is the tool itself, run on
  * many files by an action of one step. First the jobs people repeat most
  * (one numbered PDF of many files, scans made one searchable PDF, a
- * confidential or draft copy, documents for court), then Acrobat's own
+ * confidential or draft copy, documents for court), then general-purpose
  * guided actions. A step with Prompt user shows its options when the
  * action starts (a watermark's words, the Bates numbers' style), so one
  * built-in action does for every choice.

@@ -1,9 +1,9 @@
 /**
  * The signature inside a signed PDF: a CMS SignedData (RFC 5652) built to
- * PAdES (ETSI EN 319 142-1), the profile Acrobat and the EU's validators
- * expect. The private key is never here: `sign` is handed the bytes to sign
- * and their digest, and whoever holds the key (Windows, the Keychain, a smart
- * card, or a key read from a file) returns the signature.
+ * PAdES (ETSI EN 319 142-1), the profile signature validators (the EU's among
+ * them) expect. The private key is never here: `sign` is handed the bytes to
+ * sign and their digest, and whoever holds the key (Windows, the Keychain, a
+ * smart card, or a key read from a file) returns the signature.
  *
  *  - Signed attributes: contentType (id-data), messageDigest, and the ESS
  *    signingCertificateV2 that binds the signer's certificate. No

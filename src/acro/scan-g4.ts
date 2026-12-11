@@ -1,6 +1,6 @@
 /**
  * CCITT Group 4 (ITU-T T.6) encoder for black-and-white scanned pages: the
- * lossless compression most scanners and Acrobat use for 1-bit pages. The
+ * lossless compression most scanners and PDF apps use for 1-bit pages. The
  * output is the raw T.6 stream, ending with EOFB, for a PDF image XObject
  * with /Filter /CCITTFaxDecode /DecodeParms <</K -1 /Columns w /Rows h>>.
  *

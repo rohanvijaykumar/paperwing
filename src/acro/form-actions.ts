@@ -9,8 +9,8 @@
  * focused: go to a page, open a web link (asking first, as links in the
  * page do), a menu item (pages, print), reset the form, show or hide
  * fields. Their scripts still run in pdf.js's sandbox. Submitting the
- * form and importing data aren't done here: they're kept for Acrobat and
- * other apps.
+ * form and importing data aren't done here: they're kept for other
+ * apps.
  */
 import type { PDFDict, PDFDocument } from 'pdf-lib';
 import {

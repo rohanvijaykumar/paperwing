@@ -72,7 +72,7 @@ export async function inspectPdf(
   return { form, scripted: hasScripts(doc), xfa: xfa && !form };
 }
 
-/** Does it carry an Adobe XFA form. With no regular fields beside it, the
+/** Does it carry an XFA form. With no regular fields beside it, the
  *  page can't fill it in (browsers, like PDFium, show the page it carries for
  *  other viewers); Fill a form, whose viewer reads XFA, can. */
 function hasXfa(doc: PDFDocument): boolean {
@@ -197,7 +197,7 @@ function readForm(doc: PDFDocument, locked: boolean): FormInfo | null {
 /**
  * The document as it should be saved: fields its scripts show formatted
  * keep their values as typed ("1234.5"), drawn as shown ("$1,234.50"), as
- * Acrobat saves them. (PDFium holds the formatted text, as that's what it
+ * form fields are saved. (PDFium holds the formatted text, as that's what it
  * draws; form-scripts.ts) Unchanged if no field is formatted.
  */
 export async function unformat(

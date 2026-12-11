@@ -6,8 +6,8 @@
  *
  * A mark is the viewer's: a Redact annotation, listed by its redaction
  * plugin as pending until it's applied. Marks made together are one step
- * (Ctrl+Z takes them all back). Applying them all asks first, as Acrobat's
- * Apply does, with its "Sanitize and remove hidden information" option.
+ * (Ctrl+Z takes them all back). Applying them all asks first,
+ * with its "Sanitize and remove hidden information" option.
  */
 import type { Viewer } from '../viewer';
 import { el } from './dom';
@@ -156,7 +156,7 @@ export function markFound(
   return ids;
 }
 
-/** Whole pages as marks (Acrobat's Redact pages) */
+/** Whole pages as marks (Redact pages) */
 export function markPages(
   tabId: string,
   pages: number[],
@@ -455,7 +455,7 @@ export function applying(tabId: string): boolean {
 }
 
 /**
- * Apply all, as Acrobat's Apply: asks first (with Sanitize and remove
+ * Apply all: asks first (with Sanitize and remove
  * hidden information), then applies every mark. Without sanitizing it's
  * the viewer's own Apply (its Undo step is app.ts's); with it, the marks
  * are applied on the document's bytes, the redacted text cleaned from its

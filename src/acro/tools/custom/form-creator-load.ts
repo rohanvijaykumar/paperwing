@@ -162,7 +162,7 @@ const LOOK_KEYS = [
   'highlight',
 ] as const;
 
-/** A widget's line, flags, orientation and mark (Acrobat's General and
+/** A widget's line, flags, orientation and mark (General and
  *  Appearance, a checkbox's style, a button's behaviour) */
 function readLook(widget: PDFWidgetAnnotation, f: PrepField) {
   for (const k of LOOK_KEYS) delete f[k];
@@ -203,7 +203,7 @@ function readLook(widget: PDFWidgetAnnotation, f: PrepField) {
   }
 }
 
-/** A text field's and a choice's options (Acrobat's Options tab), and a
+/** A text field's and a choice's options (the Options tab), and a
  *  choice's export values and what's selected */
 function readOptions(pdfDoc: PDFDocument, field: PDFField, f: PrepField) {
   if (field instanceof PDFTextField) {

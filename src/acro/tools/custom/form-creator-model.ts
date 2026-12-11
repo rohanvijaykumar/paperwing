@@ -18,7 +18,7 @@ import type {
 
 export type FieldType = FormCreatorFieldType;
 
-/** Acrobat's General ▸ Form field: shown and printed, hidden, shown but
+/** General ▸ Form field: shown and printed, hidden, shown but
  *  not printed, or printed but not shown (the widget's flags) */
 export type Display = 'visible' | 'hidden' | 'noprint' | 'hiddenprint';
 export const DISPLAYS: { value: Display; label: string }[] = [
@@ -28,7 +28,7 @@ export const DISPLAYS: { value: Display; label: string }[] = [
   { value: 'hiddenprint', label: 'Hidden but printable' },
 ];
 
-/** Acrobat's Appearance ▸ Line style (the widget's /BS /S) */
+/** Appearance ▸ Line style (the widget's /BS /S) */
 export type BorderStyle =
   | 'solid'
   | 'dashed'
@@ -42,14 +42,14 @@ export const BORDER_STYLES: { value: BorderStyle; label: string }[] = [
   { value: 'inset', label: 'Inset' },
   { value: 'underline', label: 'Underline' },
 ];
-/** Line thickness: Acrobat's Thin, Medium, Thick (points) */
+/** Line thickness: Thin, Medium, Thick (points) */
 export const BORDER_WIDTHS: { value: number; label: string }[] = [
   { value: 1, label: 'Thin' },
   { value: 2, label: 'Medium' },
   { value: 3, label: 'Thick' },
 ];
 
-/** A checkbox's or radio button's mark (Acrobat's Options ▸ Check box
+/** A checkbox's or radio button's mark (Options ▸ Check box
  *  style / Button style), and its ZapfDingbats character (/MK /CA) */
 export type CheckStyle =
   | 'check'
@@ -71,7 +71,7 @@ export const checkStyleOf = (f: Pick<PrepField, 'type' | 'checkStyle'>) =>
   f.checkStyle ?? (f.type === 'radio' ? 'circle' : 'check');
 
 /** The fonts a field's text can be in: the standard 14's text fonts,
- *  under the names Acrobat gives them in a form's resources */
+ *  under the names they usually have in a form's resources */
 export type FontKey =
   | 'Helv'
   | 'HeBo'
@@ -108,7 +108,7 @@ export const FONTS: { value: FontKey; label: string; base: string }[] = [
   },
 ];
 
-/** A push button's look when clicked (Acrobat's Options ▸ Behavior: the
+/** A push button's look when clicked (Options ▸ Behavior: the
  *  widget's /H) */
 export type Highlight = 'none' | 'invert' | 'outline' | 'push';
 export const HIGHLIGHTS: { value: Highlight; label: string }[] = [
@@ -119,8 +119,8 @@ export const HIGHLIGHTS: { value: Highlight; label: string }[] = [
 ];
 
 /**
- * What Acrobat's field properties have beyond BentoPDF's: each optional,
- * undefined being Acrobat's default (visible, upright, a thin solid
+ * Field properties beyond BentoPDF's: each optional,
+ * undefined being the default (visible, upright, a thin solid
  * border, the type's usual fill, Helvetica, long text scrolling, spelling
  * checked…), so fields saved before keep their look.
  */
@@ -171,14 +171,14 @@ export interface PrepField extends FormField, FieldExtras {
   format?: FieldFormat;
   validate?: FieldValidate;
   calculate?: FieldCalculate;
-  /** Acrobat's Actions tab: each trigger's actions, in order */
+  /** The Actions tab: each trigger's actions, in order */
   actions?: FieldActions;
   /** Its actions as they were in the file (read from the document):
    *  written back as they were, but for settings changed since */
   keptActions?: KeptActions;
 }
 
-/** Field types with Format, Validate and Calculate (Acrobat: text fields
+/** Field types with Format, Validate and Calculate (text fields
  *  and combo boxes) */
 export const takesScripts = (type: FieldType) =>
   type === 'text' || type === 'date' || type === 'dropdown';
@@ -506,8 +506,8 @@ export const fillOf = (
 ): string =>
   f.transparentBackground ? '' : f.fillColor || defaultFill(f.type);
 
-/** The field types whose text has a font, size and colour (Acrobat's
- *  Appearance ▸ Text) */
+/** The field types whose text has a font, size and colour
+ *  (Appearance ▸ Text) */
 export const takesFont = (type: FieldType) =>
   [
     'text',

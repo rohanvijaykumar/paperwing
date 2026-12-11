@@ -1482,7 +1482,7 @@ const NEW: Card[] = [
   {
     id: 'hello',
     kicker: 'Paperwing 2.2',
-    title: 'More of what Acrobat Pro does',
+    title: 'A lot more in 2.2',
     text: 'Run a list of steps on many files at once, find and redact sensitive text by pattern, build forms that format, check and calculate, and read a document a page or two at a time. Plus replies in My reports. Here’s a quick look.',
     art: helloArt,
   },
@@ -1506,7 +1506,7 @@ const NEW: Card[] = [
     id: 'forms',
     kicker: 'New in 2.2',
     title: 'Forms that format, check and calculate',
-    text: 'Prepare a form has Acrobat’s Format, Validate, Calculate and Actions tabs: amounts shown as currency, dates and phone numbers, values checked against a range, and totals worked out for you. Set the tab order, and import or export form data.',
+    text: 'Prepare a form has Format, Validate, Calculate and Actions tabs: amounts shown as currency, dates and phone numbers, values checked against a range, and totals worked out for you. Set the tab order, and import or export form data.',
     art: formsArt,
     action: {
       label: 'Open Prepare a form',
@@ -1521,7 +1521,7 @@ const NEW: Card[] = [
     id: 'display',
     kicker: 'New in 2.2',
     title: 'Page display and Split view',
-    text: 'Read a page at a time, or two side by side with the cover on its own, as in Acrobat: the Page display button on the rail, or Menu ▸ Page display. Split view shows the document again in a pane below, scrolled and zoomed on its own.',
+    text: 'Read a page at a time, or two side by side with the cover on its own: the Page display button on the rail, or Menu ▸ Page display. Split view shows the document again in a pane below, scrolled and zoomed on its own.',
     art: displayArt,
     action: {
       label: 'Show me',
@@ -1552,7 +1552,7 @@ const NEW: Card[] = [
   {
     id: 'comments',
     kicker: 'New in 2.1',
-    title: 'Comments, as in Acrobat',
+    title: 'Comments beside the page',
     text: 'Select text and choose Add comment to highlight it and write beside it. Point at a comment to read it; click it to reply, edit or delete. Print can summarize the comments, and Organize pages zooms again.',
     art: commentsArt,
     since: '2.1',

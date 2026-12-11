@@ -1,5 +1,5 @@
 /**
- * How a signature looks on the page, like Acrobat's signature appearances:
+ * How a signature looks on the page (its appearance):
  * the signer's name large on the left (or an image, or nothing), and the
  * details on the right (signed by, date, reason, location, distinguished
  * name), with or without labels. Drawn into a PNG for the signature field;
@@ -99,7 +99,7 @@ export function rememberAppearance(id: string): void {
   }
 }
 
-/** Acrobat's date format in signatures: 2026.11.06 18:30:12 -05'00' */
+/** The date format in signatures: 2026.11.06 18:30:12 -05'00' */
 export function signatureDate(d: Date): string {
   const p = (n: number) => String(Math.abs(n)).padStart(2, '0');
   const off = -d.getTimezoneOffset();

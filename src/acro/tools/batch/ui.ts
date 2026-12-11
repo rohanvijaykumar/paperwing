@@ -62,7 +62,11 @@ export function dialog<T>(opts: {
       if (b) body.append(typeof b === 'string' ? el('p', {}, b) : b);
     const primary = opts.buttons.find((b) => b.kind === 'primary');
     const finish = (v: T) => {
-      if (v !== opts.cancel && v === primary?.value && opts.accept?.(v) === false)
+      if (
+        v !== opts.cancel &&
+        v === primary?.value &&
+        opts.accept?.(v) === false
+      )
         return;
       document.removeEventListener('keydown', onKey, true);
       showing.delete(cancel);
@@ -148,7 +152,11 @@ export async function askText(opts: {
   error.hidden = true;
   const yes = await dialog({
     title: opts.title,
-    body: [el('label', { class: 'ba-dlg-label', for: id }, opts.label), input, error],
+    body: [
+      el('label', { class: 'ba-dlg-label', for: id }, opts.label),
+      input,
+      error,
+    ],
     buttons: [
       { label: 'Cancel', value: false },
       { label: opts.ok, value: true, kind: 'primary' },
@@ -221,17 +229,14 @@ export function missingIn(spec: ToolSpec, values: Values): string | null {
     const v = values[f.key];
     if (f.kind === 'files' && (f.min ?? 1) > (Array.isArray(v) ? v.length : 0))
       return `Choose ${f.label.toLowerCase()}.`;
-    if (
-      f.required &&
-      (Array.isArray(v) ? !v.length : !String(v ?? '').trim())
-    )
+    if (f.required && (Array.isArray(v) ? !v.length : !String(v ?? '').trim()))
       return `Fill in ${f.label.toLowerCase()}.`;
   }
   return null;
 }
 
 /**
- * A step's options for this run (Acrobat's Prompt user): its panel in a
+ * A step's options for this run (Prompt user): its panel in a
  * dialog. Resolves with the values, or null when the run is cancelled.
  */
 export async function askStepOptions(opts: {

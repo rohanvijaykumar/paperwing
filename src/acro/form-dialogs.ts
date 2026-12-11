@@ -1,6 +1,6 @@
 /**
  * Dialogs for preparing and filling in forms, in Paperwing's dialog style
- * (app.css .dlg): picking fields for a calculation (Acrobat's "Pick…"),
+ * (app.css .dlg): picking fields for a calculation ("Pick…"),
  * the calculation order, and Import data / Export data / Merge data files
  * into spreadsheet (form-data.ts), which both Prepare a form and the Form
  * fields panel offer.
@@ -102,7 +102,7 @@ export function formDialog<T>(
   });
 }
 
-/** Acrobat's "Pick…": the form's fields with checkboxes; the ones ticked,
+/** "Pick…": the form's fields with checkboxes; the ones ticked,
  *  in the form's order (null: cancelled) */
 export function pickFieldsDialog(
   names: string[],
@@ -158,7 +158,7 @@ export function pickFieldsDialog(
   );
 }
 
-/** A list to put in order with Up and Down (Acrobat's "Calculated
+/** A list to put in order with Up and Down ("Calculated
  *  fields"); the new order, or null when cancelled */
 export function orderDialog(
   title: string,

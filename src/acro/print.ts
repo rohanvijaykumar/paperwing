@@ -1,5 +1,5 @@
 /**
- * The desktop app's print dialog, laid out like Acrobat's: the printer and
+ * The desktop app's print dialog: the printer and
  * copies, which pages, the paper and which way round, how pages are sized
  * (fitted, actual size, shrunk, scaled, several to a sheet, a booklet), and
  * whether comments print (or a summary of them, comment-summary.ts). The
@@ -361,7 +361,7 @@ export async function showPrintDialog(
           : 'markups'
     );
     const includeRow = row('Include', comments);
-    // Acrobat's "Print notes and pop-ups" (off unless asked for)
+    // "Print notes and pop-ups" (off unless asked for)
     const noteIcons = el('input', {
       type: 'checkbox',
       'aria-label': 'Print note icons',
@@ -991,7 +991,7 @@ const LAYOUT_PICTURES: Record<SummaryLayout, string> = {
 };
 
 /**
- * Summarize comments' options (Acrobat's Summarize Options): how the
+ * Summarize comments' options (Summarize Options): how the
  * summary is laid out, its order and text size. `check` says why options
  * can't be used (no comments on the pages chosen), keeping the dialog open;
  * resolves with the options, or null when cancelled.

@@ -1,5 +1,5 @@
 /*
- * Page-specific Acrobat-style overrides for upstream tools that render their
+ * Page-specific Paperwing-style overrides for upstream tools that render their
  * own editor UI. Every block is keyed by html[data-page="..."] (set by
  * reskin.ts) and built on the --rs-* tokens from reskin.css, so it follows
  * light/dark automatically. JS-side theme hooks live in apps.ts.
@@ -58,7 +58,7 @@
 }
 
 /* ================================================================== */
-/* Edit PDF text (editcore) — Acrobat "Edit text & images"            */
+/* Edit PDF text (editcore) — "Edit text & images"                    */
 /* ================================================================== */
 
 html[data-page='edit-pdf-text'] #text-editor-app {
@@ -132,7 +132,7 @@ html[data-page='edit-pdf-text'] #text-editor-app .label,
 html[data-page='edit-pdf-text'] #text-editor-app .info {
   color: var(--rs-text-2);
 }
-/* Export reads as Acrobat's primary action */
+/* Export reads as the primary action */
 html[data-page='edit-pdf-text'] #text-editor-app #save:not(:disabled) {
   background: var(--rs-accent);
   color: #fff;
@@ -154,7 +154,7 @@ html[data-page='edit-pdf-text'] #text-editor-app #save:disabled.dirty::after {
   background: var(--ap-warning);
 }
 
-/* Tool switcher (Edit / Add text): segmented quiet group like Acrobat */
+/* Tool switcher (Edit / Add text): a quiet segmented group */
 html[data-page='edit-pdf-text'] #text-editor-app .segmented {
   gap: 2px;
   border: none;
@@ -217,7 +217,7 @@ html[data-page='edit-pdf-text']
   color: var(--ap-selected-text);
 }
 
-/* Canvas: Acrobat grey with the white page floating on it */
+/* Canvas: a neutral grey with the white page floating on it */
 html[data-page='edit-pdf-text'] #text-editor-app #main {
   background: var(--ap-canvas);
 }
@@ -285,7 +285,7 @@ html[data-page='edit-pdf-text'][data-theme='dark']
   filter: invert(0.86);
 }
 
-/* Right-hand format panel, like Acrobat's Edit panel */
+/* Right-hand format panel */
 html[data-page='edit-pdf-text'] #text-editor-app #inspector {
   background: var(--rs-surface);
   border-left: 1px solid var(--rs-border);
@@ -381,7 +381,7 @@ html[data-page='edit-pdf-text'] #text-editor-app .stepbtn:hover {
   color: var(--rs-text);
 }
 
-/* Panel buttons (System fonts, Replace...) are Spectrum secondary buttons */
+/* Panel buttons (System fonts, Replace...) are quiet secondary buttons */
 html[data-page='edit-pdf-text'] #text-editor-app #inspector .btn,
 html[data-page='edit-pdf-text'] #text-editor-app #findbar .btn.grow,
 html[data-page='edit-pdf-text'] #text-editor-app #spellbar .btn:not(.icon) {
@@ -774,7 +774,7 @@ html[data-page='pdf-workflow'] rete-ref [style*='background: #6366f1']:hover {
   background: var(--rs-accent) !important;
 }
 
-/* Toolbox: category headings in Acrobat's neutral heading style */
+/* Toolbox: category headings in a neutral heading style */
 html[data-page='pdf-workflow'] #toolbox-categories .toolbox-category > button {
   color: var(--rs-text-2);
   font-size: 12px;
@@ -1049,7 +1049,7 @@ html[data-page='bookmark'] .modal-minimized {
 html[data-page='bookmark'] #bookmarks-section h3 {
   font-size: 16px;
 }
-/* The gradient "secondary" buttons become Spectrum secondary pills */
+/* The gradient "secondary" buttons become quiet secondary pills */
 html[data-page='bookmark'] [class*='bg-gradient-to-b'][class*='from-gray-100'],
 html.rs-embedded[data-page='bookmark'] :is(#undo-btn, #redo-btn) {
   background: transparent;
@@ -1229,7 +1229,7 @@ html[data-page='compare-pdfs'] .compare-highlight.active {
   outline-color: var(--rs-accent);
 }
 
-/* Changes panel (Acrobat-style right panel) */
+/* Changes panel (a right-hand panel) */
 html[data-page='compare-pdfs'] .compare-sidebar {
   background: var(--rs-surface);
   border: 1px solid var(--rs-border);
@@ -1423,7 +1423,7 @@ html[data-page='compare-pdfs'] #export-dropdown-menu .export-menu-item:hover {
 }
 
 /* ================================================================== */
-/* PDF layers (OCG) — Acrobat "Layers" panel                           */
+/* PDF layers (OCG) — the "Layers" panel                               */
 /* ================================================================== */
 
 html[data-page='pdf-layers'] .layers-container {
@@ -1534,7 +1534,7 @@ html[data-page='pdf-layers'] #input-confirm {
 }
 
 /* ================================================================== */
-/* Form creator — Acrobat "Prepare a form"                             */
+/* Form creator — "Prepare a form"                                     */
 /* ================================================================== */
 
 /* Panels and bars: flat white surfaces with hairlines */
@@ -1675,7 +1675,7 @@ html[data-page='form-creator'] #toggleGridBtn.bg-indigo-600 {
 }
 
 /* ================================================================== */
-/* PDF multi tool — Acrobat "Organize pages"                           */
+/* PDF multi tool — "Organize pages"                                   */
 /* ================================================================== */
 
 /* Flat toolbar with quiet icon+label buttons */

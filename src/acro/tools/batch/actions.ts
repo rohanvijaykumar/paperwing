@@ -1,8 +1,8 @@
 /**
- * Batch actions: Acrobat's Action Wizard ("Use guided actions"), and
- * BentoPDF's Workflow Builder made native (its page id, pdf-workflow, is
- * the tool's). A saved list of steps, each one of Paperwing's tools with
- * its options, run on many files.
+ * Batch actions ("Use guided actions"): BentoPDF's Workflow Builder made
+ * native (its page id, pdf-workflow, is the tool's). A saved list of
+ * steps, each one of Paperwing's tools with its options, run on many
+ * files.
  *
  * Placement: the left panel lists the actions (the person's own, then the
  * built-in ones), with New action and Import, then the files to process and
@@ -405,8 +405,8 @@ class BatchTool implements MountedTool {
     })()
   );
 
-  /** An action's menu: Edit, Copy, Rename, Export, Delete (Acrobat's
-   *  Manage Actions) */
+  /** An action's menu: Edit, Copy, Rename, Export, Delete (Manage
+   *  Actions) */
   private menu(a: BatchAction, anchor: HTMLElement): void {
     const items: {
       label: string;

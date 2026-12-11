@@ -1,14 +1,14 @@
 /**
- * A form's data on its own, as Acrobat imports and exports it (Prepare a
+ * A form's data on its own, imported and exported (Prepare a
  * form ▸ Import data / Export data, and Merge data files into spreadsheet):
- * - FDF (Acrobat's Forms Data Format, a small PDF-like file)
+ * - FDF (Forms Data Format, a small PDF-like file)
  * - XFDF (the same in XML)
- * - XML (Acrobat's plain XML: one element per field)
+ * - XML (plain XML: one element per field)
  * - Text (tab-delimited: a row of field names, then a row of values)
  * - CSV, for several files merged into a spreadsheet
  *
  * Fields are named in full ("address.city"): FDF, XFDF and XML nest the
- * parts as Acrobat writes them, text files keep the full names. A
+ * parts as the formats have them, text files keep the full names. A
  * checkbox's or radio button's value is its export value ("Yes", "Off"),
  * which FDF writes as a name; a list with several choices has several
  * values.
@@ -70,13 +70,13 @@ export const DATA_FORMATS: {
 }[] = [
   {
     value: 'fdf',
-    label: 'Acrobat FDF (.fdf)',
+    label: 'FDF (.fdf)',
     ext: 'fdf',
     mime: 'application/vnd.fdf',
   },
   {
     value: 'xfdf',
-    label: 'Acrobat XFDF (.xfdf)',
+    label: 'XFDF (.xfdf)',
     ext: 'xfdf',
     mime: 'application/vnd.adobe.xfdf',
   },
@@ -118,8 +118,8 @@ function tree(fields: DataField[]): Node[] {
 
 /**
  * Which of the checkboxes (or radio buttons) sharing a name a value ticks:
- * those whose export value it is ("Yes" for one with none known), as
- * Acrobat does. "Off", "No", "0" or any other value ticks none.
+ * those whose export value it is ("Yes" for one with none known).
+ * "Off", "No", "0" or any other value ticks none.
  */
 export function checkedBoxes(
   value: string,
@@ -133,7 +133,7 @@ export function checkedBoxes(
 /* FDF -------------------------------------------------------------------- */
 
 /** A PDF text string: literal when it's plain ASCII, else UTF-16 with its
- *  byte order mark (as Acrobat writes non-Latin text) */
+ *  byte order mark (how PDF strings hold non-Latin text) */
 function pdfString(s: string): string {
   if (/^[\x20-\x7e\r\n\t]*$/.test(s))
     return `(${s
@@ -616,8 +616,8 @@ function parseXmlText(text: string): Document {
   return doc;
 }
 
-/** Text of an element, its &#xD; line breaks as typed (\r, as Acrobat
- *  keeps them in field values) */
+/** Text of an element, its &#xD; line breaks as typed (\r, as field
+ *  values keep them) */
 const textOf = (el: Element) => el.textContent ?? '';
 
 /** The fields of an XFDF file */
@@ -644,12 +644,12 @@ export function parseXfdf(text: string): DataField[] {
   return out;
 }
 
-/* Acrobat's XML ---------------------------------------------------------- */
+/* Plain XML -------------------------------------------------------------- */
 
 const XFDF_NS = 'http://ns.adobe.com/xfdf-transition/';
 
 /** A field name as an XML element's name: characters an element can't
- *  have taken out (Acrobat's "First 6 Digits" → "First6Digits") */
+ *  have taken out ("First 6 Digits" → "First6Digits") */
 function elementName(part: string): string {
   let out = '';
   for (const ch of part) if (/[\p{L}\p{N}_.\-·]/u.test(ch)) out += ch;
@@ -677,7 +677,7 @@ function xmlNodes(nodes: Node[], indent: string): string {
     .join('\n');
 }
 
-/** Acrobat's plain XML with these fields */
+/** Plain XML with these fields */
 export function writeXml(fields: DataField[]): string {
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
@@ -685,7 +685,7 @@ export function writeXml(fields: DataField[]): string {
   );
 }
 
-/** The fields of Acrobat's plain XML */
+/** The fields of a plain XML file */
 export function parseXml(text: string): DataField[] {
   const doc = parseXmlText(text);
   const out: DataField[] = [];

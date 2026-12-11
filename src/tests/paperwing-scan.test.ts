@@ -448,7 +448,7 @@ describe('the request, and what is done afterwards', () => {
 });
 
 describe('presets and what is remembered', () => {
-  it("Acrobat's presets, My settings first", () => {
+  it('the built-in presets, My settings first', () => {
     expect(BUILTIN_PRESETS.map((p) => p.label)).toEqual([
       'My settings',
       'Autodetect colour mode',
@@ -491,7 +491,7 @@ describe('presets and what is remembered', () => {
     expect(cleanSettings(null)).toEqual({});
   });
 
-  it('a summary line like Acrobat’s', () => {
+  it('a summary line', () => {
     expect(
       settingsSummary(
         settings({ color: 'gray', source: 'feeder', sides: 'both' })

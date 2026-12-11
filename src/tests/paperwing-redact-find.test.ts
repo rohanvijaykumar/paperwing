@@ -577,7 +577,7 @@ describe('the user’s own expression', () => {
     expect(checkRegex('a\\-b').ok).toBe(true);
   });
 
-  it('finds what it describes (Acrobat’s own example)', () => {
+  it('finds what it describes (a worked example)', () => {
     expect(
       found('ABC123 123ABC A12345 XYZ999', { regex: '[A-Z]{3}\\d{3}' })
     ).toEqual(['ABC123', 'XYZ999']);

@@ -47,7 +47,7 @@ export const FETCH_PATCHES: CodePatch[] = [
  *     cms,        // async (bytes covered, as a binary string) => DER
  *     subFilter,  // "ETSI.CAdES.detached" or "adbe.pkcs7.detached"
  *     appName,    // the signing app, in the signature's build properties
- *     lock,       // lock the document after signing (Acrobat's option)
+ *     lock,       // lock the document after signing, if asked
  *   }
  */
 export const SIGNER_PATCHES: CodePatch[] = [

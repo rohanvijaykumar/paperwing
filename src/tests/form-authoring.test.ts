@@ -1,5 +1,5 @@
 /** Prepare a form's Format, Validate and Calculate (form-creator-scripts.ts):
- *  the scripts written as Acrobat writes them and read back into the same
+ *  the scripts written in their standard form and read back into the same
  *  settings; and what buildForm writes for them (/AA, /CO, /Tabs) */
 import { describe, it, expect } from 'vitest';
 import {
@@ -47,7 +47,7 @@ const roundTrip = (f: FieldFormat) => {
 };
 
 describe('format scripts', () => {
-  it('writes number formats exactly as Acrobat does', () => {
+  it('writes number formats exactly in their standard form', () => {
     expect(formatScripts(defaultFormat('number'))).toEqual({
       F: 'AFNumber_Format(2, 0, 0, 0, "", true);',
       K: 'AFNumber_Keystroke(2, 0, 0, 0, "", true);',
@@ -119,7 +119,7 @@ describe('format scripts', () => {
     for (const f of all) expect(roundTrip(f)).toEqual(f);
   });
 
-  it('writes the other formats as Acrobat does', () => {
+  it('writes the other formats in their standard form', () => {
     expect(formatScripts({ kind: 'percent', decimals: 1, sep: 1 })).toEqual({
       F: 'AFPercent_Format(1, 1);',
       K: 'AFPercent_Keystroke(1, 1);',
@@ -193,7 +193,7 @@ describe('format scripts', () => {
     ).toBe('custom');
   });
 
-  it('escapes strings as Acrobat does', () => {
+  it('escapes strings in the standard way', () => {
     expect(jsString('a"b\\c')).toBe('"a\\"b\\\\c"');
     expect(jsString('€')).toBe('"\\u20AC"');
     expect(jsString('😀')).toBe('"\\uD83D\\uDE00"');
@@ -296,7 +296,7 @@ describe('validate and calculate scripts', () => {
     });
   });
 
-  it('turns simplified field notation into JavaScript as Acrobat does', () => {
+  it('turns simplified field notation into JavaScript', () => {
     expect(sfnToJs('Price * Qty')).toEqual({
       js: 'AFMakeNumber(getField("Price").value) * AFMakeNumber(getField("Qty").value)',
       fields: ['Price', 'Qty'],
@@ -332,7 +332,7 @@ describe('validate and calculate scripts', () => {
     });
   });
 
-  it('reads simplified field notation written by Acrobat', () => {
+  it('reads simplified field notation in its standard form', () => {
     expect(
       parseCalculate(
         '/** BVCALC Text1 + Text2 EVCALC **/event.value=AFMakeNumber(getField("Text1").value)+AFMakeNumber(getField("Text2").value)'

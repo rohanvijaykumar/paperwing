@@ -5,8 +5,8 @@
  * done and its tiles are drawn (a tenth of a second or two), all it has is
  * the old tiles, stretched, which blurs a zoom in; zooming out, the parts of
  * the page that come into view have only the viewer's low-resolution
- * picture (a quarter of the screen's pixels or less). Acrobat draws ahead of
- * time; so does this, while the view stands still:
+ * picture (a quarter of the screen's pixels or less). This draws ahead of
+ * time, while the view stands still:
  *  - in: what's on the screen, drawn at IN times the zoom, kept hidden on
  *    top of the tiles; a zoom in shows it at once, so the page is drawn
  *    sharper than it's shown until the viewer's own tiles catch up (the

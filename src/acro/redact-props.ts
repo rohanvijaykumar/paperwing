@@ -1,5 +1,5 @@
 /**
- * Redaction properties (Acrobat's Redaction Tool Properties): how an
+ * Redaction properties (Redaction Tool Properties): how an
  * applied redaction looks (its fill, and the overlay text drawn on it) and
  * how a mark waiting to be applied is outlined. The viewer's redaction
  * marks are PDF Redact annotations, and these are their own keys: the fill
@@ -50,8 +50,8 @@ export const DEFAULT_PROPS: RedactProps = {
 };
 
 /**
- * Redaction codes: the reason or law each redaction is made under, as
- * Acrobat Pro comes with them (U.S. FOIA and U.S. Privacy Act).
+ * Redaction codes: the reason or law each redaction is made under; the
+ * built-in sets are U.S. FOIA and U.S. Privacy Act.
  */
 export const CODE_SETS: { id: string; name: string; codes: string[] }[] = [
   {

@@ -1,5 +1,5 @@
 /**
- * What a batch action's files are called, and where they go: Acrobat's
+ * What a batch action's files are called, and where they go:
  * "Add to original file names" (before and after), a new extension for a
  * file saved as another type, and no two files of one run given the same
  * name in the same folder.

@@ -910,7 +910,7 @@ html .ant-btn-dangerous.ant-btn-primary {
   border-color: var(--pw-negative) !important;
 }
 
-/* Radio button groups: Acrobat segmented control */
+/* Radio button groups: a segmented control */
 html .ant-radio-group:has(.ant-radio-button-wrapper) {
   display: flex;
   gap: 0;

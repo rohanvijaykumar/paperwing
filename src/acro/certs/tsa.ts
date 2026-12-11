@@ -1,7 +1,7 @@
 /**
  * Timestamps (RFC 3161) for signatures: a timestamp server signs the time
  * together with a digest of the signature value, which proves the signature
- * existed then (Acrobat shows "Signature is timestamped"). Requests go out
+ * existed then ("Signature is timestamped"). Requests go out
  * through `Fetcher`: in the desktop app, the main process (timestamp
  * servers don't accept requests from web pages).
  */

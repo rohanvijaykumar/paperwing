@@ -1,5 +1,5 @@
 /**
- * Tooltips, Acrobat-style, for the workspace and every tool page: a small
+ * Tooltips for the workspace and every tool page: a small
  * label under the control after a short pause, with its keyboard shortcut
  * in a lighter tone. They replace the browser's own title tooltips.
  *

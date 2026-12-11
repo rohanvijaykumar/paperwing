@@ -1,11 +1,11 @@
 /**
- * What changed in a PDF after a signature: the revisions added after the
- * one the signature covers, compared object by object (as Acrobat and
- * pyHanko do). Adding signatures, document timestamps and the certificate
- * checks for long-term validation (DSS) is how a document gets signed by
- * several people, and leaves every earlier signature valid; anything else
- * (page content, comments, form values, pages) is a change after signing.
- * A signature that locked the document allows no further signatures.
+ * What changed in a PDF after a signature: the revisions added after the one
+ * the signature covers, compared object by object. Adding signatures,
+ * document timestamps and the certificate checks for long-term validation
+ * (DSS) is how a document gets signed by several people, and leaves every
+ * earlier signature valid; anything else (page content, comments, form
+ * values, pages) is a change after signing. A signature that locked the
+ * document allows no further signatures.
  */
 import {
   PDFArray,

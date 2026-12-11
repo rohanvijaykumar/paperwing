@@ -2,8 +2,8 @@
  * Running a batch action: each file through the steps in turn, one file at
  * a time (a huge file, or 500 of them, never all in memory at once), its
  * results saved as soon as it's done. A file that fails is said in the
- * summary and the run goes on to the next (Acrobat stops at an alert);
- * Stop ends it after saving what's done, as Acrobat's Stop does.
+ * summary and the run goes on to the next (it doesn't stop at an
+ * alert); Stop ends it after saving what's done.
  *
  * A step that works on all the files at once (Combine files, Bates
  * numbering) splits the action in two: the files go through the steps
@@ -572,7 +572,7 @@ export class BatchRun {
   }
 
   /** A file made a PDF by its converter, with that tool's usual options
-   *  (Acrobat converts what it's given) */
+   *  (whatever it's given is converted) */
   private async convert(item: Item, row: Row): Promise<Item> {
     const def = converterFor(item.file.name);
     if (!def)

@@ -1,5 +1,5 @@
 /*
- * Acrobat-style light theme for BentoPDF.
+ * Paperwing's light theme for BentoPDF.
  *
  * Upstream is dark-only and styled with Tailwind utility classes. Tailwind v4
  * utilities read colours from --color-* variables declared in @layer theme, so
@@ -86,7 +86,7 @@
     --color-gray-900: #f5f5f5;
     --color-gray-950: #ececec;
 
-    /* Indigo (upstream accent) becomes the Spectrum-style blue */
+    /* Indigo (upstream accent) becomes Paperwing's blue */
     --color-indigo-50: #edf1ff;
     --color-indigo-100: #dfe6ff;
     --color-indigo-200: #1d3ecf;
@@ -185,7 +185,7 @@
   --color-gray-900: #f5f5f5;
   --color-gray-950: #ececec;
 
-  /* Indigo (upstream accent) becomes the Spectrum-style blue */
+  /* Indigo (upstream accent) becomes Paperwing's blue */
   --color-indigo-50: #edf1ff;
   --color-indigo-100: #dfe6ff;
   --color-indigo-200: #1d3ecf;
@@ -270,7 +270,7 @@
   --color-white: var(--rs-text);
 }
 
-/* Dark theme: Acrobat-style neutral black/greys */
+/* Dark theme: neutral black/greys */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --rs-bg: #161616;
@@ -433,7 +433,7 @@ html .peer:checked ~ .peer-checked\:after\:border-white::after {
 }
 
 /* Modal backdrops use Tailwind v3's bg-opacity, which v4 ignores, so they
-   render as solid panels. Make them a translucent dim like Acrobat's. */
+   render as solid panels. Make them a translucent dim. */
 html [class~='bg-black'][class*='bg-opacity-'],
 html [class~='bg-gray-900'][class*='bg-opacity-'] {
   background-color: rgb(0 0 0 / 0.45);
@@ -615,7 +615,7 @@ html.rs-embedded #tool-uploader h1 + p {
 }
 
 /* ================================================================== */
-/* Acrobat-style components (Spectrum-like), shared by all tool pages  */
+/* Paperwing's components, shared by all tool pages                    */
 /* Low-specificity :where() so page-specific rules in apps.css win.     */
 /* ================================================================== */
 
@@ -848,7 +848,7 @@ html #tool-uploader:has(#file-display-area > *) #drop-zone > div > p ~ p {
   display: none;
 }
 
-/* --- File list (Acrobat "Combine files"-style rows) ---------------- */
+/* --- File list ("Combine files"-style rows) ------------------------- */
 html #file-display-area > div {
   position: relative;
   background: var(--rs-surface);

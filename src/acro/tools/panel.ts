@@ -81,7 +81,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Options are remembered per tool, as Acrobat does */
+/** Options are remembered per tool */
 const storeKey = (id: string) => `paperwing:tool-options:${id}`;
 
 /** A repeat field's rows as saved: each a row of its fields, with their

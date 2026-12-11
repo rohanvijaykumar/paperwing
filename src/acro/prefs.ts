@@ -1,7 +1,7 @@
 /** User preferences (stored locally; there is no account or cloud sync). */
 
 export interface Prefs {
-  /** Acrobat's single-key tool accelerators (H, V, S, U, D, X...) */
+  /** Single-key tool accelerators (H, V, S, U, D, X...) */
   singleKey: boolean;
   /** Reopen the documents that were open when the app was closed */
   restoreSession: boolean;
@@ -9,7 +9,7 @@ export interface Prefs {
   restoreView: boolean;
   /** Look for new releases once a day */
   checkUpdates: boolean;
-  /** Tint form fields on the page (Acrobat's "Highlight existing fields") */
+  /** Tint form fields on the page ("Highlight existing fields") */
   highlightFields: boolean;
   /** Run forms' scripts (calculations, formatting, checks), sandboxed */
   runScripts: boolean;

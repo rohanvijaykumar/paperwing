@@ -41,7 +41,7 @@ import {
   markdownOptions,
 } from '../tools/custom/markdown-to-pdf';
 
-/** The groups the step list shows, in Acrobat's order of tool groups */
+/** The groups the step list shows, in the All tools order of groups */
 export const STEP_GROUPS = [
   'Create a PDF',
   'Organize pages',
@@ -1082,8 +1082,8 @@ function mergeInWorker(message: MergeMessage): Promise<ArrayBuffer> {
   });
 }
 
-/** The converter for a file nothing in the action converts (Acrobat
- *  converts what it's given), else undefined */
+/** The converter for a file nothing in the action converts
+ *  (whatever it's given is converted), else undefined */
 export function converterFor(name: string): StepDef | undefined {
   const ext = (name.split('.').pop() || '').toLowerCase();
   if (ext === 'pdf') return undefined;

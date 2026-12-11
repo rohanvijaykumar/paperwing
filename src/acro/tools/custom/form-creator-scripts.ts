@@ -1,15 +1,15 @@
 /**
- * Prepare a form: a field's Format, Validate and Calculate settings (as
- * Acrobat's field Properties tabs have them), and the scripts they're kept
- * as in the PDF. Acrobat writes a call to one of its built-in AF functions
- * into the field's additional actions (/AA): /F formats what's shown, /K
- * checks each keystroke, /V validates the value and /C works it out. The
- * same calls are written here, character for character as Acrobat writes
- * them, so Acrobat, Foxit, Chrome and Firefox (pdf.js) all run them; and a
+ * Prepare a form: a field's Format, Validate and Calculate settings (its
+ * Properties tabs), and the scripts they're kept as in the PDF. Each is a
+ * call to one of the standard AF functions, written into the field's
+ * additional actions (/AA): /F formats what's shown, /K checks each
+ * keystroke, /V validates the value and /C works it out. The calls are
+ * written character for character in their standard form, so apps that
+ * run form scripts (Chrome and Firefox's pdf.js too) all run them; and a
  * field's scripts are read back into the settings that made them (anything
- * else is kept as a custom script, as Acrobat does).
+ * else is kept as a custom script).
  *
- * Simplified field notation ("Price * Qty") is kept as Acrobat keeps it: a
+ * Simplified field notation ("Price * Qty") is kept in its standard form: a
  * comment holding the notation, then the JavaScript it stands for.
  */
 
@@ -23,7 +23,7 @@ export const SEPARATORS = [
 ] as const;
 export type SepStyle = 0 | 1 | 2 | 3 | 4;
 
-/** Currency symbols offered (Acrobat's list, and a few more in wide use) */
+/** Currency symbols offered (the standard list, and a few more in wide use) */
 export const CURRENCIES: { value: string; label: string }[] = [
   { value: '', label: 'None' },
   { value: '$', label: 'Dollar ($)' },
@@ -46,7 +46,7 @@ export const SYMBOL_PLACES: { value: SymbolPlace; label: string }[] = [
   { value: 'after-space', label: 'After number, with space' },
 ];
 
-/** Acrobat's time formats (and AFTime_Format's numbers for them) */
+/** The standard time formats (and AFTime_Format's numbers for them) */
 export const TIME_FORMATS = ['HH:MM', 'h:MM tt', 'HH:MM:ss', 'h:MM:ss tt'];
 
 /** AFDate_Format's numbered formats (old forms use them) */
@@ -129,7 +129,7 @@ export type FieldCalculate =
   | { kind: 'sfn'; expr: string }
   | { kind: 'custom'; script: string };
 
-/** A new setting of each kind, with Acrobat's defaults */
+/** A new setting of each kind, with its defaults */
 export function defaultFormat(kind: FormatKind): FieldFormat {
   switch (kind) {
     case 'number':
@@ -159,8 +159,8 @@ export function defaultFormat(kind: FormatKind): FieldFormat {
 /* Writing ---------------------------------------------------------------- */
 
 /** A JavaScript string literal: quotes, backslashes, control characters
- *  and anything past ASCII escaped (so the script is plain ASCII, as
- *  Acrobat writes it) */
+ *  and anything past ASCII escaped (so the script is plain
+ *  ASCII) */
 export function jsString(s: string): string {
   let out = '"';
   for (const ch of s) {
@@ -225,8 +225,8 @@ export function formatScripts(f: FieldFormat): { F: string; K: string } {
         K: `AFTime_KeystrokeEx(${jsString(f.pattern)});`,
       };
     case 'special':
-      // An arbitrary mask is only checked as it's typed: Acrobat writes no
-      // format script for it
+      // An arbitrary mask is only checked as it's typed: it has no
+      // format script
       if (f.special === 'mask')
         return f.mask
           ? { F: '', K: `AFSpecial_KeystrokeEx(${jsString(f.mask)});` }
@@ -331,10 +331,9 @@ function tokenize(src: string): Tok[] | { error: string } {
 }
 
 /**
- * Simplified field notation as JavaScript, the way Acrobat turns it into
- * a calculation: each field name becomes its value as a number. Field
- * names with spaces or punctuation have them escaped with a backslash
- * ("Unit\ price", "Item\.1"), as in Acrobat.
+ * Simplified field notation as JavaScript, turned into a calculation: each
+ * field name becomes its value as a number. Field names with spaces or
+ * punctuation have them escaped with a backslash ("Unit\ price", "Item\.1").
  */
 export function sfnToJs(
   src: string
@@ -510,7 +509,7 @@ const truthy = (a: Arg | undefined) =>
   a === true || (typeof a === 'number' && a !== 0) || a === 'true';
 
 /** The format a field's /F and /K scripts make; Custom (with the scripts)
- *  when they aren't one of Acrobat's own */
+ *  when they aren't one of the standard ones */
 export function parseFormat(F = '', K = ''): FieldFormat {
   const f = F.trim();
   const k = K.trim();
@@ -662,7 +661,7 @@ function groupDigits(value: number, decimals: number, sep: SepStyle): string {
   return frac ? `${grouped}${point}${frac}` : grouped;
 }
 
-/** How a format shows an example value (Acrobat's "Example of current
+/** How a format shows an example value ("Example of current
  *  format"); red: shown in red */
 export function formatExample(
   f: FieldFormat,
@@ -745,7 +744,7 @@ const DAYS = [
   'Saturday',
 ];
 
-/** A date in one of Acrobat's date and time patterns (util.printd: d dd
+/** A date in one of the standard date and time patterns (util.printd: d dd
  *  ddd dddd m mm mmm mmmm yy yyyy H HH h hh M MM s ss t tt; "\" quotes the
  *  next character) */
 export function printDate(pattern: string, d: Date): string {

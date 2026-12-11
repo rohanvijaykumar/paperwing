@@ -232,7 +232,7 @@ export async function finishRedacted(
 export interface RedactBytesOptions {
   /** The file's password, if it has one */
   password?: string;
-  /** Mark only part of each find (Acrobat's partial words) */
+  /** Mark only part of each find (partial words) */
   partial?: Partial | null;
   /** Sanitize and remove hidden information afterwards */
   sanitize?: boolean;

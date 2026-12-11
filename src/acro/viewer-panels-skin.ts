@@ -296,7 +296,7 @@ export const VIEWER_PANELS_SKIN = `
     margin-top: 4px !important;
   }
   /* The text a markup marks isn't repeated on its card or its replies'
-     (as in Acrobat: it crowded the comment itself) */
+     (it crowded the comment itself) */
   ${C} .rounded-lg.border.cursor-pointer div.text-fg-muted.text-sm.mt-2,
   ${C} .rounded-lg.border.cursor-pointer div.text-fg-muted.text-sm.mt-1 {
     display: none !important;

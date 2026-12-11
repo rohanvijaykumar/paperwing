@@ -3,7 +3,7 @@
 // certificate store, macOS keychain; see .github/workflows). Skipped unless
 //   PW_CERTS_HELPER=<paperwing-certs[.exe]>
 //   PW_TEST_CERTS=<JSON written by test-certs.ps1 / mac-test-certs.sh>
-// It lists the IDs, checks Acrobat's filters on them, signs real PDFs with
+// It lists the IDs, checks the signing filters on them, signs real PDFs with
 // each usable one through the helper (the key stays in the store), and
 // checks every signature. PW_SIGNED_OUT keeps the PDFs for pyHanko and
 // OpenSSL (the workflow runs them next).

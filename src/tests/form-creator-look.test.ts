@@ -1,5 +1,5 @@
-/** Prepare a form: Acrobat's General, Appearance and Options settings
- *  (form-creator-look.ts), written by buildForm where Acrobat keeps them
+/** Prepare a form: the General, Appearance and Options settings
+ *  (form-creator-look.ts), written by buildForm where they belong
  *  and read back by loadForm, unchanged */
 import { describe, it, expect } from 'vitest';
 import {
@@ -160,7 +160,7 @@ describe('form-creator look and options', () => {
     const doc = await PDFDocument.load(out);
     const form = doc.getForm();
 
-    // In the PDF, where Acrobat keeps them
+    // In the PDF, where they belong
     const look = widgetOf(doc, 'Look');
     expect(look.dict.get(PDFName.of('F'))).toEqual(PDFNumber.of(0));
     expect(look.getAppearanceCharacteristics()?.getRotation()).toBe(90);
@@ -200,7 +200,7 @@ describe('form-creator look and options', () => {
     const first = opt.lookup(0, PDFArray);
     expect(first.lookup(0, PDFHexString).decodeText()).toBe('IN');
     expect(first.lookup(1, PDFHexString).decodeText()).toBe('India');
-    // (the value is the export value, as Acrobat keeps it)
+    // (the value is the export value)
     expect(country.getSelected()).toEqual(['FR']);
     const many = form.getOptionList('Many');
     expect(many.isMultiselect()).toBe(true);

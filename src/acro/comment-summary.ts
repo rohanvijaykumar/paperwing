@@ -1,6 +1,6 @@
 /**
- * A summary of a document's comments to print, like Acrobat's Summarize
- * Comments: each comment with its type, author, date, text and replies,
+ * A summary of a document's comments to print (Summarize
+ * Comments): each comment with its type, author, date, text and replies,
  * laid out
  * - 'comments': the comments alone, as a list;
  * - 'separate': each page with numbers by its comments, then a page listing

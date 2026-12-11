@@ -1,6 +1,6 @@
-/** A form's data on its own (src/acro/form-data.ts): FDF, XFDF, Acrobat's
- *  XML and tab-delimited text, written and read back; files as Acrobat
- *  writes them read; several merged into a spreadsheet */
+/** A form's data on its own (src/acro/form-data.ts): FDF, XFDF, plain
+ *  XML and tab-delimited text, written and read back; files as other
+ *  apps write them read; several merged into a spreadsheet */
 import { describe, it, expect } from 'vitest';
 import { PDFArray, PDFDocument, PDFName } from 'pdf-lib';
 import {
@@ -50,7 +50,7 @@ describe('form data files', () => {
     const bytes = writeFdf(SAMPLE, 'Form.pdf');
     const text = String.fromCharCode(...bytes);
     expect(text.startsWith('%FDF-1.2')).toBe(true);
-    // (nested as Acrobat writes them)
+    // (nested, as the format has them)
     expect(text).toContain('/T(address)/Kids[<</T(street)');
     expect(text).toContain('/V/Yes');
     expect(text).toContain('/V/Gold#20plan');
@@ -69,7 +69,7 @@ describe('form data files', () => {
     expect(strip(parseXfdf(xml))).toEqual(strip(SAMPLE));
   });
 
-  it("round-trips Acrobat's XML, its odd names kept", () => {
+  it('round-trips plain XML, its odd names kept', () => {
     const xml = writeXml(SAMPLE);
     expect(xml).toContain(
       '<fields xmlns:xfdf="http://ns.adobe.com/xfdf-transition/">'
@@ -94,10 +94,10 @@ describe('form data files', () => {
     );
   });
 
-  it('reads FDF as Acrobat writes it', () => {
-    const acrobat =
+  it('reads FDF as other apps write it', () => {
+    const fdf =
       '%FDF-1.2\r%\xe2\xe3\xcf\xd3\r\n1 0 obj\r<</FDF<</F(form.pdf)/Fields[<</T(Check Box1)/V/Yes>><</T(Group)/Kids[<</T(Text1)/V(caf\\351 \\(1\\))>><</T(Text2)/V<FEFF65E5672C>>>]>><</T(List)/V[(a)(b)]>><</T(Multi)/V(one\\\r\ntwo\\rthree)>>]/ID[<7C2F><9D11>]/UF(form.pdf)>>/Type/Catalog>>\rendobj\rtrailer\r\n<</Root 1 0 R>>\r\n%%EOF\r\n';
-    const bytes = Uint8Array.from(acrobat, (c) => c.charCodeAt(0));
+    const bytes = Uint8Array.from(fdf, (c) => c.charCodeAt(0));
     expect(strip(parseFdf(bytes))).toEqual([
       { name: 'Check Box1', value: 'Yes' },
       { name: 'Group.Text1', value: 'café (1)' },

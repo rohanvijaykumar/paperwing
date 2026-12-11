@@ -1,9 +1,9 @@
 /**
  * Prepare a form: how a field looks in the PDF, beyond what pdf-lib's own
- * appearances do. Acrobat's Appearance tab (line thickness and style,
+ * appearances do. The Appearance tab (line thickness and style,
  * fill colour, font, font size Auto, text colour), General's Form field
  * (visible, hidden…) and Orientation, a checkbox's or radio button's
- * style, and a button's behaviour, written where Acrobat keeps them:
+ * style, and a button's behaviour, written where they belong:
  * - the widget: /F (flags), /MK /R (orientation), /MK /CA (the mark),
  *   /BS /W /S /D (line), /H (highlight)
  * - the field: /DA ("/Helv 12 Tf 0 g", the font by the name it has in
@@ -135,14 +135,14 @@ const colorOf = (hex: string): Color => {
   return rgb(c.r, c.g, c.b);
 };
 
-/** "0 g" / "1 0 0 rg", as Acrobat writes a default appearance's colour */
+/** "0 g" / "1 0 0 rg", as a default appearance's colour is written */
 function daColor(hex: string): string {
   const { r, g, b } = hexToRgb(hex);
   const n = (v: number) => String(Math.round(v * 1000) / 1000);
   return r === g && g === b ? `${n(r)} g` : `${n(r)} ${n(g)} ${n(b)} rg`;
 }
 
-/** The field's default appearance, as Acrobat writes it */
+/** The field's default appearance (/DA) */
 export function defaultAppearance(f: LookField): string {
   const font =
     f.type === 'checkbox' || f.type === 'radio' ? 'ZaDb' : (f.font ?? 'Helv');
@@ -182,7 +182,7 @@ export function fontForBase(base: string): FontKey | undefined {
   return key as FontKey;
 }
 
-/** The form's /DR /Font holds the fonts its fields name (Acrobat's
+/** The form's /DR /Font holds the fonts its fields name (the
  *  standard entries: a font already there is left as it is) */
 export function addFontResources(pdfDoc: PDFDocument, keys: Set<string>) {
   if (!keys.size) return;

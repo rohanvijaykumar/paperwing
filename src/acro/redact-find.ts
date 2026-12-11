@@ -11,7 +11,7 @@
  * character of the page it came from, so a find is always a range of the
  * page's own characters (and so of its boxes).
  *
- * What it finds (Acrobat's Find text & redact):
+ * What it finds (Find text & redact):
  * - words or phrases, one or a list: across line breaks, and across a word
  *   hyphenated at a line's end ("exam-\nple" is "example");
  * - patterns: phone numbers, credit card numbers (Luhn-checked), US social
@@ -379,7 +379,7 @@ function emails(text: string): Span[] {
 }
 
 // Dates. Month names, and their usual short forms, in English and the
-// languages Acrobat's patterns come in most (written without accents:
+// most widely used languages (written without accents:
 // patterns look at the text with its accents taken off)
 const MONTHS: string[][] = [
   // (English full name, English short form, then the other languages')
@@ -654,8 +654,8 @@ export function looksSlow(src: string): boolean {
 
 /**
  * The user's expression, checked: it must be valid, not too long, and not
- * find empty text everywhere. Written as JavaScript (and so mostly as
- * Acrobat's) regular expressions; letter case follows Case sensitive.
+ * find empty text everywhere. Written as JavaScript regular
+ * expressions; letter case follows Case sensitive.
  */
 export function checkRegex(
   src: string,
@@ -901,7 +901,7 @@ export function findAll(src: string, spec: FindSpec): Hit[] {
 }
 
 /* ------------------------------------------------------------------ */
-/* Part of a find (Acrobat's "Mark partial words")                     */
+/* Part of a find ("Mark partial words")                               */
 /* ------------------------------------------------------------------ */
 
 export interface Partial {

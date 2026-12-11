@@ -83,7 +83,7 @@ async function drawings(pdf: Uint8Array) {
 }
 
 describe('which pages print', () => {
-  it('reads page ranges as Acrobat does', () => {
+  it('reads page ranges', () => {
     expect(parsePageRange('1-3, 5', 9)).toEqual([1, 2, 3, 5]);
     expect(parsePageRange(' 6,10-12 ,2', 12)).toEqual([6, 10, 11, 12, 2]);
     expect(parsePageRange('4-2', 5)).toEqual([4, 3, 2]);
@@ -385,7 +385,7 @@ describe('comments', () => {
     expect(flags).toEqual(['4', '0', null]);
   });
 
-  it('"Document and Markups" leaves note icons out, as Acrobat does by default', async () => {
+  it('"Document and Markups" leaves note icons out by default', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([400, 400]);
     const refs = [

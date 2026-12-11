@@ -1,5 +1,5 @@
 /**
- * Lays out what will print, as Acrobat's Print dialog does: which pages,
+ * Lays out what will print, as the Print dialog sets it: which pages,
  * on what paper, which way round, how large, how many to a sheet, or as a
  * booklet. The result is a PDF of the sheets themselves, so the preview
  * shows exactly what the printer gets, and the printer gets it at its own
@@ -449,26 +449,26 @@ export async function layOut(
 const NEVER_PRINTED = new Set(['Popup', 'Link']);
 const PRINT_FLAG = 4;
 
-/** Comments shown as an icon (notes, sound and attached-file pins): like
- *  Acrobat with its "Print notes and pop-ups" preference off (the default),
+/** Comments shown as an icon (notes, sound and attached-file pins): with
+ *  "Print notes and pop-ups" off (the default),
  *  these print only when asked for (PrintComments.noteIcons) */
 const ICON_COMMENTS = new Set(['Text', 'Sound', 'FileAttachment']);
 
-/** What prints of a document's comments and forms, as in Acrobat's
- *  Comments & Forms: everything ("Document and markups"), its stamps
+/** What prints of a document's comments and forms (Comments &
+ *  Forms): everything ("Document and markups"), its stamps
  *  ("Document and stamps"), or neither ("Document"); form fields always */
 export type CommentsChoice = 'markups' | 'stamps' | 'document';
 
 export interface PrintComments {
   comments: CommentsChoice;
-  /** With 'markups': note icons too (Acrobat's "Print notes and pop-ups") */
+  /** With 'markups': note icons too ("Print notes and pop-ups") */
   noteIcons?: boolean;
 }
 
 /**
  * `pdf` with what's to print set to print, and the rest taken off its
  * pages. Comments with no flags at all, as Paperwing's viewer makes them,
- * would otherwise be left out (print-mode flattening, like Acrobat, prints
+ * would otherwise be left out (print-mode flattening prints
  * only annotations flagged for printing). Flags an author set explicitly
  * are kept, so a comment hidden from print stays hidden.
  */
@@ -521,6 +521,6 @@ export const printableComments = (pdf: Uint8Array) =>
   forPrint(pdf, { comments: 'markups' });
 
 /** `pdf` without its comments, stamps and other markups: form fields stay
- *  (Acrobat's "Document" in Comments & Forms) */
+ *  ("Document" in Comments & Forms) */
 export const withoutComments = (pdf: Uint8Array) =>
   forPrint(pdf, { comments: 'document' });

@@ -1,5 +1,5 @@
 /**
- * Page display, as Acrobat's (View ▸ Page display; the right toolbar's page
+ * Page display (View ▸ Page display; the right toolbar's page
  * display menu):
  * - Single page view: one page at a time, nothing of the others in view;
  *   the wheel, the arrow keys and Page Up / Down turn the page (a page
@@ -14,7 +14,7 @@
  * over the viewer's continuous layout: only the page (or spread) being read
  * shows, and the view keeps to it.
  * A document can ask for a layout (its catalog's /PageLayout): with the
- * Page layout preference on Automatic, it opens that way, as in Acrobat.
+ * Page layout preference on Automatic, it opens that way.
  */
 
 export type PageLayoutMode = 'single' | 'scroll' | 'two' | 'twoScroll';
@@ -27,7 +27,7 @@ export interface PageDisplay {
 
 export const DEFAULT_DISPLAY: PageDisplay = { layout: 'scroll', cover: false };
 
-/** As Acrobat names them */
+/** The names the menu shows */
 export const LAYOUT_NAMES: Record<PageLayoutMode, string> = {
   single: 'Single page view',
   scroll: 'Enable scrolling',

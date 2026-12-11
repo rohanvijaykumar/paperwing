@@ -7,7 +7,7 @@
  * The marks themselves are the viewer's (its redaction plugin): marking,
  * applying and removing go through it. Applying can be undone (Ctrl+Z):
  * the viewer tells app.ts as it applies them (viewer.onRedactionApply).
- * Apply all asks first, as Acrobat's Apply does (with Sanitize and remove
+ * Apply all asks first (with Sanitize and remove
  * hidden information: redact-marks.ts); a text mark can be looked for and
  * marked everywhere else it's written (Mark every instance).
  */

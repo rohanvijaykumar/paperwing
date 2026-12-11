@@ -994,7 +994,7 @@ const readAloudFrom = (tabId: string, scope: 'page' | 'end'): void =>
   void readAloud.start(tabId, scope, viewer.textSelection(tabId));
 viewer.onReadSelection = (tabId) => readAloudFrom(tabId, 'page');
 
-/** Comments on the page as in Acrobat: hover, the comment box, Add
+/** Comments on the page: hover, the comment box, Add
  *  comment over selected text (comment-box.ts) */
 const comments = new Comments({
   viewer,
@@ -1709,7 +1709,7 @@ function renderDiskBar(): void {
 /** Digitally sign is waiting for a box to be drawn on this tab */
 let drawingBox: { tabId: string; cancel: () => void } | null = null;
 
-/** Acrobat's Use a certificate tools, over the document: Digitally sign
+/** The Use a certificate tools, over the document: Digitally sign
  *  (draw the box, choose an ID, sign, save), Add a timestamp, Validate */
 function renderCertBar(): void {
   const tab = activeTab();
@@ -1832,7 +1832,7 @@ async function startDigitalSign(tab: Tab): Promise<void> {
   });
 }
 
-/** The signed document, just saved, takes the tab's place (as in Acrobat) */
+/** The signed document, just saved, takes the tab's place */
 async function showSignedVersion(
   tab: Tab,
   signed: Uint8Array,
@@ -1997,7 +1997,7 @@ async function inspectDoc(
       .flatMap((g) => g.tools)
       .find((t) => t.id === 'form-filler');
     toast(
-      `${tab.name} is an Adobe XFA form: fill it in with Fill a form`,
+      `${tab.name} is an XFA form: fill it in with Fill a form`,
       filler && {
         label: 'Fill a form',
         onClick: () => void openToolOnDoc(tab, filler),
@@ -2049,8 +2049,8 @@ function syncFormLayer(tab: Tab | undefined, rebuilt = false) {
       : null;
   if (rebuilt && show) formLayer.show(null);
   formLayer.show(show);
-  // Fields take clicks with Select and Hand (as in Acrobat, whose Hand
-  // fills in forms), not while zooming to a rectangle or drawing comments
+  // Fields take clicks with Select and Hand (Hand fills in forms too),
+  // not while zooming to a rectangle or drawing comments
   if (show && tab)
     formLayer.setInteractive(
       !tab.activeAnnot && viewer.mode(tab.id) !== 'marquee'
@@ -2121,7 +2121,7 @@ async function stepForm(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
     const value = action === 'undo' ? c.before : c.after;
     const f = session.field(c.name);
     // A radio button or an option can't be unchosen (in the document
-    // PDFium keeps, as in Acrobat): passed over
+    // PDFium keeps): passed over
     if (!f || (value === -1 && f.kind !== 'text' && f.kind !== 'checkbox'))
       continue;
     // As if filled in again, so what the scripts work out from it follows
@@ -2235,7 +2235,7 @@ function showScriptMessage(tab: Tab, message: string) {
   scriptMessagesShown.set(tab, shown);
   if (shown.has(message)) return;
   shown.add(message);
-  // One after another, as Acrobat shows them
+  // One after another, never several at once
   const next = (scriptMessages.get(tab) ?? Promise.resolve())
     .then(() =>
       askDialog(
@@ -2444,7 +2444,7 @@ function renderFormPanel(): void {
     setPrefs({ highlightFields: highlight.checked });
     formLayer.setHighlight(highlight.checked);
   });
-  // Acrobat's form data commands (Prepare form ▸ More)
+  // The form data commands (Prepare form ▸ More)
   const more: HTMLElement = iconBtn('more', 'More', () =>
     showMenu(more, [
       {
@@ -4168,8 +4168,8 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
   if (isCreateTool(tool) || tool.id === 'pdf-workflow') {
     return void openToolOnDoc(newWorkspace(tool.name), tool, files);
   }
-  // Another tool takes the place of Use a certificate's bar (as in
-  // Acrobat; it stayed over the next tools, covering the page grid's
+  // Another tool takes the place of Use a certificate's bar (it
+  // stayed over the next tools, covering the page grid's
   // buttons). Its own Add a timestamp and Validate signatures keep it.
   if (
     tab.certBar &&
@@ -4653,7 +4653,7 @@ interface QuickTool {
 }
 
 /**
- * The quick toolbar's buttons. As in Acrobat, a button with several tools
+ * The quick toolbar's buttons. A button with several tools
  * has a small arrow: it (or a right-click, or pressing and holding the
  * button) opens the button's tools, and the one picked becomes the
  * button's tool until another is picked (remembered in prefs).
@@ -4966,7 +4966,7 @@ function renderQuickbar(tab: Tab) {
       },
       icon('chevronDown', 10, 2.4)
     );
-    // Right-click, or press and hold, opens the menu too (as in Acrobat)
+    // Right-click, or press and hold, opens the menu too
     btn.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       quickMenu(tab, g.id, btn);
@@ -6738,8 +6738,8 @@ function hasSignatures(bytes: Uint8Array): boolean {
 
 /**
  * Changes to a signed document are saved by writing it anew, which leaves
- * its signatures invalid (Acrobat adds them after the signed version
- * instead). Like Acrobat, ask first: before saving (`save`, `save-as`) or
+ * its signatures invalid (they aren't added after the signed version as
+ * an incremental update), so ask first: before saving (`save`, `save-as`) or
  * signing (`sign`) a signed document that has changes. True to go ahead
  * (`copy`: save as a copy instead).
  */
@@ -8028,7 +8028,7 @@ function showAbout() {
 
 let scanningNow = false;
 
-/** File ▸ Create PDF from scanner ▸ a preset scans at once, as in Acrobat
+/** File ▸ Create PDF from scanner ▸ a preset scans at once
  *  (your own presets too) */
 function showScanPresetMenu(anchor: HTMLElement) {
   void Promise.all([import('./scan-settings'), import('./scan')]).then(
@@ -8199,7 +8199,7 @@ async function placeScan(result: ScanOutcome, into?: Tab) {
     target,
     `Scanned ${result.pages} ${pageWord} into ${name}. It isn't saved yet`
   );
-  // One tool at a time: the metadata first (Acrobat asks for it right
+  // One tool at a time: the metadata first (it's asked for right
   // away), else Compress a PDF (text recognized already: it comes first)
   const next = result.metadata
     ? getTool('edit-metadata')
@@ -8211,7 +8211,7 @@ async function placeScan(result: ScanOutcome, into?: Tab) {
     toast('To make the file smaller afterwards: Compress a PDF');
 }
 
-/** All tools ▸ Scan & OCR: a start page like Acrobat's */
+/** All tools ▸ Scan & OCR: its start page */
 function showScanOcrStart(): Promise<void> {
   if (document.querySelector('.dlg-backdrop')) return Promise.resolve();
   const ocrTool = getTool('ocr-pdf');
@@ -9124,7 +9124,7 @@ function zoomStep(tab: Tab, dir: 1 | -1) {
   else viewer.command(tab.id, dir > 0 ? 'zoom:in' : 'zoom:out');
 }
 
-/** Page display, as Acrobat's View ▸ Page display: the layouts, and the
+/** Page display (View ▸ Page display): the layouts, and the
  *  cover page on its own in two-page view */
 function showPageDisplayMenu(
   doc: Tab,
@@ -9383,7 +9383,7 @@ function showPreferences() {
       h('div', { class: 'pref-group' }, 'Keyboard'),
       toggle(
         'Single-key accelerators',
-        'Press H, V, S, U, D, X… to pick tools, like Acrobat.',
+        'Press H, V, S, U, D, X… to pick tools.',
         prefs.singleKey,
         (v) => setPrefs({ singleKey: v })
       ),
@@ -9691,7 +9691,7 @@ function openPalette(anchor?: HTMLElement) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Keyboard shortcuts (Acrobat-compatible, see keymap.ts)              */
+/* Keyboard shortcuts (see keymap.ts)                                  */
 /* ------------------------------------------------------------------ */
 
 // Shift+D and Shift+U step through these (quick toolbar tool ids)

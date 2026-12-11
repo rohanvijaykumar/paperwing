@@ -1,5 +1,5 @@
 /**
- * Keyboard shortcuts, mirroring Adobe Acrobat's defaults (Windows; ⌘ replaces
+ * Keyboard shortcuts (Windows; ⌘ replaces
  * Ctrl on macOS). The same table drives key handling and the cheat sheet.
  */
 
@@ -161,7 +161,7 @@ export const SHORTCUTS: Shortcut[] = [
     label: 'Show/hide tools panel',
     keys: ['Shift+F4'],
   },
-  // Read aloud (Acrobat's Read Out Loud keys)
+  // Read aloud
   {
     id: 'readPage',
     group: 'Read aloud',
@@ -298,7 +298,7 @@ export interface KeyInput {
 
 /*
  * Shortcuts follow the keyboard layout: Ctrl+Z is the key marked Z on
- * Colemak, Dvorak, AZERTY or QWERTZ too, as in browsers and Acrobat. Only
+ * Colemak, Dvorak, AZERTY or QWERTZ too, as in browsers. Only
  * when a key doesn't type a Latin character does its place on a US keyboard
  * count instead: layouts for other scripts (Russian, Greek, Hebrew, Hindi...),
  * digits that need Shift (AZERTY), and ⌥ on macOS, which changes the

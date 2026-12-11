@@ -1,4 +1,4 @@
-/** UI chrome icons (lucide, thin strokes to match Acrobat's icon style) */
+/** UI chrome icons (lucide, thin strokes) */
 import {
   createElement,
   ArrowLeft,

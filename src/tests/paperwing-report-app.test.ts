@@ -105,7 +105,7 @@ describe('Report on GitHub instead', () => {
           fields: {
             problem: 'Numbering',
             idea: 'A tool',
-            elsewhere: 'Acrobat',
+            elsewhere: 'Firefox',
           },
         }),
         0
@@ -114,7 +114,7 @@ describe('Report on GitHub instead', () => {
     expect(f.get('template')).toBe('feature_request.yml');
     expect(f.get('problem')).toBe('Numbering');
     expect(f.get('solution')).toBe('A tool');
-    expect(f.get('extra')).toContain('Acrobat');
+    expect(f.get('extra')).toContain('Firefox');
     expect(f.get('version')).toBeNull();
     const slow = new URL(
       githubIssueUrl(

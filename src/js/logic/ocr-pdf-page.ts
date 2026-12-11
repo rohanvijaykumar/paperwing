@@ -388,7 +388,7 @@ onPageReady(async function () {
       }
     });
 
-    // English is chosen to start with (as in Acrobat), so OCR can run
+    // English is chosen to start with, so OCR can run
     // straight away; other languages are added from the list
     const english = langList.querySelector<HTMLInputElement>(
       '.lang-checkbox[value="eng"]'

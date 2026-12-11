@@ -61,7 +61,7 @@ import {
 import type { TabOrder } from './form-creator-build';
 import { actionsRows } from './form-creator-action-ui';
 
-/** The tab orders a form's pages can have (Acrobat's Fields panel ▸
+/** The tab orders a form's pages can have (Fields panel ▸
  *  Order) */
 export const TAB_ORDERS: { value: TabOrder; label: string }[] = [
   { value: '', label: 'Unspecified' },
@@ -79,7 +79,7 @@ type PropTab =
   | 'validate'
   | 'calculate'
   | 'actions';
-/** The properties tab last shown (kept for the next field, as Acrobat's
+/** The properties tab last shown (kept for the next field, as a
  *  Properties dialog keeps it) */
 let lastTab: PropTab = 'general';
 
@@ -287,7 +287,7 @@ export class PropsPanel {
       ? `${fields.length} field${fields.length === 1 ? '' : 's'}`
       : 'No fields yet';
     this.list.hidden = !fields.length;
-    // In tab order (as Acrobat's Fields panel lists them)
+    // In tab order
     const order = this.ctl.ordered();
     const tabOrder = this.ctl.tabOrder();
     if (document.activeElement !== this.order)
@@ -651,8 +651,7 @@ export class PropsPanel {
     };
     if (options.length)
       pages.options = el('div', { class: 'ffp-page' }, ...options);
-    // Text fields, dates and dropdowns: Acrobat's Format, Validate and
-    // Calculate
+    // Text fields, dates and dropdowns: Format, Validate and Calculate
     if (takesScripts(f.type)) {
       pages.format = el(
         'div',
@@ -670,7 +669,7 @@ export class PropsPanel {
         ...this.calculateRows(f, changed)
       );
     }
-    // Acrobat's Actions: each trigger's actions (every field type)
+    // Actions: each trigger's actions (every field type)
     pages.actions = el(
       'div',
       { class: 'ffp-page' },
@@ -722,8 +721,8 @@ export class PropsPanel {
     return el('div', { class: 'ffp-actions' }, del);
   }
 
-  /** Where the field is on its page, in points from its top left (as
-   *  Acrobat's Position tab, in points) */
+  /** Where the field is on its page, in points from its top left (the
+   *  Position tab) */
   private positionRows(f: PrepField): HTMLElement[] {
     const box = (label: string, value: number) => {
       const input = el('input', {
@@ -857,7 +856,7 @@ export class PropsPanel {
     );
   }
 
-  /** Acrobat's Appearance tab: the border, the fill, the text */
+  /** The Appearance tab: the border, the fill, the text */
   private appearanceRows(
     f: PrepField,
     changed: (redraw?: boolean) => void
@@ -1222,7 +1221,7 @@ export class PropsPanel {
     }
   }
 
-  /** A date or time format: Acrobat's list, or a pattern of one's own */
+  /** A date or time format: the standard list, or a pattern of one's own */
   private patternRows(
     presets: string[],
     value: string,
@@ -1613,7 +1612,7 @@ export class PropsPanel {
       }
     );
     maxLength.disabled = f.combCells > 0;
-    // (Acrobat's rules: boxes can't go with several lines, a password
+    // (the rules: boxes can't go with several lines, a password
     // or a file; a password isn't spelled or on several lines)
     const multi = this.check('Multi-line', !!f.multiline, (v) => {
       f.multiline = v;
@@ -1766,7 +1765,7 @@ export class PropsPanel {
     };
     area.addEventListener('input', read);
     values.addEventListener('input', read);
-    // (sorted once the typing's done, as Acrobat sorts on OK)
+    // (sorted once the typing's done)
     area.addEventListener('change', () => {
       if (!f.sortItems) return;
       area.value = (f.options ?? []).join('\n');

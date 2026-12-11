@@ -1,6 +1,6 @@
 /**
  * Reading certificates for the Digital ID list (name, issuer, dates, what
- * they may be used for), Acrobat's rules for which IDs can sign, and
+ * they may be used for), the rules for which IDs can sign, and
  * creating a self-signed ID.
  */
 import * as asn1js from 'asn1js';
@@ -51,7 +51,7 @@ const EKU_LABELS: Record<string, string> = {
   [EKU.any]: 'Any purpose',
 };
 
-/** EKUs that can sign documents, as Acrobat accepts them */
+/** EKUs that can sign documents */
 const SIGNING_EKUS = new Set<string>([
   EKU.emailProtection,
   EKU.codeSigning,
@@ -115,7 +115,7 @@ function dnEntries(rdn: pkijs.RelativeDistinguishedNames) {
   }));
 }
 
-/** The name as Windows, macOS and Acrobat show it: most specific first
+/** The name as Windows and macOS show it: most specific first
  *  (CN=…, O=…, C=…), the reverse of the order it's stored in (RFC 4514) */
 function dnString(rdn: pkijs.RelativeDistinguishedNames): string {
   return dnEntries(rdn)
@@ -254,7 +254,7 @@ export const extKeyUsageLabels = (oids: string[]) =>
   oids.map((o) => EKU_LABELS[o] ?? o);
 
 /* ------------------------------------------------------------------ */
-/* Which IDs can sign (Acrobat's rules)                                */
+/* Which IDs can sign                                                  */
 /* ------------------------------------------------------------------ */
 
 export interface IdStatus {
@@ -335,14 +335,14 @@ export interface NewIdOptions {
   keyType: 'rsa' | 'ec';
   /** ECDSA curve (P-256 unless given) */
   curve?: Curve;
-  /** Years it's valid for (Acrobat's default is 5) */
+  /** Years it's valid for (5 unless asked) */
   years?: number;
   /** When it starts being valid (now unless given) */
   from?: Date;
 }
 
 /**
- * A self-signed digital ID like Acrobat's: for signing documents (key usage
+ * A self-signed digital ID: for signing documents (key usage
  * digitalSignature and nonRepudiation; email protection and document signing
  * purposes). Returns the certificate and its PKCS#8 private key, DER.
  */

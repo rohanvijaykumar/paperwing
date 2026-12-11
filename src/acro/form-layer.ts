@@ -595,7 +595,7 @@ export class FormSession {
           break;
         case 'checkbox': {
           // Ticked only by its own export value ("Yes" when it has none
-          // known), as Acrobat does: "No", "0" or "false" leave it off.
+          // known): "No", "0" or "false" leave it off.
           // Boxes sharing a name, each with a value of its own: the one
           // with that value
           const at = checkedBoxes(
@@ -1267,7 +1267,7 @@ export class FormLayer {
     for (const l of this.layers.values()) this.applyInteractive(l.div);
   }
 
-  /** Tints the fields (as Acrobat's "Highlight existing fields") */
+  /** Tints the fields ("Highlight existing fields") */
   setHighlight(on: boolean) {
     this.highlight = on;
     for (const l of this.layers.values())

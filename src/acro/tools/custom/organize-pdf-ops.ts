@@ -156,7 +156,7 @@ export async function duplicatePages(
 /**
  * Pages were inserted before page `at`: the page labels that started there
  * or later start that much later, so the inserted pages carry on the
- * labels before them (as Acrobat numbers inserted pages) and the pages
+ * labels before them and the pages
  * after keep theirs.
  */
 export function shiftPageLabels(doc: PDFDocument, at: number, by: number) {
@@ -192,8 +192,8 @@ export async function insertPdfAt(
 }
 
 /** The first page of another PDF takes page `index`'s place: its page
- *  label, and the bookmarks and links that went to the page (as in
- *  Acrobat's Replace pages); the old page's form widgets leave the form */
+ *  label, and the bookmarks and links that went to the page (Replace
+ *  pages); the old page's form widgets leave the form */
 export async function replacePage(
   bytes: ArrayBuffer,
   index: number,

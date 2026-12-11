@@ -1,9 +1,9 @@
 /**
  * A batch action's editor, in the document area (actions.ts):
- * Acrobat's Create New Action / Edit Action as one page. Its name and
+ * Create New Action / Edit Action as one page. Its name and
  * description, the files to process, the steps in order (each with the
  * tool's own options, drawn by panel.ts, and Prompt user), instructions,
- * and Save to with the file names. A list, as Acrobat's, not a graph:
+ * and Save to with the file names. A list, not a graph:
  * steps.ts and runner.ts say how a list keeps what the Workflow Builder's
  * branches did.
  */
@@ -625,7 +625,7 @@ export class ActionEditor {
     return card;
   }
 
-  /** Acrobat's "Choose tools to add": the steps by group, searchable */
+  /** "Choose tools to add": the steps by group, searchable */
   private async pickStep(): Promise<void> {
     if (this.a.steps.length >= MAX_STEPS) {
       this.host.toast(`An action can have up to ${MAX_STEPS} steps.`);

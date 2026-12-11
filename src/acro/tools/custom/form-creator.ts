@@ -909,8 +909,8 @@ class FormPrep {
   // ---- align, distribute, size ----
 
   /**
-   * Lines up the fields selected (Acrobat's Align, Distribute, Center and
-   * Set Fields to Same Size): to the field whose properties show, page by
+   * Lines up the fields selected (Align, Distribute, Center and Set
+   * Fields to Same Size): to the field whose properties show, page by
    * page; distributed evenly between the outermost ones on each page.
    */
   private arrange(how: string) {
@@ -1008,8 +1008,7 @@ class FormPrep {
       height: 792,
     };
     let { width, height } = TYPES[type];
-    // On a turned page its text reads the right way up (as Acrobat
-    // makes it)
+    // On a turned page its text reads the right way up
     const turn =
       ((this.host.viewer.pageRotations(this.tabId)[pageIndex] ?? 0) * 90) % 360;
     const min = minSize(type, type === 'barcode' ? 0 : turn);
@@ -1310,7 +1309,7 @@ class FormPrep {
   }
 
   /** Moves a field before or after its neighbour on the page: the tab
-   *  order becomes manual (as dragging in Acrobat's Fields panel does) */
+   *  order becomes manual (as dragging in the Fields panel does) */
   private move(f: PrepField, dir: -1 | 1) {
     const order = this.ordered();
     const at = order.indexOf(f);
@@ -1371,7 +1370,7 @@ class FormPrep {
     ];
   }
 
-  /** Set field calculation order (Acrobat's Prepare form ▸ More) */
+  /** Set field calculation order (Prepare form ▸ More) */
   private async openCalcOrder() {
     const order = await orderDialog(
       'Calculation order',

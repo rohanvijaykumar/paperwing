@@ -16,8 +16,8 @@
  *   has no settings for, and those it does while they're left alone, are
  *   copied back as they were (form-creator-actions.ts); BentoPDF wrote
  *   each field anew, without them
- * - every field's actions are Acrobat's (Actions tab: a list for each
- *   trigger), written as Acrobat writes them; BentoPDF's single button
+ * - every field's actions (Actions tab: a list for each
+ *   trigger) are written in the standard form; BentoPDF's single button
  *   action is read as one of them
  */
 import {
@@ -102,8 +102,8 @@ export interface BuildOptions {
   tabOrder?: TabOrder;
 }
 
-/** A script as a PDF string: literal (escaped) when it's plain ASCII, as
- *  Acrobat writes them, else UTF-16 (pdf-lib writes literals unescaped) */
+/** A script as a PDF string: literal (escaped) when it's plain ASCII,
+ *  else UTF-16 (pdf-lib writes literals unescaped) */
 export const scriptString = pdfText;
 
 function jsAction(pdfDoc: PDFDocument, js: string): PDFDict {
@@ -114,7 +114,7 @@ function jsAction(pdfDoc: PDFDocument, js: string): PDFDict {
   }) as PDFDict;
 }
 
-/** The field's additional actions (/AA), as Acrobat keeps them: its
+/** The field's additional actions (/AA): its
  *  Format, Validate and Calculate scripts, and the actions read from the
  *  document copied back (form-creator-actions.ts) */
 function writeActions(pdfDoc: PDFDocument, dict: PDFDict, field: BuildField) {
@@ -298,7 +298,7 @@ export const exportOf = (f: BuildField, i: number): string =>
   f.optionValues?.[i] || (f.options ?? [])[i] || '';
 
 /** A dropdown's or list's options (/Opt): plain, or [export, shown]
- *  pairs when they have export values, as Acrobat writes them */
+ *  pairs when they have export values */
 function writeOptions(pdfDoc: PDFDocument, dict: PDFDict, f: BuildField) {
   const options = f.options ?? [];
   const items = options.map((o, i) => {
@@ -392,7 +392,7 @@ async function writeLooks(
       console.warn(`Couldn't draw the field "${f.name}":`, err);
       needAppearances = true;
     }
-    // (pdf-lib's drawing writes its own default appearance: Acrobat's put
+    // (pdf-lib's drawing writes its own default appearance: the field's put
     // back, Auto staying Auto)
     setDA();
     // A dropdown's or list's value is its export value
@@ -506,14 +506,14 @@ export async function buildForm(
       if (!w) return;
       if (field.tooltip) {
         w.dict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
-        // (a field's tooltip is the field's: where Acrobat reads it)
+        // (a field's tooltip is the field's: where it's read from)
         f.acroField.dict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
       }
       clearBackground(field, w.dict, pdfDoc);
       writeWidgetLook(pdfDoc, w.dict, field);
       looks.set(w.dict, field);
       if (!made.has(f)) made.set(f, field);
-      // (a widget's own events go on it, as Acrobat keeps them)
+      // (a widget's own events go on it)
       writeWidgetActions(pdfDoc, w.dict, field);
     };
 
@@ -776,7 +776,7 @@ export async function buildForm(
 /**
  * The form's calculation order (/CO): the fields that weren't written
  * again first, as they were, then `names` in order. Only fields with a
- * calculation are listed (Acrobat's "Set field calculation order").
+ * calculation are listed ("Set field calculation order").
  */
 function writeCalcOrder(
   pdfDoc: PDFDocument,

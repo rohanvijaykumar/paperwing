@@ -1,9 +1,9 @@
 /**
- * Digitally sign, steps 2 and 3 (Acrobat's flow, Paperwing's look):
+ * Digitally sign, steps 2 and 3:
  *
  *  - Sign with a Digital ID: the IDs on this computer (Windows store, smart
- *    cards and tokens, the Keychain) and ID files added, filtered the way
- *    Acrobat filters them (Show all certificates lists the rest, with why
+ *    cards and tokens, the Keychain) and ID files added, filtered to those
+ *    that can sign (Show all certificates lists the rest, with why
  *    they can't sign), with View details, Refresh and Configure New Digital
  *    ID (use a file, or create a self-signed ID).
  *  - Sign as …: the appearance (made and edited here), reason, location,
