@@ -74,9 +74,4 @@ The Windows scanner helpers' handling of scanner quirks follows
 
 ## Trademarks
 
-Adobe and Acrobat are trademarks of Adobe Inc. Paperwing is an independent
-open-source project and is not affiliated with, endorsed by or sponsored by
-Adobe Inc. References to Acrobat describe the kind of software Paperwing is an
-alternative to. Paperwing does not use Adobe's logos, icons, fonts or code.
-
 "BentoPDF" is the name of the upstream project and is used here only to credit it.

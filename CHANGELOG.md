@@ -10,20 +10,19 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ### Added
 
-- **Find text & redact** (Redact a PDF, left panel), as in Acrobat Pro. Search for a word or
-  phrase, a list of words (typed, or imported from a .txt, .csv or .tsv file), or patterns: phone
-  numbers (US and international), credit card numbers (with a Luhn check), US social security
-  numbers, email addresses and dates (numeric, ISO and written months in seven languages), or a
-  regular expression of your own, checked as you type and run in a worker with a time limit. Whole
-  words, case and accents can be matched or ignored; search this document or every open one; mark
-  the whole result or part of it. Results are grouped by page with checkboxes, Check all /
-  Uncheck all, and Show more; a long search shows progress and can be stopped. Matches are found
-  across lines and hyphenated line ends (card numbers, social security numbers and email addresses
-  too), with ligatures, curly and straight quotes alike. Dates written as a month and year are
-  found too ("Jan 2026", "Sept. 2026", "03/2026", "05-Jan-2026", "März 2026", "enero de 2026").
-  Clicking a result jumps to it and outlines it on the page; checked results stay lightly
-  highlighted until they're marked (unchecking one takes its highlight away). Marking is one undo
-  step.
+- **Find text & redact** (Redact a PDF, left panel). Search for a word or phrase, a list of words
+  (typed, or imported from a .txt, .csv or .tsv file), or patterns: phone numbers (US and
+  international), credit card numbers (with a Luhn check), US social security numbers, email
+  addresses and dates (numeric, ISO and written months in seven languages), or a regular expression
+  of your own, checked as you type and run in a worker with a time limit. Whole words, case and
+  accents can be matched or ignored; search this document or every open one; mark the whole result
+  or part of it. Results are grouped by page with checkboxes, Check all / Uncheck all, and Show
+  more; a long search shows progress and can be stopped. Matches are found across lines and
+  hyphenated line ends (card numbers, social security numbers and email addresses too), with
+  ligatures, curly and straight quotes alike. Dates written as a month and year are found too ("Jan
+  2026", "Sept. 2026", "03/2026", "05-Jan-2026", "März 2026", "enero de 2026"). Clicking a result
+  jumps to it and outlines it on the page; checked results stay lightly highlighted until they're
+  marked (unchecking one takes its highlight away). Marking is one undo step.
 - **Drag to mark: Text / Area** (Redact a PDF): drag over text to mark the words, or draw a box to
   mark an area, pictures and scans included (applied, the pixels under it turn white). A document
   whose permissions don't allow changes says so when the panel opens.
@@ -39,56 +38,55 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - **Apply redactions?** asks whether to **sanitize and remove hidden information** in the same
   step (one undo step). Apply checks that every mark reached the PDF engine and that none is left
   on the pages afterwards; if any is, nothing is sanitized and it says so.
-- **Prepare a form: Format, Validate and Calculate**, as Acrobat writes them (the field's
-  /AA /F /K /V /C scripts and the document's /CO): numbers (decimals, five separator styles,
-  currency symbol and placement, negatives in parentheses or red), percentages, dates, times, zip
-  and zip+4, phone numbers, social security numbers, masks and custom scripts; a range or a custom
-  check; sum, product, average, minimum or maximum of picked fields, simplified field notation
-  (with mistakes pointed out as you type) or a custom script; and Calculation order. Existing
-  forms' scripts read back into the right tab.
-- **Prepare a form: Appearance and Options**, as in Acrobat: border thickness and style, fill
-  colour, the 12 standard fonts and auto font size, visibility (hidden, doesn't print), orientation,
-  the field's position; password, scroll long text, spelling and file selection for text fields;
-  check box and radio styles; export values, sort items, custom text, multiple selection and commit
-  at once for dropdowns and lists; a button's behaviour. **Select several fields** with Shift+click
-  to align, centre, spread out, make the same size, move or delete them; Ctrl+C / V / D / X copy,
-  paste, duplicate and cut; each change is a step in Undo until Apply. Editing a form made in
-  another app keeps its fonts, colours, settings and chosen options.
-- **Prepare a form: Actions**, as in Acrobat, for every field: Run a JavaScript, Go to a page view,
-  Open a web link, Submit a form (FDF, XFDF, HTML or PDF; all, some or all but some fields), Reset
-  a form, Show/hide a field, Execute a menu item and Import form data, on Mouse Up, Mouse Down,
-  Mouse Enter, Mouse Exit, On Focus and On Blur, several to a trigger in any order. Filling in,
-  Paperwing runs them too (all but submitting and importing). Actions it can't edit are kept and
-  listed.
+- **Prepare a form: Format, Validate and Calculate**, written the standard way (the field's /AA /F
+  /K /V /C scripts and the document's /CO): numbers (decimals, five separator styles, currency
+  symbol and placement, negatives in parentheses or red), percentages, dates, times, zip and zip+4,
+  phone numbers, social security numbers, masks and custom scripts; a range or a custom check; sum,
+  product, average, minimum or maximum of picked fields, simplified field notation (with mistakes
+  pointed out as you type) or a custom script; and Calculation order. Existing forms' scripts read
+  back into the right tab.
+- **Prepare a form: Appearance and Options**: border thickness and style, fill colour, the 12
+  standard fonts and auto font size, visibility (hidden, doesn't print), orientation, the field's
+  position; password, scroll long text, spelling and file selection for text fields; check box and
+  radio styles; export values, sort items, custom text, multiple selection and commit at once for
+  dropdowns and lists; a button's behaviour. **Select several fields** with Shift+click to align,
+  centre, spread out, make the same size, move or delete them; Ctrl+C / V / D / X copy, paste,
+  duplicate and cut; each change is a step in Undo until Apply. Editing a form made in another app
+  keeps its fonts, colours, settings and chosen options.
+- **Prepare a form: Actions**, for every field: Run a JavaScript, Go to a page view, Open a web
+  link, Submit a form (FDF, XFDF, HTML or PDF; all, some or all but some fields), Reset a form,
+  Show/hide a field, Execute a menu item and Import form data, on Mouse Up, Mouse Down, Mouse Enter,
+  Mouse Exit, On Focus and On Blur, several to a trigger in any order. Filling in, Paperwing runs
+  them too (all but submitting and importing). Actions it can't edit are kept and listed.
 - **Tab order** (Prepare a form): by row, by column, by structure, by hand (Up / Down, Alt+↑ / ↓)
   or unspecified, with **Show tab numbers**. Filling in a form, Tab follows the page's order and
   goes on to the next page.
 - **Form data:** import and export FDF, XFDF, XML and tab-delimited text (Prepare a form's left
   panel, and the Form fields panel's ⋯ menu when filling in), with one Undo for a whole import and
   a choice of row for a text file with several; **Merge data files into spreadsheet** saves a CSV.
-- **Batch actions** (All tools ▸ Organize & manage), Acrobat's guided actions: save a list of steps
-  (any of Paperwing's tools with its options, Prompt user, instructions), choose which files it
-  works on (open documents, files, or a folder with its subfolders) and where the results go (beside
-  the originals, a folder chosen at the start or a set one, open in tabs, or one ZIP), with text
-  before or after the name and numbering. Ten built-in actions, each doing several steps in one go:
-  Combine files into one numbered PDF, Combine scans into one searchable PDF, Send a confidential
-  copy, Mark as draft for review and Prepare documents for court (flattened, no metadata, Bates
-  numbers, PDF/A), then Acrobat's own (Prepare for distribution, Archive documents, Optimize scanned
-  documents, Optimize for web and mobile, Publish sensitive information); anything that changes from
-  run to run (a watermark's words, Bates numbers, a password) is asked when it starts. They're
-  listed under My actions and Built-in actions. Files run one at a time, each saved as it's done;
-  each shows its progress, Stop ends the run, damaged files fail with a reason and the run goes on,
-  and locked files ask for their password once. Actions export and import as .pwaction files.
-  Replacing files is asked first (by the app itself, once a run), a made file never takes the name
-  of another file in the run, and a password-protected original is never replaced by a copy without
-  its password unless the action ends with Protect.
-- **Page display** (the Page display button on the rail, Menu ▸ Page display…, the command
-  palette): **Single page view**, **Enable scrolling**, **Two-page view** and **Two-page
-  scrolling**, and **Show cover page in two-page view** (page 1 alone on the right), as Acrobat
-  names them. A page (or spread) at a time turns with the wheel, Page Up / Down, the arrows, Home /
-  End and the rail's Previous / Next; a page taller than the window scrolls first. Documents that
-  ask for a layout (/PageLayout) open in it; **Preferences ▸ Page layout** sets one for every new
-  document; each document keeps its own and comes back from Recent the way it was left.
+- **Batch actions** (All tools ▸ Organize & manage), guided actions: save a list of steps (any of
+  Paperwing's tools with its options, Prompt user, instructions), choose which files it works on
+  (open documents, files, or a folder with its subfolders) and where the results go (beside the
+  originals, a folder chosen at the start or a set one, open in tabs, or one ZIP), with text before
+  or after the name and numbering. Ten built-in actions, each doing several steps in one go: Combine
+  files into one numbered PDF, Combine scans into one searchable PDF, Send a confidential copy, Mark
+  as draft for review and Prepare documents for court (flattened, no metadata, Bates numbers,
+  PDF/A), Prepare for distribution, Archive documents, Optimize scanned documents, Optimize for web
+  and mobile and Publish sensitive information; anything that changes from run to run (a watermark's
+  words, Bates numbers, a password) is asked when it starts. They're listed under My actions and
+  Built-in actions. Files run one at a time, each saved as it's done; each shows its progress, Stop
+  ends the run, damaged files fail with a reason and the run goes on, and locked files ask for their
+  password once. Actions export and import as .pwaction files. Replacing files is asked first (by
+  the app itself, once a run), a made file never takes the name of another file in the run, and a
+  password-protected original is never replaced by a copy without its password unless the action
+  ends with Protect.
+- **Page display** (the Page display button on the rail, Menu ▸ Page display…, the command palette):
+  **Single page view**, **Enable scrolling**, **Two-page view** and **Two-page scrolling**, and
+  **Show cover page in two-page view** (page 1 alone on the right). A page (or spread) at a time
+  turns with the wheel, Page Up / Down, the arrows, Home / End and the rail's Previous / Next; a
+  page taller than the window scrolls first. Documents that ask for a layout (/PageLayout) open in
+  it; **Preferences ▸ Page layout** sets one for every new document; each document keeps its own and
+  comes back from Recent the way it was left.
 - **Split view** (Page display): the document again in a pane below, with its own scrolling and
   zoom (Ctrl+wheel, Zoom in / out, Fit width), edits drawn in it, and a divider to resize it (also
   with the keyboard). Each document has its own.
@@ -199,25 +197,24 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ### Added
 
-- **Comments as in Acrobat.** Select text and choose **Add comment**: the text is highlighted in
+- **Comments on any text.** Select text and choose **Add comment**: the text is highlighted in
   comment lilac with a small comment mark, and a comment box opens beside it. Hovering a comment or
   a note shows who wrote it, when, its words and how many replies; clicking one opens its comment
   box with its replies, a reply field, and Edit and Delete in each one's ⋯ menu. With the Comments
-  panel open, its card is picked there instead. Comments are stored as Acrobat stores them (the
-  comment in `/Contents`, replies as notes in reply to it), so other apps read them.
+  panel open, its card is picked there instead. Comments are stored the standard way (the comment in
+  `/Contents`, replies as notes in reply to it), so other apps read them.
 - **Notes look the same everywhere.** A note is Paperwing's own rounded bubble, written into the
   file as the note's picture, so page thumbnails, Organize pages and other PDF apps show the same
   icon. Notes saved by older versions are redrawn quietly when opened.
-- **Summarize comments** (Print ▸ Comments & forms): print or save a summary of the comments
-  instead of the document, as in Acrobat: the document and its comments side by side (joined by
-  lines), the document then its comments (numbered), or the comments only. Sort by page, author,
-  date or type, choose the font size, and include pages with no comments if you like. Each comment
-  shows its type, author, date, words and replies, for the pages chosen to print. Saved as
-  "… - comment summary.pdf".
+- **Summarize comments** (Print ▸ Comments & forms): print or save a summary of the comments instead
+  of the document: the document and its comments side by side (joined by lines), the document then
+  its comments (numbered), or the comments only. Sort by page, author, date or type, choose the font
+  size, and include pages with no comments if you like. Each comment shows its type, author, date,
+  words and replies, for the pages chosen to print. Saved as "… - comment summary.pdf".
 - **Document and stamps** (Print ▸ Comments & forms): the pages, form fields and stamps, without
   other markups.
-- **Print note icons** (Print ▸ Comments & forms, with Document and markups): off by default, as
-  in Acrobat, so note icons stay out of print unless you ask. Replies never print on their own.
+- **Print note icons** (Print ▸ Comments & forms, with Document and markups): off by default, so
+  note icons stay out of print unless you ask. Replies never print on their own.
 
 ### Changed
 
@@ -406,11 +403,11 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ### Added
 
-- **Scanning**, as in Acrobat, in a dialog like the print dialog: Create ▸ Scanner, All tools ▸
-  Create a PDF ▸ Scanner, Convert ▸ Create PDF from, Insert pages ▸ From scanner (the page
-  thumbnails' menu), the main menu's Create PDF from scanner ▸ a preset (scans at once; also in the
-  macOS menu bar) and the command palette. Suggested by
-  [@Lehnemann](https://github.com/Lehnemann) ([#35](https://github.com/rohanvijaykumar/paperwing/issues/35)).
+- **Scanning**, in a dialog like the print dialog: Create ▸ Scanner, All tools ▸ Create a PDF ▸
+  Scanner, Convert ▸ Create PDF from, Insert pages ▸ From scanner (the page thumbnails' menu), the
+  main menu's Create PDF from scanner ▸ a preset (scans at once; also in the macOS menu bar) and the
+  command palette. Suggested by [@Lehnemann](https://github.com/Lehnemann)
+  ([#35](https://github.com/rohanvijaykumar/paperwing/issues/35)).
   - **Every scanner, listed once**: WIA and TWAIN (64- and 32-bit drivers) on Windows, Image
     Capture on the Mac, and network scanners without drivers (AirScan / eSCL / Mopria), found
     automatically or added by IP address. Options ▸ Driver switches how a scanner is reached;
@@ -441,27 +438,26 @@ All notable changes to Paperwing are documented here. Paperwing follows
     appended to an open document or to any PDF on disk (opened with the pages added, never saved
     behind your back; Undo takes them out), inserted before or after any page, or saved as several
     files. Recognize text (OCR) right after scanning, Make PDF/A compliant, Add metadata.
-- **All tools ▸ Scan & OCR** is a start page like Acrobat's: Select a file, Scan a document, or
-  **Enhance scanned pages** (the clean-up on a PDF that's already scanned; Undo takes it back).
-- **Sign with a certificate installed on your computer**, as in Acrobat: All tools ▸ Use a
-  certificate ▸ **Digitally sign**, drag a box on the page, choose a Digital ID, choose how the
-  signature looks, and Sign. The list shows the certificates in the Windows certificate store and
-  the macOS Keychain, smart cards and USB tokens included, filtered the way Acrobat filters them
-  (Show all certificates lists the rest, with why they can't sign), with View details and Refresh.
-  Your private key never leaves Windows, the Keychain or the card: the system signs, and asks for
-  your PIN itself, in front of Paperwing. Wrong PIN, a locked card and a removed card are said in
-  plain words; cancelling the PIN prompt just takes you back. Configure New Digital ID uses a .pfx,
-  .p12 or PEM file (what Use a certificate took before) or creates a self-signed ID, saved as a
-  password-protected .pfx. Sign as has Acrobat's appearances (name, date, reason, location,
-  distinguished name, labels, an image), made and edited there, a reason and location, **Lock
-  document after signing**, and a timestamp server. Signatures are PAdES (ETSI.CAdES.detached),
-  RSA or ECDSA (P-256, P-384, P-521), with long-term validation information when the certificate
-  comes from a certificate authority; a document locked by a signature can't be signed again.
-  Asked for by u/dwbmb on Reddit.
-- **Validate signatures** reads ECDSA signatures, shows a signature's timestamp ("Timestamped by
-  …") and lists document timestamps (Add a timestamp), and in the desktop app can trust the root
-  certificates in the Windows certificate store or the Keychain (Acrobat's option, off by
-  default). Each result says what it means and what to do.
+- **All tools ▸ Scan & OCR** is a start page: Select a file, Scan a document, or **Enhance scanned
+  pages** (the clean-up on a PDF that's already scanned; Undo takes it back).
+- **Sign with a certificate installed on your computer**: All tools ▸ Use a certificate ▸
+  **Digitally sign**, drag a box on the page, choose a Digital ID, choose how the signature looks,
+  and Sign. The list shows the certificates in the Windows certificate store and the macOS Keychain,
+  smart cards and USB tokens included, filtered to the ones that can sign (Show all certificates
+  lists the rest, with why they can't sign), with View details and Refresh. Your private key never
+  leaves Windows, the Keychain or the card: the system signs, and asks for your PIN itself, in front
+  of Paperwing. Wrong PIN, a locked card and a removed card are said in plain words; cancelling the
+  PIN prompt just takes you back. Configure New Digital ID uses a .pfx, .p12 or PEM file (what Use a
+  certificate took before) or creates a self-signed ID, saved as a password-protected .pfx. Sign as
+  has appearances (name, date, reason, location, distinguished name, labels, an image), made and
+  edited there, a reason and location, **Lock document after signing**, and a timestamp server.
+  Signatures are PAdES (ETSI.CAdES.detached), RSA or ECDSA (P-256, P-384, P-521), with long-term
+  validation information when the certificate comes from a certificate authority; a document locked
+  by a signature can't be signed again. Asked for by u/dwbmb on Reddit.
+- **Validate signatures** reads ECDSA signatures, shows a signature's timestamp ("Timestamped by …")
+  and lists document timestamps (Add a timestamp), and in the desktop app can trust the root
+  certificates in the Windows certificate store or the Keychain (an option, off by default). Each
+  result says what it means and what to do.
 
 ### Changed
 
@@ -486,9 +482,9 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 - Saving a document with no changes writes it exactly as it was, so the signatures in it stay
   valid (Save, Save As and Save a copy; Validate signatures and Add a timestamp get it as it is too).
-- **A signed document you've changed asks before it's saved or signed**, as in Acrobat: writing it
-  anew leaves its signatures invalid, and Paperwing did that without a word. Save offers to save
-  the changes as a copy, keeping the signed original.
+- **A signed document you've changed asks before it's saved or signed**: writing it anew leaves its
+  signatures invalid, and Paperwing did that without a word. Save offers to save the changes as a
+  copy, keeping the signed original.
 - **Validate signatures is right about documents signed by several people** (each earlier
   signature covers its version; before, all but the last showed "Modified after signing"),
   **changed after signing** (it says what changed: pages, page content, comments or form values)
@@ -516,46 +512,45 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ### Added
 
-- **Fill in forms right on the page**, as in Firefox or Acrobat: click a field and type, tick
-  checkboxes, choose radio buttons, pick from dropdowns and lists, and Tab from field to field
-  (onto the next page too). The fields are Firefox's own (the same as in Fill & Sign), so they
-  respond at once, with nothing drawn again as you fill in. Text in any script works, including
-  Cyrillic, Chinese and Hindi, and the fields stay fields when saved (nothing is flattened). A Form
-  fields panel lists the same fields, always in step with the page, and Highlight fields tints
-  them; required fields are outlined. Read-only fields stay locked; signature fields lead to
-  Fill & Sign. Fields fill in with the Hand tool too, as in Acrobat. Ctrl+Z takes back a change
-  (all you typed in a field at once). Old Adobe XFA forms, which the page can't fill in, say to
-  use Fill a form, which can (with a button that opens it). Reported by
-  [@austinwilkerson](https://github.com/austinwilkerson) in
+- **Fill in forms right on the page**, as in Firefox: click a field and type, tick checkboxes,
+  choose radio buttons, pick from dropdowns and lists, and Tab from field to field (onto the next
+  page too). The fields are Firefox's own (the same as in Fill & Sign), so they respond at once,
+  with nothing drawn again as you fill in. Text in any script works, including Cyrillic, Chinese and
+  Hindi, and the fields stay fields when saved (nothing is flattened). A Form fields panel lists the
+  same fields, always in step with the page, and Highlight fields tints them; required fields are
+  outlined. Read-only fields stay locked; signature fields lead to Fill & Sign. Fields fill in with
+  the Hand tool too. Ctrl+Z takes back a change (all you typed in a field at once). Old XFA forms,
+  which the page can't fill in, say to use Fill a form, which can (with a button that opens it).
+  Reported by [@austinwilkerson](https://github.com/austinwilkerson) in
   [#26](https://github.com/rohanvijaykumar/paperwing/issues/26).
-- **A print dialog like Acrobat's**, the same on Windows, macOS and Linux, with a preview of exactly
+- **Paperwing's own print dialog**, the same on Windows, macOS and Linux, with a preview of exactly
   what will print: the printer (your default one is chosen first), copies, color or black and white,
   two-sided; all pages, the current page or a range like `1-3, 5`, odd or even pages, reversed; the
   paper size and orientation; fit to the paper, actual size, shrink oversized pages or a custom
-  scale; several pages to a sheet; booklets; and whether comments print. Text stays text, and comments
-  and filled-in forms print as they show. Printing in Fill a form, Fill & Sign and Add Stamps prints
-  what you filled in, signed or stamped there. Thanks to
+  scale; several pages to a sheet; booklets; and whether comments print. Text stays text, and
+  comments and filled-in forms print as they show. Printing in Fill a form, Fill & Sign and Add
+  Stamps prints what you filled in, signed or stamped there. Thanks to
   [@austinwilkerson](https://github.com/austinwilkerson), whose
   [#24](https://github.com/rohanvijaykumar/paperwing/pull/24) showed the way.
-- **Form scripts run**, as in Acrobat and browsers: totals worked out as you fill in, numbers and
-  dates formatted, entries checked, and the document's messages (such as instructions when it
-  opens) shown. They run sandboxed, in the same engine Firefox uses: they can't reach your files or
-  the internet, or send the form anywhere. Preferences ▸ Run form scripts turns them off; a notice
-  then says the document has some. A tool showing the document (Fill & Sign, Fill a form, Add
-  Stamps) shows its messages the same way, once. Reported by
+- **Form scripts run**, as in browsers: totals worked out as you fill in, numbers and dates
+  formatted, entries checked, and the document's messages (such as instructions when it opens)
+  shown. They run sandboxed, in the same engine Firefox uses: they can't reach your files or the
+  internet, or send the form anywhere. Preferences ▸ Run form scripts turns them off; a notice then
+  says the document has some. A tool showing the document (Fill & Sign, Fill a form, Add Stamps)
+  shows its messages the same way, once. Reported by
   [@austinwilkerson](https://github.com/austinwilkerson) in
   [#27](https://github.com/rohanvijaykumar/paperwing/issues/27).
-- **Full screen, as in Acrobat** (Ctrl+L): one page at a time, as big as the screen allows, on
-  black. The arrow keys, Page Up and Down, Space, the mouse wheel or a click turn the page; Esc
-  leaves, back at the zoom you had, on the page you got to. Read mode (Ctrl+H) still hides the
-  toolbars and panels inside the window.
+- **Full screen** (Ctrl+L): one page at a time, as big as the screen allows, on black. The arrow
+  keys, Page Up and Down, Space, the mouse wheel or a click turn the page; Esc leaves, back at the
+  zoom you had, on the page you got to. Read mode (Ctrl+H) still hides the toolbars and panels
+  inside the window.
 - **What's new**: after an update, Paperwing offers this version's notes once, and Help ▸ What's
   new shows them any time (offline too).
 
 ### Changed
 
-- Open (Ctrl+O) starts in the folder you last opened or saved a PDF in, as Acrobat does, instead
-  of the desktop; Save As starts in the document's own folder.
+- Open (Ctrl+O) starts in the folder you last opened or saved a PDF in, instead of the desktop; Save
+  As starts in the document's own folder.
 - Every tool looks like the rest of Paperwing, in light and dark: the same fields, buttons, panels,
   headings, notes and upload boxes throughout. Scan & OCR's Advanced settings were dark in the light
   theme and set apart from the rest; they now open like the other tools' settings.
@@ -704,10 +699,10 @@ Paperwing now builds on BentoPDF 2.8.10 (from 2.8.8):
 
 ### Added
 
-- Toolbar buttons with related tools work like Acrobat's: the arrow (or a right-click or long
-  press) opens the related tools, the one you pick becomes the button's tool, and the choice is
-  remembered. Select | Hand | Marquee zoom, Note | Stamp, Highlight | Underline | Strikethrough |
-  Squiggly | Highlighter, Pen | Line | Arrow | Rectangle | Oval | Polygon, Text | Callout
+- Toolbar buttons with related tools work as one: the arrow (or a right-click or long press) opens
+  the related tools, the one you pick becomes the button's tool, and the choice is remembered.
+  Select | Hand | Marquee zoom, Note | Stamp, Highlight | Underline | Strikethrough | Squiggly |
+  Highlighter, Pen | Line | Arrow | Rectangle | Oval | Polygon, Text | Callout
 - Tooltips everywhere, in the workspace and every tool, with the keyboard shortcut
 - Page thumbnails: right-click a page to rotate, insert a blank page or pages from another file,
   extract, move or delete it, or drag it to a new place. Ctrl/Cmd+click and Shift+click select
@@ -808,13 +803,14 @@ First public release, built on BentoPDF 2.8.8.
 ### Added
 
 - Desktop app for Windows (installer and portable `.zip`) and macOS (Apple Silicon and Intel)
-- Acrobat-style workspace: tabbed documents, Home with recent and starred files, a searchable All tools sidebar,
-  Edit / Convert / E-Sign tool panels, floating quick-action toolbar and right navigation rail
+- Paperwing workspace: tabbed documents, Home with recent and starred files, a searchable All tools
+  sidebar, Edit / Convert / E-Sign tool panels, floating quick-action toolbar and right navigation
+  rail
 - Built-in viewer with comments, highlights, drawing, text boxes, shapes, stamps, links and redaction
 - Password-protected PDFs open after a password prompt
 - Every BentoPDF tool runs beside the open document (side panel, or the document area for editors); tools that start from other files open in a workspace tab where the result appears
 - Light and neutral dark themes that follow the system, with an override in Preferences
-- Acrobat-compatible keyboard shortcuts including single-key tool accelerators; macOS menu bar
+- Keyboard shortcuts including single-key tool accelerators; macOS menu bar
 - Command palette (Shift+Ctrl+P), pinned and recently used tools
 - Unsaved-change indicators, save prompts when closing tabs or the window, session restore and
   reopen closed tab (Shift+Ctrl+T)

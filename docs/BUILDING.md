@@ -5,12 +5,12 @@
 Paperwing is a fork of [BentoPDF](https://github.com/alam00000/bentopdf) that keeps BentoPDF's code
 untouched and adds three layers on top:
 
-| Path                     | What it is                                                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`, `public/`, …     | **BentoPDF** — the 100+ tool pages and all PDF processing (upstream code)                                                                    |
-| `app.html`, `src/acro/`  | **Paperwing workspace** — tabs, Home, All tools, document view, shortcuts, preferences                                                       |
-| `src/reskin/`, `reskin/` | **Integration layer** — Acrobat-style light/dark theme for every tool page, frame embedding, a Vite plugin that injects it all at build time |
-| `desktop/`               | **Electron app** — window, `app://` protocol, file associations, native dialogs, packaging                                                   |
+| Path                     | What it is                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/`, `public/`, …     | **BentoPDF** — the 100+ tool pages and all PDF processing (upstream code)                                                                  |
+| `app.html`, `src/acro/`  | **Paperwing workspace** — tabs, Home, All tools, document view, shortcuts, preferences                                                     |
+| `src/reskin/`, `reskin/` | **Integration layer** — Paperwing's light/dark theme for every tool page, frame embedding, a Vite plugin that injects it all at build time |
+| `desktop/`               | **Electron app** — window, `app://` protocol, file associations, native dialogs, packaging                                                 |
 
 Paperwing modifies upstream code as little as possible: `vite.config.ts` (two lines registering
 `reskin/vite-plugin-reskin.ts`) plus a few security fixes. Every change is listed in
@@ -56,7 +56,7 @@ PAPERWING_URL=http://localhost:5173 npm run test:e2e
 ```
 
 The end-to-end suite (`desktop/tests/e2e.test.mjs`) drives the real interface in headless Chrome:
-opening documents, Acrobat shortcuts, unsaved-change prompts, reopening closed tabs, running a tool on
+opening documents, keyboard shortcuts, unsaved-change prompts, reopening closed tabs, running a tool on
 the open document, theming of tool pages, and more. Set `CHROME_PATH` if Chrome isn't found.
 
 Checks against the built desktop app (in `desktop/`, after `npm run build:web`; temporary files go

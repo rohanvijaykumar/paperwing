@@ -11,13 +11,13 @@ The Cloudflare Worker behind **Help ▸ Report a problem**. It takes a report fr
 
 ## Routes
 
-| Route                               | What it does                                                                                                                                                                                   |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/health`                    | `{ ok, paused }`                                                                                                                                                                               |
-| `GET /v/<y>/<m>/<id>/recording.mp4` | A report's recording, played in the browser (from the media repository, as video, with ranges; cached an hour). Works while reports are paused                                                 |
-| `POST /v1/reports`                  | Multipart: `report` (JSON, `ReportInput`), `image-1`…`image-5`, `video`, `poster`. Returns `201 { issue, url, reportId, replyToken, comment? }`, or 413 / 422 / 429 (with `Retry-After`) / 503 when paused |
-| `GET /v1/status?issues=1,2`         | State, reason, milestone and link for up to 20 issues (cached 10 minutes). With `&replies=1` (apps from 2.2), also the maintainer's replies for the first 10 (see below)                       |
-| `GET /v1/search?q=…`                | Up to 5 open issues that match, for "Is this the same problem?"                                                                                                                                |
+| Route                               | What it does                                                                                                                                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /v1/health`                    | `{ ok, paused }`                                                                                                                                                                                                   |
+| `GET /v/<y>/<m>/<id>/recording.mp4` | A report's recording, played in the browser (from the media repository, as video, with ranges; cached an hour). Works while reports are paused                                                                     |
+| `POST /v1/reports`                  | Multipart: `report` (JSON, `ReportInput`), `image-1`…`image-5`, `video`, `poster`. Returns `201 { issue, url, reportId, replyToken, comment? }`, or 413 / 422 / 429 (with `Retry-After`) / 503 when paused         |
+| `GET /v1/status?issues=1,2`         | State, reason, milestone and link for up to 20 issues (cached 10 minutes). With `&replies=1` (apps from 2.2), also the maintainer's replies for the first 10 (see below)                                           |
+| `GET /v1/search?q=…`                | Up to 5 open issues that match, for "Is this the same problem?"                                                                                                                                                    |
 | `POST /v1/replies`                  | JSON `{ issue, reportId, token, text }`: the reporter's reply, posted on the issue as a comment (see below). `201 { id, url, createdAt }`, or 400 / 403 (wrong token) / 413 / 422 (`closed` or `gone`) / 429 / 503 |
 
 ## The maintainer's replies
@@ -57,7 +57,7 @@ The maintainer does each step, in this order. Private keys and secrets are typed
 
    For each App, generate a private key (**Credentials ▸ Key pairs**, a `.pem` download), then install it (**Only select repositories**) on its production repository and its staging one: Paperwing Reports on `paperwing` and `paperwing-reports-test`, Paperwing Reports Media on `paperwing-reports-media` and `paperwing-reports-media-test`. Staging and production share the Apps, keys and installation IDs; each Worker narrows every token to the one repository its environment names, so staging can only write to the test repositories. Note the **App ID** (on the App's page) and the **installation ID** (the number at the end of the installation's settings URL). The App's name is what issues show: "Paperwing Reports" appears as `paperwing-reports[bot]`.
 
-   Optional: give the App a logo. The Paperwing app icon works; never use Adobe's logos.
+   Optional: give the App a logo. Use Paperwing's own artwork, such as the app icon.
 
 4. **Cloudflare.**
    - In `app/relay`: `npx wrangler kv namespace create LIMITS`. Put the id in `wrangler.toml`; do the same with `--env staging`.

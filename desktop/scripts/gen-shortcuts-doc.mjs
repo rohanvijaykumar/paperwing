@@ -13,14 +13,14 @@ const kbd = (combo, mac) => `<kbd>${formatCombo(combo, mac)}</kbd>`;
 
 let md = `# Keyboard shortcuts
 
-Paperwing uses Adobe Acrobat's default shortcuts so your muscle memory carries over.
-On macOS, ⌘ (Command) replaces Ctrl, except for switching documents, which uses Control as in Acrobat.
+Paperwing has Ctrl shortcuts for commands and single-key shortcuts for tools.
+On macOS, ⌘ (Command) replaces Ctrl, except for switching documents, which uses Control.
 
 You can also see this list in the app under **Help ▸ Keyboard shortcuts**, and search every command
 with the command palette (${kbd('Shift+Ctrl+P', false)}).
 
 > **Single-key accelerators** (the *Tools* section) work when no text field is focused. They are on by
-> default; turn them off in **Menu ▸ Preferences** if you prefer Acrobat's out-of-the-box behaviour.
+> default; turn them off in **Menu ▸ Preferences** if you'd rather not use them.
 
 `;
 const groups = [...new Set(SHORTCUTS.map((s) => s.group))];

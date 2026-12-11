@@ -1,41 +1,40 @@
 ## Paperwing 2.2.0
 
-Four things Acrobat Pro users reach for: find and redact sensitive text by pattern, build forms
-that format, check and calculate, run a list of steps on many files at once, and read a document
-a page or two at a time. My reports now shows replies to what you sent. If you're coming from an
-older version, everything new in 2.1 and 2.0 is listed below too.
+This release brings four big additions: finding and redacting sensitive text by pattern, forms
+that format, check and calculate, running a list of steps on many files at once, and reading a
+document a page or two at a time. My reports now shows replies to what you sent. If you're coming
+from an older version, everything new in 2.1 and 2.0 is listed below too.
 
 ### New in 2.2
 
-- **Find text & redact.** Redact a PDF now finds what to redact, as in Acrobat Pro: a word or
-  phrase, a list of words (typed, or imported from a text or CSV file), or patterns — phone numbers,
-  credit card numbers, social security numbers, email addresses and dates — or a regular expression
-  of your own, in this document or every open one ("Jan 2026"-style dates too). Click a result to
-  see it on the page; the ones you check stay highlighted until you mark them. Or draw a box to
-  redact an area, pictures and scans included. Redaction properties set the fill colour and overlay
-  text (your own words or a FOIA / Privacy Act code), and Apply can remove hidden information in the
-  same step. Apply stops and says so if any mark didn't apply.
-- **Forms that format, check and calculate.** Prepare a form has Acrobat's Format, Validate and
-  Calculate tabs: numbers, currency, percentages, dates, times, phone and zip codes, masks,
-  ranges, sums and simplified field notation, with the calculation order. Set the tab order by
-  row, column or by hand and see each field's number. Import and export form data as FDF, XFDF,
-  XML or text, and merge data files into a spreadsheet. Tab follows a form's own order when you
-  fill it in. Fields get Acrobat's Appearance and Options settings (borders, fill, fonts, check
-  styles, export values and more), and you can select several to line them up, copy and paste
-  them, and undo each change. An Actions tab sets what a field does on a click, on entering or
-  leaving it: run a script, go to a page, open a link, submit or reset the form, show or hide
-  fields.
+- **Find text & redact.** Redact a PDF now finds what to redact: a word or phrase, a list of words
+  (typed, or imported from a text or CSV file), or patterns — phone numbers, credit card numbers,
+  social security numbers, email addresses and dates — or a regular expression of your own, in this
+  document or every open one ("Jan 2026"-style dates too). Click a result to see it on the page; the
+  ones you check stay highlighted until you mark them. Or draw a box to redact an area, pictures and
+  scans included. Redaction properties set the fill colour and overlay text (your own words or a
+  FOIA / Privacy Act code), and Apply can remove hidden information in the same step. Apply stops
+  and says so if any mark didn't apply.
+- **Forms that format, check and calculate.** Prepare a form has Format, Validate and Calculate
+  tabs: numbers, currency, percentages, dates, times, phone and zip codes, masks, ranges, sums and
+  simplified field notation, with the calculation order. Set the tab order by row, column or by
+  hand and see each field's number. Import and export form data as FDF, XFDF, XML or text, and
+  merge data files into a spreadsheet. Tab follows a form's own order when you fill it in. Fields
+  get Appearance and Options settings (borders, fill, fonts, check styles, export values and more),
+  and you can select several to line them up, copy and paste them, and undo each change. An Actions
+  tab sets what a field does on a click, on entering or leaving it: run a script, go to a page, open
+  a link, submit or reset the form, show or hide fields.
 - **Batch actions.** Save a list of steps — any of Paperwing's tools with their options: compress,
   watermark, page numbers, Bates numbering, protect, OCR, PDF/A, convert and more — and run it on
   the open documents, chosen files or a whole folder. Ten built-in actions do whole jobs in one go:
   combine files into one numbered PDF, combine scans into one searchable PDF, send a confidential
-  copy, mark a draft for review, prepare documents for court, and Acrobat's own (distribution,
-  archiving, scans, the web, sensitive information). Each file shows its progress; Stop, a list of
-  what failed and why, and locked files ask for their password once. Export and import actions to
-  share them. Files are never replaced without asking, and a password-protected original is never
-  replaced by an unprotected copy.
+  copy, mark a draft for review, prepare documents for court or for distribution, archive
+  documents, optimize scans, optimize for the web and mobile, and publish sensitive information.
+  Each file shows its progress; Stop, a list of what failed and why, and locked files ask for their
+  password once. Export and import actions to share them. Files are never replaced without asking,
+  and a password-protected original is never replaced by an unprotected copy.
 - **Page display.** Single page view, Enable scrolling, Two-page view and Two-page scrolling, with
-  the cover page shown alone on the right, as in Acrobat (the Page display button on the rail, or
+  the cover page shown alone on the right (the Page display button on the rail, or
   Menu ▸ Page display). A page at a time turns with the wheel, the arrows, Page Up / Down and the
   rail. Documents that ask for a layout open in it, Preferences ▸ Page layout sets one for every
   document, and each document comes back the way you left it. **Split view** shows the document
@@ -71,7 +70,7 @@ older version, everything new in 2.1 and 2.0 is listed below too.
 
 ### New in 2.1
 
-- **Comments, as in Acrobat.** Select text and choose **Add comment** to highlight it and write a
+- **Comments on any text.** Select text and choose **Add comment** to highlight it and write a
   comment beside it. Hover a comment or a note to see who wrote it and what it says; click it to
   open its comment box, reply, edit or delete. Notes are a rounded bubble that looks the same in
   thumbnails, in Organize pages and in other PDF apps.
@@ -79,7 +78,7 @@ older version, everything new in 2.1 and 2.0 is listed below too.
   comments instead of the document: each page with its comments beside it, the pages followed by
   their comments, or just the comments, sorted by page, author, date or type.
 - **More print choices.** Comments & forms adds **Document and stamps**, and **Print note icons**
-  for when you want notes on paper. As in Acrobat, note icons stay out of print by default.
+  for when you want notes on paper. Note icons stay out of print by default.
 - **Organize pages zooms again.** Zoom the page grid with Ctrl+wheel, a pinch or the zoom box, as
   far as you like, with sharp thumbnails. The page you're looking at stays put, dragging a page
   makes room where it'll go, and the side panels open beside the grid. Thanks to the person who
