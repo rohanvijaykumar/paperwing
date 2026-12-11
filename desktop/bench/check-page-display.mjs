@@ -236,9 +236,10 @@ check(
       'Two-page scrolling',
       'Show cover page in two-page view',
       'Split view',
+      'Rulers',
     ]
   ),
-  'Page display: the four layouts, the cover page and Split view, by name',
+  'Page display: the four layouts, the cover page, Split view and Rulers, by name',
   JSON.stringify(items.map((i) => i.label))
 );
 check(
@@ -1442,7 +1443,7 @@ const fits = await page.evaluate(() => {
   );
 });
 check(
-  items.length === 6 && fits,
+  items.length === 7 && fits,
   'a small window: the menu fits',
   JSON.stringify(fits)
 );
