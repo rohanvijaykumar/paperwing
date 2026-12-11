@@ -2300,16 +2300,6 @@
     ],
     "pageCount": 1
   },
-  "0b7c5902aeb0": {
-    "text": "The tool writes to the document info dictionary. Some PDFs also carry an XMP metadata stream, and readers like Acrobat prefer XMP when both exist, so the old title can still appear there. Run <1>Remove Metadata</1> first, then edit, to avoid the conflict.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "edit-metadata"
-    ],
-    "pageCount": 1
-  },
   "0b7d755b9b0f": {
     "text": "How to remove blank pages online",
     "tags": [
@@ -5183,6 +5173,16 @@
     ],
     "pageCount": 2
   },
+  "1da0741733ab": {
+    "text": "Convert Photoshop (PSD) files to PDF format. Supports multiple files. Free, no uploads, no signup. Runs entirely in your browser.",
+    "tags": [
+      "meta"
+    ],
+    "pages": [
+      "psd-to-pdf"
+    ],
+    "pageCount": 1
+  },
   "1dac5485f612": {
     "text": "Learn how to add blank page using BentoPDF",
     "tags": [
@@ -5230,16 +5230,6 @@
     ],
     "pages": [
       "extract-images"
-    ],
-    "pageCount": 1
-  },
-  "1e1a73462a5f": {
-    "text": "Will the changes show in Acrobat and other viewers? <1/>",
-    "tags": [
-      "summary"
-    ],
-    "pages": [
-      "pdf-layers"
     ],
     "pageCount": 1
   },
@@ -6400,6 +6390,16 @@
     ],
     "pageCount": 2
   },
+  "254e33d082db": {
+    "text": "Uncheck \"Allow Copying Text\" and \"Allow Printing\", enter a New Owner Password, and click Change Permissions. Compliant PDF viewers will then block those actions. Some third-party tools ignore permission flags, so for sensitive material consider <1>rasterizing the pages</1> as well.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "change-permissions"
+    ],
+    "pageCount": 1
+  },
   "2555c4b767aa": {
     "text": "<1/> <2/> Moved",
     "tags": [
@@ -7249,16 +7249,6 @@
     ],
     "pageCount": 1
   },
-  "2a1d523693a8": {
-    "text": "I changed the title but Acrobat still shows the old one. Why? <1/>",
-    "tags": [
-      "summary"
-    ],
-    "pages": [
-      "edit-metadata"
-    ],
-    "pageCount": 1
-  },
   "2a3202f9fd1e": {
     "text": "PNG (Lossless)",
     "tags": [
@@ -7994,16 +7984,6 @@
     ],
     "pageCount": 1
   },
-  "2feb46402666": {
-    "text": "Convert Adobe Photoshop (PSD) files to PDF. Multiple files supported.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "index"
-    ],
-    "pageCount": 1
-  },
   "2feeaa292c89": {
     "text": "Protect and secure your PDF documents with BentoPDF's comprehensive security tools. Encrypt with passwords, add digital signatures, manage permissions, remove sensitive data, and more. All security operations happen locally in your browser for maximum privacy. No cloud uploads, no data retention - your documents stay completely confidential.",
     "tags": [
@@ -8061,6 +8041,16 @@
     ],
     "pages": [
       "odp-to-pdf"
+    ],
+    "pageCount": 1
+  },
+  "30640317e6db": {
+    "text": "Fast Web View is a common name for linearization, and running the file through this tool sets it to Yes. That holds only if you don't edit the PDF again afterward, because almost any later change, such as merging, adding pages, or resaving from most editors, removes the linearization.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "linearize-pdf"
     ],
     "pageCount": 1
   },
@@ -8804,6 +8794,16 @@
     ],
     "pages": [
       "png-to-pdf"
+    ],
+    "pageCount": 1
+  },
+  "35054cd5f8a2": {
+    "text": "I changed the title but my PDF reader still shows the old one. Why? <1/>",
+    "tags": [
+      "summary"
+    ],
+    "pages": [
+      "edit-metadata"
     ],
     "pageCount": 1
   },
@@ -9643,6 +9643,16 @@
     ],
     "pages": [
       "odp-to-pdf"
+    ],
+    "pageCount": 1
+  },
+  "39a33bf6fdd7": {
+    "text": "Sign PDF places a drawn, typed, or uploaded signature image on the page, with an option to flatten it so nobody can move or delete it later. <1>Digital Signature</1> applies a cryptographic signature with your own X.509 certificate (.pfx, .p12, or .pem), which proves who signed and that the file hasn't changed since, and Validate Signature checks signatures already in a file. Certificate signing may need an internet connection to fetch the certificate chain, and self-signed certificates will show warnings in most PDF readers.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "pdf-security"
     ],
     "pageCount": 1
   },
@@ -11691,6 +11701,16 @@
     ],
     "pageCount": 1
   },
+  "4655868ad6fa": {
+    "text": "Does this fix a PDF that shows Fast Web View: No? <1/>",
+    "tags": [
+      "summary"
+    ],
+    "pages": [
+      "linearize-pdf"
+    ],
+    "pageCount": 1
+  },
   "465da8dc6921": {
     "text": "Will repairing change how my PDF looks? <1/>",
     "tags": [
@@ -11956,6 +11976,16 @@
       "kura"
     ],
     "pageCount": 2
+  },
+  "485c162b9014": {
+    "text": "Files embedded inside the PDF, either at the document level (the attachments panel in most PDF readers) or attached to a specific page as a file attachment annotation. Images drawn on the page, fonts, and form data are not attachments; for pictures use <1>Extract Images</1>.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "extract-attachments"
+    ],
+    "pageCount": 1
   },
   "48663b805217": {
     "text": "Does it change the content or rotation of the pages? <1/>",
@@ -12874,6 +12904,16 @@
     ],
     "pageCount": 1
   },
+  "4cfc592f5230": {
+    "text": "No. The timestamp is invisible; it lives in the file's signature data and shows up in the signature panel of signature-aware PDF readers, not as a stamp on the page. The downloaded file keeps its original name.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "timestamp-pdf"
+    ],
+    "pageCount": 1
+  },
   "4cfeb38feed2": {
     "text": "Do I get one SVG for the whole document or one per page? <1/>",
     "tags": [
@@ -13152,6 +13192,16 @@
     ],
     "pages": [
       "pdf-to-text"
+    ],
+    "pageCount": 1
+  },
+  "4e5a6fa8cd7f": {
+    "text": "Will the changes show in other PDF viewers? <1/>",
+    "tags": [
+      "summary"
+    ],
+    "pages": [
+      "pdf-layers"
     ],
     "pageCount": 1
   },
@@ -13679,6 +13729,16 @@
     ],
     "pages": [
       "add-watermark"
+    ],
+    "pageCount": 1
+  },
+  "5105ecf8974d": {
+    "text": "Really awesome tool. I’m in the legal field … Bento is quickly gaining market share in my legal stack.",
+    "tags": [
+      "blockquote"
+    ],
+    "pages": [
+      "index"
     ],
     "pageCount": 1
   },
@@ -16924,16 +16984,6 @@
     ],
     "pageCount": 1
   },
-  "648aa5f04d5e": {
-    "text": "Open the signature panel in Adobe Acrobat Reader or another signature-aware viewer; the timestamp is listed there with its time and the authority that issued it. If the reader trusts the TSA's certificate chain, it reports the timestamp as valid.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "timestamp-pdf"
-    ],
-    "pageCount": 1
-  },
   "64a1daef9af3": {
     "text": "Remove metadata, annotations, scripts, and more.",
     "tags": [
@@ -18786,6 +18836,16 @@
     ],
     "pageCount": 1
   },
+  "6fe477b0f917": {
+    "text": "A barcode (QR Code, Code 128, Code 39, EAN-13, UPC-A, DataMatrix, or PDF417) is generated from the value you enter and drawn onto the page as a fixed image, so the person filling the form can't change it. The image field is a button that lets the user pick a picture from their computer, which works in viewers that support image import.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "form-creator"
+    ],
+    "pageCount": 1
+  },
   "700499784508": {
     "text": "The name you enter is recorded on each stamp you create as its author, so reviewers can see who placed it. Set it before you upload the PDF. It's optional, and leaving it blank creates stamps without a name attached.",
     "tags": [
@@ -18875,16 +18935,6 @@
     ],
     "pages": [
       "divide-pages"
-    ],
-    "pageCount": 1
-  },
-  "707048afa8b5": {
-    "text": "Will my annotations show up in Acrobat, Preview, or Chrome? <1/>",
-    "tags": [
-      "summary"
-    ],
-    "pages": [
-      "edit-pdf"
     ],
     "pageCount": 1
   },
@@ -19428,16 +19478,6 @@
     ],
     "pages": [
       "form-filler"
-    ],
-    "pageCount": 1
-  },
-  "73c1ce173ea6": {
-    "text": "Why does Adobe Reader say the signature validity is unknown? <1/>",
-    "tags": [
-      "summary"
-    ],
-    "pages": [
-      "digital-sign-pdf"
     ],
     "pageCount": 1
   },
@@ -20198,16 +20238,6 @@
     ],
     "pageCount": 2
   },
-  "77d85aed34b7": {
-    "text": "Convert Adobe Photoshop (PSD) files to PDF format. Supports multiple files. Free, no uploads, no signup. Runs entirely in your browser.",
-    "tags": [
-      "meta"
-    ],
-    "pages": [
-      "psd-to-pdf"
-    ],
-    "pageCount": 1
-  },
   "77dfd2135f4d": {
     "text": "Cancel",
     "tags": [
@@ -20290,6 +20320,16 @@
     ],
     "pages": [
       "merge-pdf"
+    ],
+    "pageCount": 1
+  },
+  "785c8c1d188a": {
+    "text": "Any current PDF reader, including Preview, Chrome, Firefox, and Edge, opens AES-256 encrypted files. Very old readers released before AES-256 support was added may refuse the file.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "protect-pdf"
     ],
     "pageCount": 1
   },
@@ -20679,6 +20719,16 @@
     ],
     "pageCount": 1
   },
+  "7b45a0eefe87": {
+    "text": "Will my annotations show up in Preview, Chrome, or other PDF readers? <1/>",
+    "tags": [
+      "summary"
+    ],
+    "pages": [
+      "edit-pdf"
+    ],
+    "pageCount": 1
+  },
   "7b5c246a537f": {
     "text": "Free online delete pages tool",
     "tags": [
@@ -20908,16 +20958,6 @@
     ],
     "pages": [
       "index"
-    ],
-    "pageCount": 1
-  },
-  "7c4fe33a2249": {
-    "text": "Any current PDF reader, including Adobe Reader, Preview, Chrome, Firefox, and Edge, opens AES-256 encrypted files. Very old readers released before AES-256 support was added may refuse the file.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "protect-pdf"
     ],
     "pageCount": 1
   },
@@ -21313,16 +21353,6 @@
     ],
     "pages": [
       "extract-attachments"
-    ],
-    "pageCount": 1
-  },
-  "7ee877d70bb6": {
-    "text": "Look at the Creator field (the application that made the original document, such as Word or InDesign) and the Producer field (the library that wrote the PDF, such as Acrobat Distiller or a PDF engine). The XMP section usually repeats them as xmp:CreatorTool and pdf:Producer.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "view-metadata"
     ],
     "pageCount": 1
   },
@@ -22277,16 +22307,6 @@
     ],
     "pageCount": 1
   },
-  "837eb48e8a88": {
-    "text": "No. The timestamp is invisible; it lives in the file's signature data and shows up in the signature panel of Acrobat and similar readers, not as a stamp on the page. The downloaded file keeps its original name.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "timestamp-pdf"
-    ],
-    "pageCount": 1
-  },
   "83bd6d3fd624": {
     "text": "Edit Attachments Free",
     "tags": [
@@ -22344,6 +22364,16 @@
     ],
     "pages": [
       "pdf-layers"
+    ],
+    "pageCount": 1
+  },
+  "844abf0a3f7c": {
+    "text": "Open the signature panel in a signature-aware PDF reader; the timestamp is listed there with its time and the authority that issued it. If the reader trusts the TSA's certificate chain, it reports the timestamp as valid.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "timestamp-pdf"
     ],
     "pageCount": 1
   },
@@ -22658,16 +22688,6 @@
     ],
     "pages": [
       "crop-pdf"
-    ],
-    "pageCount": 1
-  },
-  "860d2a88930e": {
-    "text": "Fast Web View is Acrobat's name for linearization, and running the file through this tool sets it to Yes. That holds only if you don't edit the PDF again afterward, because almost any later change, such as merging, adding pages, or resaving from most editors, removes the linearization.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "linearize-pdf"
     ],
     "pageCount": 1
   },
@@ -23160,6 +23180,16 @@
     ],
     "pages": [
       "table-of-contents"
+    ],
+    "pageCount": 1
+  },
+  "88c5309a275a": {
+    "text": "The tool doesn't set one, but the output grows with every page you add: a 100-page document becomes a page roughly 100 pages tall. Some readers struggle with very large pages, and some don't display pages larger than 200 inches on a side.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "combine-single-page"
     ],
     "pageCount": 1
   },
@@ -24232,6 +24262,16 @@
     ],
     "pageCount": 1
   },
+  "8e921be0360e": {
+    "text": "Open the downloaded PDF in a reader that displays page labels, such as Firefox's built-in viewer, and look at the page number box in the toolbar. It shows the label, for example iv or A-1, instead of the plain page index.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "add-page-labels"
+    ],
+    "pageCount": 1
+  },
   "8e94c0a152d9": {
     "text": "ODG to PDF - BentoPDF",
     "tags": [
@@ -24693,16 +24733,6 @@
     ],
     "pageCount": 1
   },
-  "91ad65051625": {
-    "text": "Why are the dates shown differently from what Acrobat displays? <1/>",
-    "tags": [
-      "summary"
-    ],
-    "pages": [
-      "view-metadata"
-    ],
-    "pageCount": 1
-  },
   "91b5908d1063": {
     "text": "Bookmarks from each source file are carried into the mixed PDF. Page labels are reset to a plain 1 to N sequence by default; turn on the option to keep original page labels if you want each file's own labels, which can produce duplicates such as two pages both labeled 1.",
     "tags": [
@@ -24720,6 +24750,16 @@
     ],
     "pages": [
       "index"
+    ],
+    "pageCount": 1
+  },
+  "91c2fb886d47": {
+    "text": "Button actions include Reset Form, Print Form, Open URL, Run JavaScript, and Show/Hide Field, which targets another field and can show, hide, or toggle it. They're stored as standard PDF actions, so they run in viewers that support form scripting.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "form-creator"
     ],
     "pageCount": 1
   },
@@ -25339,16 +25379,6 @@
     ],
     "pages": [
       "rtf-to-pdf"
-    ],
-    "pageCount": 1
-  },
-  "956e2366dd60": {
-    "text": "Open the downloaded PDF in a reader that displays page labels, such as Adobe Acrobat or Firefox's built-in viewer, and look at the page number box in the toolbar. It shows the label, for example iv or A-1, instead of the plain page index.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "add-page-labels"
     ],
     "pageCount": 1
   },
@@ -26571,16 +26601,6 @@
     ],
     "pages": [
       "compress-pdf"
-    ],
-    "pageCount": 1
-  },
-  "9bdf4ce25f5f": {
-    "text": "Valid means the signature was cryptographically verified, covers the whole file, and uses a secure digest. Invalid means verification ran and failed, for example because the bytes changed or the key doesn't match. Unverified means the signature uses an algorithm the tool can't check, such as Ed25519 or SM2, so confirm it in Adobe Acrobat or with openssl before relying on it.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "validate-signature-pdf"
     ],
     "pageCount": 1
   },
@@ -29709,16 +29729,6 @@
     ],
     "pageCount": 1
   },
-  "ad284c37fdba": {
-    "text": "Uncheck \"Allow Copying Text\" and \"Allow Printing\", enter a New Owner Password, and click Change Permissions. Adobe Reader and other compliant viewers will then block those actions. Some third-party tools ignore permission flags, so for sensitive material consider <1>rasterizing the pages</1> as well.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "change-permissions"
-    ],
-    "pageCount": 1
-  },
   "ad4dcb74960a": {
     "text": "What can I do in the Edit PDF tool? <1/>",
     "tags": [
@@ -29799,16 +29809,6 @@
     ],
     "pages": [
       "background-color"
-    ],
-    "pageCount": 1
-  },
-  "adadf0c89516": {
-    "text": "Button actions include Reset Form, Print Form, Open URL, Run JavaScript, and Show/Hide Field, which targets another field and can show, hide, or toggle it. They're stored as standard PDF actions, so they run in Acrobat and other viewers that support form scripting.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "form-creator"
     ],
     "pageCount": 1
   },
@@ -29962,16 +29962,6 @@
     ],
     "pageCount": 1
   },
-  "ae80b610db2c": {
-    "text": "Files embedded inside the PDF, either at the document level (the paperclip panel in Acrobat) or attached to a specific page as a file attachment annotation. Images drawn on the page, fonts, and form data are not attachments; for pictures use <1>Extract Images</1>.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "extract-attachments"
-    ],
-    "pageCount": 1
-  },
   "ae818e23fdaf": {
     "text": "Save a selection of pages as new files. Free, no uploads, no signup. Runs entirely in your browser.",
     "tags": [
@@ -30029,6 +30019,16 @@
     ],
     "pages": [
       "bookmark"
+    ],
+    "pageCount": 1
+  },
+  "ae9fca236fd8": {
+    "text": "Look at the Creator field (the application that made the original document, such as Word or InDesign) and the Producer field (the library that wrote the PDF, such as Ghostscript or a PDF engine). The XMP section usually repeats them as xmp:CreatorTool and pdf:Producer.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "view-metadata"
     ],
     "pageCount": 1
   },
@@ -34854,6 +34854,16 @@
     ],
     "pageCount": 1
   },
+  "cadfd1cfa3bc": {
+    "text": "Why does my PDF reader say the signature validity is unknown? <1/>",
+    "tags": [
+      "summary"
+    ],
+    "pages": [
+      "digital-sign-pdf"
+    ],
+    "pageCount": 1
+  },
   "cae0435c41e8": {
     "text": "Top",
     "tags": [
@@ -37016,16 +37026,6 @@
     ],
     "pageCount": 1
   },
-  "d7d8855e30a7": {
-    "text": "A barcode (QR Code, Code 128, Code 39, EAN-13, UPC-A, DataMatrix, or PDF417) is generated from the value you enter and drawn onto the page as a fixed image, so the person filling the form can't change it. The image field is a button that lets the user pick a picture from their computer, which works in Acrobat and other viewers that support image import.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "form-creator"
-    ],
-    "pageCount": 1
-  },
   "d7ec20949d91": {
     "text": "Learn how to webp to pdf using BentoPDF",
     "tags": [
@@ -37084,16 +37084,6 @@
     ],
     "pages": [
       "edit-pdf"
-    ],
-    "pageCount": 1
-  },
-  "d825f2fb8ef6": {
-    "text": "Sign PDF places a drawn, typed, or uploaded signature image on the page, with an option to flatten it so nobody can move or delete it later. <1>Digital Signature</1> applies a cryptographic signature with your own X.509 certificate (.pfx, .p12, or .pem), which proves who signed and that the file hasn't changed since, and Validate Signature checks signatures already in a file. Certificate signing may need an internet connection to fetch the certificate chain, and self-signed certificates will show warnings in Adobe Reader.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "pdf-security"
     ],
     "pageCount": 1
   },
@@ -37346,16 +37336,6 @@
     ],
     "pages": [
       "compress-pdf-for-email"
-    ],
-    "pageCount": 1
-  },
-  "da25efcd1706": {
-    "text": "The tool doesn't set one, but the output grows with every page you add: a 100-page document becomes a page roughly 100 pages tall. Some readers struggle with very large pages; Adobe Reader, for example, doesn't display pages larger than 200 inches on a side.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "combine-single-page"
     ],
     "pageCount": 1
   },
@@ -38131,6 +38111,16 @@
     ],
     "pageCount": 1
   },
+  "df490b5722fc": {
+    "text": "Convert Photoshop (PSD) files to PDF. Multiple files supported.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "index"
+    ],
+    "pageCount": 1
+  },
   "df5e16d0fd2f": {
     "text": "No. The whole pipeline, from reading the PDF to writing the .docx, runs in WebAssembly inside your browser, so contracts and reports stay on your device.",
     "tags": [
@@ -38161,16 +38151,6 @@
     ],
     "pages": [
       "deskew-pdf"
-    ],
-    "pageCount": 1
-  },
-  "df8c1c2b5309": {
-    "text": "Really awesome tool. I’m in the legal field and have been stuck with Adobe because they do have pretty robust redaction tools, although it is super clunky and resource intensive. Bento is quickly gaining market share in my legal stack.",
-    "tags": [
-      "blockquote"
-    ],
-    "pages": [
-      "index"
     ],
     "pageCount": 1
   },
@@ -38538,6 +38518,16 @@
     ],
     "pages": [
       "background-color"
+    ],
+    "pageCount": 1
+  },
+  "e20473d57677": {
+    "text": "Valid means the signature was cryptographically verified, covers the whole file, and uses a secure digest. Invalid means verification ran and failed, for example because the bytes changed or the key doesn't match. Unverified means the signature uses an algorithm the tool can't check, such as Ed25519 or SM2, so confirm it in another signature-aware PDF reader or with openssl before relying on it.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "validate-signature-pdf"
     ],
     "pageCount": 1
   },
@@ -38999,6 +38989,16 @@
     ],
     "pages": [
       "index"
+    ],
+    "pageCount": 1
+  },
+  "e48f2cd1cc4e": {
+    "text": "Why are the dates shown differently from what my PDF reader displays? <1/>",
+    "tags": [
+      "summary"
+    ],
+    "pages": [
+      "view-metadata"
     ],
     "pageCount": 1
   },
@@ -39669,6 +39669,16 @@
     ],
     "pageCount": 1
   },
+  "e86d70ca770c": {
+    "text": "In readers that have an attachments panel, such as Firefox's built-in viewer, they're listed by file name and can be opened or saved from there. Viewers without that panel won't show them at all, although the files are still inside the PDF.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "add-attachments"
+    ],
+    "pageCount": 1
+  },
   "e874849849c6": {
     "text": "I. II. III.",
     "tags": [
@@ -39911,16 +39921,6 @@
     ],
     "pages": [
       "protect-pdf"
-    ],
-    "pageCount": 1
-  },
-  "e982cefda0cd": {
-    "text": "In readers that have an attachments panel, such as Adobe Acrobat Reader or Firefox's built-in viewer, they're listed by file name and can be opened or saved from there. Viewers without that panel won't show them at all, although the files are still inside the PDF.",
-    "tags": [
-      "p"
-    ],
-    "pages": [
-      "add-attachments"
     ],
     "pageCount": 1
   },
@@ -41268,16 +41268,6 @@
     ],
     "pageCount": 1
   },
-  "f1a77ecdeee2": {
-    "text": "Does this fix a PDF that shows Fast Web View: No in Acrobat? <1/>",
-    "tags": [
-      "summary"
-    ],
-    "pages": [
-      "linearize-pdf"
-    ],
-    "pageCount": 1
-  },
   "f1afba357e9f": {
     "text": "No. The PyMuPDF engine loads into your browser as WebAssembly and renders the book there, so the EPUB never leaves your device. Large books with many images just take a little longer on slower machines.",
     "tags": [
@@ -42454,6 +42444,16 @@
       "compress-pdf-to-1mb"
     ],
     "pageCount": 7
+  },
+  "f8b6b7148120": {
+    "text": "The tool writes to the document info dictionary. Some PDFs also carry an XMP metadata stream, and many readers prefer XMP when both exist, so the old title can still appear there. Run <1>Remove Metadata</1> first, then edit, to avoid the conflict.",
+    "tags": [
+      "p"
+    ],
+    "pages": [
+      "edit-metadata"
+    ],
+    "pageCount": 1
   },
   "f8baf078d72f": {
     "text": "How to pdf to text online",

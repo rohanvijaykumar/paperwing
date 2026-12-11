@@ -981,7 +981,7 @@
   },
   "psdToPdf": {
     "name": "PSD'den PDF'ye",
-    "subtitle": "Adobe Photoshop (PSD) dosyalarını PDF formatına dönüştürün. Birden fazla dosyayı destekler.",
+    "subtitle": "Photoshop (PSD) dosyalarını PDF formatına dönüştürün. Birden fazla dosyayı destekler.",
     "acceptedFormats": "PSD dosyaları",
     "convertButton": "PDF'ye Dönüştür"
   },
