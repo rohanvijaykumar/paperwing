@@ -237,6 +237,79 @@ export function latLonAt(map: GeoMap, x: number, y: number): [number, number] {
   return [lat, lon];
 }
 
+/** The inverse of a 3×3 transform; null if it has none */
+export function invertTransform(m: Mat): Mat | null {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-18) return null;
+  const k = 1 / det;
+  return [
+    A * k,
+    -(b * i - c * h) * k,
+    (b * f - c * e) * k,
+    B * k,
+    (a * i - c * g) * k,
+    -(a * f - c * d) * k,
+    C * k,
+    -(a * h - b * g) * k,
+    (a * e - b * d) * k,
+  ];
+}
+
+/** Where a latitude and longitude are on the map (PDF user space), or null
+ *  if it's off the map */
+export function pointOnMap(
+  map: GeoMap,
+  lat: number,
+  lon: number
+): [number, number] | null {
+  const inv = invertTransform(map.toGeo);
+  if (!inv) return null;
+  const [u, v] = applyTransform(inv, lon, lat);
+  if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+  const [x0, y0, x1, y1] = map.vp.bbox;
+  const x = x0 + u * (x1 - x0);
+  const y = y0 + v * (y1 - y0);
+  return onMap(map, x, y) ? [x, y] : null;
+}
+
+/**
+ * A latitude and longitude as typed: "39.90183, -104.67091",
+ * "39.9 N 104.67 W", "39° 54′ 6.6″ N, 104° 40′ 15.3″ W" (latitude first;
+ * N/S/E/W or a sign); null if it isn't one
+ */
+export function parseLatLon(text: string): [number, number] | null {
+  const t = text
+    .trim()
+    .replace(/[′’']/g, "'")
+    .replace(/[″”"]/g, '"')
+    .toUpperCase();
+  const part = String.raw`([+-]?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*)?(?:(\d+(?:\.\d+)?)\s*"\s*)?([NSEW])?`;
+  const m = new RegExp(`^${part}\\s*[,;\\s]\\s*${part}$`).exec(t);
+  if (!m) return null;
+  const one = (d: string, mi?: string, s?: string, h?: string) => {
+    const deg = Number(d);
+    const v = Math.abs(deg) + (Number(mi) || 0) / 60 + (Number(s) || 0) / 3600;
+    const neg = deg < 0 || /^-/.test(d) || h === 'S' || h === 'W';
+    return { v: neg ? -v : v, h };
+  };
+  let a = one(m[1], m[2], m[3], m[4]);
+  let b = one(m[5], m[6], m[7], m[8]);
+  // (longitude given first, by its letter)
+  if ((a.h === 'E' || a.h === 'W') && (b.h === 'N' || b.h === 'S'))
+    [a, b] = [b, a];
+  if (Math.abs(a.v) > 90 || Math.abs(b.v) > 180) return null;
+  return [a.v, b.v];
+}
+
+/** "39.90183, -104.67091": a point to paste elsewhere (latitude first) */
+export function latLonPlain(lat: number, lon: number): string {
+  return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+}
+
 /** Metres along the earth between page points (PDF user space), through
  *  each point in turn */
 export function pathMetres(map: GeoMap, pts: readonly [number, number][]) {
