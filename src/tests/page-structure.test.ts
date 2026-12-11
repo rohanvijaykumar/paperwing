@@ -25,6 +25,7 @@ import {
   reorderPages,
   replacePage,
 } from '../acro/tools/custom/organize-pdf-ops';
+import { keepLabels } from '../acro/page-labels';
 
 const N = PDFName.of;
 const ab = (u: Uint8Array) =>
@@ -231,6 +232,85 @@ describe('page labels follow the pages', () => {
     out = await movePages(src, [0, 1], 6);
     expect(await widths(out)).toEqual([2, 3, 4, 5, 0, 1]);
     expect(await labels(out)).toEqual(['i', '1', '2', '3', '4', '5']);
+  });
+
+  it('extracted pages keep their labels', async () => {
+    const src = await make(6); // i ii iii 1 2 3
+    expect(await labels(await extractPages(src, [1, 2]))).toEqual([
+      'ii',
+      'iii',
+    ]);
+    // across ranges, and out of order
+    expect(await labels(await extractPages(src, [2, 3, 4]))).toEqual([
+      'iii',
+      '1',
+      '2',
+    ]);
+    expect(await labels(await extractPages(src, [5, 0]))).toEqual(['3', 'i']);
+    // a page twice, and pages skipped in a range
+    expect(await labels(await extractPages(src, [3, 3, 5]))).toEqual([
+      '1',
+      '1',
+      '3',
+    ]);
+    // pages that are just 1, 2, 3 leave no labels behind
+    const doc = await open(await extractPages(src, [3, 4]));
+    expect(doc.catalog.get(N('PageLabels'))).toBeUndefined();
+    expect(readPageLabels(doc)).toBeNull();
+  });
+
+  it('extracted pages keep prefixes, a start number, labels before the first range', async () => {
+    // pages 0-1 plain (1, 2), then A-1.., then prefix-only "Cover"
+    const src = await make(7, undefined, [
+      2,
+      { S: 'D', P: PDFString.of('A-'), St: 5 },
+      5,
+      { P: PDFString.of('Cover') },
+    ]);
+    expect(await labels(src)).toEqual([
+      '1',
+      '2',
+      'A-5',
+      'A-6',
+      'A-7',
+      'Cover',
+      'Cover',
+    ]);
+    expect(await labels(await extractPages(src, [1, 3, 4, 6]))).toEqual([
+      '2',
+      'A-6',
+      'A-7',
+      'Cover',
+    ]);
+    // (just 1, 2: no labels needed)
+    expect(await labels(await extractPages(src, [0, 1]))).toBeNull();
+    // a prefix with letters outside Latin-1 survives
+    const uni = await make(2, undefined, [
+      0,
+      { S: 'D', P: PDFHexString.fromText('Глава ') },
+    ]);
+    expect(await labels(await extractPages(uni, [1]))).toEqual(['Глава 2']);
+  });
+
+  it("BentoPDF's Extract pages (a page copied on its own) keeps its label", async () => {
+    // (as src/js/logic/extract-pages-page.ts does it, page by page)
+    const src = await open(await make(6));
+    for (const [i, want] of [
+      [1, 'ii'],
+      [4, '2'],
+    ] as const) {
+      const one = await PDFDocument.create();
+      const [p] = await one.copyPages(src, [i]);
+      one.addPage(p);
+      keepLabels(one, src, [i]);
+      expect(await labels(ab(await one.save()))).toEqual([want]);
+    }
+  });
+
+  it('a document without labels extracts without labels', async () => {
+    const src = await make(4, undefined, null);
+    const doc = await open(await extractPages(src, [2, 3]));
+    expect(readPageLabels(doc)).toBeNull();
   });
 
   it('replace keeps the page label; interleave carries labels on', async () => {

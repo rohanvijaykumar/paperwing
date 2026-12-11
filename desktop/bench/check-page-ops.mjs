@@ -574,6 +574,58 @@ if (files.length) {
   );
 }
 
+/* Extract page: the new document keeps the page's label ------------- */
+if (files.length) {
+  const saved = await PDFDocument.load(readFileSync(join(out, files[0])));
+  const all = labelsOf(saved) ?? [];
+  // (a page labelled A-…, else any whose label isn't its number)
+  let i = all.findIndex((l) => l.startsWith('A-'));
+  if (i < 0) i = all.findIndex((l, k) => l !== String(k + 1));
+  const n = i + 1;
+  const tabsBefore = await page.evaluate(
+    () => document.querySelectorAll('.tab').length
+  );
+  check(
+    i >= 0 && (await pageMenu(n, 'Extract page')),
+    `Extract page ${n} (labelled ${all[i]})`
+  );
+  const opened = await until(
+    page,
+    (count) => document.querySelectorAll('.tab').length > count,
+    tabsBefore,
+    20000
+  );
+  check(!!opened, 'Extract page: a new tab opens');
+  await sleep(1500);
+  await page.keyboard.down(MOD);
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('s');
+  await page.keyboard.up('Shift');
+  await page.keyboard.up(MOD);
+  const name = await until(
+    page,
+    () => {
+      const t = document.querySelector('#toasts')?.textContent ?? '';
+      return /Saved .*\(page \d+\)/.test(t) ? t : null;
+    },
+    undefined,
+    30000
+  );
+  const more = readdirSync(out).filter(
+    (f) => f.endsWith('.pdf') && f !== files[0]
+  );
+  check(more.length === 1, 'Extract page: Save As saves it', String(name));
+  if (more.length) {
+    const one = await PDFDocument.load(readFileSync(join(out, more[0])));
+    const got = labelsOf(one);
+    check(
+      one.getPageCount() === 1 && got?.[0] === all[i],
+      'Extract page: the page keeps its label',
+      JSON.stringify({ want: all[i], got })
+    );
+  }
+}
+
 const crashed = logs.filter((l) =>
   /memory access out of bounds|null function|RuntimeError/i.test(l)
 );

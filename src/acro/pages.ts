@@ -14,6 +14,7 @@ import {
   relabel,
   type Slot,
 } from './page-structure';
+import { keepLabels } from './page-labels';
 
 async function load(bytes: ArrayBuffer | Uint8Array) {
   return PDFDocument.load(bytes, { updateMetadata: false });
@@ -167,7 +168,7 @@ export async function insertPagesFrom(
 }
 
 /** A new PDF with copies of these pages, in this order, with their form
- *  fields */
+ *  fields and their page labels ("iii" stays "iii") */
 export async function extractPages(
   bytes: ArrayBuffer,
   pages: number[]
@@ -176,5 +177,6 @@ export async function extractPages(
   const doc = await PDFDocument.create();
   const copied = await copyPagesFrom(doc, src, pages);
   copied.forEach((page) => doc.addPage(page));
+  keepLabels(doc, src, pages);
   return save(doc);
 }
