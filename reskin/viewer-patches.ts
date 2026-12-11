@@ -603,6 +603,88 @@ export const VIEWER_PATCHES: CodePatch[] = [
     ],
   },
   {
+    // A page's visible box needn't start at 0 0: drawings and scans often
+    // have a MediaBox or CropBox like [500 500 2228 1724] or [-100 -50 …].
+    // PDFium draws the page from that box's corner, but the engine turned
+    // the PDF's coordinates into the viewer's (and back) as if every box
+    // started at 0 0. So on such a page markups were drawn off their place
+    // by the box's offset: first by the viewer itself, then, once their
+    // appearance pictures arrived (drawn by PDFium in the right place),
+    // only the part of each that fell inside its wrongly placed box, often
+    // none: "shown displaced for a second, then gone" (issue #82). New
+    // markups, highlights of selected text, search hits and redactions were
+    // placed by the same sums, so saved in the wrong place. The engine now
+    // takes the box's corner (FPDF_GetPageBoundingBox, the box PDFium
+    // draws from) off and on in both directions. (Worker source: written
+    // without single quotes or backslashes, as part of that string.)
+    name: 'page box origin',
+    edits: [
+      [
+        '  convertDevicePointToPagePoint(doc, page, position) {\\n    const DW = page.size.width;',
+        '  pwPageOrigin(doc, page) {\\n' +
+          '    const ctx = this.cache.getContext(doc.id);\\n' +
+          '    if (!ctx) return { x: 0, y: 0 };\\n' +
+          '    return ctx.borrowPage(page.index, (pageCtx) => {\\n' +
+          '      const ptr = this.memoryManager.malloc(16);\\n' +
+          '      try {\\n' +
+          '        if (!this.pdfiumModule.FPDF_GetPageBoundingBox(pageCtx.pagePtr, ptr)) return { x: 0, y: 0 };\\n' +
+          '        const v = (o) => this.pdfiumModule.pdfium.getValue(ptr + o, "float");\\n' +
+          '        return { x: Math.min(v(0), v(8)) || 0, y: Math.min(v(4), v(12)) || 0 };\\n' +
+          '      } finally {\\n' +
+          '        this.memoryManager.free(ptr);\\n' +
+          '      }\\n' +
+          '    });\\n' +
+          '  }\\n' +
+          '  convertDevicePointToPagePoint(doc, page, position) {\\n' +
+          '    const pwO = this.pwPageOrigin(doc, page);\\n' +
+          '    const pwP = this.pwDevicePointToBoxPoint(doc, page, position);\\n' +
+          '    return { x: pwP.x + pwO.x, y: pwP.y + pwO.y };\\n' +
+          '  }\\n' +
+          '  pwDevicePointToBoxPoint(doc, page, position) {\\n    const DW = page.size.width;',
+        1,
+      ],
+      [
+        '  convertPagePointToDevicePoint(doc, page, position) {\\n    const DW = page.size.width;',
+        '  convertPagePointToDevicePoint(doc, page, position) {\\n' +
+          '    const pwO = this.pwPageOrigin(doc, page);\\n' +
+          '    position = { x: position.x - pwO.x, y: position.y - pwO.y };\\n' +
+          '    const DW = page.size.width;',
+        1,
+      ],
+    ],
+  },
+  {
+    // (the same, in the engine that runs without a worker)
+    name: 'page box origin, direct engine',
+    edits: [
+      [
+        'convertDevicePointToPagePoint(e,t,n){const r=t.size.width,',
+        'pwPageOrigin(e,t){const n=this.cache.getContext(e.id);return n?n.borrowPage(t.index,e=>{const t=this.memoryManager.malloc(16);try{if(!this.pdfiumModule.FPDF_GetPageBoundingBox(e.pagePtr,t))return{x:0,y:0};const n=e=>this.pdfiumModule.pdfium.getValue(t+e,"float");return{x:Math.min(n(0),n(8))||0,y:Math.min(n(4),n(12))||0}}finally{this.memoryManager.free(t)}}):{x:0,y:0}}' +
+          'convertDevicePointToPagePoint(e,t,n){const pwO=this.pwPageOrigin(e,t),pwP=this.pwDevicePointToBoxPoint(e,t,n);return{x:pwP.x+pwO.x,y:pwP.y+pwO.y}}' +
+          'pwDevicePointToBoxPoint(e,t,n){const r=t.size.width,',
+        1,
+      ],
+      [
+        'convertPagePointToDevicePoint(e,t,n){const r=t.size.width,',
+        'convertPagePointToDevicePoint(e,t,n){const pwO=this.pwPageOrigin(e,t);n={x:n.x-pwO.x,y:n.y-pwO.y};const r=t.size.width,',
+        1,
+      ],
+    ],
+  },
+  {
+    // Markups a file marks Hidden or NoView (its /F flags) were drawn on
+    // the page all the same: PDFium (thumbnails, printing) and other PDF
+    // apps leave them out, so the viewer does too
+    name: 'hidden markups',
+    edits: [
+      [
+        'c.map(s=>{var l,c,d;const u=R(s);if(!u)return null;',
+        'c.map(s=>{var l,c,d;const u=R(s);if(!u||(s.object.flags||[]).some(e=>"hidden"===e||"noView"===e))return null;',
+        1,
+      ],
+    ],
+  },
+  {
     // A redaction mark pointed at shows how it will look applied, its
     // overlay text too: 10 copies of it wrapped in a span, so in a narrow
     // mark a word went down it a letter at a time, and rows didn't match

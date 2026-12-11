@@ -6,6 +6,7 @@ import {
   PDFName,
   PDFRawStream,
   PDFStream,
+  PDFString,
   degrees,
 } from 'pdf-lib';
 import { inflateSync } from 'node:zlib';
@@ -487,5 +488,46 @@ describe('comments', () => {
   it('leaves a document without comments as it is', async () => {
     const src = await letterPages(1);
     expect(await withoutComments(src)).toBe(src);
+  });
+
+  it('names the markups to print that have no picture of their own (#82)', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([400, 400]);
+    const page = doc.addPage([400, 400]);
+    const uuid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const ap = doc.context.register(
+      doc.context.stream('0 0 1 rg 0 0 10 10 re f', { BBox: [0, 0, 10, 10] })
+    );
+    const refs = [
+      // strokes only, named as the engine keeps names
+      { Subtype: 'Ink', NM: PDFString.of(uuid), InkList: [[1, 1, 9, 9]] },
+      // strokes only, named another way: given a name it keeps
+      { Subtype: 'Ink', NM: PDFString.of('markup-7'), InkList: [[1, 9, 9, 1]] },
+      // its own picture
+      { Subtype: 'Square', NM: PDFString.of('square-1'), AP: { N: ap } },
+      // never prints
+      { Subtype: 'Popup' },
+    ].map((d) =>
+      doc.context.register(
+        doc.context.obj({ Type: 'Annot', Rect: [0, 0, 10, 10], F: 4, ...d })
+      )
+    );
+    page.node.set(PDFName.of('Annots'), doc.context.obj(refs));
+    const unpictured = new Map<number, Set<string>>();
+    const out = await PDFDocument.load(
+      await forPrint(await doc.save(), { comments: 'markups' }, unpictured)
+    );
+    expect([...unpictured.keys()]).toEqual([1]);
+    const names = out
+      .getPage(1)
+      .node.Annots()!
+      .asArray()
+      .map((r) =>
+        (out.context.lookup(r) as any).lookup(PDFName.of('NM'))?.decodeText()
+      );
+    expect(names[0]).toBe(uuid);
+    expect(names[1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4/);
+    expect(names[2]).toBe('square-1');
+    expect([...unpictured.get(1)!]).toEqual([names[0], names[1]]);
   });
 });

@@ -171,6 +171,13 @@ All notable changes to Paperwing are documented here. Paperwing follows
   would have left the first signature out). The signed document is now what they use.
 - **Importing form data** ticks only the checkbox whose export value matches ("No", "0" and
   "false" leave it clear).
+- **Markups from other PDF apps on drawings** ([#82](https://github.com/rohanvijaykumar/paperwing/issues/82)):
+  on a page whose box doesn't start at the corner (common in drawings and scans), drawings,
+  comments and measurements showed out of place for a moment after opening, then disappeared.
+  They now show where they belong, as their app drew them, on every page, in print and after
+  saving; markups added on such pages (highlights, shapes, redactions) also go where you put them.
+  Markups a file marks as hidden no longer show, and freehand drawings saved without a picture of
+  their own now print.
 
 ### Tests and build
 

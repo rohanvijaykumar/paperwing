@@ -2839,9 +2839,10 @@ export class Viewer {
       typeof what === 'boolean'
         ? { comments: what ? ('markups' as const) : ('document' as const) }
         : what;
+    const unpictured = new Map<number, Set<string>>();
     const input = await (
       await import('./print-layout')
-    ).forPrint(new Uint8Array(pdf).slice(), choice);
+    ).forPrint(new Uint8Array(pdf).slice(), choice, unpictured);
     // (the engine may take over the buffer it's given)
     const content = input.slice().buffer;
     const engine = (this.registry as any)?.getEngine?.();
@@ -2854,8 +2855,25 @@ export class Viewer {
       .toPromise();
     try {
       // FPDFPage_Flatten's FLAT_PRINT: what prints, not what shows
-      for (const page of doc.pages)
+      for (const page of doc.pages) {
+        // (a markup with no picture of its own, a freehand drawing written
+        // as its strokes only: the engine draws it one from what it is,
+        // as the viewer draws it on the screen; flattening keeps only
+        // pictures, so it wouldn't print)
+        const names = unpictured.get(page.index);
+        if (names) {
+          const annots: any[] = await engine
+            .getPageAnnotations(doc, page)
+            .toPromise()
+            .catch((): any[] => []);
+          for (const a of annots.filter((a) => names.has(a.id)))
+            await engine
+              .updatePageAnnotation(doc, page, a)
+              .toPromise()
+              .catch(() => {});
+        }
         await engine.flattenPage(doc, page, { flag: 1 }).toPromise();
+      }
       return new Uint8Array(await engine.saveAsCopy(doc).toPromise());
     } finally {
       engine.closeDocument(doc);

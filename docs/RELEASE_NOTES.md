@@ -67,6 +67,9 @@ from an older version, everything new in 2.1 and 2.0 is listed below too.
 - **Prepare a form** keeps the actions it can't edit (Submit form, menu items, mouse and focus
   events, checkbox and list box scripts) exactly as they were, and importing form data ticks only
   the checkbox whose value matches.
+- **Markups from other PDF apps on drawings** showed out of place for a moment after opening, then
+  disappeared. They now show where they belong, as their app drew them, and print
+  ([#82](https://github.com/rohanvijaykumar/paperwing/issues/82)).
 
 ### New in 2.1
 
