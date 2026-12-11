@@ -248,6 +248,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-comments.mjs
 
+      - name: Measuring (distance, perimeter, area, scales, snapping, maps, CSV)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-measure.mjs
+
       - name: A comment's note looks the same in every tool and app (its picture in the file)
         if: ${{ !cancelled() }}
         working-directory: desktop
