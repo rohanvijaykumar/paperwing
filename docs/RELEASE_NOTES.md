@@ -22,15 +22,17 @@ older version, everything new in 2.1 and 2.0 is listed below too.
   XML or text, and merge data files into a spreadsheet. Tab follows a form's own order when you
   fill it in. Fields get Acrobat's Appearance and Options settings (borders, fill, fonts, check
   styles, export values and more), and you can select several to line them up, copy and paste
-  them, and undo each change.
-- **Batch actions.** Save a list of steps — any of Paperwing's tools with their options:
-  compress, watermark, page numbers, Bates numbering, protect, OCR, PDF/A, convert and more — and
-  run it on the open documents, chosen files or a whole folder. Seventeen built-in actions cover
-  the common jobs (reduce file size, make scans searchable, convert to PDF, combine, split, page
-  numbers, watermark, Bates numbers, add or remove passwords, flatten) and Acrobat's own
-  (distribution, archiving, scans, the web). Each file shows its progress; Stop, a list of what
-  failed and why, and locked files ask for their password once. Export and import actions to share
-  them. Files are never replaced without asking, and a password-protected original is never
+  them, and undo each change. An Actions tab sets what a field does on a click, on entering or
+  leaving it: run a script, go to a page, open a link, submit or reset the form, show or hide
+  fields.
+- **Batch actions.** Save a list of steps — any of Paperwing's tools with their options: compress,
+  watermark, page numbers, Bates numbering, protect, OCR, PDF/A, convert and more — and run it on
+  the open documents, chosen files or a whole folder. Ten built-in actions do whole jobs in one go:
+  combine files into one numbered PDF, combine scans into one searchable PDF, send a confidential
+  copy, mark a draft for review, prepare documents for court, and Acrobat's own (distribution,
+  archiving, scans, the web, sensitive information). Each file shows its progress; Stop, a list of
+  what failed and why, and locked files ask for their password once. Export and import actions to
+  share them. Files are never replaced without asking, and a password-protected original is never
   replaced by an unprotected copy.
 - **Page display.** Single page view, Enable scrolling, Two-page view and Two-page scrolling, with
   the cover page shown alone on the right, as in Acrobat (the Page display button on the rail, or
@@ -53,6 +55,10 @@ older version, everything new in 2.1 and 2.0 is listed below too.
 - **Duplicated pages** keep working links, form fields, notes and page labels. Duplicate &
   organize is now Organize pages opened at Page order, with all of its tasks.
 - **Forms on turned pages** put fields where you click, the right way up.
+- **Deleting, moving and inserting pages** keeps page labels, form fields, bookmarks and links
+  right, and the thumbnails act on the page you pick in documents with page labels.
+- **Redaction marks** have no overlay text unless you turn it on, and overlay text stays inside its
+  mark.
 - Tool panels, menus and narrow windows tidied to match Paperwing's look.
 - **The pages stopped drawing** after some changes, until Paperwing was restarted: a request still
   on its way for the version of a document just replaced (Organize pages makes a new one with

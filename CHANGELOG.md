@@ -29,7 +29,10 @@ All notable changes to Paperwing are documented here. Paperwing follows
   whose permissions don't allow changes says so when the panel opens.
 - **Redaction properties:** fill colour (or none), overlay text (your own, or a U.S. FOIA /
   Privacy Act code) with font, size or auto-size, colour, repeat and alignment, the outline of
-  marks not yet applied, and Use for all marks. Changing a property also restyles the mark
+  marks not yet applied, and Use for all marks. Marks have no overlay text unless you turn it on
+  (the tool, the right-click Redact text and Mark every instance alike); overlay text stays inside
+  its mark, in whole rows of whole words, centred, auto-sized to fit, and nothing outside the mark
+  is written to the saved file. Changing a property also restyles the mark
   selected on the page; Repeat works with auto-size, and marks drawn by hand are auto-sized too.
   Each text mark in the Redactions panel can **Mark every instance**.
 - **Apply redactions?** asks whether to **sanitize and remove hidden information** in the same
@@ -50,28 +53,34 @@ All notable changes to Paperwing are documented here. Paperwing follows
   to align, centre, spread out, make the same size, move or delete them; Ctrl+C / V / D / X copy,
   paste, duplicate and cut; each change is a step in Undo until Apply. Editing a form made in
   another app keeps its fonts, colours, settings and chosen options.
+- **Prepare a form: Actions**, as in Acrobat, for every field: Run a JavaScript, Go to a page view,
+  Open a web link, Submit a form (FDF, XFDF, HTML or PDF; all, some or all but some fields), Reset
+  a form, Show/hide a field, Execute a menu item and Import form data, on Mouse Up, Mouse Down,
+  Mouse Enter, Mouse Exit, On Focus and On Blur, several to a trigger in any order. Filling in,
+  Paperwing runs them too (all but submitting and importing). Actions it can't edit are kept and
+  listed.
 - **Tab order** (Prepare a form): by row, by column, by structure, by hand (Up / Down, Alt+↑ / ↓)
   or unspecified, with **Show tab numbers**. Filling in a form, Tab follows the page's order and
   goes on to the next page.
 - **Form data:** import and export FDF, XFDF, XML and tab-delimited text (Prepare a form's left
   panel, and the Form fields panel's ⋯ menu when filling in), with one Undo for a whole import and
   a choice of row for a text file with several; **Merge data files into spreadsheet** saves a CSV.
-- **Batch actions** (All tools ▸ Organize & manage), Acrobat's guided actions: save a list of
-  steps (any of Paperwing's tools with its options, Prompt user, instructions), choose which files
-  it works on (open documents, files, or a folder with its subfolders) and where the results go
-  (beside the originals, a folder chosen at the start or a set one, open in tabs, or one ZIP),
-  with text before or after the name and numbering. Seventeen built-in actions: the common jobs
-  (Reduce file size, Make scanned files searchable, Convert files to PDF, Combine files into one
-  PDF, Split into single pages, Add page numbers, Add a watermark, Add Bates numbers, Protect with a
-  password, Remove passwords, Flatten forms and comments) and Acrobat's own (Prepare for
-  distribution, Archive documents, Optimize scanned documents, Optimize for web and mobile, Remove
-  hidden information, Publish sensitive information), listed under My actions and Built-in
-  actions. Files run one at a time, each saved as it's done;
-  each shows its progress, Stop ends the run, damaged files fail with a reason and the run goes
-  on, and locked files ask for their password once. Actions export and import as .pwaction files.
+- **Batch actions** (All tools ▸ Organize & manage), Acrobat's guided actions: save a list of steps
+  (any of Paperwing's tools with its options, Prompt user, instructions), choose which files it
+  works on (open documents, files, or a folder with its subfolders) and where the results go (beside
+  the originals, a folder chosen at the start or a set one, open in tabs, or one ZIP), with text
+  before or after the name and numbering. Ten built-in actions, each doing several steps in one go:
+  Combine files into one numbered PDF, Combine scans into one searchable PDF, Send a confidential
+  copy, Mark as draft for review and Prepare documents for court (flattened, no metadata, Bates
+  numbers, PDF/A), then Acrobat's own (Prepare for distribution, Archive documents, Optimize scanned
+  documents, Optimize for web and mobile, Publish sensitive information); anything that changes from
+  run to run (a watermark's words, Bates numbers, a password) is asked when it starts. They're
+  listed under My actions and Built-in actions. Files run one at a time, each saved as it's done;
+  each shows its progress, Stop ends the run, damaged files fail with a reason and the run goes on,
+  and locked files ask for their password once. Actions export and import as .pwaction files.
   Replacing files is asked first (by the app itself, once a run), a made file never takes the name
-  of another file in the run, and a password-protected original is never replaced by a copy
-  without its password unless the action ends with Protect.
+  of another file in the run, and a password-protected original is never replaced by a copy without
+  its password unless the action ends with Protect.
 - **Page display** (the Page display button on the rail, Menu ▸ Page display…, the command
   palette): **Single page view**, **Enable scrolling**, **Two-page view** and **Two-page
   scrolling**, and **Show cover page in two-page view** (page 1 alone on the right), as Acrobat
@@ -126,6 +135,21 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - **Forms on turned pages:** a field placed while preparing goes where you click, and its text
   reads the right way up, preparing and filling in (forms from other apps too). Clicking a field
   on the page while preparing selects it reliably.
+- **Page changes keep the document right** (Page thumbnails, Organize pages, Remove blank pages):
+  page labels follow their pages; deleted pages take their form fields with them; bookmarks to
+  them stay but no longer go anywhere, and links to them go; pages pasted, inserted, dropped or
+  replaced from another PDF bring fillable form fields; Replace keeps bookmarks and links going to
+  that page.
+- **Page thumbnails in a document with page labels** (i, ii, 1, A-1…): right-click, drag,
+  multi-select and dropping files act on the page picked; before, some pages did nothing and
+  others hit the wrong page.
+- **Bates numbering and Alternate & mix** wait until they've read every file before running.
+- **A tool could stop before it made anything** when it paused to check its files for passwords
+  between loading and working (PDF to Word, among others), most often on a slow computer.
+- **Undo while a dialog is open** no longer takes a redaction mark (or another change) away behind
+  it.
+- **Dropdowns:** a long choice cut with "…" (Export a PDF's "For AI tools (LlamaIndex JSON)")
+  shows in full on hover.
 - **Markdown to PDF** no longer squeezes the window while drawing diagrams.
 - **The pages stopped drawing until a restart** after some changes: closing a document left it in
   the PDF engine's list, and a request still on its way for it (as Organize pages, for one, swaps
@@ -149,9 +173,12 @@ All notable changes to Paperwing are documented here. Paperwing follows
   `check-form-authoring`, `check-form-prepare`, `check-batch`, `check-batch-actions` (every
   built-in and eleven custom actions, end to end), `check-report-replies`, `check-custom-tsa` (a
   login-protected timestamp server on the runner; it can also test a real server),
-  `check-organize-duplicate` and `check-ui-sweep` (every tool's panel, the menus and dialogs, in
+  `check-form-actions`, `check-page-ops`, `check-bates-files`, `check-organize-duplicate` and
+  `check-ui-sweep` (every tool's panel, the menus and dialogs, in
   both themes at two sizes); `check-viewer` checks the
   engine's closed-document fix.
+- `check-organize-zoom` runs on Linux too. On a Windows desktop outside CI, benches keep the app's
+  windows off the screen (`BENCH_VISIBLE=1` shows them).
 - **A generated test-PDF corpus** (`desktop/bench/corpus/`): 255 files in 17 groups (sizes and
   rotations, real-looking documents, text to find and redact with an answer key, very large files,
   links and bookmarks, annotations, forms, passwords and permissions, signatures, scans, images,
