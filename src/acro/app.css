@@ -1129,6 +1129,16 @@ body.is-dragging .drop-inner {
      opened, so a quick click missed it) */
   z-index: 0;
 }
+/* One of the viewer's own dialogs (Set scale…) open: its layer over
+   everything, its backdrop too, as Paperwing's dialogs (.dlg-backdrop is
+   200). And what floats on the document goes while Calibrate's box would
+   be under it (viewer.ts's keepViewerPopupsOnTop) */
+#viewer-host.has-viewer-dialog {
+  z-index: 190;
+}
+#doc-stage > [data-under-viewer-popup] {
+  visibility: hidden !important;
+}
 #doc-stage.has-full-tool #viewer-host,
 #doc-stage.has-full-tool #quickbar {
   visibility: hidden;

@@ -996,14 +996,14 @@ if (part('2')) {
     () =>
       !!window.__acro.viewer
         .shadow()
-        .querySelector('[aria-label="Real-world distance"]')
+        .querySelector('[aria-label="Real length"]')
   );
   let calibrated = false;
   if (dlg) {
     await H.shot('calibrate');
     calibrated = await page.evaluate(async () => {
       const r = window.__acro.viewer.shadow();
-      const i = r.querySelector('[aria-label="Real-world distance"]');
+      const i = r.querySelector('[aria-label="Real length"]');
       const set = Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         'value'
@@ -1011,14 +1011,14 @@ if (part('2')) {
       set.call(i, '50');
       i.dispatchEvent(new Event('input', { bubbles: true }));
       await new Promise((r) => setTimeout(r, 200));
-      const unit = r.querySelector('[aria-label="Real-world unit"]');
+      const unit = r.querySelector('[aria-label="Real unit"]');
       if (unit instanceof HTMLSelectElement && unit.value !== 'ft') {
         unit.value = 'ft';
         unit.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 200));
       }
       const ok = [...r.querySelectorAll('button')].find(
-        (b) => b.textContent.trim() === 'Accept'
+        (b) => b.textContent.trim() === 'Set scale'
       );
       ok?.click();
       return !!ok;

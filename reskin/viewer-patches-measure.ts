@@ -457,4 +457,113 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Calibrate's box said "Select the first point of a segment with a
+    // known distance.", then "205.3 pt detected. Enter the real-world
+    // distance:" with Accept, at least 450 px wide (wider than a small
+    // window). It now has a title and short labels, in Paperwing's words:
+    // Calibrate, "Click one end", "Line: 205.3 pt", Real length, Set scale
+    // and Cancel, and Escape in it cancels. Its look (Paperwing's popover,
+    // fields and pills) is CSS (src/acro/viewer-popups-skin.ts), which
+    // finds it by its pw-cal classes. The line it draws on the page gets a
+    // class too, so it can be drawn apart from measurements there.
+    name: 'calibrate in Paperwing words',
+    edits: [
+      [
+        'j("div",{class:"text-fg-primary flex max-w-[710px] min-w-[450px] items-center gap-4 px-3 py-2 text-sm"}',
+        'j("div",{class:"pw-cal-pop text-fg-primary flex items-center gap-3 text-sm"}',
+        1,
+      ],
+      [
+        'j("div",{class:"flex-1"},"Select the first point of a segment with a known distance.")',
+        'j("div",{class:"pw-cal-head flex-1"},j("strong",{class:"pw-cal-title"},"Calibrate"),j("span",{class:"pw-cal-line"},"Click one end"))',
+        1,
+      ],
+      [
+        'j("div",{class:"flex-1"},j("div",null,"Select the second point of the segment."),j("div",{class:"text-fg-secondary mt-0.5 text-xs"},"Press ",j(tk,{keys:["Escape"]})," to cancel."))',
+        'j("div",{class:"pw-cal-head flex-1"},j("strong",{class:"pw-cal-title"},"Calibrate"),j("span",{class:"pw-cal-line"},"Click the other end"))',
+        1,
+      ],
+      [
+        '"aria-label":"Cancel calibration"},j(RC',
+        '"aria-label":"Cancel calibration",tooltip:"Cancel (Esc)"},j(RC',
+        1,
+      ],
+      [
+        'return j("div",{class:"flex flex-1 flex-col gap-3"},j("div",null,C?j(WI,{tone:"danger"},"The two points coincide. Cancel and draw the line across a known distance."):j(Z,null,j("strong",null,k," pt")," detected",A,". Enter the real-world distance",S,":")),j("div",{class:"flex items-center gap-3"},j("div",{class:"flex items-center gap-1.5"},j(jI,{ref:x,size:"sm",min:0,step:.01,value:g,inputWidth:104,"aria-label":"Real-world distance",',
+        'return j("div",{class:"pw-cal flex flex-1 flex-col",onKeyDown:function(e){"Escape"===e.key&&(e.preventDefault(),e.stopPropagation(),a())}},j("div",{class:"pw-cal-head"},j("strong",{class:"pw-cal-title"},"Calibrate"),C?j(WI,{tone:"danger"},"Line too short"):j("span",{class:"pw-cal-line"},("x"===u?"Horizontal: ":"y"===u?"Vertical: ":"Line: ")+k+" pt")),j("div",{class:"pw-cal-field"},j("span",{class:"pw-cal-label","aria-hidden":"true"},"Real length"),j("div",{class:"pw-cal-inputs flex items-center gap-1.5"},j(jI,{ref:x,size:"sm",min:0,step:.01,value:g,"aria-label":"Real length",',
+        1,
+      ],
+      [
+        'size:"sm","aria-label":"Real-world unit"})),j("div",{class:"ml-auto flex gap-2"},j(OI,{variant:"secondary",onClick:a,class:"min-w-[84px]"},"Cancel"),j(OI,{variant:"brand",onClick:I,disabled:C,class:"min-w-[84px]"},"Accept"))))}',
+        'size:"sm","aria-label":"Real unit"}))),j("div",{class:"pw-cal-actions flex justify-end gap-2"},j(OI,{variant:"secondary",onClick:a},"Cancel"),j(OI,{variant:"brand",onClick:I,disabled:C},"Set scale")))}',
+        1,
+      ],
+      [
+        'zIndex:100,overflow:"visible"},viewBox',
+        'zIndex:100,overflow:"visible"},class:"pw-calibration-line",viewBox',
+        2,
+      ],
+    ],
+  },
+  {
+    // Calibrating always meant clicking the two ends of a length, even
+    // with a distance measurement already drawn along it (its line then
+    // drawn over again). With one selected as Calibrate starts, its box
+    // offers "Use selected line" (Viewer.command notes the line, and says
+    // whether there is one for the document), which goes straight to the
+    // length with that line; clicking two ends works as before.
+    name: 'calibrate with a line',
+    edits: [
+      [
+        'j(EP,{onClose:o})),"placing-second"===n.phase',
+        'globalThis.__pwCalibrateLine&&globalThis.__pwCalibrateLine(t)?j(OI,{variant:"secondary",size:"sm",onClick:function(){globalThis.__pwCalibrateUseLine(t)}},"Use selected line"):null,j(EP,{onClose:o})),"placing-second"===n.phase',
+        1,
+      ],
+      [
+        'function lC(e){e.listeners.forEach(function(e){return e()})}',
+        'function lC(e){e.listeners.forEach(function(e){return e()})}' +
+          'globalThis.__pwCalibrateWith=function(d,p,a,b){var n=sC(d);"idle"!==n.state.phase&&"draft"===n.state.target.kind&&n.state.target.onCancel(),' +
+          'n.state={phase:"confirming",target:{kind:"page"},pageIndex:p,first:a,second:b,cursor:b},lC(n)};',
+        1,
+      ],
+    ],
+  },
+  {
+    // The measuring dialogs (Set scale, New and Edit scale area, Copy
+    // scale area to pages) explained themselves in sentences; Paperwing's
+    // pop-ups keep to short labels. (Their titles and buttons are put in
+    // sentence case where the viewer's other words are, in viewer.ts.)
+    name: 'measuring dialogs in Paperwing words',
+    edits: [
+      ['"Display secondary unit on captions"', '"Show a second unit"', 1],
+      [
+        '"Separate vertical scale, for drawings stretched in height"',
+        '"Separate vertical scale"',
+        1,
+      ],
+      [
+        '"None. A scale area gives part of the page, such as a detail, its own scale."',
+        '"None"',
+        1,
+      ],
+      [
+        '"This area has no scale of its own: measurements inside it use the page scale. Set a scale below to give it one."',
+        '"Uses the page scale"',
+        1,
+      ],
+      [
+        'j(BI,{label:"Vertical scale",hint:"Measurements count lengths up the page at this scale."',
+        'j(BI,{label:"Vertical scale"',
+        1,
+      ],
+      ['"Enter distances greater than zero."', '"Enter lengths above 0"', 1],
+      [
+        'hint:"The area goes in the same place on each page, on top of their own."',
+        'hint:"Same place on each page"',
+        1,
+      ],
+      ['"Pick pages other than this one."', '"Pick other pages"', 1],
+    ],
+  },
 ];

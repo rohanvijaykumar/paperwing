@@ -9,6 +9,8 @@ import { installWheelZoom } from './wheel-zoom';
 import { ZoomReserve } from './zoom-reserve';
 import { drawOverlayOnApply, installOverlayPreview } from './redact-overlay';
 import { VIEWER_PANELS_SKIN } from './viewer-panels-skin';
+import { VIEWER_POPUPS_SKIN } from './viewer-popups-skin';
+import { measureBridge, type Pos } from './measure/bridge';
 import { isMac } from './desktop';
 import notoSansUrl from './fonts/NotoSans-Regular.ttf?url';
 
@@ -421,6 +423,16 @@ export class Viewer {
       // Every word the viewer shows as Paperwing writes it: sentence case,
       // British spelling ("Fill Color" -> "Fill colour")
       if (en?.translations) paperwingWording(en.translations);
+      // (the measuring words, and the hints shown when a box is to be
+      // dragged, kept short)
+      const t = en?.translations;
+      if (t?.measurement)
+        Object.assign(t.measurement, {
+          aids: 'Snapping',
+          scaleAreaDragTip: 'Drag a scale area',
+        });
+      if (t?.zoom?.dragTip) t.zoom.dragTip = 'Drag to zoom';
+      if (t?.capture?.dragTip) t.capture.dragTip = 'Drag to capture';
       const words = en?.translations?.annotation;
       if (!words) return;
       Object.assign(words, {
@@ -1886,7 +1898,57 @@ export class Viewer {
     const id = this.docIds.get(tabId);
     if (!id) return;
     if (commandId === 'zoom:in') this.reserve?.zoomingIn();
+    if (commandId === 'measurement:calibrate')
+      this.noteCalibrateLine(tabId, id);
     this.cap('commands').execute(commandId, id);
+  }
+
+  /** The line of the distance measurement selected as Calibrate started,
+   *  by document: its box offers it ("Use selected line") */
+  private calibrateLines = new Map<
+    string,
+    { page: number; start: Pos; end: Pos }
+  >();
+
+  /**
+   * Calibrate starting with a distance measurement selected: its line is
+   * kept, and Calibrate's box offers it (the patch "calibrate with a
+   * line"), so the length it measures needn't be clicked again. Picked,
+   * Calibrate goes straight to how long it really is, the measurement let
+   * go (its menu off the page meanwhile).
+   */
+  private noteCalibrateLine(tabId: string, docId: string) {
+    const g = globalThis as {
+      __pwCalibrateWith?: (d: string, page: number, a: Pos, b: Pos) => void;
+      __pwCalibrateLine?: (d: string) => boolean;
+      __pwCalibrateUseLine?: (d: string) => void;
+    };
+    if (!g.__pwCalibrateLine) {
+      g.__pwCalibrateLine = (d) => this.calibrateLines.has(d);
+      g.__pwCalibrateUseLine = (d) => {
+        const l = this.calibrateLines.get(d);
+        if (!l || !g.__pwCalibrateWith) return;
+        this.calibrateLines.delete(d);
+        try {
+          this.cap('annotation').forDocument(d)?.deselectAnnotation?.();
+        } catch {
+          /* (still selected: Calibrate goes on all the same) */
+        }
+        g.__pwCalibrateWith(d, l.page, l.start, l.end);
+      };
+    }
+    this.calibrateLines.delete(docId);
+    if (measureBridge()?.calibration.get(docId).phase !== 'idle') return;
+    const a = this.selectedAnnot(tabId) as
+      | (Annot & { linePoints?: { start: Pos; end: Pos } })
+      | null;
+    const line = a?.intent === 'LineDimension' ? a.linePoints : undefined;
+    if (a && line)
+      this.calibrateLines.set(docId, {
+        page: a.pageIndex,
+        start: line.start,
+        end: line.end,
+      });
   }
 
   /** Toggle one of the viewer's sidebars, e.g. thumbnails or comments */
@@ -3229,6 +3291,8 @@ function skinViewerDialogs(host: HTMLElement) {
   `;
   // (and its side panels: Comments, Find text)
   style.textContent += VIEWER_PANELS_SKIN;
+  // (and the pop-ups that come up partway through a task: Calibrate…)
+  style.textContent += VIEWER_POPUPS_SKIN;
   root.append(style);
   // A field a dialog still needs (Insert link's URL): said under it in
   // Paperwing's words and look, not in the system's bubble
@@ -3271,6 +3335,62 @@ function skinViewerDialogs(host: HTMLElement) {
     true
   );
   sentenceCaseWords(root);
+  keepViewerPopupsOnTop(host, root);
+}
+
+/**
+ * The viewer's pop-ups are in its own layer, under what floats on the
+ * document (the quick tools, the bars): in a small window those covered
+ * part of them, even its dialogs. While one of its dialogs is open its
+ * layer goes over everything, as Paperwing's dialogs do (app.css's
+ * .has-viewer-dialog); Calibrate's box puts away what it would be under
+ * (data-under-viewer-popup), until it goes.
+ */
+function keepViewerPopupsOnTop(host: HTMLElement, root: ShadowRoot) {
+  let frame = 0;
+  let watched: HTMLElement | null = null;
+  // (the box is placed after it's added: its style changes)
+  const placed = new MutationObserver(() => later());
+  const sync = () => {
+    frame = 0;
+    host.classList.toggle(
+      'has-viewer-dialog',
+      !!root.querySelector("[role='dialog'][aria-modal='true']")
+    );
+    const pop = root.querySelector<HTMLElement>(
+      "[data-floating][aria-label='Calibrate']"
+    );
+    if (pop !== watched) {
+      placed.disconnect();
+      watched = pop;
+      if (pop)
+        placed.observe(pop, { attributes: true, attributeFilter: ['style'] });
+    }
+    const box = pop?.getBoundingClientRect();
+    // (the quick tools, the bars, the measurement card; not the rulers)
+    for (const el of host.parentElement?.children ?? []) {
+      if (!el.matches("#quickbar, [id$='-bar'], #measure-info")) continue;
+      if (!box) {
+        el.removeAttribute('data-under-viewer-popup');
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      el.toggleAttribute(
+        'data-under-viewer-popup',
+        box.width > 0 &&
+          r.width > 0 &&
+          box.left < r.right &&
+          r.left < box.right &&
+          box.top < r.bottom &&
+          r.top < box.bottom
+      );
+    }
+  };
+  function later() {
+    if (!frame) frame = requestAnimationFrame(sync);
+  }
+  new MutationObserver(later).observe(root, { childList: true, subtree: true });
+  window.addEventListener('resize', later);
 }
 
 /** The viewer's words (its i18n tree) as Paperwing writes them, in place */
@@ -3311,8 +3431,10 @@ function toSentenceCase(t: string): string {
  *  Paperwing's own ("Copy Selection" -> "Copy selection") */
 function sentenceCaseWords(root: ShadowRoot) {
   const fix = () => {
+    // (and in its dialogs their buttons and headings: "Add Scale",
+    // "Secondary Units", "Draw a Scale Area")
     for (const h of root.querySelectorAll<HTMLElement>(
-      "[role='dialog'][aria-modal='true'] h2, [role='tooltip'], [role='menuitem'] > span"
+      "[role='dialog'][aria-modal='true'] :is(h2, strong, button), [role='tooltip'], [role='menuitem'] > span"
     )) {
       // (only the element's own text: a tooltip's arrow is a child)
       for (const n of h.childNodes) {
