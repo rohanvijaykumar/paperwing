@@ -22,12 +22,19 @@
  * - a page turned 90°, a page whose box doesn't start at 0 0
  * - saved and reopened: the measurements are standard measurement
  *   annotations (/IT, /Measure) and still measurements
+ * - on a map: Copy coordinates, Find a location (a mark at the place)
  * - a 360×280 window: the Measure button, its menu, the panel and the card
  *   fit
+ * - a distance's leader length, extension and offset, its value above the
+ *   line and moved (/LL /LLE /LLO /CO), the leader handle; a label (in
+ *   /Subj, the CSV) and a comment (a reply); measuring without keeping a
+ *   markup (no Undo step); snap distance and colour; the pointer's
+ *   position; rulers that follow the zoom, a guide
  *   node bench/check-measure.mjs
  * SHOT_DIR=<dir> saves screenshots there; MEASURE_PARTS=2,4 runs only
  * those parts (1 scales, 2 snapping and calibrating, 3 maps, 4 a small
- * window).
+ * window, 5 leaders, labels, comments, not kept, snapping settings, the
+ * pointer's position, rulers).
  */
 import {
   mkdirSync,
@@ -1162,6 +1169,28 @@ if (part('3')) {
     st.info.replace(/\n/g, ' | ')
   );
   await H.shot('map-pointer');
+  // Copy coordinates (right-click while measuring): the app's clipboard
+  // path, caught here (the real clipboard is left alone)
+  await page.evaluate(() => {
+    window.__copied = [];
+    navigator.clipboard.writeText = async (t) => void window.__copied.push(t);
+  });
+  await page.mouse.click(P(306, 396).x, P(306, 396).y, { button: 'right' });
+  await sleep(400);
+  const items3 = await H.menuItems();
+  check(
+    items3.includes('Copy coordinates'),
+    'right-click on the map while measuring: Copy coordinates',
+    JSON.stringify(items3)
+  );
+  await H.clickMenu('Copy coordinates');
+  await sleep(300);
+  const copied = await page.evaluate(() => window.__copied);
+  check(
+    copied.length === 1 && copied[0] === '51.05000, -0.90000',
+    'it copies the latitude and longitude under the pointer',
+    JSON.stringify(copied)
+  );
   // The map's bottom edge: 0.2° of longitude along latitude 51°
   await H.hover(P(80, 80));
   await H.drag(P(73, 73), P(539, 73));
@@ -1203,6 +1232,75 @@ if (part('3')) {
     'Export measurements to CSV (from the palette): the map row has its distance along the earth',
     row
   );
+  // Find a location (the palette): a place on the map, marked
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  await page.evaluate(() => document.querySelector('#find-btn')?.click());
+  await sleep(300);
+  const asked = await page.evaluate(async () => {
+    const inp = document.querySelector('.find-pop input');
+    inp.value = 'find a location';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    const item = [...document.querySelectorAll('.find-pop .menu-item')].find(
+      (b) => b.textContent.includes('Find a location on the map')
+    );
+    item?.click();
+    return !!item;
+  });
+  check(asked, 'the command palette has Find a location on the map');
+  await H.until(() => !!document.querySelector('.dlg-input'));
+  await page.evaluate(() => document.querySelector('.dlg-input').focus());
+  await page.keyboard.type('51.02, -0.95');
+  await page.keyboard.press('Enter');
+  await H.until(() => !!document.querySelector('.ms-find-mark:not([hidden])'));
+  await sleep(900);
+  const g3 = await H.pageGeom(0);
+  const want = H.screen(g3, 72 + 0.25 * 468, 72 + 0.2 * 648);
+  const mark = await page.evaluate(() => {
+    const r = document.querySelector('.ms-find-mark')?.getBoundingClientRect();
+    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+  });
+  check(
+    !!mark && Math.abs(mark.x - want.x) < 3 && Math.abs(mark.y - want.y) < 3,
+    'typing 51.02, -0.95 marks that place on the map',
+    JSON.stringify({ mark, want })
+  );
+  check(
+    !!mark &&
+      mark.y > 0 &&
+      mark.y < 900 &&
+      (await page.evaluate(() =>
+        document.querySelector('.ms-find-mark').getAttribute('aria-label')
+      )) === 'Found 51.02000, -0.95000',
+    'the mark is in view and says where it is'
+  );
+  await H.shot('map-find');
+  // Somewhere the map doesn't show (the panel's own field): said
+  await H.clickQuick('Measure', true);
+  await sleep(300);
+  await H.clickMenu('Measure settings');
+  await H.until(() => !!document.querySelector('#ms-find'));
+  await sleep(500);
+  await page.evaluate(() => {
+    const i = document.querySelector('#ms-find');
+    i.value = '40, -100';
+    i.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    );
+  });
+  await sleep(400);
+  const said = await page.evaluate(() =>
+    [...document.querySelectorAll('.toast')]
+      .map((t) => t.textContent)
+      .join(' | ')
+  );
+  check(
+    /No map in this document shows 40\.00000, -100\.00000/.test(said),
+    "a place the map doesn't show: said so",
+    said
+  );
+  await H.shot('map-find-panel');
   await app.close();
 }
 
@@ -1286,6 +1384,546 @@ if (part('4')) {
   );
   await app.close();
   rmSync(profile, { recursive: true, force: true });
+}
+
+/* 5. Leaders, labels, comments, read-outs, snapping, position, rulers --- */
+
+if (part('5')) {
+  const app = await launch({ args: [FX.drawing] });
+  const { page } = app;
+  const nextDownload = await downloads(app);
+  page.on('pageerror', (e) => console.log('page error:', e.message));
+  await page.setViewport({ width: 1400, height: 900 });
+  const H = helpers(page);
+  await H.waitDoc();
+  const prefs = () =>
+    page.evaluate(() =>
+      JSON.parse(localStorage.getItem('paperwing:measure-prefs') ?? '{}')
+    );
+  /** The newest measurement on page 0, with its leader and caption */
+  const newest = () =>
+    page.evaluate(() => {
+      const v = window.__acro.viewer;
+      const a = v
+        .pageAnnotations(v.current, 0)
+        .filter((a) => /Dimension$/.test(a.intent ?? ''))
+        .at(-1);
+      return a
+        ? {
+            id: a.id,
+            contents: a.contents,
+            line: a.linePoints,
+            ll: a.leaderLength,
+            lle: a.leaderExtension,
+            llo: a.leaderOffset,
+            co: a.captionOffset ?? null,
+            custom: a.custom ?? null,
+            replies: v.replies(v.current, a.id).map((r) => r.contents),
+          }
+        : null;
+    });
+  /** The selected distance's leader handle and its value on the page */
+  const drawn = (text) =>
+    page.evaluate((text) => {
+      const root = window.__acro.viewer.shadow();
+      const c = root.querySelector('circle[style*="ns-resize"]');
+      const t = [...root.querySelectorAll('text, div, span')]
+        .filter(
+          (e) =>
+            !e.children.length &&
+            e.textContent.includes(text) &&
+            e.getClientRects().length
+        )
+        .at(-1);
+      const mid = (e) => {
+        const r = e.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      };
+      return {
+        handle: c ? mid(c) : null,
+        text: t ? { ...mid(t), s: t.textContent } : null,
+      };
+    }, text);
+  const setSelect = (sel, value) =>
+    page.evaluate(
+      (sel, value) => {
+        const s = document.querySelector(sel);
+        if (!s) return false;
+        s.value = value;
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      },
+      sel,
+      value
+    );
+
+  await H.clickQuick('Measure', true);
+  await sleep(300);
+  await H.clickMenu('Measure settings');
+  await H.until(() => !!document.querySelector('.ms-panel'));
+  await sleep(600);
+  const groups = await page.evaluate(() =>
+    [...document.querySelectorAll('.ms-panel .tp-group-title')].map((h) =>
+      h.textContent.trim()
+    )
+  );
+  check(
+    ['Distance lines', 'Snapping', 'View'].every((g) => groups.includes(g)),
+    'the Measure panel has Distance lines, Snapping and View',
+    JSON.stringify(groups)
+  );
+  check(
+    (await H.panelCheck('Keep measurements on the page')) === true,
+    'Keep measurements on the page is on to start with'
+  );
+
+  // Leader settings for new distances: written into the distance
+  await H.panelField('Leader length', '20');
+  await H.panelField('Leader extension', '5');
+  await H.panelField('Leader offset', '3');
+  await sleep(300);
+  const pf = await prefs();
+  check(
+    pf.leader?.ll === 20 && pf.leader?.lle === 5 && pf.leader?.llo === 3,
+    'leader length, extension and offset are kept as preferences',
+    JSON.stringify(pf.leader)
+  );
+  let g = await H.showPage(0);
+  let P = (x, y) => H.screen(g, x, y);
+  await H.ensureDistance();
+  await H.hover(P(400, 300));
+  await H.drag(P(350, 300), P(494, 300));
+  let m = await newest();
+  check(
+    /^2(\.00)? in$/.test(m?.contents ?? '') &&
+      m.ll === 20 &&
+      m.lle === 5 &&
+      m.llo === 3,
+    'a new distance has them (/LL 20, /LLE 5, /LLO 3)',
+    JSON.stringify(m)
+  );
+  await H.shot('p5-leaders');
+  const value = m?.contents ?? '2 in';
+  let d0 = await drawn(value);
+  check(
+    !!d0.handle && !!d0.text && Math.abs(d0.text.y - d0.handle.y) < 3,
+    'its value sits on the measuring line',
+    JSON.stringify(d0)
+  );
+  check(
+    await page.evaluate(() =>
+      /distance selected/.test(
+        document.querySelector('.ms-style .tp-hint')?.textContent ?? ''
+      )
+    ),
+    'with a distance selected, Distance lines changes that distance'
+  );
+
+  // The value above the line, then moved along it
+  await setSelect('#ms-caption', 'top');
+  await sleep(500);
+  m = await newest();
+  let d1 = await drawn(value);
+  check(
+    m?.custom?.captionPosition === 'top' &&
+      !!d1.text &&
+      !!d1.handle &&
+      d1.text.y < d1.handle.y - 5,
+    'Value: Above the line puts it over the measuring line',
+    JSON.stringify({ custom: m?.custom, d1 })
+  );
+  await H.panelField('Value moved along the line', '10');
+  await sleep(500);
+  m = await newest();
+  const d2 = await drawn(value);
+  check(
+    m?.co?.dx === 10 && !!d2.text && Math.abs(d2.text.x - d1.text.x - 10) < 2.5,
+    'Value moved along the line (/CO): 10 pt along',
+    JSON.stringify({ co: m?.co, before: d1.text, after: d2.text })
+  );
+  await H.shot('p5-caption-top');
+
+  // A label and a comment: the value stays the measured one
+  await page.evaluate(() => {
+    const i = document.querySelector('#ms-label');
+    i.focus();
+    i.value = 'Wall A';
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    i.blur();
+  });
+  await sleep(500);
+  m = await newest();
+  check(
+    m?.custom?.label === 'Wall A' &&
+      m.custom.captionPosition === 'top' &&
+      m.contents === value,
+    'a label goes with the measurement; its value is still the measured one',
+    JSON.stringify(m)
+  );
+  const d3 = await drawn('Wall A');
+  check(
+    d3.text?.s === `Wall A: ${value}`,
+    'on the page: the label, then the value',
+    JSON.stringify(d3.text)
+  );
+  await H.panelButton('Add a comment…');
+  await H.until(() => !!document.querySelector('.cmt-box textarea'));
+  check(
+    await page.evaluate(() =>
+      /^Distance · Page 1/.test(
+        document.querySelector('.cmt-box .cmt-kind')?.textContent ?? ''
+      )
+    ),
+    'Add a comment… opens the comment box for the distance'
+  );
+  await page.keyboard.type('Check on site');
+  await page.keyboard.press('Enter');
+  await sleep(600);
+  m = await newest();
+  check(
+    m?.replies?.length === 1 &&
+      m.replies[0] === 'Check on site' &&
+      m.contents === value,
+    'the comment is a reply to it (its value unchanged)',
+    JSON.stringify(m)
+  );
+  await page.keyboard.press('Escape');
+  await sleep(300);
+  let st = await H.state();
+  check(
+    /Label\s*Wall A/.test(st.info) && /Comment\s*Check on site/.test(st.info),
+    'the info card shows the label and the comment',
+    st.info.replace(/\n/g, ' | ')
+  );
+  await H.shot('p5-label-comment');
+  check(
+    await page.evaluate(() => {
+      const v = window.__acro.viewer;
+      return v
+        .pageAnnotations(v.current, 0)
+        .some((a) => /Dimension$/.test(a.intent ?? '') && v.isCommentable(a));
+    }),
+    'the Comments panel lists it (with its comment as a reply)'
+  );
+
+  // The leader handle: dragging the line (and its value) clear
+  await page.evaluate(() => {
+    document
+      .querySelector('.ms-panel .tp-tool-btn[data-tool="select"]')
+      ?.click();
+  });
+  await sleep(300);
+  await page.evaluate((id) => {
+    const v = window.__acro.viewer;
+    const a = v.pageAnnotations(v.current, 0).find((a) => a.id === id);
+    v.selectAnnot(v.current, a);
+  }, m.id);
+  await sleep(500);
+  const h0 = (await drawn(value)).handle;
+  if (h0) {
+    await page.mouse.move(h0.x, h0.y);
+    await page.mouse.down();
+    await page.mouse.move(h0.x, h0.y + 15, { steps: 4 });
+    await page.mouse.move(h0.x, h0.y + 30, { steps: 4 });
+    await page.mouse.up();
+    await sleep(600);
+  }
+  m = await newest();
+  check(
+    !!h0 && Math.abs((m?.ll ?? 20) - 20) > 15,
+    'dragging the leader handle moves the line and its value (/LL)',
+    JSON.stringify({ ll: m?.ll })
+  );
+  const ll = m?.ll;
+
+  // The CSV: label and comment
+  await H.panelButton('Export to CSV…');
+  const csv = (await nextDownload())?.text ?? '';
+  const row =
+    csv
+      .replace(/^\uFEFF/, '')
+      .trim()
+      .split(/\r\n/)
+      .find((l) => l.includes('Wall A')) ?? '';
+  check(
+    /^1,Distance,2(\.00)? in,2,in,.*,Wall A,.*,Check on site$/.test(row),
+    'the CSV row has the label and the comment',
+    row
+  );
+
+  // Saved: /LL /LLE /LLO /CO and the label in /Subj
+  const bytes = await page.evaluate(async () => {
+    const v = window.__acro.viewer;
+    return [...new Uint8Array(await v.exportBytes(v.current))];
+  });
+  const saved = join(dir, 'leaders-saved.pdf');
+  writeFileSync(saved, Buffer.from(bytes));
+  const pdf = await PDFDocument.load(new Uint8Array(bytes));
+  const arr = pdf.getPage(0).node.lookup(PDFName.of('Annots'));
+  let line = null;
+  if (arr instanceof PDFArray)
+    for (let i = 0; i < arr.size(); i++) {
+      const d = arr.lookup(i);
+      if (
+        d instanceof PDFDict &&
+        d.lookup(PDFName.of('IT'))?.toString() === '/LineDimension'
+      ) {
+        const num = (k) => d.lookup(PDFName.of(k))?.asNumber?.();
+        const co = d.lookup(PDFName.of('CO'));
+        line = {
+          ll: num('LL'),
+          lle: num('LLE'),
+          llo: num('LLO'),
+          co:
+            co instanceof PDFArray
+              ? co.asArray().map((n) => n.asNumber())
+              : null,
+          subj: d.lookup(PDFName.of('Subj'))?.decodeText?.(),
+          contents: d.lookup(PDFName.of('Contents'))?.decodeText?.(),
+        };
+      }
+    }
+  check(
+    !!line &&
+      Math.abs(line.ll - ll) < 0.01 &&
+      line.lle === 5 &&
+      line.llo === 3 &&
+      line.co?.[0] === 10 &&
+      line.subj === 'Wall A' &&
+      line.contents === value,
+    'saved: /LL, /LLE 5, /LLO 3, /CO [10 …], /Subj (the label), /Contents (the value)',
+    JSON.stringify(line)
+  );
+
+  // Not kept: read out in the info card, nothing added, no Undo step
+  await H.panelCheck('Keep measurements on the page', false);
+  await sleep(200);
+  check((await prefs()).keep === false, 'Keep measurements… off is kept');
+  await H.ensureDistance();
+  const before = {
+    n: (await H.annots(0)).length,
+    undo: (await H.state()).undo.length,
+  };
+  await H.hover(P(360, 250));
+  await H.drag(P(350, 250), P(422, 250));
+  st = await H.state();
+  const after = { n: (await H.annots(0)).length, undo: st.undo.length };
+  check(
+    after.n === before.n && after.undo === before.undo,
+    'with it off, a measurement adds nothing to the document (no Undo step)',
+    JSON.stringify({ before, after })
+  );
+  check(
+    /Distance \(not kept\)/.test(st.info) &&
+      /Distance\s*1(\.00)? in/.test(st.info),
+    'and the info card shows what was measured',
+    st.info.replace(/\n/g, ' | ')
+  );
+  await H.shot('p5-not-kept');
+  await H.panelCheck('Keep measurements on the page', true);
+  await sleep(200);
+
+  // Snap distance and the snap mark's colour
+  const setSnapPx = (px) =>
+    page.evaluate((px) => {
+      const r = document.querySelector('#ms-snap-px');
+      r.value = String(px);
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+      return {
+        g: globalThis.__pwSnapPx,
+        out: document.querySelector('.tp-range-value')?.textContent,
+      };
+    }, px);
+  const s20 = await setSnapPx(20);
+  check(
+    s20.g === 20 && /20 px/.test(s20.out ?? ''),
+    'Snap distance: 20 px',
+    JSON.stringify(s20)
+  );
+  await H.ensureDistance();
+  await H.hover(P(520, 520));
+  await H.drag(P(512, 512), P(580, 640));
+  m = await newest();
+  check(
+    !!m?.line && near(m.line.start.x, 500) && near(m.line.start.y, 292),
+    'at 20 px, a point 17 px from an end snaps to it',
+    JSON.stringify(m?.line)
+  );
+  await setSnapPx(8);
+  await H.ensureDistance();
+  await H.hover(P(520, 520));
+  await H.drag(P(512, 512), P(580, 640));
+  m = await newest();
+  check(
+    !!m?.line && !near(m.line.start.x, 500, 2),
+    'at 8 px, it does not',
+    JSON.stringify(m?.line)
+  );
+  await setSelect('#ms-snap-color', '#30a46c');
+  await sleep(200);
+  await H.ensureDistance();
+  await H.hover(P(503, 503));
+  await sleep(300);
+  const colour = await page.evaluate(() => ({
+    g: globalThis.__pwSnapColor,
+    shown: [...window.__acro.viewer.shadow().querySelectorAll('*')].some(
+      (e) =>
+        /#30a46c/i.test(
+          `${e.getAttribute('fill')} ${e.getAttribute('stroke')} ${e.getAttribute('style')}`
+        ) || /48,\s*164,\s*108/.test(e.getAttribute('style') ?? '')
+    ),
+  }));
+  check(
+    colour.g === '#30a46c' && colour.shown,
+    'Snap mark colour: the mark near an end is drawn in it',
+    JSON.stringify(colour)
+  );
+  await H.shot('p5-snap-colour');
+  check(
+    (await prefs()).snapPx === 8 && (await prefs()).snapColor === '#30a46c',
+    'both are kept as preferences'
+  );
+  await setSelect('#ms-snap-color', '');
+
+  // The pointer's position, in the scale's units
+  await H.panelCheck('Show the pointer position', true);
+  await H.hover(P(172, 300));
+  st = await H.state();
+  check(
+    /Position\s*x 2\.39 in, y 4\.17 in/.test(st.info),
+    "the info card shows the pointer's position from the page's bottom left",
+    st.info.replace(/\n/g, ' | ')
+  );
+  await H.shot('p5-position');
+  await H.panelCheck('Show the pointer position', false);
+
+  // Rulers, in the scale's units, following the zoom; a guide
+  await H.panelCheck('Rulers', true);
+  await H.until(() => !!document.querySelector('.ms-ruler-top'));
+  await sleep(600);
+  const ruler = () =>
+    page.evaluate(() => {
+      const t = document.querySelector('.ms-ruler-top');
+      const st = document.querySelector('#doc-stage').getBoundingClientRect();
+      const vh = document.querySelector('#viewer-host').getBoundingClientRect();
+      return t
+        ? {
+            step: t.dataset.step,
+            unit: document.querySelector('.ms-ruler-corner')?.textContent,
+            inset: [vh.left - st.left, vh.top - st.top],
+            r: t.getBoundingClientRect().toJSON(),
+          }
+        : null;
+    });
+  let r1 = await ruler();
+  check(
+    r1?.unit === 'in' && r1.step === '1' && r1.inset.join() === '20,20',
+    'Rulers: along the top and left, in inches, a mark each inch at 100%',
+    JSON.stringify(r1)
+  );
+  await H.shot('p5-rulers');
+  await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    v.setZoom(v.current, 2);
+  });
+  await sleep(1200);
+  const r2 = await ruler();
+  check(r2?.step === '0.5', 'at 200%, every half inch', JSON.stringify(r2));
+  g = await H.showPage(0);
+  P = (x, y) => H.screen(g, x, y);
+  r1 = await ruler();
+  const yLine = P(300, 500).y;
+  await page.mouse.move(r1.r.x + 400, r1.r.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(r1.r.x + 400, yLine - 20, { steps: 5 });
+  await page.mouse.move(r1.r.x + 400, yLine, { steps: 5 });
+  await page.mouse.up();
+  await sleep(400);
+  const guide = await page.evaluate(() => {
+    const e = document.querySelector('.ms-guide-y');
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return {
+      y: r.y + r.height / 2,
+      n: document.querySelectorAll('.ms-guide').length,
+    };
+  });
+  check(
+    !!guide && guide.n === 1 && Math.abs(guide.y - yLine) < 1.5,
+    'dragging down from the top ruler places a guide where it is let go',
+    JSON.stringify({ guide, yLine })
+  );
+  await H.shot('p5-guide');
+  // (scrolled: it stays on the page)
+  await page.evaluate(() => window.__acro.viewer.scrollArea().scrollBy(0, 40));
+  await sleep(500);
+  const moved = await page.evaluate(() => {
+    const r = document.querySelector('.ms-guide-y').getBoundingClientRect();
+    return r.y + r.height / 2;
+  });
+  check(
+    Math.abs(moved - (yLine - 40)) < 1.5,
+    'the guide stays at its place on the page as it scrolls',
+    `${moved} vs ${yLine - 40}`
+  );
+  await page.mouse.move(r1.r.x + 400, moved);
+  await page.mouse.down();
+  await page.mouse.move(r1.r.x + 400, r1.r.y + 30, { steps: 5 });
+  await page.mouse.move(r1.r.x + 400, r1.r.y + 8, { steps: 5 });
+  await page.mouse.up();
+  await sleep(400);
+  check(
+    await page.evaluate(() => !document.querySelector('.ms-guide')),
+    'dragged back onto the ruler, it goes'
+  );
+  // Page display has Rulers too
+  await page.evaluate(() =>
+    document.querySelector('#right-rail [aria-label="Page display"]')?.click()
+  );
+  await sleep(400);
+  const pd = await H.menuItems();
+  check(pd.includes('Rulers'), 'Page display has Rulers', JSON.stringify(pd));
+  await H.clickMenu('Rulers');
+  await sleep(400);
+  check(
+    (await prefs()).rulers === false &&
+      (await page.evaluate(() => !document.querySelector('.ms-ruler-top'))) &&
+      (await H.panelCheck('Rulers')) === false,
+    'and turns them off (the panel follows)'
+  );
+  await app.close();
+
+  // Reopened: leader extension and offset, label and caption place read back
+  const app2 = await launch({ args: [saved] });
+  const p2 = app2.page;
+  await p2.setViewport({ width: 1400, height: 900 });
+  const H2 = helpers(p2);
+  await H2.waitDoc();
+  const back = await p2.evaluate(() => {
+    const v = window.__acro.viewer;
+    const a = v
+      .pageAnnotations(v.current, 0)
+      .find((a) => a.intent === 'LineDimension');
+    return a
+      ? {
+          lle: a.leaderExtension,
+          llo: a.leaderOffset,
+          ll: a.leaderLength,
+          custom: a.custom,
+          replies: v.replies(v.current, a.id).map((r) => r.contents),
+        }
+      : null;
+  });
+  check(
+    back?.lle === 5 &&
+      back.llo === 3 &&
+      back.custom?.label === 'Wall A' &&
+      back.custom?.captionPosition === 'top' &&
+      back.replies?.[0] === 'Check on site',
+    'reopened: leader extension and offset, the label, the value above the line and the comment are read back',
+    JSON.stringify(back)
+  );
+  await app2.close();
 }
 
 rmSync(dir, { recursive: true, force: true });

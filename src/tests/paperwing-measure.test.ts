@@ -1,7 +1,8 @@
 // The measuring tools' own parts (src/acro/measure): numbers and scales as
-// written, the CSV export, Shift's 45° steps, and maps (latitude and
+// written, the CSV export, Shift's 45° steps, maps (latitude and
 // longitude from a page's geospatial viewport, distances and areas along
-// the earth).
+// the earth, a place found by its latitude and longitude), preferences,
+// captions, measuring without a markup, rulers and points on the screen.
 import { describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import {
@@ -25,6 +26,10 @@ import {
   applyTransform,
   geoMap,
   geoPreset,
+  invertTransform,
+  latLonPlain,
+  parseLatLon,
+  pointOnMap,
   geodesicArea,
   geodesicDistance,
   latLonAt,
@@ -35,6 +40,22 @@ import {
   type GeoViewport,
 } from '../acro/measure/geo';
 import { readGeoViewports } from '../acro/measure/geo-read';
+import {
+  cleanPrefs,
+  leaderFields,
+  leaderOf,
+  leaderPatch,
+  measurePrefs,
+  setMeasurePrefs,
+} from '../acro/measure/prefs';
+import { captionPlace, captionText, labelOf } from '../acro/measure/caption';
+import {
+  clearReadout,
+  lastReadout,
+  takeMeasurement,
+} from '../acro/measure/transient';
+import { rulerStep, tickLabel, worldPerPoint } from '../acro/measure/rulers';
+import { fromScreen, toScreen, type PageFrame } from '../acro/measure/coords';
 import type { ScalePreset } from '../acro/measure/bridge';
 
 const preset = (over: Partial<ScalePreset> = {}): ScalePreset => ({
@@ -417,5 +438,253 @@ describe('maps', () => {
     );
     const maps = await readGeoViewports(await doc.save());
     expect(maps.get(0)?.[0].bbox).toEqual([72, 72, 540, 720]);
+  });
+});
+
+describe('finding a place on a map', () => {
+  it('inverts a transform', () => {
+    const m = fitTransform([0, 0, 0, 1, 1, 1, 1, 0], [5, 5, 5, 7, 9, 7, 9, 5])!;
+    const inv = invertTransform(m)!;
+    const [x, y] = applyTransform(m, 0.3, 0.6);
+    const [u, v] = applyTransform(inv, x, y);
+    expect(u).toBeCloseTo(0.3, 9);
+    expect(v).toBeCloseTo(0.6, 9);
+    expect(invertTransform([0, 0, 0, 0, 0, 0, 0, 0, 0])).toBeNull();
+  });
+
+  it('finds a latitude and longitude on the map, and none off it', () => {
+    const map = geoMap(MAP)!;
+    const pt = pointOnMap(map, 51.02, -0.95)!;
+    expect(pt[0]).toBeCloseTo(72 + 0.25 * 468, 6);
+    expect(pt[1]).toBeCloseTo(72 + 0.2 * 648, 6);
+    const [lat, lon] = latLonAt(map, pt[0], pt[1]);
+    expect(lat).toBeCloseTo(51.02, 9);
+    expect(lon).toBeCloseTo(-0.95, 9);
+    expect(pointOnMap(map, 40, -100)).toBeNull();
+  });
+
+  it('reads latitudes and longitudes as typed', () => {
+    expect(parseLatLon('39.90183, -104.67091')).toEqual([39.90183, -104.67091]);
+    expect(parseLatLon('51.02 -0.95')).toEqual([51.02, -0.95]);
+    expect(parseLatLon('39.9 N 104.67 W')).toEqual([39.9, -104.67]);
+    const dms = parseLatLon(`39° 54' 6" N, 104° 40' 12" W`)!;
+    expect(dms[0]).toBeCloseTo(39 + 54 / 60 + 6 / 3600, 9);
+    expect(dms[1]).toBeCloseTo(-(104 + 40 / 60 + 12 / 3600), 9);
+    // (curly marks, longitude first by its letter)
+    const curly = parseLatLon('104°40′12″W 39°54′6″N')!;
+    expect(curly[0]).toBeCloseTo(39.90167, 4);
+    expect(curly[1]).toBeCloseTo(-104.67, 4);
+    expect(parseLatLon('91, 0')).toBeNull();
+    expect(parseLatLon('0, 181')).toBeNull();
+    expect(parseLatLon('somewhere')).toBeNull();
+    expect(parseLatLon('')).toBeNull();
+  });
+
+  it('writes a point to paste elsewhere', () => {
+    expect(latLonPlain(51.05, -0.9)).toBe('51.05000, -0.90000');
+  });
+});
+
+describe('measuring preferences', () => {
+  it('checks what was stored', () => {
+    const p = cleanPrefs({
+      keep: false,
+      leader: { ll: 9999, lle: -4, llo: 'x', caption: 'top', co: { dx: 3 } },
+      snapPx: 40.4,
+      snapColor: 'red',
+      pointerXY: 1,
+      rulers: true,
+    });
+    expect(p).toEqual({
+      keep: false,
+      leader: { ll: 500, lle: 0, llo: 0, caption: 'top', co: { dx: 3, dy: 0 } },
+      snapPx: 24,
+      snapColor: '',
+      pointerXY: false,
+      rulers: true,
+    });
+    expect(cleanPrefs(null).keep).toBe(true);
+    expect(cleanPrefs({ snapColor: '#30A46C' }).snapColor).toBe('#30A46C');
+  });
+
+  it('keeps them, and hands the viewer what it draws with', () => {
+    localStorage.removeItem('paperwing:measure-prefs');
+    setMeasurePrefs({
+      snapPx: 14,
+      snapColor: '#e5484d',
+      leader: {
+        ll: 12,
+        lle: 4,
+        llo: 2,
+        caption: 'top',
+        co: { dx: 0, dy: 5 },
+      },
+    });
+    expect(measurePrefs().snapPx).toBe(14);
+    expect(
+      JSON.parse(localStorage.getItem('paperwing:measure-prefs')!).snapPx
+    ).toBe(14);
+    const g = globalThis as Record<string, unknown>;
+    expect(g.__pwSnapPx).toBe(14);
+    expect(g.__pwSnapColor).toBe('#e5484d');
+    expect((g.__pwLeaderDefaults as () => unknown)()).toEqual({
+      leaderLength: 12,
+      leaderExtension: 4,
+      leaderOffset: 2,
+      captionOffset: { dx: 0, dy: 5 },
+      custom: { captionPosition: 'top' },
+    });
+    setMeasurePrefs({ snapColor: '' });
+    expect(g.__pwSnapColor).toBeUndefined();
+    localStorage.removeItem('paperwing:measure-prefs');
+  });
+
+  it("reads and changes a distance's leader lines, keeping its own data", () => {
+    const a = {
+      leaderLength: -8,
+      leaderExtension: 3,
+      captionOffset: { dx: 2, dy: 1 },
+      custom: { label: 'Wall A' },
+    };
+    const l = leaderOf(a);
+    expect(l).toEqual({
+      ll: -8,
+      lle: 3,
+      llo: 0,
+      caption: 'inline',
+      co: { dx: 2, dy: 1 },
+    });
+    expect(leaderPatch(a, { ...l, caption: 'top' })).toEqual({
+      leaderLength: -8,
+      leaderExtension: 3,
+      leaderOffset: 0,
+      captionOffset: { dx: 2, dy: 1 },
+      custom: { label: 'Wall A', captionPosition: 'top' },
+    });
+    expect(leaderFields({ ...l, co: { dx: 0, dy: 0 } })).toEqual({
+      leaderLength: -8,
+      leaderExtension: 3,
+      leaderOffset: 0,
+    });
+  });
+});
+
+describe('captions', () => {
+  it('puts the label before the value, which is never typed', () => {
+    expect(captionText({}, '12 ft')).toBe('12 ft');
+    expect(captionText({ custom: { label: ' Kitchen ' } }, '12 ft')).toBe(
+      'Kitchen: 12 ft'
+    );
+    expect(captionText({ custom: { label: 'Kitchen' } }, '')).toBe('Kitchen');
+    expect(labelOf({ custom: { label: 42 } })).toBe('');
+  });
+
+  it("places a distance's value on the line, above it, or moved", () => {
+    const mid = { x: 100, y: 100 };
+    expect(captionPlace({}, mid, 0)).toBeNull();
+    // Above a level line: 8 pt up (the screen's y runs down)
+    expect(
+      captionPlace({ custom: { captionPosition: 'top' } }, mid, 0)
+    ).toEqual({ anchor: { x: 100, y: 92 }, off: true });
+    // Moved along a line at 90° (pointing down the screen), and up from it
+    const p = captionPlace({ captionOffset: { dx: 10, dy: 4 } }, mid, 90)!;
+    expect(p.anchor.x).toBeCloseTo(104, 9);
+    expect(p.anchor.y).toBeCloseTo(110, 9);
+  });
+});
+
+describe('measuring without a markup', () => {
+  const fake = (kind: string | null) => ({
+    scale: { get: () => ({}) },
+    mode: { get: () => kind },
+    scaleAt: () => ({ preset: null, area: null, userUnit: 1 }),
+    snapshot: (k: string, pts: unknown[]) => ({ toolId: k, n: pts.length }),
+  });
+  const line = {
+    type: 4,
+    linePoints: { start: { x: 0, y: 0 }, end: { x: 72, y: 0 } },
+  };
+
+  it('adds the measurement when it is kept (the default)', () => {
+    localStorage.removeItem('paperwing:measure-prefs');
+    setMeasurePrefs({ keep: true });
+    (globalThis as Record<string, unknown>).__pwMeasure = fake('distance');
+    expect(takeMeasurement('d', 0, line)).toBe(false);
+    expect(lastReadout('d')).toBeNull();
+  });
+
+  it('reads it out instead when not', () => {
+    setMeasurePrefs({ keep: false });
+    expect(takeMeasurement('d', 2, line)).toBe(true);
+    expect(lastReadout('d')).toMatchObject({
+      docId: 'd',
+      pageIndex: 2,
+      snapshot: { toolId: 'distance', n: 2 },
+    });
+    expect(lastReadout('other')).toBeNull();
+    clearReadout();
+    expect(lastReadout()).toBeNull();
+    // Another tool's annotation, or no measuring tool: added as usual
+    expect(takeMeasurement('d', 0, { ...line, type: 7 })).toBe(false);
+    (globalThis as Record<string, unknown>).__pwMeasure = fake(null);
+    expect(takeMeasurement('d', 0, line)).toBe(false);
+    delete (globalThis as Record<string, unknown>).__pwMeasure;
+    localStorage.removeItem('paperwing:measure-prefs');
+  });
+});
+
+describe('rulers and the screen', () => {
+  it('counts a scale in its own units', () => {
+    const p = preset();
+    const toIn = { in: 1, ft: 12, m: 39.37007874, cm: 0.3937007874 };
+    // 1 in = 10 ft: a point is 10/72 ft
+    expect(worldPerPoint(p, toIn)).toBeCloseTo(10 / 72, 12);
+  });
+
+  it('marks 1, 2 or 5 × 10ⁿ, far enough apart', () => {
+    // An inch a page inch at 100% (72 px): every inch, fifths between
+    expect(rulerStep(1 / 72)).toEqual({ major: 1, minor: 5 });
+    expect(rulerStep(1 / 144).major).toBe(0.5);
+    expect(rulerStep(1 / 288).major).toBe(0.2);
+    expect(rulerStep(10 / 72).major).toBe(10);
+    expect(rulerStep(1000).major).toBe(100000);
+    expect(tickLabel(0.30000000000000004, 0.1)).toBe('0.3');
+    expect(tickLabel(-0, 1)).toBe('0');
+    expect(tickLabel(250, 50)).toBe('250');
+  });
+
+  it("finds a page's points on the screen, turned any way, and back", () => {
+    for (const rot of [0, 1, 2, 3]) {
+      const f: PageFrame = {
+        left: 50,
+        top: 20,
+        width: rot % 2 ? 792 : 612,
+        height: rot % 2 ? 612 : 792,
+        W: 612,
+        H: 792,
+        rot,
+      };
+      const s = toScreen(f, 100, 700);
+      const back = fromScreen(f, s.x, s.y);
+      expect(back.x).toBeCloseTo(100, 9);
+      expect(back.y).toBeCloseTo(700, 9);
+    }
+    // Upright: the top left corner (0, H) is the box's corner
+    const f: PageFrame = {
+      left: 50,
+      top: 20,
+      width: 306,
+      height: 396,
+      W: 612,
+      H: 792,
+      rot: 0,
+    };
+    expect(toScreen(f, 0, 792)).toEqual({ x: 50, y: 20 });
+    expect(toScreen(f, 612, 0)).toEqual({ x: 356, y: 416 });
+    // A quarter turn clockwise: the bottom left (0, 0) goes to the top left
+    expect(toScreen({ ...f, rot: 1, width: 396, height: 306 }, 0, 0)).toEqual({
+      x: 50,
+      y: 20,
+    });
   });
 });
