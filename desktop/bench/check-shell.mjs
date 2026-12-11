@@ -302,7 +302,7 @@ const deck = (info, from, n) =>
   !!info &&
   info.label === tourName &&
   info.titles.length === n &&
-  info.titles.includes(comments) === (n === 8) &&
+  info.titles.includes(comments) === (n === 9) &&
   info.titles.at(-1).includes('timestamp server') &&
   `${from}: ${info.titles.length} cards`;
 
@@ -313,7 +313,7 @@ check(
 if (tourFor) {
   let info = await tourInfo();
   check(
-    deck(info, '1.2.3', 8),
+    deck(info, '1.2.3', 9),
     "the tour is 2.2's, with 2.1's card too (1.2.3 never had it)",
     JSON.stringify(info)
   );
@@ -321,7 +321,7 @@ if (tourFor) {
   await helpWhatsNew();
   info = await tourInfo();
   check(
-    deck(info, 'again', 8),
+    deck(info, 'again', 9),
     "Help ▸ What's new opens it again, the same cards",
     JSON.stringify(info)
   );
@@ -340,7 +340,7 @@ if (tourFor) {
   );
   const info = await tourInfo();
   check(
-    deck(info, '2.1.0', 7),
+    deck(info, '2.1.0', 8),
     "without 2.1's card (2.1.0 had it)",
     JSON.stringify(info)
   );
@@ -362,7 +362,7 @@ check(
 );
 if (tourFor) {
   check(
-    deck(await tourInfo(), '2.0.3', 8),
+    deck(await tourInfo(), '2.0.3', 9),
     "from 2.0.3: 2.2's cards and 2.1's",
     JSON.stringify(await tourInfo())
   );
@@ -392,8 +392,8 @@ if (tourFor) {
     return { cards, seen, ...last, closed: !document.querySelector('.tour') };
   });
   check(
-    tour.cards === 8 &&
-      tour.step === '7' &&
+    tour.cards === 9 &&
+      tour.step === '8' &&
       tour.next === 'Get started' &&
       tour.closed,
     'the tour goes card by card to "Get started", which closes it',
@@ -425,6 +425,30 @@ if (tourFor) {
     );
   });
   check(r === 'ok' && ring, '"Show me" rings the Page display button', r);
+  await sleep(2500);
+  r = await act('Measure', 'Show me');
+  const measureRing = await page.evaluate(() => {
+    const s = document
+      .querySelector('.tour-spotlight')
+      ?.getBoundingClientRect();
+    const btn = [...document.querySelectorAll('#quickbar .qb-btn')].find((b) =>
+      (b.getAttribute('aria-label') ?? '').startsWith('Measure')
+    );
+    const b = btn?.getBoundingClientRect();
+    return (
+      !!s &&
+      !!b &&
+      s.left <= b.left &&
+      s.right >= b.right &&
+      s.top <= b.top &&
+      s.bottom >= b.bottom
+    );
+  });
+  check(
+    r === 'ok' && measureRing,
+    '"Show me" on Measure rings the floating toolbar\'s Measure button',
+    r
+  );
   r = await act('Replies in My reports', 'Open My reports');
   check(
     r === 'ok' &&

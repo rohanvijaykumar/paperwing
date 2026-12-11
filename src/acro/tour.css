@@ -3767,6 +3767,240 @@
   }
 }
 
+/* Measure: a plan with rulers; the floating toolbar's Measure button
+   picked (1.3s), a distance dragged across the kitchen (2.4s to 3.85s),
+   its leader lines and label, then the info card (3.95s) */
+.tour-measure .tour-win {
+  left: 0;
+  top: 4px;
+  width: 720px;
+  height: 292px;
+}
+.tour-canvas.tour-ms-canvas {
+  padding-top: 0;
+}
+.tour-ms-canvas > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+.tour-ms-ruler {
+  background-color: var(--surface);
+  background-repeat: repeat-x;
+}
+.tour-ms-ruler.is-top {
+  left: 16px;
+  right: 0;
+  top: 0;
+  height: 16px;
+  border-bottom: 1px solid var(--border-strong);
+  background-image:
+    repeating-linear-gradient(90deg, var(--text-3) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(90deg, var(--text-3) 0 1px, transparent 1px 10px);
+  background-size:
+    100% 10px,
+    100% 4px;
+  background-position:
+    104px 100%,
+    104px 100%;
+}
+.tour-ms-ruler.is-left {
+  left: 0;
+  top: 16px;
+  bottom: 0;
+  width: 16px;
+  border-right: 1px solid var(--border-strong);
+  background-repeat: repeat-y;
+  background-image:
+    repeating-linear-gradient(
+      180deg,
+      var(--text-3) 0 1px,
+      transparent 1px 40px
+    ),
+    repeating-linear-gradient(180deg, var(--text-3) 0 1px, transparent 1px 10px);
+  background-size:
+    10px 100%,
+    4px 100%;
+  background-position:
+    100% 6px,
+    100% 6px;
+}
+.tour-ms-corner {
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-2);
+  background: var(--surface);
+  font-size: 8px;
+  font-weight: 600;
+}
+.tour-ms-qb {
+  left: 24px;
+  top: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  color: var(--text-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.tour-ms-qb > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+.tour-ms-qb > .tour-ms-qb-btn {
+  color: #fff;
+  background: var(--accent);
+}
+.tour-measure.is-on .tour-ms-qb-btn {
+  animation:
+    tour-ms-pick 1.45s step-end backwards,
+    tour-press 0.26s ease-in-out 1.3s;
+}
+@keyframes tour-ms-pick {
+  from,
+  to {
+    color: var(--text-2);
+    background: transparent;
+  }
+}
+.tour-paper.tour-ms-plan {
+  left: 120px;
+  top: 22px;
+  width: 380px;
+  height: 210px;
+  padding: 0;
+}
+.tour-ms-svg {
+  display: block;
+  width: 380px;
+  height: 210px;
+}
+.tour-ms-line {
+  stroke-dasharray: 1;
+}
+.tour-measure.is-on .tour-ms-dim {
+  animation: tour-ms-fade 0.15s linear 2.37s backwards;
+}
+.tour-measure.is-on .tour-ms-line {
+  animation: tour-draw 1.48s ease-in-out 2.37s backwards;
+}
+.tour-measure.is-on .tour-ms-leader,
+.tour-measure.is-on .tour-ms-ends {
+  animation: tour-ms-fade 0.3s ease-out 3.85s backwards;
+}
+@keyframes tour-ms-fade {
+  from {
+    opacity: 0;
+  }
+}
+.tour-ms-value {
+  position: absolute;
+  left: 120px;
+  top: 118px;
+  translate: -50% -50%;
+  color: #d13438;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tour-measure.is-on .tour-ms-value {
+  animation: tour-ms-rise 0.4s var(--ease-out) 3.9s backwards;
+}
+@keyframes tour-ms-rise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+.tour-ms-card {
+  right: 16px;
+  bottom: 14px;
+  width: 180px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.tour-ms-card-title {
+  margin-bottom: 2px;
+  color: var(--text);
+  font-weight: 700;
+}
+.tour-ms-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tour-ms-row b {
+  color: var(--text);
+  font-weight: 600;
+}
+.tour-measure.is-on .tour-ms-card {
+  animation: tour-ms-rise 0.4s var(--ease-out) 3.95s backwards;
+}
+.tour-ms-pointer {
+  opacity: 0;
+}
+.tour-measure.is-on .tour-ms-pointer {
+  animation: tour-ms-ptr 5.5s ease-in-out both;
+}
+@keyframes tour-ms-ptr {
+  0% {
+    opacity: 0;
+    translate: 420px 170px;
+  }
+  8% {
+    opacity: 1;
+  }
+  22% {
+    translate: 39px 128px;
+    scale: 1;
+  }
+  24% {
+    scale: 0.85;
+  }
+  26% {
+    translate: 39px 128px;
+    scale: 1;
+  }
+  40% {
+    translate: 155px 216px;
+    scale: 1;
+  }
+  43% {
+    translate: 155px 216px;
+    scale: 0.88;
+  }
+  70% {
+    translate: 315px 216px;
+    scale: 0.88;
+  }
+  73% {
+    scale: 1;
+  }
+  88% {
+    opacity: 1;
+    translate: 315px 216px;
+  }
+  100% {
+    opacity: 0;
+    translate: 315px 216px;
+  }
+}
+
 /* ---- Reduce motion: no movement; every picture rests on its last frame */
 
 @media (prefers-reduced-motion: reduce) {

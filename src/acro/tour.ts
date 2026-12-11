@@ -1442,6 +1442,86 @@ function commentsArt(): HTMLElement {
   );
 }
 
+function measureArt(): HTMLElement {
+  // A floor plan with rulers: the floating toolbar's Measure button is
+  // picked, a distance is dragged across the kitchen and drawn with its
+  // leader lines and its label, and the info card shows what it measures
+  const plan = svg(
+    '0 0 380 210',
+    'tour-ms-svg',
+    `<g fill="none" stroke="#2b2a30" stroke-linecap="square">` +
+      `<rect x="20" y="20" width="340" height="170" stroke-width="4"/>` +
+      `<path d="M220 20v62M220 118v72M220 100h140" stroke-width="3"/>` +
+      `<path d="M220 82a36 36 0 0 1 36 36" stroke-width="1" stroke-dasharray="3 3"/>` +
+      `<path d="M60 20h50M250 190h60" stroke="#fff" stroke-width="5"/>` +
+      `<path d="M60 20h50M250 190h60" stroke="#8a8892" stroke-width="1"/>` +
+      `</g>` +
+      `<g fill="#c9c7d1"><rect x="34" y="34" width="70" height="22"/><rect x="236" y="34" width="22" height="50"/><circle cx="300" cy="150" r="16"/></g>` +
+      `<g fill="#6f6c78" font-size="11" font-family="system-ui, sans-serif"><text x="92" y="98">Kitchen</text><text x="276" y="68">Hall</text><text x="268" y="128">Living</text></g>` +
+      `<g class="tour-ms-dim" stroke="#e5484d" stroke-width="1.4" fill="none">` +
+      `<path class="tour-ms-leader" d="M40 146V126M200 146V126"/>` +
+      `<path class="tour-ms-line" pathLength="1" d="M40 132H200"/>` +
+      `<path class="tour-ms-ends" d="M47 128l-7 4 7 4M193 128l7 4-7 4"/>` +
+      `</g>`
+  );
+  const row = (k: string, v: string) =>
+    el('div', { class: 'tour-ms-row' }, el('span', {}, k), el('b', {}, v));
+  return wide(
+    'tour-measure',
+    part(
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb' },
+        el(
+          'div',
+          { class: 'tour-gb-tabs' },
+          el('span', { class: 'is-active' }, 'All tools'),
+          el('span', {}, 'Edit'),
+          el('span', {}, 'Convert'),
+          el('span', {}, 'E-Sign')
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-body' },
+        el(
+          'div',
+          { class: 'tour-canvas tour-ms-canvas' },
+          el('span', { class: 'tour-ms-ruler is-top' }),
+          el('span', { class: 'tour-ms-ruler is-left' }),
+          el('span', { class: 'tour-ms-corner' }, 'ft'),
+          el(
+            'div',
+            { class: 'tour-ms-qb' },
+            el('span', {}, ic('select')),
+            el('span', { class: 'tour-ms-qb-btn' }, ic('distance')),
+            el('span', {}, ic('polyline')),
+            el('span', {}, ic('area'))
+          ),
+          el(
+            'div',
+            { class: 'tour-paper tour-ms-plan' },
+            plan,
+            el('span', { class: 'tour-ms-value' }, 'Kitchen: 12 ft 6 in')
+          ),
+          el(
+            'div',
+            { class: 'tour-ms-card' },
+            el('div', { class: 'tour-ms-card-title' }, 'Distance'),
+            row('Distance', '12 ft 6 in'),
+            row('Label', 'Kitchen'),
+            row('Angle', '0.0°'),
+            row('Scale', '1/4 in = 1 ft')
+          )
+        )
+      )
+    ),
+    pointer('tour-ms-pointer')
+  );
+}
+
 /* ---- the cards -------------------------------------------------------- */
 
 interface Card {
@@ -1483,7 +1563,7 @@ const NEW: Card[] = [
     id: 'hello',
     kicker: 'Paperwing 2.2',
     title: 'A lot more in 2.2',
-    text: 'Run a list of steps on many files at once, find and redact sensitive text by pattern, build forms that format, check and calculate, and read a document a page or two at a time. Plus replies in My reports. Here’s a quick look.',
+    text: 'Run a list of steps on many files at once, find and redact sensitive text by pattern, build forms that format, check and calculate, measure drawings and maps, and read a document a page or two at a time. Plus replies in My reports. Here’s a quick look.',
     art: helloArt,
   },
   batchCard,
@@ -1532,6 +1612,31 @@ const NEW: Card[] = [
         );
         if (btn && btn.getClientRects().length) spotlight(btn);
         else a.say('Open a PDF: Page display is on the rail at the right');
+      },
+    },
+  },
+  {
+    id: 'measure',
+    kicker: 'New in 2.2',
+    title: 'Measure',
+    text: 'Measure distances, perimeters and areas on drawings, plans and maps, at the scale in the file or one you set or calibrate. Points snap to the drawing, each measurement can have a label and a comment, rulers follow the zoom, and Export to CSV lists them all.',
+    art: measureArt,
+    action: {
+      label: 'Show me',
+      run: (a, close) => {
+        close();
+        const btn = [
+          ...document.querySelectorAll<HTMLElement>('#quickbar .qb-btn'),
+        ].find((b) =>
+          (b.getAttribute('aria-label') ?? '').startsWith('Measure')
+        );
+        if (btn && btn.getClientRects().length) {
+          btn.scrollIntoView({ block: 'nearest' });
+          spotlight(btn);
+        } else
+          a.say(
+            'Open a PDF: Measure is on the floating toolbar, and in All tools'
+          );
       },
     },
   },
