@@ -2534,19 +2534,32 @@ try {
     v.cap('redaction').forDocument(v.docIdOf(v.current)).deselectPending?.();
   });
   const bad = [];
+  const missed = [];
   let shown = 0;
   let k = 0;
   for (const m of overlayMarks) {
     const r = m.rects[0];
-    const c = await toScreen(
-      0,
-      r.origin.x + r.size.width / 2,
-      r.origin.y + r.size.height / 2
-    );
+    // (scrolled into the clear part of the view first: on a small window
+    // some marks start below it or under the floating toolbar)
+    const mid = [r.origin.x + r.size.width / 2, r.origin.y + r.size.height / 2];
+    const where = await pointsInView(0, mid, mid);
+    const c = where?.a ?? (await toScreen(0, mid[0], mid[1]));
     await page.mouse.move(c.x, c.y);
     await sleep(350);
     await page.screenshot({ path: join(SHOTS, `overlay-hover-${k++}.png`) });
-    for (const s of await overlayShown()) {
+    const now = await overlayShown();
+    if (!now.length)
+      missed.push(
+        `${k - 1}@${Math.round(c.x)},${Math.round(c.y)}:${await page.evaluate(
+          ({ x, y }) => {
+            const e = document.elementFromPoint(x, y);
+            const inner = e?.shadowRoot?.elementFromPoint(x, y) ?? e;
+            return `${inner?.tagName.toLowerCase()}.${String(inner?.className).slice(0, 30)}`;
+          },
+          c
+        )}`
+      );
+    for (const s of now) {
       shown++;
       if (!inBox(s.text, s.mark)) bad.push(`box ${JSON.stringify(s)}`);
       for (const row of s.rows) {
@@ -2561,7 +2574,7 @@ try {
   check(
     shown >= 5,
     'overlay: pointed at, the marks show their text',
-    String(shown)
+    `${shown}${missed.length ? `; none at ${missed.join(' ')}` : ''}`
   );
   check(
     !bad.length,

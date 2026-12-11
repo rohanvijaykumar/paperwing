@@ -773,10 +773,14 @@ const smoothOk = (m, pg) =>
   m.pages.length === 1 &&
   m.pages[0] === pg;
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+// (a wheel's notch: 100 px on Windows and Linux, a line of 40 on a Mac,
+// which the app takes for the same step; 100 there was 2.5 notches, so the
+// pinch below started too far in to reach a page that fits)
+const NOTCH = process.platform === 'darwin' ? 40 : 100;
 async function zoomWheel(n, dir, gap = 50) {
   await page.keyboard.down(MOD);
   for (let i = 0; i < n; i++) {
-    await page.mouse.wheel({ deltaY: 100 * dir });
+    await page.mouse.wheel({ deltaY: NOTCH * dir });
     await sleep(gap);
   }
   await page.keyboard.up(MOD);
