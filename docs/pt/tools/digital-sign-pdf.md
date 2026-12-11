@@ -53,7 +53,7 @@ A assinatura pode exigir conexão com a internet. A biblioteca de assinatura bus
 
 ## Dicas
 
-- Certificados autoassinados servem para testes, mas exibem avisos no Adobe Reader. Use um certificado de uma Autoridade Certificadora confiável para documentos em produção.
+- Certificados autoassinados servem para testes, mas exibem avisos na maioria dos leitores de PDF. Use um certificado de uma Autoridade Certificadora confiável para documentos em produção.
 - A assinatura visível é puramente visual. A assinatura criptográfica é incorporada independentemente de o bloco visível estar ativado.
 - Verifique seu PDF assinado com a ferramenta Validar Assinatura PDF para confirmar que a assinatura está intacta.
 

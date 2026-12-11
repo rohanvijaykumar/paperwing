@@ -1,17 +1,17 @@
 ---
 title: PSD naar PDF
-description: Zet Photoshop-bestanden (PSD) om naar PDF in je browser. Gratis, privé, geen Adobe-software nodig.
+description: Zet Photoshop-bestanden (PSD) om naar PDF in je browser. Gratis, privé, geen extra software nodig.
 ---
 
 # PSD naar PDF
 
-Zet Adobe Photoshop PSD-bestanden om naar PDF-documenten. PSD is het eigen formaat van Photoshop en om het te openen is normaal gesproken dure Adobe-software nodig. Deze tool geeft de samengevoegde afbeelding van je PSD-bestand weer als PDF-pagina op volledige resolutie.
+Zet Photoshop PSD-bestanden om naar PDF-documenten. PSD is het eigen formaat van Photoshop en om het te openen is normaal gesproken dure ontwerpsoftware nodig. Deze tool geeft de samengevoegde afbeelding van je PSD-bestand weer als PDF-pagina op volledige resolutie.
 
 ## Ondersteunde formaten
 
-| Formaat         | Extensie | Opmerkingen                            |
-| :-------------- | :------- | :------------------------------------- |
-| Adobe Photoshop | `.psd`   | Geeft de samengevoegde afbeelding weer |
+| Formaat   | Extensie | Opmerkingen                            |
+| :-------- | :------- | :------------------------------------- |
+| Photoshop | `.psd`   | Geeft de samengevoegde afbeelding weer |
 
 ## Hoe het werkt
 
@@ -27,7 +27,7 @@ Er zijn geen instellingen nodig. De converter gebruikt de samengevoegde afbeeldi
 ## Toepassingen
 
 - Photoshop-ontwerpen bekijken zonder Photoshop te openen
-- Ontwerpproeven sturen naar klanten zonder Adobe Creative Suite
+- Ontwerpproeven sturen naar klanten zonder professionele ontwerpsoftware
 - Artwork met hoge resolutie afdrukken vanuit PSD-bestanden
 - Een PDF-portfolio maken van meerdere PSD-ontwerpbestanden, waarbij elk een pagina in één document wordt
 

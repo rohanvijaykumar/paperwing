@@ -53,7 +53,7 @@ Podpisovanie môže vyžadovať internetové pripojenie. Podpisová knižnica s�
 
 ## Tipy
 
-- Certifikáty s vlastným podpisom fungujú na testovanie, ale v Adobe Reader zobrazia varovania. Pre produkčné dokumenty použite certifikát od dôveryhodnej certifikačnej autority.
+- Certifikáty s vlastným podpisom fungujú na testovanie, ale vo väčšine čítačiek PDF zobrazia varovania. Pre produkčné dokumenty použite certifikát od dôveryhodnej certifikačnej autority.
 - Viditeľný podpis je čisto vizuálny. Kryptografický podpis sa vloží bez ohľadu na to, či je viditeľný blok zapnutý.
 - Podpísané PDF si overte nástrojom Overiť PDF podpis, aby ste sa uistili, že podpis je neporušený.
 

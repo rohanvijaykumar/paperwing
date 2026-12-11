@@ -44,7 +44,7 @@ Om en signatur använder en algoritm utanför den här listan (till exempel Ed25
 
 - **Giltig**: signaturen har verifierats kryptografiskt mot undertecknarens publika nyckel.
 - **Ogiltig**: verifieringen kördes och gav ett negativt resultat (byte ändrade, nyckeln matchar inte).
-- **Overifierad**: verktyget kunde inte köra verifiering för den här algoritmen. Certifikatets metadata visas fortfarande, men du bör behandla signaturen som "okänd" och verifiera den med Adobe Acrobat eller `openssl cms -verify`.
+- **Overifierad**: verktyget kunde inte köra verifiering för den här algoritmen. Certifikatets metadata visas fortfarande, men du bör behandla signaturen som "okänd" och verifiera den med en annan PDF-läsare som hanterar signaturer eller `openssl cms -verify`.
 
 ### Osäkra digest-algoritmer
 

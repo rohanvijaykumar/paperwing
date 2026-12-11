@@ -5,7 +5,7 @@ description: Tối ưu tệp PDF để xem web nhanh với tải dần. Còn đ�
 
 # Tuyến tính hóa PDF
 
-Tuyến tính hóa sắp xếp lại cấu trúc PDF để trang đầu tiên có thể hiển thị trước khi toàn bộ tệp tải xong. Adobe gọi đây là "Fast Web View". Nếu bạn đăng PDF trên website hoặc phục vụ qua cổng tài liệu, tuyến tính hóa giúp chúng mở nhanh hơn đáng kể.
+Tuyến tính hóa sắp xếp lại cấu trúc PDF để trang đầu tiên có thể hiển thị trước khi toàn bộ tệp tải xong. Điều này còn được gọi là "Fast Web View". Nếu bạn đăng PDF trên website hoặc phục vụ qua cổng tài liệu, tuyến tính hóa giúp chúng mở nhanh hơn đáng kể.
 
 ## Cách hoạt động
 

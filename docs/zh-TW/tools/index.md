@@ -71,7 +71,7 @@ BentoPDF 提供 **130 多種工具** 來處理 PDF。所有工具都完全在您
 - [**ODP 轉 PDF**](./odp-to-pdf)：將 OpenDocument Presentation (ODP) 轉換為 PDF。
 - [**PUB 轉 PDF**](./pub-to-pdf)：將 Microsoft Publisher (PUB) 轉換為 PDF。
 - [**VSD 轉 PDF**](./vsd-to-pdf)：將 Microsoft Visio（VSD、VSDX）轉換為 PDF。
-- [**PSD 轉 PDF**](./psd-to-pdf)：將 Adobe Photoshop (PSD) 檔案轉換為 PDF。
+- [**PSD 轉 PDF**](./psd-to-pdf)：將 Photoshop (PSD) 檔案轉換為 PDF。
 - [**電子郵件轉 PDF**](./email-to-pdf)：將電子郵件檔案（EML、MSG）轉換為 PDF 格式。
 
 </div>

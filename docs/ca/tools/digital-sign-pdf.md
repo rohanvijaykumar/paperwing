@@ -53,7 +53,7 @@ Pot ser que signar requereixi una connexió a internet. La biblioteca de signatu
 
 ## Consells
 
-- Els certificats autosignats serveixen per fer proves, però mostraran advertències a l'Adobe Reader. Fes servir un certificat d'una autoritat de certificació de confiança per als documents en producció.
+- Els certificats autosignats serveixen per fer proves, però mostraran advertències a la majoria de lectors de PDF. Fes servir un certificat d'una autoritat de certificació de confiança per als documents en producció.
 - La signatura visible és purament visual. La signatura criptogràfica s'incrusta tant si el bloc visible està activat com si no.
 - Verifica el PDF signat amb l'eina Valida la signatura d'un PDF per confirmar que la signatura està intacta.
 

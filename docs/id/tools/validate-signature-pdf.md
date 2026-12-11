@@ -44,7 +44,7 @@ Jika tanda tangan memakai algoritma di luar daftar ini (misalnya Ed25519, SM2, a
 
 - **Valid**: tanda tangan terverifikasi secara kriptografis terhadap kunci publik penanda tangan.
 - **Tidak valid**: verifikasi berjalan dan menghasilkan hasil negatif (byte berubah, kunci tidak cocok).
-- **Tidak terverifikasi**: alat tidak dapat menjalankan verifikasi untuk algoritma ini. Metadata sertifikat tetap ditampilkan, tetapi anggap tanda tangan sebagai "tidak diketahui" dan verifikasi dengan Adobe Acrobat atau `openssl cms -verify`.
+- **Tidak terverifikasi**: alat tidak dapat menjalankan verifikasi untuk algoritma ini. Metadata sertifikat tetap ditampilkan, tetapi anggap tanda tangan sebagai "tidak diketahui" dan verifikasi dengan pembaca PDF lain yang mendukung tanda tangan atau `openssl cms -verify`.
 
 ### Algoritma Digest yang Tidak Aman
 

@@ -5,7 +5,7 @@ description: Optimaliseer PDF-bestanden voor snel bekijken op het web met progre
 
 # PDF lineariseren
 
-Lineariseren herstructureert een PDF zodat de eerste pagina kan worden getoond voordat het hele bestand is gedownload. Adobe noemt dit "Fast Web View". Als je PDF's op een website host of via een documentenportaal aanbiedt, voelt openen door lineariseren merkbaar sneller.
+Lineariseren herstructureert een PDF zodat de eerste pagina kan worden getoond voordat het hele bestand is gedownload. Dit staat ook bekend als "Fast Web View". Als je PDF's op een website host of via een documentenportaal aanbiedt, voelt openen door lineariseren merkbaar sneller.
 
 ## Zo werkt het
 

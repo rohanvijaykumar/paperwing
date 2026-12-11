@@ -5,7 +5,7 @@ description: Optimalizujte súbory PDF na rýchle zobrazenie na webe s postupný
 
 # Linearizovať PDF
 
-Linearizácia preusporiada PDF tak, aby sa prvá strana zobrazila ešte pred stiahnutím celého súboru. Adobe to nazýva „Fast Web View“. Ak hostujete PDF na webe alebo ich poskytujete cez dokumentový portál, linearizácia výrazne zrýchli ich otváranie.
+Linearizácia preusporiada PDF tak, aby sa prvá strana zobrazila ešte pred stiahnutím celého súboru. Označuje sa to aj ako „Fast Web View“. Ak hostujete PDF na webe alebo ich poskytujete cez dokumentový portál, linearizácia výrazne zrýchli ich otváranie.
 
 ## Ako to funguje
 

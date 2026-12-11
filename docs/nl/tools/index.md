@@ -71,7 +71,7 @@ Zet afbeeldingen, documenten, e-books en andere bestandsformaten om naar PDF.
 - [**ODP naar PDF**](./odp-to-pdf): Zet OpenDocument Presentation (ODP) om naar PDF.
 - [**PUB naar PDF**](./pub-to-pdf): Zet Microsoft Publisher (PUB) om naar PDF.
 - [**VSD naar PDF**](./vsd-to-pdf): Zet Microsoft Visio (VSD, VSDX) om naar PDF.
-- [**PSD naar PDF**](./psd-to-pdf): Zet Adobe Photoshop-bestanden (PSD) om naar PDF.
+- [**PSD naar PDF**](./psd-to-pdf): Zet Photoshop-bestanden (PSD) om naar PDF.
 - [**E-mail naar PDF**](./email-to-pdf): Zet e-mailbestanden (EML, MSG) om naar PDF.
 
 </div>

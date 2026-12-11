@@ -44,7 +44,7 @@ Jeśli podpis używa algorytmu spoza tej listy (na przykład Ed25519, SM2 lub RS
 
 - **Prawidłowy**: podpis został kryptograficznie zweryfikowany kluczem publicznym podpisującego.
 - **Nieprawidłowy**: weryfikacja się odbyła i dała wynik negatywny (zmienione bajty, niezgodność klucza).
-- **Niezweryfikowany**: narzędzie nie mogło przeprowadzić weryfikacji dla tego algorytmu. Metadane certyfikatu są nadal wyświetlane, ale podpis należy traktować jako "nieznany" i zweryfikować go w Adobe Acrobat lub za pomocą `openssl cms -verify`.
+- **Niezweryfikowany**: narzędzie nie mogło przeprowadzić weryfikacji dla tego algorytmu. Metadane certyfikatu są nadal wyświetlane, ale podpis należy traktować jako "nieznany" i zweryfikować go w innym czytniku PDF obsługującym podpisy lub za pomocą `openssl cms -verify`.
 
 ### Niebezpieczne algorytmy skrótu
 

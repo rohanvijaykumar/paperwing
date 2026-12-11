@@ -71,7 +71,7 @@ BentoPDF предлагает **более 130 инструментов** для
 - [**ODP в PDF**](./odp-to-pdf): преобразование OpenDocument Presentation (ODP) в PDF.
 - [**PUB в PDF**](./pub-to-pdf): преобразование Microsoft Publisher (PUB) в PDF.
 - [**VSD в PDF**](./vsd-to-pdf): преобразование Microsoft Visio (VSD, VSDX) в PDF.
-- [**PSD в PDF**](./psd-to-pdf): преобразование файлов Adobe Photoshop (PSD) в PDF.
+- [**PSD в PDF**](./psd-to-pdf): преобразование файлов Photoshop (PSD) в PDF.
 - [**Email в PDF**](./email-to-pdf): преобразование файлов электронной почты (EML, MSG) в формат PDF.
 
 </div>

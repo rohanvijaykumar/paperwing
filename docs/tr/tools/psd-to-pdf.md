@@ -1,17 +1,17 @@
 ---
 title: PSD'den PDF'ye
-description: Photoshop (PSD) dosyalarını tarayıcınızda PDF'e dönüştürün. Ücretsiz, gizli, Adobe yazılımı gerekmez.
+description: Photoshop (PSD) dosyalarını tarayıcınızda PDF'e dönüştürün. Ücretsiz, gizli, ek yazılım gerekmez.
 ---
 
 # PSD'den PDF'ye
 
-Adobe Photoshop PSD dosyalarını PDF belgelerine dönüştürün. PSD, Photoshop'un yerel biçimidir ve bir PSD'yi açmak normalde pahalı Adobe yazılımı gerektirir. Bu araç, PSD dosyanızın düzleştirilmiş bileşik görüntüsünü tam çözünürlüklü bir PDF sayfası olarak işler.
+Photoshop PSD dosyalarını PDF belgelerine dönüştürün. PSD, Photoshop'un yerel biçimidir ve bir PSD'yi açmak normalde pahalı tasarım yazılımı gerektirir. Bu araç, PSD dosyanızın düzleştirilmiş bileşik görüntüsünü tam çözünürlüklü bir PDF sayfası olarak işler.
 
 ## Desteklenen Biçimler
 
-| Biçim           | Uzantı | Notlar                                 |
-| :-------------- | :----- | :------------------------------------- |
-| Adobe Photoshop | `.psd` | Düzleştirilmiş bileşik görüntüyü işler |
+| Biçim     | Uzantı | Notlar                                 |
+| :-------- | :----- | :------------------------------------- |
+| Photoshop | `.psd` | Düzleştirilmiş bileşik görüntüyü işler |
 
 ## Nasıl Çalışır
 
@@ -27,7 +27,7 @@ Ayar gerekmez. Dönüştürücü, PSD dosyasındaki düzleştirilmiş görüntü
 ## Kullanım Alanları
 
 - Photoshop tasarımlarını Photoshop'u açmadan önizlemek
-- Adobe Creative Suite'i olmayan müşterilere tasarım provaları göndermek
+- Profesyonel tasarım yazılımı olmayan müşterilere tasarım provaları göndermek
 - PSD dosyalarındaki yüksek çözünürlüklü çalışmaları yazdırmak
 - Birden fazla PSD tasarım dosyasından PDF portfolyo oluşturmak: her biri tek belgede bir sayfa olur
 

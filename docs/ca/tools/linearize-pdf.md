@@ -5,7 +5,7 @@ description: Optimitza els fitxers PDF per a una visualització web ràpida amb 
 
 # Linealitza PDF
 
-La linealització reestructura un PDF perquè la primera pàgina es pugui mostrar abans que s'hagi baixat tot el fitxer. Adobe ho anomena «Fast Web View». Si publiques PDF en un lloc web o els serveixes mitjançant un portal de documents, la linealització fa que s'obrin molt més ràpid.
+La linealització reestructura un PDF perquè la primera pàgina es pugui mostrar abans que s'hagi baixat tot el fitxer. També es coneix com a «Fast Web View». Si publiques PDF en un lloc web o els serveixes mitjançant un portal de documents, la linealització fa que s'obrin molt més ràpid.
 
 ## Com funciona
 

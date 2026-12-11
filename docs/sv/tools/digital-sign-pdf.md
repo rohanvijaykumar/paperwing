@@ -53,7 +53,7 @@ Signering kan kräva en internetanslutning. Signeringsbiblioteket hämtar certif
 
 ## Tips
 
-- Självsignerade certifikat fungerar för testning men ger varningar i Adobe Reader. Använd ett certifikat från en betrodd certifikatutfärdare för produktionsdokument.
+- Självsignerade certifikat fungerar för testning men ger varningar i de flesta PDF-läsare. Använd ett certifikat från en betrodd certifikatutfärdare för produktionsdokument.
 - Den synliga signaturen är enbart visuell. Den kryptografiska signaturen bäddas in oavsett om det synliga blocket är aktiverat.
 - Verifiera din signerade PDF med verktyget Validera PDF-signatur för att bekräfta att signaturen är intakt.
 

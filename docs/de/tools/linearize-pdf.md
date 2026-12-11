@@ -5,7 +5,7 @@ description: Optimieren Sie PDF-Dateien für schnelles Anzeigen im Web mit progr
 
 # PDF linearisieren
 
-Die Linearisierung ordnet eine PDF so um, dass die erste Seite angezeigt werden kann, bevor die gesamte Datei heruntergeladen ist. Adobe nennt das "Fast Web View". Wenn Sie PDFs auf einer Website hosten oder über ein Dokumentenportal bereitstellen, wirken sie durch die Linearisierung deutlich schneller beim Öffnen.
+Die Linearisierung ordnet eine PDF so um, dass die erste Seite angezeigt werden kann, bevor die gesamte Datei heruntergeladen ist. Das ist auch als "Fast Web View" bekannt. Wenn Sie PDFs auf einer Website hosten oder über ein Dokumentenportal bereitstellen, wirken sie durch die Linearisierung deutlich schneller beim Öffnen.
 
 ## So funktioniert es
 

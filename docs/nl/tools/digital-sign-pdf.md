@@ -53,7 +53,7 @@ Ondertekenen kan een internetverbinding vereisen. De ondertekenbibliotheek haalt
 
 ## Tips
 
-- Zelfondertekende certificaten werken om te testen, maar tonen waarschuwingen in Adobe Reader. Gebruik voor productiedocumenten een certificaat van een vertrouwde certificeringsinstantie.
+- Zelfondertekende certificaten werken om te testen, maar tonen waarschuwingen in de meeste PDF-lezers. Gebruik voor productiedocumenten een certificaat van een vertrouwde certificeringsinstantie.
 - De zichtbare handtekening is puur visueel. De cryptografische handtekening wordt altijd ingesloten, ook als het zichtbare blok niet is ingeschakeld.
 - Controleer je ondertekende PDF met de tool Handtekening valideren om te bevestigen dat de handtekening intact is.
 

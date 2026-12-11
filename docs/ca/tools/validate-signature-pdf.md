@@ -44,7 +44,7 @@ Si una signatura utilitza un algorisme que no és a la llista (per exemple Ed255
 
 - **Vàlida**: la signatura s'ha verificat criptogràficament amb la clau pública del signant.
 - **No vàlida**: la verificació s'ha executat i ha donat un resultat negatiu (bytes modificats, clau no coincident).
-- **No verificada**: l'eina no ha pogut executar la verificació per a aquest algorisme. Les metadades del certificat es mostren igualment, però has de tractar la signatura com a «desconeguda» i verificar-la amb Adobe Acrobat o `openssl cms -verify`.
+- **No verificada**: l'eina no ha pogut executar la verificació per a aquest algorisme. Les metadades del certificat es mostren igualment, però has de tractar la signatura com a «desconeguda» i verificar-la amb un altre lector de PDF compatible amb signatures o `openssl cms -verify`.
 
 ### Algorismes de resum insegurs
 

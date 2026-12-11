@@ -1,17 +1,17 @@
 ---
 title: PSD zu PDF
-description: Wandeln Sie Photoshop-Dateien (PSD) in Ihrem Browser in PDF um. Kostenlos, privat, ohne Adobe-Software.
+description: Wandeln Sie Photoshop-Dateien (PSD) in Ihrem Browser in PDF um. Kostenlos, privat, ohne zusätzliche Software.
 ---
 
 # PSD zu PDF
 
-Wandeln Sie Adobe-Photoshop-PSD-Dateien in PDF-Dokumente um. PSD ist das native Photoshop-Format, und zum Öffnen braucht man normalerweise teure Adobe-Software. Dieses Werkzeug rendert das reduzierte Gesamtbild Ihrer PSD-Datei als PDF-Seite in voller Auflösung.
+Wandeln Sie Photoshop-PSD-Dateien in PDF-Dokumente um. PSD ist das native Photoshop-Format, und zum Öffnen braucht man normalerweise teure Design-Software. Dieses Werkzeug rendert das reduzierte Gesamtbild Ihrer PSD-Datei als PDF-Seite in voller Auflösung.
 
 ## Unterstützte Formate
 
-| Format          | Endung | Hinweise                                   |
-| :-------------- | :----- | :----------------------------------------- |
-| Adobe Photoshop | `.psd` | Rendert das auf eine Ebene reduzierte Bild |
+| Format    | Endung | Hinweise                                   |
+| :-------- | :----- | :----------------------------------------- |
+| Photoshop | `.psd` | Rendert das auf eine Ebene reduzierte Bild |
 
 ## So funktioniert es
 
@@ -27,7 +27,7 @@ Es sind keine Einstellungen nötig. Der Konverter verwendet die reduzierten Bild
 ## Anwendungsfälle
 
 - Photoshop-Entwürfe ansehen, ohne Photoshop zu öffnen
-- Design-Korrekturabzüge an Kunden senden, die keine Adobe Creative Suite haben
+- Design-Korrekturabzüge an Kunden senden, die keine professionelle Design-Software haben
 - Hochauflösende Grafiken aus PSD-Dateien drucken
 - Aus mehreren PSD-Designdateien ein PDF-Portfolio erstellen, wobei jede Datei eine Seite in einem einzigen Dokument wird
 

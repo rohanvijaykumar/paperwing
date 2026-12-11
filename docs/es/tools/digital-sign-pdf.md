@@ -53,7 +53,7 @@ Es posible que firmar requiera una conexión a internet. La biblioteca de firma 
 
 ## Consejos
 
-- Los certificados autofirmados sirven para pruebas, pero mostrarán advertencias en Adobe Reader. Usa un certificado de una Autoridad de Certificación de confianza para documentos en producción.
+- Los certificados autofirmados sirven para pruebas, pero mostrarán advertencias en la mayoría de los lectores de PDF. Usa un certificado de una Autoridad de Certificación de confianza para documentos en producción.
 - La firma visible es solo visual. La firma criptográfica se incrusta independientemente de que el bloque visible esté activado.
 - Verifica tu PDF firmado con la herramienta Validar Firma para confirmar que la firma está intacta.
 

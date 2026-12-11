@@ -53,7 +53,7 @@ Das Signieren kann eine Internetverbindung erfordern. Die Signaturbibliothek ruf
 
 ## Tipps
 
-- Selbstsignierte Zertifikate eignen sich zum Testen, zeigen aber in Adobe Reader Warnungen an. Verwenden Sie für Produktivdokumente ein Zertifikat einer vertrauenswürdigen Zertifizierungsstelle.
+- Selbstsignierte Zertifikate eignen sich zum Testen, zeigen aber in den meisten PDF-Readern Warnungen an. Verwenden Sie für Produktivdokumente ein Zertifikat einer vertrauenswürdigen Zertifizierungsstelle.
 - Die sichtbare Signatur ist rein visuell. Die kryptografische Signatur wird unabhängig davon eingebettet, ob der sichtbare Block aktiviert ist.
 - Prüfen Sie Ihre signierte PDF mit dem Werkzeug Signatur validieren, um sicherzustellen, dass die Signatur intakt ist.
 

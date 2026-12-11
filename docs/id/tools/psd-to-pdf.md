@@ -1,17 +1,17 @@
 ---
 title: PSD ke PDF
-description: Konversi file Photoshop (PSD) ke PDF di browser Anda. Gratis, privat, tanpa perangkat lunak Adobe.
+description: Konversi file Photoshop (PSD) ke PDF di browser Anda. Gratis, privat, tanpa perangkat lunak tambahan.
 ---
 
 # PSD ke PDF
 
-Konversi file Adobe Photoshop PSD menjadi dokumen PDF. PSD adalah format asli Photoshop, dan membukanya biasanya memerlukan perangkat lunak Adobe yang mahal. Alat ini merender komposit gabungan (flattened) dari file PSD Anda sebagai halaman PDF beresolusi penuh.
+Konversi file Photoshop PSD menjadi dokumen PDF. PSD adalah format asli Photoshop, dan membukanya biasanya memerlukan perangkat lunak desain yang mahal. Alat ini merender komposit gabungan (flattened) dari file PSD Anda sebagai halaman PDF beresolusi penuh.
 
 ## Format yang Didukung
 
-| Format          | Ekstensi | Catatan                                      |
-| :-------------- | :------- | :------------------------------------------- |
-| Adobe Photoshop | `.psd`   | Merender gambar komposit yang sudah digabung |
+| Format    | Ekstensi | Catatan                                      |
+| :-------- | :------- | :------------------------------------------- |
+| Photoshop | `.psd`   | Merender gambar komposit yang sudah digabung |
 
 ## Cara Kerja
 
@@ -27,7 +27,7 @@ Tidak diperlukan pengaturan. Konverter menggunakan data gambar gabungan dari fil
 ## Kasus Penggunaan
 
 - Melihat pratinjau desain Photoshop tanpa membuka Photoshop
-- Mengirim bukti desain kepada klien yang tidak memiliki Adobe Creative Suite
+- Mengirim bukti desain kepada klien yang tidak memiliki perangkat lunak desain profesional
 - Mencetak karya seni beresolusi tinggi dari file PSD
 - Membuat portofolio PDF dari beberapa file desain PSD, masing-masing menjadi satu halaman dalam satu dokumen
 

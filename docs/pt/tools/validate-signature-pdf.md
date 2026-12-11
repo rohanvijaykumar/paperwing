@@ -44,7 +44,7 @@ Se uma assinatura usa um algoritmo fora dessa lista (por exemplo Ed25519, SM2 ou
 
 - **Válida**: assinatura verificada criptograficamente com a chave pública do signatário.
 - **Inválida**: a verificação foi executada e deu resultado negativo (bytes alterados, chave incompatível).
-- **Não verificada**: a ferramenta não conseguiu executar a verificação para esse algoritmo. Os metadados do certificado continuam sendo exibidos, mas você deve tratar a assinatura como "desconhecida" e verificá-la com o Adobe Acrobat ou `openssl cms -verify`.
+- **Não verificada**: a ferramenta não conseguiu executar a verificação para esse algoritmo. Os metadados do certificado continuam sendo exibidos, mas você deve tratar a assinatura como "desconhecida" e verificá-la com outro leitor de PDF compatível com assinaturas ou `openssl cms -verify`.
 
 ### Algoritmos de digest inseguros
 

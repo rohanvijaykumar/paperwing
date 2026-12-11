@@ -53,7 +53,7 @@ Việc ký có thể cần kết nối Internet. Thư viện ký tải chuỗi c
 
 ## Mẹo
 
-- Chứng chỉ tự ký dùng được để thử nghiệm nhưng sẽ hiện cảnh báo trong Adobe Reader. Hãy dùng chứng chỉ từ một Tổ chức cấp chứng chỉ (CA) đáng tin cậy cho tài liệu chính thức.
+- Chứng chỉ tự ký dùng được để thử nghiệm nhưng sẽ hiện cảnh báo trong hầu hết các trình đọc PDF. Hãy dùng chứng chỉ từ một Tổ chức cấp chứng chỉ (CA) đáng tin cậy cho tài liệu chính thức.
 - Chữ ký hiển thị chỉ mang tính trực quan. Chữ ký mật mã luôn được nhúng dù khối hiển thị có được bật hay không.
 - Hãy xác minh PDF đã ký bằng công cụ Xác thực chữ ký để chắc chắn chữ ký còn nguyên vẹn.
 

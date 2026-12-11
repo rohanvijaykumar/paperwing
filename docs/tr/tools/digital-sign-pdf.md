@@ -53,7 +53,7 @@ Etkinleştirildiğinde PDF sayfasında görünür bir imza bloğu işlenir:
 
 ## İpuçları
 
-- Kendinden imzalı sertifikalar test için çalışır ancak Adobe Reader'da uyarı gösterir. Üretim belgeleri için güvenilir bir Sertifika Yetkilisinden alınmış sertifika kullanın.
+- Kendinden imzalı sertifikalar test için çalışır ancak çoğu PDF okuyucuda uyarı gösterir. Üretim belgeleri için güvenilir bir Sertifika Yetkilisinden alınmış sertifika kullanın.
 - Görünür imza yalnızca görseldir. Kriptografik imza, görünür blok etkin olsun veya olmasın gömülür.
 - İmzanın bozulmadığını doğrulamak için imzalı PDF'nizi İmza Doğrula aracıyla kontrol edin.
 
