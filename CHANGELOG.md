@@ -111,6 +111,11 @@ All notable changes to Paperwing are documented here. Paperwing follows
   Keychain, the Linux Secret Service); where the system can't encrypt it, Paperwing says so and
   forgets it when it quits. A refused login, a missing one, a redirect or an unreachable server
   each say what happened.
+- **What's new tour of 2.2**: animated cards of Batch actions, Find text & redact, forms that
+  calculate, Page display and Split view, replies in My reports and custom timestamp servers, each
+  with a button that opens it, and 2.1's comments for anyone updating from 2.0 or older. It opens
+  once after updating from an older version; Help ▸ What's new opens it in any 2.2.x. A first
+  launch's Take the tour stays a tour of Paperwing's main features, Batch actions now among them.
 
 ### Changed
 
