@@ -148,7 +148,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
   rotation, with guides dragged out of them (also in Menu, Page display and the command palette).
   On maps: right-click while measuring for **Copy coordinates** (latitude, longitude), and **Find
   a location** (the panel, or the command palette's Find a location on the map) marks a typed
-  latitude and longitude on the map. The value's place above the line is kept in the
+  latitude and longitude on the map, and latitude and longitude can be shown **signed**. Lock
+  angles can keep to **level and upright lines only**. The value's place above the line is kept in the
   measurement's own data (/EPDFCustom): other apps that read /CP don't see it, as the engine can't
   write it.
 
