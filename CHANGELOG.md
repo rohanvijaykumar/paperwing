@@ -32,7 +32,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
   marks not yet applied, and Use for all marks. Marks have no overlay text unless you turn it on
   (the tool, the right-click Redact text and Mark every instance alike); overlay text stays inside
   its mark, in whole rows of whole words, centred, auto-sized to fit, and nothing outside the mark
-  is written to the saved file. Changing a property also restyles the mark
+  is written to the saved file. On a turned page it reads across the page as shown, on the page
+  and once applied. Changing a property also restyles the mark
   selected on the page; Repeat works with auto-size, and marks drawn by hand are auto-sized too.
   Each text mark in the Redactions panel can **Mark every instance**.
 - **Apply redactions?** asks whether to **sanitize and remove hidden information** in the same
@@ -139,7 +140,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
   page labels follow their pages; deleted pages take their form fields with them; bookmarks to
   them stay but no longer go anywhere, and links to them go; pages pasted, inserted, dropped or
   replaced from another PDF bring fillable form fields; Replace keeps bookmarks and links going to
-  that page.
+  that page. Extracted pages (Extract, Split, the Extract pages tool) keep their page labels: page
+  "iii" or "A-2" of a book is still "iii" or "A-2" in the new file.
 - **Page thumbnails in a document with page labels** (i, ii, 1, A-1…): right-click, drag,
   multi-select and dropping files act on the page picked; before, some pages did nothing and
   others hit the wrong page.

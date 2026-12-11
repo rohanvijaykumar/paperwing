@@ -56,9 +56,10 @@ older version, everything new in 2.1 and 2.0 is listed below too.
   organize is now Organize pages opened at Page order, with all of its tasks.
 - **Forms on turned pages** put fields where you click, the right way up.
 - **Deleting, moving and inserting pages** keeps page labels, form fields, bookmarks and links
-  right, and the thumbnails act on the page you pick in documents with page labels.
+  right, and the thumbnails act on the page you pick in documents with page labels. Extracted
+  pages keep their page labels ("iii" stays "iii").
 - **Redaction marks** have no overlay text unless you turn it on, and overlay text stays inside its
-  mark.
+  mark, reading across the page as shown on a turned page too.
 - Tool panels, menus and narrow windows tidied to match Paperwing's look.
 - **The pages stopped drawing** after some changes, until Paperwing was restarted: a request still
   on its way for the version of a document just replaced (Organize pages makes a new one with
