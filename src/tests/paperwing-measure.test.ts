@@ -597,7 +597,11 @@ describe('measuring without a markup', () => {
   const fake = (kind: string | null) => ({
     scale: { get: () => ({}) },
     mode: { get: () => kind },
-    scaleAt: () => ({ preset: null, area: null, userUnit: 1 }),
+    scaleAt: () => ({
+      preset: null as unknown,
+      area: null as unknown,
+      userUnit: 1,
+    }),
     snapshot: (k: string, pts: unknown[]) => ({ toolId: k, n: pts.length }),
   });
   const line = {

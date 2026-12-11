@@ -162,8 +162,9 @@ drawings, stamps and measurements. Redaction really deletes what's under it, and
 redact** finds what to remove: a phrase, a list of words, or patterns such as phone numbers, email
 addresses, card numbers and dates, in one document or every open one. **Measure** distances,
 perimeters and areas at the drawing's scale (set it, calibrate it, or use the one in the file), in
-feet and inches if you like, snapping to the drawing's lines; on maps, along the earth. Export the
-measurements to CSV.
+feet and inches if you like, snapping to the drawing's lines; on maps, along the earth. Label and
+comment each one, set its leader lines, measure without leaving a markup, and turn on rulers.
+Export the measurements to CSV.
 
 <table>
   <tr>

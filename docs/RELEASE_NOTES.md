@@ -53,8 +53,14 @@ from an older version, everything new in 2.1 and 2.0 is listed below too.
   with fractions, and snap to the ends, middles and crossings of the drawing's lines. Hold Shift
   for straight lines. A small card shows the value, angle and scale as you draw. Scales saved in
   the file are used where they apply, and on maps you see latitude and longitude and distances
-  along the earth. Drag a measurement's ends to change it. Export every measurement to a CSV file
-  for a spreadsheet. Measurements are saved so other PDF apps can read them.
+  along the earth. Drag a measurement's ends to change it. Give a measurement a label and a
+  comment; its value always comes from the drawing. Set a distance's leader lines and put its value
+  above the line, or drag it clear. Turn off Keep measurements on the page to only read a
+  measurement in the card, with nothing added to the document. Choose how near points snap and the
+  snap mark's colour, show the pointer's position in the scale's units, and turn on rulers along
+  the page (drag a guide out of them). On maps, copy the coordinates under the pointer or find a
+  place by its latitude and longitude. Export every measurement to a CSV file for a spreadsheet.
+  Measurements are saved so other PDF apps can read them.
 
 ### Fixed in 2.2
 

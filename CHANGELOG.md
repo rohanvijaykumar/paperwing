@@ -110,7 +110,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
   forgets it when it quits. A refused login, a missing one, a redirect or an unreachable server
   each say what happened.
 - **What's new tour of 2.2**: animated cards of Batch actions, Find text & redact, forms that
-  calculate, Page display and Split view, replies in My reports and custom timestamp servers, each
+  calculate, Page display and Split view, Measure, replies in My reports and custom timestamp
+  servers, each
   with a button that opens it, and 2.1's comments for anyone updating from 2.0 or older. It opens
   once after updating from an older version; Help ▸ What's new opens it in any 2.2.x. A first
   launch's Take the tour stays a tour of Paperwing's main features, Batch actions now among them.
@@ -133,7 +134,23 @@ All notable changes to Paperwing are documented here. Paperwing follows
   seconds) and distances and areas along the earth. Dragging a measurement's ends updates its value
   as it moves. Measurements are saved as standard measurement annotations (/IT LineDimension,
   PolyLineDimension, PolygonDimension with /Measure) that other PDF apps read, on turned pages and
-  on pages whose box doesn't start at 0 0 too.
+  on pages whose box doesn't start at 0 0 too. The panel also has: **Keep measurements on the
+  page** (off: a measurement is only read out in the info card, titled "(not kept)", with nothing
+  added and no Undo step); the selected measurement's **Label** (written before its value on the
+  page and in /Subj, the CSV's Label column; the value always comes from the drawing) and **Add a
+  comment** (a reply, shown in the info card, the comment box headed Distance, Perimeter or Area,
+  the Comments panel and the CSV's Replies); **Distance lines**: leader length, extension and
+  offset (/LL, /LLE, /LLO), the value on the line or above it and moved along or up (/CO), for new
+  distances or the one selected, and the leader handle drags the line and its value clear; **Snap
+  distance** (2 to 24 px) and the **snap mark colour**; **Show the pointer position** (x and y in
+  the scale's units, from the page's bottom left or the scale area's corner, in the info card);
+  **Rulers** along the top and left of the page view in the scale's units, following zoom and
+  rotation, with guides dragged out of them (also in Menu, Page display and the command palette).
+  On maps: right-click while measuring for **Copy coordinates** (latitude, longitude), and **Find
+  a location** (the panel, or the command palette's Find a location on the map) marks a typed
+  latitude and longitude on the map. The value's place above the line is kept in the
+  measurement's own data (/EPDFCustom): other apps that read /CP don't see it, as the engine can't
+  write it.
 
 ### Changed
 
@@ -224,8 +241,14 @@ All notable changes to Paperwing are documented here. Paperwing follows
   typed in, calibration, per-area scales from /VP, feet and inches, the info card, editing, Undo,
   the CSV, a map's latitude and longitude and distances along the earth, a turned page, a page
   whose box doesn't start at 0 0, save and reopen (/Measure read back with pdf-lib) and a 360×280
-  window. Unit tests for the measuring formats, the CSV, 45° steps and the map maths (Vincenty
-  distances, areas on the ellipsoid, map fitting).
+  window; Copy coordinates and Find a location on a map; leader length, extension and offset and
+  the value's place (/LL /LLE /LLO /CO read back with pdf-lib and on reopening), the leader handle,
+  a label (/Subj) and a comment, measuring without keeping a markup, snap distance and colour, the
+  pointer's position, rulers that follow the zoom and a guide. Unit tests for the measuring
+  formats, the CSV, 45° steps, the map maths (Vincenty distances, areas on the ellipsoid, map
+  fitting, a place found by latitude and longitude, latitude and longitude as typed), measuring
+  preferences, captions, read-outs, ruler steps and page points on the screen. `check-shell`
+  checks the tour's Measure card and its Show me.
 
 ## [2.1.0] — 2026-12-09
 
