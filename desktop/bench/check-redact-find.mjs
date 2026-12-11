@@ -386,6 +386,21 @@ async function start(args, env = {}, profile) {
   page.on('dialog', (d) => d.dismiss().catch(() => {}));
   await page.evaluateOnNewDocument(HELPERS).catch(() => {});
   await page.evaluate(HELPERS);
+  // A fresh profile's "Welcome to Paperwing" toast goes: on a small window
+  // it covers the text a check drags over
+  for (let i = 0; i < 30; i++) {
+    const gone = await page
+      .evaluate(() => {
+        const t = [...document.querySelectorAll('.toast')].find((x) =>
+          /Welcome to Paperwing/.test(x.textContent)
+        );
+        t?.remove();
+        return !!t;
+      })
+      .catch(() => false);
+    if (gone) break;
+    await sleep(200);
+  }
 }
 
 /* One document, every kind of search -------------------------------- */
@@ -2429,16 +2444,23 @@ const inBox = (a, b, slack = 1) =>
 
 await start([OVERLAY]);
 let overlayMarks = [];
-let turnedMarks = 0;
+let turnedMarks;
 let turnedRect = null;
 try {
   check(!!(await ready()), 'overlay: the document opened');
   await sleep(1500);
   // Text selected, then Redact Text in the menu over it (the tool closed)
   const john = overlayWord(0, 'John Smith');
+  // (scrolled into the clear part of the view: on a small window the
+  // document opens with its first lines under the toolbar)
+  const johnAt = await pointsInView(
+    0,
+    [john.x + 1, john.y],
+    [john.x + john.w - 1, john.y]
+  );
   await drag(
-    await toScreen(0, john.x + 1, john.y),
-    await toScreen(0, john.x + john.w - 1, john.y)
+    johnAt?.a ?? (await toScreen(0, john.x + 1, john.y)),
+    johnAt?.b ?? (await toScreen(0, john.x + john.w - 1, john.y))
   );
   await sleep(500);
   const viaMenu = await page.evaluate(() => {
