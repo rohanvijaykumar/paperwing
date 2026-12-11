@@ -8,6 +8,7 @@
  * fixes. docs/BUILDING.md, "Updating BentoPDF": how to update the viewer.
  */
 import type { CodePatch } from './signer-patches';
+import { MEASURE_PATCHES } from './viewer-patches-measure';
 
 export const VIEWER_PATCHES: CodePatch[] = [
   {
@@ -707,6 +708,7 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  ...MEASURE_PATCHES,
 ];
 
 /**
