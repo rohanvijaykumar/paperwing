@@ -8,13 +8,13 @@ older version, everything new in 2.1 and 2.0 is listed below too.
 ### New in 2.2
 
 - **Find text & redact.** Redact a PDF now finds what to redact, as in Acrobat Pro: a word or
-  phrase, a list of words (typed, or imported from a text or CSV file), or patterns — phone
-  numbers, credit card numbers, social security numbers, email addresses and dates — or a regular
-  expression of your own, in this document or every open one ("Jan 2026"-style dates too). Click
-  a result to see it on the page; the ones you check stay highlighted until you mark them. Or draw
-  a box to redact an area, pictures and scans included. Redaction properties set the fill colour and overlay text (your own words or a FOIA /
-  Privacy Act code), and Apply can remove hidden information in the same step. Apply stops and
-  says so if any mark didn't apply.
+  phrase, a list of words (typed, or imported from a text or CSV file), or patterns — phone numbers,
+  credit card numbers, social security numbers, email addresses and dates — or a regular expression
+  of your own, in this document or every open one ("Jan 2026"-style dates too). Click a result to
+  see it on the page; the ones you check stay highlighted until you mark them. Or draw a box to
+  redact an area, pictures and scans included. Redaction properties set the fill colour and overlay
+  text (your own words or a FOIA / Privacy Act code), and Apply can remove hidden information in the
+  same step. Apply stops and says so if any mark didn't apply.
 - **Forms that format, check and calculate.** Prepare a form has Acrobat's Format, Validate and
   Calculate tabs: numbers, currency, percentages, dates, times, phone and zip codes, masks,
   ranges, sums and simplified field notation, with the calculation order. Set the tab order by
