@@ -164,6 +164,12 @@ All notable changes to Paperwing are documented here. Paperwing follows
   there's something to reset; a dropdown's long choice shows in full on hover. Side panels shown
   as a sheet in a narrow window, the Use a certificate bar on a narrow page, and the keyboard focus
   ring on the page now match Paperwing's look; the right rail shows where it scrolls.
+- **Calibrate** and the measuring pop-ups look like the rest of Paperwing in both themes: a short
+  Calibrate box (Line, Real length, Set scale) that fits a small window, its line dashed in the
+  accent so it stands apart from measurements, short labels in Set scale and the scale area
+  dialogs, no spinner arrows on number fields, and the drag hints as Paperwing's toast. With a
+  distance measurement selected, Calibrate offers its line (Use selected line). The viewer's
+  dialogs are no longer partly covered by the quick tools in a small window.
 
 ### Fixed
 
