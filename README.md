@@ -160,7 +160,10 @@ are standard PAdES (ETSI.CAdES.detached).
 Change text and images right on the page, then mark it up with highlights, comments, shapes,
 drawings, stamps and measurements. Redaction really deletes what's under it, and **Find text &
 redact** finds what to remove: a phrase, a list of words, or patterns such as phone numbers, email
-addresses, card numbers and dates, in one document or every open one.
+addresses, card numbers and dates, in one document or every open one. **Measure** distances,
+perimeters and areas at the drawing's scale (set it, calibrate it, or use the one in the file), in
+feet and inches if you like, snapping to the drawing's lines; on maps, along the earth. Export the
+measurements to CSV.
 
 <table>
   <tr>

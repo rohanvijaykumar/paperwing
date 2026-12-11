@@ -114,6 +114,26 @@ All notable changes to Paperwing are documented here. Paperwing follows
   with a button that opens it, and 2.1's comments for anyone updating from 2.0 or older. It opens
   once after updating from an older version; Help ▸ What's new opens it in any 2.2.x. A first
   launch's Take the tour stays a tour of Paperwing's main features, Batch actions now among them.
+- **Measure** (All tools ▸ Edit ▸ Measure, the floating toolbar's Measure button, the command
+  palette; searching measure, distance, length, area, perimeter, ruler, scale or calibrate finds
+  it) ([#82](https://github.com/rohanvijaykumar/paperwing/issues/82)). Distance, perimeter and area
+  on drawings and plans. The toolbar button starts the last kind used (Distance at first); its menu
+  has Distance, Perimeter, Area and Measure settings. The Measure panel sets the page scale (1 in =
+  10 ft, any of in, ft, yd, mi, mm, cm, m, km, pt), the precision (decimals, or fractions down to
+  1/64), feet and inches, calibrates from a length you know (click both ends, type it), lists the
+  file's own scale areas and lets you draw and edit your own, turns snapping to paths, endpoints,
+  midpoints and intersections on and off, and exports every measurement to CSV (page, type, value,
+  number, unit, scale, scale area, distance along the earth, label, author, date and replies)
+  through the Save dialog. A measurement info card shows the value, ΔX, ΔY, angle, scale and
+  precision while you draw and for the measurement selected. Hold Shift (or turn on Lock angles)
+  for 45° steps. Right-click while measuring to finish or cancel, switch kind, turn snapping on or
+  off, or export. Scales in the file (page viewports with their own /Measure) are used where they
+  apply, in feet and inches with fractions when the file says so. On maps (a geographic /Measure,
+  WGS 84), the card shows the pointer's latitude and longitude (decimal or degrees, minutes and
+  seconds) and distances and areas along the earth. Dragging a measurement's ends updates its value
+  as it moves. Measurements are saved as standard measurement annotations (/IT LineDimension,
+  PolyLineDimension, PolygonDimension with /Measure) that other PDF apps read, on turned pages and
+  on pages whose box doesn't start at 0 0 too.
 
 ### Changed
 
@@ -199,6 +219,13 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - Benches print the address of any request the server refuses; the cert-sign bench waits for the
   Configure dialog's buttons, and the zoom bench's long fast spin allows a few pixels for a frame
   on a slow runner.
+- `check-measure` (Windows, macOS and Linux): finding Measure, the toolbar button and its menu,
+  each kind drawn at known points against the scale, snapping in a generated drawing, a scale
+  typed in, calibration, per-area scales from /VP, feet and inches, the info card, editing, Undo,
+  the CSV, a map's latitude and longitude and distances along the earth, a turned page, a page
+  whose box doesn't start at 0 0, save and reopen (/Measure read back with pdf-lib) and a 360×280
+  window. Unit tests for the measuring formats, the CSV, 45° steps and the map maths (Vincenty
+  distances, areas on the ellipsoid, map fitting).
 
 ## [2.1.0] — 2026-12-09
 

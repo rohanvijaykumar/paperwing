@@ -47,6 +47,14 @@ from an older version, everything new in 2.1 and 2.0 is listed below too.
 - **Your organisation's timestamp server.** Add a timestamp and the Sign dialog take a custom
   timestamp server, with a username and password if it needs one. Paperwing sends the login only
   to that server, and can remember the password, encrypted by your system.
+- **Measure.** Measure distances, perimeters and areas on drawings, plans and maps. Use the Measure
+  button on the floating toolbar, or All tools ▸ Measure (searching for distance, area, ruler or
+  scale finds it too). Set the scale or calibrate it from a length you know, show feet and inches
+  with fractions, and snap to the ends, middles and crossings of the drawing's lines. Hold Shift
+  for straight lines. A small card shows the value, angle and scale as you draw. Scales saved in
+  the file are used where they apply, and on maps you see latitude and longitude and distances
+  along the earth. Drag a measurement's ends to change it. Export every measurement to a CSV file
+  for a spreadsheet. Measurements are saved so other PDF apps can read them.
 
 ### Fixed in 2.2
 
