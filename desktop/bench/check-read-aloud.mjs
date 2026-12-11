@@ -226,12 +226,23 @@ await press('Escape', 'Escape');
 await sleep(200);
 
 if (!voices) {
-  // No voices (some servers): it says so, and nothing starts
-  await shortcut('v');
-  await sleep(1500);
-  const toast = await page.evaluate(
-    () => document.querySelector('#toasts')?.textContent ?? ''
+  // No voices (some servers): it says so, and nothing starts. A fresh
+  // profile's "Welcome to Paperwing" toast goes first: it would hold the
+  // toast's place
+  await page.evaluate(() =>
+    [...document.querySelectorAll('.toast')]
+      .filter((x) => /Welcome to Paperwing/.test(x.textContent))
+      .forEach((x) => x.remove())
   );
+  await shortcut('v');
+  // It waits up to 3 s for the system to list its voices first
+  let toast = '';
+  for (let i = 0; i < 30 && !/No voices are installed/.test(toast); i++) {
+    await sleep(200);
+    toast = await page.evaluate(
+      () => document.querySelector('#toasts')?.textContent ?? ''
+    );
+  }
   check(
     /No voices are installed/.test(toast) && !(await state()).active,
     'no voices: says so, nothing starts',
