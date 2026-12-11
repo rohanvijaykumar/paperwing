@@ -1,0 +1,219 @@
+/**
+ * Measurement info: a card at the bottom left of the document area with
+ * the measurement being drawn (live) or the one selected: its value, how
+ * far across and up (ΔX, ΔY) and at what angle for a distance, the scale
+ * it's measured at and where that scale comes from, the precision; on a
+ * map also where the pointer is (latitude, longitude) and the distance
+ * along the earth. It shows while a measuring tool is picked or a
+ * measurement is selected, and lets the pointer through. (It replaces
+ * the viewer's own card, hidden in viewer.ts.)
+ */
+import './measure.css';
+import type { Viewer } from '../viewer';
+import {
+  measureBridge,
+  type MeasureKind,
+  type MeasureSnapshot,
+  type ScaleArea,
+  type ScalePreset,
+} from './bridge';
+import { geodesicOf, kindOf, type MeasureAnnot } from './collect';
+import { KIND_NAMES, precisionLabel, scaleText } from './format';
+import { latLonAt, latLonText } from './geo';
+import { mapAt } from './geo-store';
+
+const DMS_PREF = 'paperwing:measure-dms';
+
+/** Latitude and longitude in degrees, minutes and seconds (else decimal) */
+export function dmsPref(): boolean {
+  try {
+    return localStorage.getItem(DMS_PREF) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setDmsPref(on: boolean): void {
+  try {
+    localStorage.setItem(DMS_PREF, on ? '1' : '0');
+  } catch {
+    /* for this session only */
+  }
+  refreshInfo();
+}
+
+const HINTS: Record<MeasureKind, string> = {
+  distance: 'Drag from one end to the other.',
+  perimeter: 'Click each corner, then double-click the last.',
+  area: 'Click each corner, then double-click the last.',
+};
+
+let refresh: (() => void) | null = null;
+
+/** Draws the card again (a setting it shows changed) */
+export function refreshInfo(): void {
+  refresh?.();
+}
+
+export function installMeasureInfo(
+  viewer: Viewer,
+  stage: HTMLElement,
+  /** The tab shown, if it holds a document */
+  shownTab: () => string | null
+): void {
+  const b = measureBridge();
+  if (!b) return;
+  const card = document.createElement('div');
+  card.className = 'measure-info';
+  card.id = 'measure-info';
+  card.setAttribute('role', 'region');
+  card.setAttribute('aria-label', 'Measurement info');
+  card.hidden = true;
+  stage.append(card);
+  // (the viewer's own card, in its shadow tree, gives way to this one)
+  const root = viewer.shadow();
+  if (root && !root.getElementById('pw-measure-info')) {
+    const style = document.createElement('style');
+    style.id = 'pw-measure-info';
+    style.textContent =
+      "[data-floating][aria-label='Measurement']{display:none!important}";
+    root.append(style);
+  }
+
+  let frame = 0;
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(draw);
+  };
+  refresh = schedule;
+
+  const row = (label: string, value: string, extra = false) => {
+    const r = document.createElement('div');
+    r.className = `mic-row${extra ? ' mic-extra' : ''}`;
+    const k = document.createElement('span');
+    k.className = 'mic-key';
+    k.textContent = label;
+    const v = document.createElement('span');
+    v.className = 'mic-value';
+    v.textContent = value;
+    r.append(k, v);
+    return r;
+  };
+
+  function scaleRows(preset: ScalePreset, areaName?: string) {
+    const geo = (preset as { geo?: boolean }).geo;
+    return [
+      row('Scale', scaleText(preset), true),
+      row(
+        'Scale from',
+        geo
+          ? `Map${areaName ? ` (${areaName})` : ''}`
+          : areaName !== undefined
+            ? `Scale area${areaName ? ` (${areaName})` : ''}`
+            : preset.id === 'embedded'
+              ? 'The measurement'
+              : 'Page scale',
+        true
+      ),
+      row('Precision', precisionLabel(preset.precision), true),
+    ];
+  }
+
+  function valueRows(s: MeasureSnapshot) {
+    const fmt = b!.format;
+    const chain =
+      s.toolId === 'area' ? fmt.area(s.preset) : fmt.distance(s.preset);
+    const out = [row(KIND_NAMES[s.toolId], fmt.value(s.rawPdfUnits, chain))];
+    if (s.toolId === 'distance') {
+      const d = fmt.distance(s.preset);
+      if (s.deltaX !== undefined && s.deltaY !== undefined)
+        out.push(
+          row('ΔX', fmt.value(s.deltaX, d)),
+          row('ΔY', fmt.value(s.deltaY, d))
+        );
+      if (s.angleDeg !== undefined) {
+        // (counterclockwise from the right, as on paper: the page's y
+        // runs down)
+        let a = -s.angleDeg;
+        if (a < 0) a += 360;
+        if (a >= 359.95) a = 0;
+        out.push(row('Angle', `${a.toFixed(1)}°`));
+      }
+    }
+    return out;
+  }
+
+  function draw() {
+    frame = 0;
+    const tabId = shownTab();
+    const docId = tabId ? viewer.docIdOf(tabId) : undefined;
+    if (!tabId || !docId) {
+      card.hidden = true;
+      return;
+    }
+    const mode = b!.mode.get(docId);
+    const preview = b!.preview.get();
+    const selected = b!.selected.get();
+    // (the one just drawn stays selected: its value shows until the next
+    // is started)
+    const snap =
+      preview ?? (selected && viewer.hasSelection(tabId) ? selected : null);
+    if (!mode && !snap) {
+      card.hidden = true;
+      return;
+    }
+    const kind: MeasureKind = snap?.toolId ?? mode ?? 'distance';
+    const rows: HTMLElement[] = [];
+    const title = document.createElement('div');
+    title.className = 'mic-title';
+    title.textContent = KIND_NAMES[kind];
+    if (snap) {
+      rows.push(...valueRows(snap));
+      // Along the earth, for a measurement selected on a map
+      if (!preview) {
+        const a = viewer.selectedAnnot(tabId) as MeasureAnnot | null;
+        const k = kindOf(a);
+        const geo = a && k ? geodesicOf(docId, a, k) : null;
+        if (geo)
+          rows.push(
+            row(k === 'area' ? 'Geodesic area' : 'Geodesic distance', geo.text)
+          );
+      }
+      rows.push(...scaleRows(snap.preset, snap.areaName));
+    } else {
+      // Picked, not drawing yet: how to, and the scale under the pointer
+      const hint = document.createElement('div');
+      hint.className = 'mic-hint';
+      hint.textContent = `${HINTS[kind]} Hold Shift for 45° steps.`;
+      rows.push(hint);
+      const p = b!.pointer.get();
+      const page = p?.documentId === docId ? p.pageIndex : null;
+      const ctx: { preset: ScalePreset | null; area: ScaleArea | null } =
+        page !== null
+          ? b!.scaleAt(docId, page, p)
+          : { preset: b!.scale.active(docId), area: null };
+      if (ctx.preset)
+        rows.push(...scaleRows(ctx.preset, ctx.area?.name || undefined));
+    }
+    // Where the pointer is on a map
+    const p = b!.pointer.get();
+    if (mode && p && p.documentId === docId) {
+      const h = b!.pageMeta(docId, p.pageIndex)?.pageHeightPdf;
+      if (h !== undefined) {
+        const map = mapAt(docId, p.pageIndex, p.x, h - p.y);
+        if (map) {
+          const [lat, lon] = latLonAt(map, p.x, h - p.y);
+          rows.push(row('Pointer', latLonText(lat, lon, dmsPref())));
+        }
+      }
+    }
+    card.replaceChildren(title, ...rows);
+    card.dataset.kind = kind;
+    card.hidden = false;
+  }
+
+  b.preview.sub(schedule);
+  b.selected.sub(schedule);
+  b.pointer.sub(schedule);
+  viewer.onActiveTool(schedule);
+  viewer.onAnnotations?.(schedule);
+}

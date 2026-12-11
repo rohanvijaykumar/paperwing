@@ -1,0 +1,68 @@
+/* The measurement info card (info.ts): over the bottom left of the
+   document area, out of the pointer's way */
+.measure-info {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 6;
+  min-width: 190px;
+  max-width: min(300px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 8px 12px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--float-shadow);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.measure-info[hidden] {
+  display: none;
+}
+.mic-title {
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.mic-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+.mic-key {
+  flex: none;
+  color: var(--text-2);
+}
+.mic-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  text-align: right;
+}
+.mic-row.mic-extra .mic-value {
+  font-weight: 400;
+}
+.mic-hint {
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* A small window: the value and where the pointer is, nothing more */
+@media (max-height: 460px), (max-width: 520px) {
+  .measure-info {
+    left: 8px;
+    bottom: 8px;
+    min-width: 0;
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .measure-info .mic-extra,
+  .measure-info .mic-hint {
+    display: none;
+  }
+}
