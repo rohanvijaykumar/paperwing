@@ -301,4 +301,160 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // How near the pointer snaps (8 screen pixels) and the snap mark's
+    // colour (the accent) were fixed. Both are Paperwing preferences now
+    // (src/acro/measure/prefs.ts); unset, the viewer's own.
+    name: 'snap sensitivity and colour',
+    edits: [
+      [
+        'a=zM(e,t,i,r,8/Math.max(o.pageCssScale,.001))',
+        'a=zM(e,t,i,r,(globalThis.__pwSnapPx||8)/Math.max(o.pageCssScale,.001))',
+        1,
+      ],
+      [
+        'var r=8/Math.max(n.pageCssScale,.001),a=n.page',
+        'var r=(globalThis.__pwSnapPx||8)/Math.max(n.pageCssScale,.001),a=n.page',
+        1,
+      ],
+      [
+        'a=8/Math.max(n,.001),s=zM(i,r,e,o,a)',
+        'a=(globalThis.__pwSnapPx||8)/Math.max(n,.001),s=zM(i,r,e,o,a)',
+        1,
+      ],
+      [
+        'var HD=YA;function FD(e){var t=e.kind,n=HD,o=HD;',
+        'var HD=YA;function FD(e){var t=e.kind,n=globalThis.__pwSnapColor||HD,o=n;',
+        1,
+      ],
+    ],
+  },
+  {
+    // A distance's leader lines ran from the measured points to the
+    // measuring line, with no extension past it and no gap at the points
+    // (/LLE, /LLO), its caption was always in a gap on the line, never
+    // above it or moved off (/CO), and every new distance had no leader.
+    // A measurement's caption was its value alone. Now a new distance
+    // takes Paperwing's leader settings (src/acro/measure/prefs.ts), the
+    // leader lines are drawn with their extension and gap, and the
+    // caption (with the measurement's label before the value) goes where
+    // src/acro/measure/caption.ts says.
+    name: 'measurement leaders and captions',
+    edits: [
+      [
+        'b=h(h({},g.style),{},{intent:ES[a],measure:m,contents:y,leaderLength:0,embeddedPreset:u})',
+        'b=h(h(h({},g.style),{},{intent:ES[a],measure:m,contents:y,leaderLength:0,embeddedPreset:u}),"distance"===a&&globalThis.__pwLeaderDefaults?globalThis.__pwLeaderDefaults():{})',
+        1,
+      ],
+      [
+        'H={x:R.x+N*I,y:R.y+O*I},F=uS(_,H),',
+        'H={x:R.x+N*I,y:R.y+O*I},F=uS(_,H),pwS=I<0?-1:1,pwE=Math.max(0,+t.leaderExtension||0),pwO=Math.max(0,+t.leaderOffset||0),',
+        1,
+      ],
+      [
+        'j("line",{x1:z.x,y1:z.y,x2:_.x,y2:_.y,stroke:h',
+        'j("line",{x1:z.x+N*pwS*pwO,y1:z.y+O*pwS*pwO,x2:_.x+N*pwS*pwE,y2:_.y+O*pwS*pwE,stroke:h',
+        1,
+      ],
+      [
+        'j("line",{x1:R.x,y1:R.y,x2:H.x,y2:H.y,stroke:h',
+        'j("line",{x1:R.x+N*pwS*pwO,y1:R.y+O*pwS*pwO,x2:H.x+N*pwS*pwE,y2:H.y+O*pwS*pwE,stroke:h',
+        1,
+      ],
+      [
+        'G>90?G-=180:G<-90&&(G+=180);var K,Y=(K=$)?',
+        'G>90?G-=180:G<-90&&(G+=180);var pwC=globalThis.__pwCaption?globalThis.__pwCaption(t,$,F,G):null;pwC&&($=pwC.text);var K,Y=(K=$)?',
+        1,
+      ],
+      ['X=$.length>0&&B>2*Y+4,', 'X=$.length>0&&B>2*Y+4&&!(pwC&&pwC.off),', 1],
+      [
+        'j(tD,{anchor:F,text:$,rotateDeg:G,pageRotation:l})',
+        'j(tD,{anchor:pwC&&pwC.anchor||F,text:$,rotateDeg:G,pageRotation:l})',
+        1,
+      ],
+      [
+        'j(tD,{anchor:b,text:XP(v,c),pageRotation:s})',
+        'j(tD,{anchor:b,text:globalThis.__pwLabel?globalThis.__pwLabel(t,XP(v,c)):XP(v,c),pageRotation:s})',
+        1,
+      ],
+      [
+        'j(tD,{anchor:I,text:QP(x,c),pageRotation:s})',
+        'j(tD,{anchor:I,text:globalThis.__pwLabel?globalThis.__pwLabel(t,QP(x,c)):QP(x,c),pageRotation:s})',
+        1,
+      ],
+    ],
+  },
+  {
+    // The engine wrote a measurement's leader length (/LL) and caption
+    // offset (/CO) only: leader extension and offset (/LLE, /LLO) are
+    // written and read back too, and a measurement's label goes in its
+    // /Subj, where other PDF apps list it. (Worker source: written
+    // without single quotes or backslashes, as part of that string.)
+    name: 'measurement leaders in the file',
+    edits: [
+      [
+        '    const co = annotation.captionOffset;\\n',
+        '    for (const [pwK, pwV] of [["LLE", annotation.leaderExtension], ["LLO", annotation.leaderOffset]])\\n' +
+          '      if (typeof pwV === "number" && Number.isFinite(pwV)) this.pdfiumModule.EPDFAnnot_SetNumberValue(annotationPtr, pwK, pwV);\\n' +
+          '    if (annotation.custom && typeof annotation.custom.label === "string") this.setAnnotString(annotationPtr, "Subj", annotation.custom.label);\\n' +
+          '    const co = annotation.captionOffset;\\n',
+        1,
+      ],
+      [
+        '      ...captionOffset && { captionOffset }\\n    };\\n',
+        '      ...captionOffset && { captionOffset },\\n      ...this.pwLeaderParts(annotationPtr)\\n    };\\n',
+        1,
+      ],
+      [
+        '  readLeaderLength(annotationPtr) {\\n',
+        '  pwLeaderParts(annotationPtr) {\\n' +
+          '    const out = {};\\n' +
+          '    for (const [key, name] of [["LLE", "leaderExtension"], ["LLO", "leaderOffset"]]) {\\n' +
+          '      const ptr = this.memoryManager.malloc(4);\\n' +
+          '      try {\\n' +
+          '        if (this.pdfiumModule.FPDFAnnot_GetNumberValue(annotationPtr, key, ptr)) {\\n' +
+          '          const v = this.pdfiumModule.pdfium.getValue(ptr, "float");\\n' +
+          '          if (Number.isFinite(v)) out[name] = v;\\n' +
+          '        }\\n' +
+          '      } finally {\\n' +
+          '        this.memoryManager.free(ptr);\\n' +
+          '      }\\n' +
+          '    }\\n' +
+          '    return out;\\n' +
+          '  }\\n' +
+          '  readLeaderLength(annotationPtr) {\\n',
+        1,
+      ],
+    ],
+  },
+  {
+    // (the same, in the engine that runs without a worker)
+    name: 'measurement leaders in the file, direct engine',
+    edits: [
+      [
+        'const n=t.captionOffset;return!(n&&',
+        'for(const[pwK,pwV]of[["LLE",t.leaderExtension],["LLO",t.leaderOffset]])"number"==typeof pwV&&Number.isFinite(pwV)&&this.pdfiumModule.EPDFAnnot_SetNumberValue(e,pwK,pwV);t.custom&&"string"==typeof t.custom.label&&this.setAnnotString(e,"Subj",t.custom.label);const n=t.captionOffset;return!(n&&',
+        1,
+      ],
+      [
+        '...o&&{captionOffset:o}}}readLeaderLength(e){',
+        '...o&&{captionOffset:o},...this.pwLeaderParts(e)}}pwLeaderParts(e){const t={};for(const[n,r]of[["LLE","leaderExtension"],["LLO","leaderOffset"]]){const o=this.memoryManager.malloc(4);try{if(this.pdfiumModule.FPDFAnnot_GetNumberValue(e,n,o)){const v=this.pdfiumModule.pdfium.getValue(o,"float");Number.isFinite(v)&&(t[r]=v)}}finally{this.memoryManager.free(o)}}return t}readLeaderLength(e){',
+        1,
+      ],
+    ],
+  },
+  {
+    // Measuring always left a markup. With "Keep measurements on the
+    // page" off (src/acro/measure/transient.ts), a measuring tool's
+    // finished measurement is handed to Paperwing to read out instead of
+    // being added: nothing changes in the document, no Undo step.
+    name: 'measuring without a markup',
+    edits: [
+      [
+        'onCommit:(n,o)=>{var r,a,s;const l=',
+        'onCommit:(n,o)=>{var r,a,s;if(globalThis.__pwMeasureCommit&&globalThis.__pwMeasureCommit(e,t,n))return;const l=',
+        1,
+      ],
+    ],
+  },
 ];
