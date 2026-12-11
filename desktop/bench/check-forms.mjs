@@ -816,9 +816,7 @@ check(
     );
   }
   check(
-    /xfa-form\.pdf is an Adobe XFA form: fill it in with Fill a form/.test(
-      note
-    ),
+    /xfa-form\.pdf is an XFA form: fill it in with Fill a form/.test(note),
     'an XFA form says to fill it in with Fill a form',
     note
   );

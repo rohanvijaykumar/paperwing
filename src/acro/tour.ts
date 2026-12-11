@@ -1552,7 +1552,7 @@ const NEW: Card[] = [
   {
     id: 'comments',
     kicker: 'New in 2.1',
-    title: 'Comments beside the page',
+    title: 'Comments on any text',
     text: 'Select text and choose Add comment to highlight it and write beside it. Point at a comment to read it; click it to reply, edit or delete. Print can summarize the comments, and Organize pages zooms again.',
     art: commentsArt,
     since: '2.1',

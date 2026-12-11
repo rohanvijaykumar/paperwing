@@ -297,7 +297,7 @@ const act = async (title, label) => {
   );
 };
 // 2.1's card is for those updating from before 2.1
-const comments = 'Comments, as in Acrobat';
+const comments = 'Comments on any text';
 const deck = (info, from, n) =>
   !!info &&
   info.label === tourName &&
