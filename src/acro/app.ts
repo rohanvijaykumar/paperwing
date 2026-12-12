@@ -201,7 +201,11 @@ import {
   showRedactionsPanel,
 } from './tools/redactions-panel';
 import { installRedactMarks } from './tools/redact-marks';
-import { exportMeasurements, measurePanelOn } from './tools/custom/measure';
+import {
+  exportMeasurements,
+  measurePanelOn,
+  NO_MEASURING,
+} from './tools/custom/measure';
 import { installMeasuring } from './measure';
 import { readAids, writeAids } from './measure/aids';
 import { lockAnglesPref, setLockAnglesPref } from './measure/constrain';
@@ -5060,6 +5064,11 @@ function useQuickTool(tab: Tab, groupId: string, toolId?: string) {
     // Pressing the active button again goes back to selecting
     viewer.setTool(tab.id, null);
   } else if (t.command) {
+    // (a locked document that allows no markups: the tool did nothing)
+    if (groupId === 'measure' && !viewer.canAnnotate(tab.id)) {
+      toast(NO_MEASURING);
+      return renderQuickbar(tab);
+    }
     if (viewer.mode(tab.id) !== 'select') viewer.setMode(tab.id, 'select');
     // (a text box still being typed in, or a mark left selected, took the
     // tool's first click: a note was placed with the second)

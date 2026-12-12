@@ -108,6 +108,10 @@ export function exportMeasurements(
   return true;
 }
 
+/** A locked document that allows no markups */
+export const NO_MEASURING =
+  "This document doesn't allow markups to be added, measurements included.";
+
 class MeasurePanel {
   readonly el: HTMLElement;
   private offs: (() => void)[] = [];
@@ -240,6 +244,8 @@ class MeasurePanel {
     const tabId = this.host.tabId;
     const now = this.activeKind();
     if (now === kind) return this.toSelect();
+    // (a locked document that allows no markups: the tool did nothing)
+    if (!v.canAnnotate(tabId)) return this.host.toast(NO_MEASURING);
     if (v.mode(tabId) !== 'select') v.setMode(tabId, 'select');
     if (v.annotTool(tabId)) v.setTool(tabId, null);
     v.endTyping();

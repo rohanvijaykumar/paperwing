@@ -1696,6 +1696,19 @@ export class Viewer {
     return p < 0 || (p & 0x100) !== 0 || (p & 0x20) !== 0;
   }
 
+  /** May markups be added to it (an encrypted document can forbid it:
+   *  bit 6 of its permissions, modify annotations) */
+  canAnnotate(tabId: string): boolean {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return false;
+    const doc = this.cap('document-manager').getDocument(id);
+    if (!doc) return false;
+    if (!doc.isEncrypted || doc.isOwnerUnlocked) return true;
+    // (a signed 32-bit number: the bits above 12 are set, so it's below 0)
+    const p = Number(doc.permissions ?? -1);
+    return (p & 0x20) !== 0;
+  }
+
   /** The viewer's shadow root (its pages live in it) */
   shadow(): ShadowRoot | null {
     return (this.container as any)?.shadowRoot ?? null;
