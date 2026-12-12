@@ -510,11 +510,13 @@ for (const c of COMBOS) {
         const p = globalThis.__pwMeasure.scale.active(v.docIdOf(v.current));
         return { page: p.page, world: p.world };
       });
+      // (kept per inch of the page: 400 pt = 50 is 1 in = 9)
       check(
         (await phase()) === 'idle' &&
-          s.world.value === 50 &&
-          Math.abs(s.page.value - 400) < 0.01,
-        'Calibrate: Enter sets the scale (400 pt = 50)',
+          s.page.value === 1 &&
+          s.page.unit === 'in' &&
+          Math.abs(s.world.value - 9) < 1e-6,
+        'Calibrate: Enter sets the scale (400 pt = 50: 1 in = 9)',
         JSON.stringify(s)
       );
       // (back to 1 in = 1 in)

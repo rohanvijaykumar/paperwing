@@ -43,6 +43,24 @@ export const TO_IN: Record<Unit, number> = {
   mi: 63360,
 };
 
+/** A length in another unit (a scale's side when its unit changes: 0.5 m
+ *  is 1.64 ft), to the precision's decimal places, and to 4 figures at
+ *  least (0.5 mm is 0.01969 in, not 0.02) */
+export function convertLength(
+  value: number,
+  from: Unit,
+  to: Unit,
+  precision: Precision = 0.000001
+): number {
+  if (from === to || !Number.isFinite(value)) return value;
+  const v = (value * TO_IN[from]) / TO_IN[to];
+  if (!v) return 0;
+  const places =
+    precision < 0 ? 2 : precision >= 1 ? 0 : Math.round(-Math.log10(precision));
+  const whole = Math.floor(Math.log10(Math.abs(v))) + 1;
+  return Number(v.toFixed(Math.min(15, Math.max(0, places, 4 - whole))));
+}
+
 /** The precisions offered, as the viewer's own scale dialog has them */
 export const PRECISIONS: readonly Precision[] = [
   1, 0.1, 0.01, 0.001, 0.0001, -2, -4, -8, -16, -32, -64,
@@ -87,15 +105,33 @@ export function readNumber(text: string): number {
   return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN;
 }
 
-/** "1 in = 10 ft" (and the vertical scale, if it has one) */
+/** A scale's number as people write it: whole numbers as they are, others
+ *  to 4 figures (or the whole part): "1 in = 4.000003 ft" from a file's
+ *  single-precision factors reads 4 ft, a calibrated 2.83465 in 2.835 in */
+export function scaleNumber(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  if (Number.isInteger(n)) return String(n);
+  const whole = Math.floor(Math.log10(Math.abs(n))) + 1;
+  return String(Number(n.toPrecision(Math.min(21, Math.max(4, whole)))));
+}
+
+/** "1 in = 10 ft" (and the vertical scale, if it has one). A side in points
+ *  (a calibrated scale, or one from a file) reads per inch: never
+ *  "283.464569 pt = 4 in" */
 export function scaleText(p: ScalePreset): string {
-  // (to 6 figures: a scale worked out from a file's factors, kept there
-  // as single-precision numbers, read "1 in = 4.000003 ft")
-  const side = (v: { value: number; unit: Unit }) =>
-    `${plainNumber(Number(v.value.toPrecision(6)))} ${v.unit}`;
-  const across = `${side(p.page)} = ${side(p.world)}`;
+  const pair = (
+    page: { value: number; unit: Unit },
+    world: { value: number; unit: Unit }
+  ) => {
+    if (page.unit === 'pt' && page.value > 0) {
+      world = { value: (world.value * 72) / page.value, unit: world.unit };
+      page = { value: 1, unit: 'in' };
+    }
+    return `${scaleNumber(page.value)} ${page.unit} = ${scaleNumber(world.value)} ${world.unit}`;
+  };
+  const across = pair(p.page, p.world);
   if (!p.vertical) return across;
-  return `${across} across, ${side(p.vertical.page)} = ${side(p.vertical.world)} up and down`;
+  return `${across} across, ${pair(p.vertical.page, p.vertical.world)} up and down`;
 }
 
 /** The scale as a ratio, when both sides can be compared ("1:120") */

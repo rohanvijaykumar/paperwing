@@ -619,4 +619,43 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Feet and inches with no whole inches read "3 ft 1/64 in": the
+    // inches' fraction came without its 0. It now reads "3 ft 0 1/64 in",
+    // as drawings write it (3'-0 1/64").
+    name: 'feet and inches keep their 0 inches',
+    edits: [
+      [
+        'var c=Rx(r,o),d=Dx(a,t,n+1);return d?"".concat(c," ").concat(d):c',
+        'var c=Rx(r,o),d=Dx(a,t,n+1);d&&/^\\d+\\/\\d+/.test(d)&&(d="0 "+d);return d?"".concat(c," ").concat(d):c',
+        1,
+      ],
+    ],
+  },
+  {
+    // A calibrated scale was kept as "283.464569 pt = 4 in": the length
+    // clicked, in points. It's now per the page unit in use (an inch when
+    // that was points), to 6 figures: "1 in = 1.016 in".
+    name: 'calibrated scales per page unit',
+    edits: [
+      [
+        'function rC(e,t){var n={page:{value:t.paperPoints,unit:"pt"},world:{value:t.world.value,unit:t.world.unit}};',
+        'function rC(e,t){var pwU=e&&e.page&&"pt"!==e.page.unit?e.page.unit:"in",pwL=t.paperPoints/72/Ax[pwU],n=pwL>0?{page:{value:1,unit:pwU},world:{value:Number((t.world.value/pwL).toPrecision(6)),unit:t.world.unit}}:{page:{value:t.paperPoints,unit:"pt"},world:{value:t.world.value,unit:t.world.unit}};',
+        1,
+      ],
+    ],
+  },
+  {
+    // A value smaller than the precision read 0 ("0 mm" for a short line
+    // at a tiny scale). A value that isn't 0 now gets more decimal places
+    // until it shows.
+    name: 'small values never read 0',
+    edits: [
+      [
+        'function Px(e,t){return 0===t.length?String(e):Dx(e,t,0).trim()}',
+        'function Px(e,t){if(0===t.length)return String(e);var pwS=Dx(e,t,0).trim();if(e&&Number.isFinite(e))for(var pwI=0,pwT=t;pwI<12&&!/[1-9]/.test(pwS);pwI++)pwT=pwT.map(function(f,k){return k===pwT.length-1?Object.assign({},f,"D"===f.F?{D:Math.max(10,10*f.D)}:{F:"D",D:10}):f}),pwS=Dx(e,pwT,0).trim();return pwS}',
+        1,
+      ],
+    ],
+  },
 ];

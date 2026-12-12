@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName, PDFNumber, PDFString } from 'pdf-lib';
 import {
+  convertLength,
   csvField,
   csvName,
   isFeetAndInches,
@@ -16,6 +17,7 @@ import {
   precisionName,
   ratioText,
   readNumber,
+  scaleNumber,
   scaleText,
   type MeasurementRow,
 } from '../acro/measure/format';
@@ -752,5 +754,37 @@ describe('rulers and the screen', () => {
       x: 50,
       y: 20,
     });
+  });
+});
+
+describe('fix round: scales, units, areas, captions', () => {
+  it('writes a calibrated scale per inch, to 4 figures', () => {
+    const p = (page: object, world: object) =>
+      ({
+        id: 'x',
+        name: '',
+        page,
+        world,
+        precision: 0.01,
+        showSecondary: false,
+      }) as never;
+    // 283.464569 pt on the page is 4 in in the world: 1 in = 1.016 in
+    expect(
+      scaleText(p({ value: 283.464569, unit: 'pt' }, { value: 4, unit: 'in' }))
+    ).toBe('1 in = 1.016 in');
+    expect(
+      scaleText(p({ value: 1, unit: 'in' }, { value: 2.83465, unit: 'in' }))
+    ).toBe('1 in = 2.835 in');
+    expect(scaleNumber(12345.678)).toBe('12346');
+    expect(scaleNumber(0.000123456)).toBe('0.0001235');
+    expect(scaleNumber(7)).toBe('7');
+  });
+
+  it('converts a scale side to another unit, to the precision', () => {
+    expect(convertLength(0.5, 'm', 'ft', 0.01)).toBe(1.64);
+    expect(convertLength(0.5, 'mm', 'in', 0.01)).toBe(0.01969);
+    expect(convertLength(10, 'ft', 'm', 0.1)).toBe(3.048);
+    expect(convertLength(3, 'ft', 'in', 1)).toBe(36);
+    expect(convertLength(2, 'ft', 'ft', 0.01)).toBe(2);
   });
 });

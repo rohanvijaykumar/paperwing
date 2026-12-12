@@ -59,6 +59,7 @@ import {
   PRECISIONS,
   UNITS,
   UNIT_NAMES,
+  convertLength,
   csvName,
   isFeetAndInches,
   measurementsCsv,
@@ -492,8 +493,19 @@ class MeasurePanel {
           this.numberInput(preset.page.value, 'Length on the page', (n) =>
             update({ page: { ...preset.page, value: n } })
           ),
+          // (a unit changed: the length converted, to the precision)
           this.unitSelect(preset.page.unit, 'Unit on the page', (u) =>
-            update({ page: { ...preset.page, unit: u } })
+            update({
+              page: {
+                unit: u,
+                value: convertLength(
+                  preset.page.value,
+                  preset.page.unit,
+                  u,
+                  preset.precision
+                ),
+              },
+            })
           ),
           el('span', { class: 'ms-eq', 'aria-hidden': 'true' }, '='),
           this.numberInput(preset.world.value, 'Real length', (n) =>
@@ -501,7 +513,15 @@ class MeasurePanel {
           ),
           this.unitSelect(preset.world.unit, 'Real unit', (u) =>
             update({
-              world: { ...preset.world, unit: u },
+              world: {
+                unit: u,
+                value: convertLength(
+                  preset.world.value,
+                  preset.world.unit,
+                  u,
+                  preset.precision
+                ),
+              },
               // (feet and inches only for feet)
               ...(u !== 'ft' && isFeetAndInches(preset)
                 ? { showSecondary: false, secondary: undefined }

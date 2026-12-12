@@ -152,10 +152,15 @@ export function installMeasureInfo(
     const out = [row(KIND_NAMES[s.toolId], fmt.value(s.rawPdfUnits, chain))];
     if (s.toolId === 'distance') {
       const d = fmt.distance(s.preset);
-      if (s.deltaX !== undefined && s.deltaY !== undefined)
+      // (a side next to nothing beside the length is 0: small values get
+      // decimals until they show, and the drawing's rounding isn't one)
+      const side = (v: number) =>
+        Math.abs(v) < Math.abs(s.rawPdfUnits) * 1e-6 ? 0 : v;
+      const [dx, dy] = [s.deltaX, s.deltaY];
+      if (dx !== undefined && dy !== undefined)
         out.push(
-          row('ΔX', fmt.value(s.deltaX, d)),
-          row('ΔY', fmt.value(s.deltaY, d))
+          row('ΔX', fmt.value(side(dx), d)),
+          row('ΔY', fmt.value(side(dy), d))
         );
       if (s.angleDeg !== undefined) {
         // (counterclockwise from the right, as on paper: the page's y
