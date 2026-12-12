@@ -27,10 +27,10 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 
 ## Edit
 
-| Action | Windows                 | macOS          |
-| ------ | ----------------------- | -------------- |
-| Undo   | <kbd>Ctrl+Z</kbd>       | <kbd>⌘Z</kbd>  |
-| Redo   | <kbd>Shift+Ctrl+Z</kbd> | <kbd>⇧⌘Z</kbd> |
+| Action | Windows                                      | macOS          |
+| ------ | -------------------------------------------- | -------------- |
+| Undo   | <kbd>Ctrl+Z</kbd>                            | <kbd>⌘Z</kbd>  |
+| Redo   | <kbd>Shift+Ctrl+Z</kbd> or <kbd>Ctrl+Y</kbd> | <kbd>⇧⌘Z</kbd> |
 
 ## Find
 
@@ -60,7 +60,7 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 | ---------------------------- | ----------------------- | -------------- |
 | Zoom in                      | <kbd>Ctrl++</kbd>       | <kbd>⌘+</kbd>  |
 | Zoom out                     | <kbd>Ctrl+−</kbd>       | <kbd>⌘−</kbd>  |
-| Zoom to…                     | <kbd>Ctrl+Y</kbd>       | <kbd>⌘Y</kbd>  |
+| Zoom to…                     | <kbd>Shift+Ctrl+Y</kbd> | <kbd>⌘Y</kbd>  |
 | Actual size                  | <kbd>Ctrl+1</kbd>       | <kbd>⌘1</kbd>  |
 | Fit page                     | <kbd>Ctrl+0</kbd>       | <kbd>⌘0</kbd>  |
 | Fit width                    | <kbd>Ctrl+2</kbd>       | <kbd>⌘2</kbd>  |
@@ -74,15 +74,12 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 
 ## Read aloud
 
-| Action                       | Windows and Linux       | macOS          |
+| Action                       | Windows                 | macOS          |
 | ---------------------------- | ----------------------- | -------------- |
 | Read this page aloud         | <kbd>Shift+Ctrl+V</kbd> | <kbd>⇧⌘V</kbd> |
 | Read aloud to the end        | <kbd>Shift+Ctrl+B</kbd> | <kbd>⇧⌘B</kbd> |
 | Pause or go on reading aloud | <kbd>Shift+Ctrl+C</kbd> | <kbd>⇧⌘C</kbd> |
 | Stop reading aloud           | <kbd>Shift+Ctrl+E</kbd> | <kbd>⇧⌘E</kbd> |
-
-With a selection, Read this page aloud reads the selection, and Read aloud to the end reads from
-it. While reading, click a word to read on from there.
 
 ## Tools
 
