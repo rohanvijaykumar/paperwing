@@ -93,6 +93,8 @@
   animation: tour-fade 0.3s ease-out both;
 }
 .tour-backdrop.is-closing {
+  /* (what's under it is there to be used, and pointed at: Show me) */
+  pointer-events: none;
   animation: tour-fade-out 0.22s ease-in both;
 }
 .tour-backdrop.is-closing .tour {

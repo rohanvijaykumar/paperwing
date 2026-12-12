@@ -1625,18 +1625,36 @@ const NEW: Card[] = [
       label: 'Show me',
       run: (a, close) => {
         close();
-        const btn = [
-          ...document.querySelectorAll<HTMLElement>('#quickbar .qb-btn'),
-        ].find((b) =>
-          (b.getAttribute('aria-label') ?? '').startsWith('Measure')
-        );
-        if (btn && btn.getClientRects().length) {
-          btn.scrollIntoView({ block: 'nearest' });
-          spotlight(btn);
-        } else
+        // The floating toolbar's Measure button (or, with the Measure
+        // panel open, the toolbar's measuring tools)
+        const find = () => {
+          const bar = document.querySelector<HTMLElement>('#quickbar');
+          if (bar?.getAttribute('aria-label') === 'Measure') return bar;
+          return [
+            ...document.querySelectorAll<HTMLElement>('#quickbar .qb-btn'),
+          ].find((b) =>
+            (b.getAttribute('aria-label') ?? '').startsWith('Measure')
+          );
+        };
+        let btn = find();
+        if (!btn?.getClientRects().length) {
           a.say(
             'Open a PDF: Measure is on the floating toolbar, and in All tools'
           );
+          return;
+        }
+        btn.scrollIntoView({ block: 'nearest' });
+        // (a small window: the panel floating over the page hides the
+        // toolbar; it's closed, as its own Close does)
+        const closePanel = document.querySelector<HTMLElement>(
+          '#left-panel .lp-close-small'
+        );
+        if (covered(btn) && closePanel?.getClientRects().length) {
+          closePanel.click();
+          btn = find() ?? btn;
+          btn.scrollIntoView({ block: 'nearest' });
+        }
+        spotlight(btn);
       },
     },
   },
@@ -1790,6 +1808,16 @@ export function tourCards(
 ): readonly Readonly<Card>[] {
   if (welcome) return FEATURES;
   return NEW.filter((c) => showsCard(c, from));
+}
+
+/** Whether something else is drawn over the middle of an element */
+function covered(target: HTMLElement): boolean {
+  const r = target.getBoundingClientRect();
+  const at = document.elementFromPoint(
+    r.left + r.width / 2,
+    r.top + Math.min(r.height / 2, 16)
+  );
+  return !!at && !target.contains(at);
 }
 
 /** A soft ring that pulses around a button for a moment, to point at it */
