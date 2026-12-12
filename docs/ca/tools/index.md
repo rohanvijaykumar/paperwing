@@ -71,7 +71,7 @@ Converteix imatges, documents, llibres electrònics i altres formats de fitxer e
 - [**ODP a PDF**](./odp-to-pdf): converteix OpenDocument Presentation (ODP) a PDF.
 - [**PUB a PDF**](./pub-to-pdf): converteix Microsoft Publisher (PUB) a PDF.
 - [**VSD a PDF**](./vsd-to-pdf): converteix Microsoft Visio (VSD, VSDX) a PDF.
-- [**PSD a PDF**](./psd-to-pdf): converteix fitxers d'Adobe Photoshop (PSD) a PDF.
+- [**PSD a PDF**](./psd-to-pdf): converteix fitxers de Photoshop (PSD) a PDF.
 - [**Correu electrònic a PDF**](./email-to-pdf): converteix fitxers de correu electrònic (EML, MSG) a format PDF.
 
 </div>

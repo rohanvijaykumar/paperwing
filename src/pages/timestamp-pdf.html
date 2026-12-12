@@ -190,6 +190,8 @@
               id="tsa-preset"
               class="w-full bg-gray-700 border border-gray-600 text-gray-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
             ></select>
+            <!-- Paperwing: a custom server's address, set by the desktop app -->
+            <input type="hidden" id="tsa-custom-url" value="" />
           </div>
 
           <button
@@ -410,7 +412,7 @@
           </summary>
           <p class="faq-d-a">
             No. The timestamp is invisible; it lives in the file's signature
-            data and shows up in the signature panel of Acrobat and similar
+            data and shows up in the signature panel of signature-aware PDF
             readers, not as a stamp on the page. The downloaded file keeps its
             original name.
           </p>
@@ -447,10 +449,10 @@
             <i data-lucide="plus" class="faq-d-icon"></i>
           </summary>
           <p class="faq-d-a">
-            Open the signature panel in Adobe Acrobat Reader or another
-            signature-aware viewer; the timestamp is listed there with its time
-            and the authority that issued it. If the reader trusts the TSA's
-            certificate chain, it reports the timestamp as valid.
+            Open the signature panel in a signature-aware PDF reader; the
+            timestamp is listed there with its time and the authority that
+            issued it. If the reader trusts the TSA's certificate chain, it
+            reports the timestamp as valid.
           </p>
         </details>
       </div>

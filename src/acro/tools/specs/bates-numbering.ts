@@ -50,6 +50,7 @@ export default defineTool({
           min: 0,
           order: true,
           bento: '#file-input',
+          loaded: '#file-list > div',
         },
       ],
     },

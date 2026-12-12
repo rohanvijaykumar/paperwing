@@ -371,7 +371,7 @@ describe('ECDSA signature encoding', () => {
   });
 });
 
-describe('Certificates and Acrobat’s filters', () => {
+describe('Certificates and the signing filters', () => {
   it('reads a self-signed ID', async () => {
     const { certDer } = await testId('rsa');
     const info = await certInfo(certDer);

@@ -62,10 +62,14 @@ describe('form-creator native round trip', () => {
     expect(by('Dropdown_5')[0].defaultValue).toBe('');
     expect(by('Optionlist_6')[0].options).toEqual(['a, b', 'c']);
     expect(by('Optionlist_6')[0].defaultValue).toBe('c');
+    // (BentoPDF's button actions, read as the Mouse Up actions they are)
     const btn = by('Button_7')[0];
-    expect(btn.action).toBe('url');
-    expect(btn.actionUrl).toBe('https://example.com');
-    expect(by('PrintBtn')[0].action).toBe('print');
+    expect(btn.actions?.U?.map((a) => [a.kind, 'url' in a && a.url])).toEqual([
+      ['uri', 'https://example.com'],
+    ]);
+    expect(
+      by('PrintBtn')[0].actions?.U?.map((a) => [a.kind, 'name' in a && a.name])
+    ).toEqual([['named', 'Print']]);
     expect(by('Signature_9')[0].type).toBe('signature');
     const date = by('Date_10')[0];
     expect(date.type).toBe('date');

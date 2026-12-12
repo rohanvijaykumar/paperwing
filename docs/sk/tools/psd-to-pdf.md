@@ -1,17 +1,17 @@
 ---
 title: PSD do PDF
-description: Preveďte súbory Photoshop (PSD) do PDF vo svojom prehliadači. Zadarmo, súkromne, bez softvéru Adobe.
+description: Preveďte súbory Photoshop (PSD) do PDF vo svojom prehliadači. Zadarmo, súkromne, bez ďalšieho softvéru.
 ---
 
 # PSD do PDF
 
-Preveďte súbory Adobe Photoshop PSD na dokumenty PDF. PSD je natívny formát Photoshopu a jeho otvorenie bežne vyžaduje drahý softvér Adobe. Tento nástroj vykreslí zlúčený kompozit vášho súboru PSD ako stranu PDF v plnom rozlíšení.
+Preveďte súbory Photoshop PSD na dokumenty PDF. PSD je natívny formát Photoshopu a jeho otvorenie bežne vyžaduje drahý dizajnérsky softvér. Tento nástroj vykreslí zlúčený kompozit vášho súboru PSD ako stranu PDF v plnom rozlíšení.
 
 ## Podporované formáty
 
-| Formát          | Prípona | Poznámky                            |
-| :-------------- | :------ | :---------------------------------- |
-| Adobe Photoshop | `.psd`  | Vykreslí zlúčený kompozitný obrázok |
+| Formát    | Prípona | Poznámky                            |
+| :-------- | :------ | :---------------------------------- |
+| Photoshop | `.psd`  | Vykreslí zlúčený kompozitný obrázok |
 
 ## Ako to funguje
 
@@ -27,7 +27,7 @@ Nie sú potrebné žiadne nastavenia. Prevodník používa zlúčené obrazové 
 ## Prípady použitia
 
 - Náhľad návrhov z Photoshopu bez otvorenia Photoshopu
-- Posielanie korektúr návrhov klientom, ktorí nemajú Adobe Creative Suite
+- Posielanie korektúr návrhov klientom, ktorí nemajú profesionálny dizajnérsky softvér
 - Tlač grafiky vo vysokom rozlíšení zo súborov PSD
 - Vytvorenie PDF portfólia z viacerých návrhov PSD, kde každý tvorí stranu jedného dokumentu
 

@@ -100,6 +100,13 @@ contextBridge.exposeInMainWorld('paperwing', {
     saveId: (name, data) =>
       ipcRenderer.invoke('paperwing:certs-save-id', name, data),
   },
+  timestampServers: {
+    set: (login) => ipcRenderer.invoke('paperwing:tsa-login-set', login),
+    get: (url) => ipcRenderer.invoke('paperwing:tsa-login-get', url),
+    forget: (url) => ipcRenderer.invoke('paperwing:tsa-login-forget', url),
+    status: (url) => ipcRenderer.invoke('paperwing:tsa-status', url),
+    canRemember: () => ipcRenderer.invoke('paperwing:tsa-can-remember'),
+  },
   scanners: () => ipcRenderer.invoke('paperwing:scanners'),
   addScanner: (address) => ipcRenderer.invoke('paperwing:scanner-add', address),
   scannerCaps: (id) => ipcRenderer.invoke('paperwing:scanner-caps', id),
@@ -126,6 +133,45 @@ contextBridge.exposeInMainWorld('paperwing', {
   chooseFolder: (title) => ipcRenderer.invoke('paperwing:choose-folder', title),
   saveFiles: (dir, files) =>
     ipcRenderer.invoke('paperwing:save-files', dir, files),
+  /** Batch actions' files and folders (batch.cjs) */
+  batch: {
+    pickFiles: () => ipcRenderer.invoke('paperwing:batch-pick-files'),
+    pickFolder: (purpose) =>
+      ipcRenderer.invoke('paperwing:batch-pick-folder', purpose),
+    listFolder: (dir, subfolders) =>
+      ipcRenderer.invoke('paperwing:batch-list-folder', dir, subfolders),
+    checkFiles: (paths) =>
+      ipcRenderer.invoke('paperwing:batch-check-files', paths),
+    read: (path) => ipcRenderer.invoke('paperwing:batch-read', path),
+    beside: (paths) => ipcRenderer.invoke('paperwing:batch-beside', paths),
+    canSave: (dir) => ipcRenderer.invoke('paperwing:batch-can-save', dir),
+    runStart: (opts) => ipcRenderer.invoke('paperwing:batch-run-start', opts),
+    runEnd: (token) => ipcRenderer.invoke('paperwing:batch-run-end', token),
+    write: (dir, name, data, overwrite, token) =>
+      ipcRenderer.invoke(
+        'paperwing:batch-write',
+        dir,
+        name,
+        data,
+        overwrite,
+        token
+      ),
+    zipOpen: (dir, name) =>
+      ipcRenderer.invoke('paperwing:batch-zip-open', dir, name),
+    zipAdd: (id, data) =>
+      ipcRenderer.invoke('paperwing:batch-zip-add', id, data),
+    zipClose: (id, keep, overwrite, token) =>
+      ipcRenderer.invoke(
+        'paperwing:batch-zip-close',
+        id,
+        keep,
+        overwrite,
+        token
+      ),
+    keep: (use) => ipcRenderer.invoke('paperwing:batch-keep', use),
+    show: (path) => ipcRenderer.invoke('paperwing:batch-show', path),
+  },
+
   report: {
     details: () => ipcRenderer.invoke('paperwing:report-details'),
     capture: () => ipcRenderer.invoke('paperwing:report-capture'),
@@ -141,6 +187,12 @@ contextBridge.exposeInMainWorld('paperwing', {
     history: () => ipcRenderer.invoke('paperwing:report-history'),
     forget: (reportId) =>
       ipcRenderer.invoke('paperwing:report-forget', reportId),
+    markSeen: (reportId) =>
+      ipcRenderer.invoke('paperwing:report-seen', reportId),
+    reply: (reportId, text) =>
+      ipcRenderer.invoke('paperwing:report-reply', reportId, text),
+    markNotified: (reportIds) =>
+      ipcRenderer.invoke('paperwing:report-notified', reportIds),
     status: (numbers) => ipcRenderer.invoke('paperwing:report-status', numbers),
     search: (q) => ipcRenderer.invoke('paperwing:report-search', q),
     saveFiles: (files) =>

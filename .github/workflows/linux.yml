@@ -26,7 +26,7 @@ jobs:
   linux:
     name: Tests, benches and packages
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       HUSKY: 0
       BENCH_TMP: ${{ github.workspace }}/../bench-tmp
@@ -74,6 +74,7 @@ jobs:
           node --test desktop/tests/share.test.mjs
           node --test desktop/tests/sane.test.mjs
           node --test desktop/tests/packaging.test.mjs
+          node --test desktop/tests/batch.test.mjs
 
       - name: Scanning for real (SANE's test scanner)
         if: ${{ !cancelled() }}
@@ -97,12 +98,19 @@ jobs:
         run: |
           failed=""
           for b in shell edition controls links qol wording forms copy-text \
-                   scrollbars small-window zoom viewer report share ui12 \
-                   policy open-running update crop-undo; do
+                   scrollbars small-window zoom viewer report share \
+                   ui12 policy open-running update crop-undo page-display \
+                   report-replies redact-find form-authoring form-prepare \
+                   form-actions batch batch-actions custom-tsa organize-zoom \
+                   organize-duplicate page-ops bates-files foreign-markups \
+                   measure measure-use viewer-popups ui-sweep; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }
-            xvfb-run -a -s '-screen 0 1600x1000x24' node "bench/check-$b.mjs" || failed="$failed $b"
+            args=""
+            # (each tool once, in turn in each theme and width)
+            [ "$b" = ui-sweep ] && args="--ci"
+            xvfb-run -a -s '-screen 0 1600x1000x24' node "bench/check-$b.mjs" $args || failed="$failed $b"
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi

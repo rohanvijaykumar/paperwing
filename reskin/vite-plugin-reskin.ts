@@ -1,7 +1,7 @@
 /**
- * Acrobat-style desktop shell for BentoPDF.
+ * Paperwing's desktop shell for BentoPDF.
  *
- * - Adds `app.html` (the Acrobat-style shell, code in src/acro/) as a build
+ * - Adds `app.html` (the desktop shell, code in src/acro/) as a build
  *   entry, so upstream's hardcoded page list doesn't need editing.
  * - Injects the light theme + embed helper (src/reskin/) into every upstream
  *   tool page, so they look native when the shell hosts them in a frame.
@@ -72,7 +72,7 @@ function pagesPlugin(): Plugin {
   const viewerApplied = new Set<string>();
   const viewerMissed = new Set<string>();
   return {
-    name: 'acrobat-reskin',
+    name: 'paperwing-reskin',
 
     configResolved(config) {
       building = config.command === 'build';

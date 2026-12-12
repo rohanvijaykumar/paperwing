@@ -11,10 +11,10 @@
  * volume takes effect at once, from the word being read.
  *
  * Where to read: clicking a word while reading (or paused) reads on from
- * it, as in Acrobat's Read Out Loud. Selected text can be read on its own
+ * it. Selected text can be read on its own
  * (Read aloud in the selection's menu, or "Read the selection aloud"), or
  * from its start to the end of the document. Read previous / next
- * paragraph (Acrobat's |< and >|) move by the paragraphs found on the page.
+ * paragraph (|< and >|) move by the paragraphs found on the page.
  */
 import type { Viewer } from './viewer';
 import { findPages } from './form-layer';
@@ -629,7 +629,7 @@ export class ReadAloud {
   }
 
   /**
-   * Read previous paragraph (Acrobat's |<): back to the start of the
+   * Read previous paragraph (|<): back to the start of the
    * paragraph being read, or, from its first sentence, to the one before
    * (on an earlier page if need be), as a music player's "previous" goes
    * back to the start of the song first. Paused, it stays paused there.
@@ -654,7 +654,7 @@ export class ReadAloud {
     return this.goTo(s.page, here);
   }
 
-  /** Read next paragraph (Acrobat's >|): past the last one, reading ends */
+  /** Read next paragraph (>|): past the last one, reading ends */
   async nextParagraph(): Promise<void> {
     const s = this.session;
     if (!s) return;
@@ -1052,8 +1052,8 @@ export class ReadAloud {
       this.offs.push(() => {
         for (const type of events) area.removeEventListener(type, away);
       });
-      // Clicking a word (while reading or paused) reads on from it, as in
-      // Acrobat's Read Out Loud. Only a plain click: not a drag (selecting
+      // Clicking a word (while reading or paused) reads on from it.
+      // Only a plain click: not a drag (selecting
       // text), not on a link, field or comment, not with a drawing tool.
       let down: { x: number; y: number; time: number } | null = null;
       const press = (e: PointerEvent) => {

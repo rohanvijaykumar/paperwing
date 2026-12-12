@@ -418,7 +418,7 @@ const baseCategories = [
         name: 'PSD to PDF',
         icon: 'ph-image',
         subtitle:
-          'Convert Adobe Photoshop (PSD) files to PDF. Multiple files supported.',
+          'Convert Photoshop (PSD) files to PDF. Multiple files supported.',
       },
       {
         href: import.meta.env.BASE_URL + 'email-to-pdf.html',

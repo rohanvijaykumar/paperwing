@@ -1,7 +1,7 @@
 /** User preferences (stored locally; there is no account or cloud sync). */
 
 export interface Prefs {
-  /** Acrobat's single-key tool accelerators (H, V, S, U, D, X...) */
+  /** Single-key tool accelerators (H, V, S, U, D, X...) */
   singleKey: boolean;
   /** Reopen the documents that were open when the app was closed */
   restoreSession: boolean;
@@ -9,7 +9,7 @@ export interface Prefs {
   restoreView: boolean;
   /** Look for new releases once a day */
   checkUpdates: boolean;
-  /** Tint form fields on the page (Acrobat's "Highlight existing fields") */
+  /** Tint form fields on the page ("Highlight existing fields") */
   highlightFields: boolean;
   /** Run forms' scripts (calculations, formatting, checks), sandboxed */
   runScripts: boolean;
@@ -22,12 +22,18 @@ export interface Prefs {
   recentToolNames: Record<string, string>;
   /** Zoom new documents open at */
   defaultZoom: 'automatic' | 'fit-width' | 'fit-page' | '100';
+  /** Page layout new documents open in (Automatic: the document's own,
+   *  or Enable scrolling; page-display.ts) */
+  pageLayout: 'automatic' | 'single' | 'scroll' | 'two' | 'twoScroll';
   /** Where the floating quick toolbar was left */
   quickbarPos: { x: number; y: number } | null;
   /** The tool each quick toolbar button was last set to (button -> tool) */
   quickbarTools: Record<string, string>;
   /** The version last run, to say what's new after an update */
   seenVersion: string;
+  /** The version updated from into the tour's (tour-deck.ts; '0.0.0' for
+   *  one too old to say, '' for a first install): its cards follow it */
+  tourFrom: string;
   /** Scanning's presets, per-scanner choices and last choices (scan.ts
    *  checks what it reads back) */
   scan: unknown;
@@ -51,7 +57,9 @@ const DEFAULTS: Prefs = {
   quickbarPos: null,
   quickbarTools: {},
   defaultZoom: 'automatic',
+  pageLayout: 'automatic',
   seenVersion: '',
+  tourFrom: '',
   scan: {},
   readAloud: {},
 };

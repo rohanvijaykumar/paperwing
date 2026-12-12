@@ -5,8 +5,8 @@
 <h1 align="center">Paperwing</h1>
 
 <p align="center">
-  <b>The free, open-source desktop alternative to Adobe Acrobat.</b><br />
-  Edit, sign, scan, convert, organize and protect PDFs in a workspace you already know.<br />
+  <b>The free, open-source PDF app for your desktop.</b><br />
+  Edit, sign, scan, convert, organize and protect PDFs in one tidy workspace.<br />
   No account. No subscription. No upsells. Your files never leave your computer.<br />
   <sub>Windows · macOS · Linux</sub>
 </p>
@@ -38,7 +38,7 @@
     <img src="docs/screenshots/hero.png" alt="Paperwing with an annual report open: document tabs, the All tools panel, a highlight and a circle on the page, and page thumbnails" width="100%" />
   </picture>
   <br />
-  <sub>Tabs, the All tools panel, a floating toolbar and Acrobat's shortcuts. In light and dark.</sub>
+  <sub>Tabs, the All tools panel, a floating toolbar and single-key shortcuts. In light and dark.</sub>
 </p>
 
 <p align="center">
@@ -47,7 +47,7 @@
   <a href="#edit-and-annotate">Edit</a> ·
   <a href="#fill-in-forms-and-print">Forms &amp; print</a> ·
   <a href="#100-tools-beside-your-document">Tools</a> ·
-  <a href="#paperwing-vs-acrobat">vs Acrobat</a> ·
+  <a href="#paperwing-at-a-glance">At a glance</a> ·
   <a href="#download">Download</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -74,9 +74,9 @@ Everything runs on your computer, even offline. No account, no analytics, no upl
 </td>
 <td width="33%" valign="top">
 
-### ⌨️ Feels familiar
+### ⌨️ Easy to find your way
 
-If you've used Acrobat, you already know it: All tools, Edit / Convert / E-Sign, the same shortcuts.
+All tools in one searchable panel, Edit / Convert / E-Sign up top, and a shortcut for every tool.
 
 </td>
 </tr>
@@ -90,9 +90,9 @@ USB, Wi-Fi and network scanners, even ones with no driver installed. Preview, cr
 </td>
 <td width="33%" valign="top">
 
-### ✍️ Signs like the pros
+### ✍️ Signs with your Digital ID
 
-Digital IDs from Windows' certificate store, smart cards, USB tokens or the Mac Keychain. Valid in Acrobat.
+From Windows' certificate store, smart cards, USB tokens or the Mac Keychain. Standard PAdES signatures.
 
 </td>
 <td width="33%" valign="top">
@@ -135,12 +135,13 @@ WIA and TWAIN on Windows, Image Capture on the Mac, and network scanners that ne
 
 ## Sign with the Digital ID you already have
 
-**Use a certificate ▸ Digitally sign**, drag a box, and pick your Digital ID, just like in Acrobat.
-Your private key never leaves Windows, the Keychain or the card: the system signs and asks for your
-PIN itself. Signatures validate in Acrobat too.
+**Use a certificate ▸ Digitally sign**, drag a box, and pick your Digital ID. Your private key never
+leaves Windows, the Keychain or the card: the system signs and asks for your PIN itself. Signatures
+are standard PAdES (ETSI.CAdES.detached).
 
 - Windows certificate store, **smart cards and USB tokens**, the macOS Keychain, or a .pfx file
-- Choose how the signature looks, lock the document after signing, add a trusted timestamp
+- Choose how the signature looks, lock the document after signing, add a trusted timestamp (from
+  your organisation's own timestamp server too, with a login if it needs one)
 - **Validate signatures** tells you who signed, whether anything changed since, and what it means
 
 <table>
@@ -157,7 +158,13 @@ PIN itself. Signatures validate in Acrobat too.
 ## Edit and annotate
 
 Change text and images right on the page, then mark it up with highlights, comments, shapes,
-drawings, stamps and measurements. Redaction really deletes what's under it.
+drawings, stamps and measurements. Redaction really deletes what's under it, and **Find text &
+redact** finds what to remove: a phrase, a list of words, or patterns such as phone numbers, email
+addresses, card numbers and dates, in one document or every open one. **Measure** distances,
+perimeters and areas at the drawing's scale (set it, calibrate it, or use the one in the file), in
+feet and inches if you like, snapping to the drawing's lines; on maps, along the earth. Label and
+comment each one, set its leader lines, measure without leaving a markup, and turn on rulers.
+Export the measurements to CSV.
 
 <table>
   <tr>
@@ -173,7 +180,9 @@ drawings, stamps and measurements. Redaction really deletes what's under it.
 ## Fill in forms and print
 
 Click a field and type, with a Form fields panel beside it; form scripts run (totals add up, dates
-format), sandboxed. Print with a dialog that previews exactly what comes out.
+format), sandboxed. **Prepare a form** builds your own: fields that format, check and calculate,
+actions, tab order, and form data in and out as FDF, XFDF, XML or text. Print with a dialog that
+previews exactly what comes out.
 
 <table>
   <tr>
@@ -198,7 +207,7 @@ results open in a new tab until you save.
     <td width="50%"><img src="docs/screenshots/tool-panel.png" alt="The Compress tool running in the side panel next to a contract" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>All tools</b>: search or browse, grouped like Acrobat's</sub></td>
+    <td align="center"><sub><b>All tools</b>: search or browse, grouped by task</sub></td>
     <td align="center"><sub><b>Tools beside the document</b>, results in a new tab</sub></td>
   </tr>
 </table>
@@ -256,7 +265,11 @@ that follow your system.
 - Read mode (<kbd>Ctrl</kbd>+<kbd>H</kbd>) and full screen (<kbd>Ctrl</kbd>+<kbd>L</kbd>)
 - Documents reopen at the page and zoom you left them at; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed tab
 - Unsaved-change markers, session restore and recovery after a crash
-- Batch tools run Compress, Flatten, PDF to Word and more on many files at once
+- **Batch actions**: save a list of steps (any tools, with their options) and run it on the open
+  documents, chosen files or a folder; ten built-in actions do whole jobs, like preparing documents
+  for court or combining scans into one searchable PDF
+- Single page and two-page views (with a cover page), a page at a time or scrolling, and a split
+  view of the same document
 - Native file dialogs and a real Save back to the original file
 - PDF thumbnails in File Explorer (Windows), filled-in forms included
 - Updates itself on Windows (installer) and Linux (AppImage), when you choose **Update**
@@ -269,23 +282,23 @@ that follow your system.
 
 ---
 
-## Paperwing vs Acrobat
+## Paperwing at a glance
 
-|                                       | Paperwing          | Acrobat Pro  |
-| ------------------------------------- | ------------------ | ------------ |
-| Price                                 | **Free, forever**  | Subscription |
-| Account required                      | **No**             | Yes          |
-| Works offline                         | **Yes**¹           | Partly       |
-| Upsell / AI pop-ups                   | **None**           | Frequent     |
-| Scan to PDF, with OCR                 | **Yes**            | Yes          |
-| Sign with smart cards and Digital IDs | **Yes**            | Yes          |
-| Open source                           | **Yes (AGPL-3.0)** | No           |
-| Portable (no install) on Windows      | **Yes**            | No           |
-| Runs on Linux                         | **Yes**            | No           |
-| Acrobat-style workspace and shortcuts | **Yes**            | —            |
+|                                       | Paperwing          |
+| ------------------------------------- | ------------------ |
+| Price                                 | **Free, forever**  |
+| Account required                      | **No**             |
+| Works offline                         | **Yes**¹           |
+| Upsell / AI pop-ups                   | **None**           |
+| Scan to PDF, with OCR                 | **Yes**            |
+| Sign with smart cards and Digital IDs | **Yes**            |
+| Open source                           | **Yes (AGPL-3.0)** |
+| Portable (no install) on Windows      | **Yes**            |
+| Runs on Linux                         | **Yes**            |
+| Single-key tool shortcuts             | **Yes**            |
 
 <sub>¹ A few tools fetch their engine once on first use; see [Privacy](#privacy). Paperwing isn't
-affiliated with Adobe ([Trademarks](#trademarks)) or with PaperWingPDF, a separate set of browser tools.</sub>
+affiliated with PaperWingPDF, a separate set of browser tools.</sub>
 
 ## Download
 
@@ -377,8 +390,9 @@ Ghostscript, coherentpdf, Tesseract with English…) come with the app.
 
 ## Keyboard shortcuts
 
-Paperwing mirrors Acrobat's defaults (⌘ instead of Ctrl on macOS). The full list is in
-**[docs/SHORTCUTS.md](docs/SHORTCUTS.md)** and in the app under **Help ▸ Keyboard shortcuts**.
+Paperwing has Ctrl shortcuts for commands and single keys for tools (⌘ instead of Ctrl on macOS).
+The full list is in **[docs/SHORTCUTS.md](docs/SHORTCUTS.md)** and in the app under **Help ▸
+Keyboard shortcuts**.
 
 <details>
 <summary><b>A few favourites</b></summary>
@@ -411,7 +425,8 @@ goes online only for updates, a few one-time engine downloads and problem report
 - **Word, Excel and PowerPoint to PDF** download the LibreOffice engine (about 75 MB, once) from this
   repository's Releases, checked against a SHA-256 hash.
 - **Timestamps** (and digital signatures with one) contact the timestamp server you pick, sending only
-  a hash of the document.
+  a hash of the document (and, for a server that needs one, its username and password, to that
+  server only).
 - **Signing with a certificate** and **Validate signatures** may fetch a certificate's issuers and
   revocation status from the addresses written in the certificate.
 - **Report a problem** (Help menu) sends what you write and the pictures you add, only when you press
@@ -419,7 +434,9 @@ goes online only for updates, a few one-time engine downloads and problem report
   in this repository. It never sends a document, its name or where it is. An email address, if you
   give one, goes privately to the maintainer and isn't posted. While update checks are on, the
   last step also sends your summary line to look for the same problem already reported, and
-  **My reports** asks what became of your own reports.
+  **My reports** asks what became of your own reports and fetches the maintainer's replies to them (when
+  Paperwing starts and when you open it). A reply you write there is posted, without your name, on
+  the report's issue.
 - **Scanning** talks only to your scanner: over USB, or on your local network for network scanners.
 - **OCR** in English works offline. Other languages download their Tesseract data (a few MB each) from
   jsDelivr on first use; for non-Latin scripts, the font for the text layer comes from a CDN.
@@ -432,18 +449,18 @@ goes online only for updates, a few one-time engine downloads and problem report
 ## How Paperwing works
 
 Paperwing is a fork of BentoPDF, whose tools process PDFs with open-source libraries compiled to
-WebAssembly. It keeps BentoPDF's code unchanged and adds an Acrobat-style workspace and a desktop
-app around it.
+WebAssembly. It keeps BentoPDF's code unchanged and adds its own workspace and a desktop app around
+it.
 
 <details>
 <summary><b>The layers</b></summary>
 
-| Layer           | What it does                                                                                                                               | Code                            |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| **BentoPDF**    | All PDF work: the 100+ tools, plus the document viewer (EmbedPDF on PDFium), pdf-lib, PDF.js, qpdf, Tesseract OCR, LibreOffice and more    | `src/js`, `src/pages`, `public` |
-| **Workspace**   | The Acrobat-style interface: tabs, Home, the searchable tools sidebar, the viewer workspace, forms, printing, scanning, signing, shortcuts | `app.html`, `src/acro/`         |
-| **Integration** | Runs each BentoPDF tool page hidden, as the engine behind Paperwing's own tool panels: passes the open file in and catches the result      | `src/reskin/`, `reskin/`        |
-| **Desktop app** | Electron on Windows, macOS and Linux: serves the app from disk, native dialogs, printing, scanners, certificate stores, sharing, policies  | `desktop/`                      |
+| Layer           | What it does                                                                                                                              | Code                            |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| **BentoPDF**    | All PDF work: the 100+ tools, plus the document viewer (EmbedPDF on PDFium), pdf-lib, PDF.js, qpdf, Tesseract OCR, LibreOffice and more   | `src/js`, `src/pages`, `public` |
+| **Workspace**   | Paperwing's interface: tabs, Home, the searchable tools sidebar, the viewer workspace, forms, printing, scanning, signing, shortcuts      | `app.html`, `src/acro/`         |
+| **Integration** | Runs each BentoPDF tool page hidden, as the engine behind Paperwing's own tool panels: passes the open file in and catches the result     | `src/reskin/`, `reskin/`        |
+| **Desktop app** | Electron on Windows, macOS and Linux: serves the app from disk, native dialogs, printing, scanners, certificate stores, sharing, policies | `desktop/`                      |
 
 When you pick a tool, Paperwing shows its own panel for it and drives that BentoPDF tool page,
 hidden, with your file; the result opens in a new tab or saves where you choose. Apart from two
@@ -480,19 +497,13 @@ Third-party notices are in [NOTICE.md](NOTICE.md); BentoPDF's original README is
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome: see **[CONTRIBUTING.md](CONTRIBUTING.md)**. If
-Paperwing saves you an Acrobat subscription, a ⭐ helps other people find it.
+Paperwing is useful to you, a ⭐ helps other people find it.
 
 ## License
 
 **[GNU Affero General Public License v3.0](LICENSE)**, the same as BentoPDF. You're free to use, study,
 modify and share it; if you distribute a modified version, its source must be available under the
 same license.
-
-## Trademarks
-
-Adobe and Acrobat are registered trademarks of Adobe Inc. Paperwing is not affiliated with, endorsed
-by or sponsored by Adobe; the names are used only to describe what Paperwing is an alternative to.
-Paperwing contains no Adobe code, logos, icons or fonts.
 
 ---
 

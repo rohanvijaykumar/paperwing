@@ -61,6 +61,9 @@ export interface RunOptions {
   /** Keys after which the page takes longer to be quiet (a page shown in
    *  its own preview: it renders, then fills its options) */
   slow?: string[];
+  /** Rows the page shows once it has read the files (it reads them one
+   *  by one, its loader off between them): waited for before the button */
+  loaded?: { selector: string; count: number };
 }
 
 export interface Progress {
@@ -76,6 +79,11 @@ const RUN_TIMEOUT_MS = 15 * 60 * 1000;
 /** Quiet time after the work seems done before the run counts as over
  *  (a tool may hide its loader, then download, then say so) */
 const SETTLE_MS = 700;
+/** Quiet time when the loader went away but nothing came of it yet (no
+ *  file, no verdict): many pages hide it to check for passwords between
+ *  loading their engine and the work (PDF to Word: load PyMuPDF, hide,
+ *  check each file, show again), and that check can take seconds */
+const GAP_MS = 5000;
 /** A tool that only shows something may never say it's done: how long
  *  without a sign of work before its run counts as over */
 const QUIET_MS = 1500;
@@ -439,6 +447,7 @@ export class ToolEngine {
       const slow = Object.keys(values).some((k) => options.slow?.includes(k));
       await this.settle(slow ? SLOW_QUIET_MS : undefined);
     }
+    if (options.loaded) await this.settle(undefined, options.loaded);
     const earlier: EngineMessage[] = [];
     for (const b of options.before ?? []) {
       const r = await this.run(b, { ...options, info: undefined, quiet: true });
@@ -561,13 +570,17 @@ export class ToolEngine {
 
   /** Once the page has stopped changing for a moment (and no password
    *  prompt is waiting for an answer) */
-  async settle(quiet?: number): Promise<unknown> {
+  async settle(
+    quiet?: number,
+    loaded?: RunOptions['loaded']
+  ): Promise<unknown> {
     while (this.prompting) await this.prompting;
     const r = await this.ask(
-      { type: 'acro:settle', quiet },
+      { type: 'acro:settle', quiet, loaded },
       'id',
-      // (a prompt waits for the person: its time isn't the page's)
-      LOAD_TIMEOUT_MS * 4
+      // (a prompt waits for the person: its time isn't the page's; rows
+      // for many large files may take the page up to 10 minutes)
+      loaded ? 11 * 60000 : LOAD_TIMEOUT_MS * 4
     );
     while (this.prompting) await this.prompting;
     return r;
@@ -582,6 +595,50 @@ export class ToolEngine {
    *  (PDF.js's `pdfjs.signature`, as JSON), or null */
   oldSignatures(): Promise<string | null> {
     return this.ask<string | null>({ type: 'acro:old-signatures' }, 'data');
+  }
+
+  /**
+   * Runs one of the Workflow Builder's nodes on these files (the page is
+   * the Workflow Builder's: see src/reskin/engine-nodes.ts), from a fresh
+   * page: the PDFs it returns and anything it downloads.
+   */
+  node(
+    type: string,
+    controls: Record<string, unknown>,
+    files: File[]
+  ): Promise<EngineFile[]> {
+    const run = this.exclusive(async () => {
+      if (this.used) await this.reload();
+      this.used = true;
+      this.mirrored = null;
+      const made: EngineFile[] = [];
+      const fn = (d: Record<string, unknown>) => {
+        if (d.type === 'acro:download' && d.blob instanceof Blob)
+          made.push({ blob: d.blob, name: String(d.name || 'download') });
+      };
+      this.listeners.add(fn);
+      try {
+        const reply = await this.ask<{ files?: unknown; error?: unknown }>(
+          {
+            type: 'acro:node',
+            node: type,
+            controls,
+            files: await Promise.all(files.map(inMemory)),
+          },
+          '',
+          RUN_TIMEOUT_MS
+        );
+        if (typeof reply.error === 'string') throw new ToolSaid(reply.error);
+        for (const f of Array.isArray(reply.files) ? reply.files : [])
+          if (f && f.blob instanceof Blob)
+            made.push({ blob: f.blob, name: String(f.name || 'document.pdf') });
+        return made;
+      } finally {
+        this.listeners.delete(fn);
+      }
+    });
+    this.freshen();
+    return run;
   }
 
   /** The HTML of an element on the page (null if it's missing or hidden) */
@@ -623,7 +680,9 @@ export class ToolEngine {
       timeout
     );
     this.post({ ...message, id });
-    return (await reply)[field] as T;
+    const d = await reply;
+    // ('' : the whole reply)
+    return (field ? d[field] : d) as T;
   }
 
   /** Every control on the page, as it is now */
@@ -684,8 +743,9 @@ export class ToolEngine {
         // (only a verdict counts: a remark ("Reading files…") doesn't end it
         // at once)
         const verdict = result.messages.some((m) => m.kind !== 'info');
-        if (result.files.length || verdict || worked || result.clipboard)
+        if (result.files.length || verdict || result.clipboard)
           settle = window.setTimeout(() => finish(), SETTLE_MS);
+        else if (worked) settle = window.setTimeout(() => finish(), GAP_MS);
         else if (options.info || options.quiet || result.messages.length)
           settle = window.setTimeout(() => finish(), QUIET_MS);
       };

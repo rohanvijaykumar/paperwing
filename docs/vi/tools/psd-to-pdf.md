@@ -1,17 +1,17 @@
 ---
 title: PSD sang PDF
-description: Chuyển đổi tệp Photoshop (PSD) sang PDF ngay trong trình duyệt. Miễn phí, riêng tư, không cần phần mềm Adobe.
+description: Chuyển đổi tệp Photoshop (PSD) sang PDF ngay trong trình duyệt. Miễn phí, riêng tư, không cần phần mềm bổ sung.
 ---
 
 # PSD sang PDF
 
-Chuyển đổi tệp Adobe Photoshop PSD thành tài liệu PDF. PSD là định dạng gốc của Photoshop, và thông thường để mở nó cần phần mềm Adobe đắt tiền. Công cụ này hiển thị ảnh tổng hợp đã làm phẳng của tệp PSD thành một trang PDF với độ phân giải đầy đủ.
+Chuyển đổi tệp Photoshop PSD thành tài liệu PDF. PSD là định dạng gốc của Photoshop, và thông thường để mở nó cần phần mềm thiết kế đắt tiền. Công cụ này hiển thị ảnh tổng hợp đã làm phẳng của tệp PSD thành một trang PDF với độ phân giải đầy đủ.
 
 ## Định dạng được hỗ trợ
 
-| Định dạng       | Phần mở rộng | Ghi chú                            |
-| :-------------- | :----------- | :--------------------------------- |
-| Adobe Photoshop | `.psd`       | Hiển thị ảnh tổng hợp đã làm phẳng |
+| Định dạng | Phần mở rộng | Ghi chú                            |
+| :-------- | :----------- | :--------------------------------- |
+| Photoshop | `.psd`       | Hiển thị ảnh tổng hợp đã làm phẳng |
 
 ## Cách hoạt động
 
@@ -27,7 +27,7 @@ Không cần cài đặt. Bộ chuyển đổi dùng dữ liệu ảnh đã làm
 ## Trường hợp sử dụng
 
 - Xem trước thiết kế Photoshop mà không cần mở Photoshop
-- Gửi bản duyệt thiết kế cho khách hàng không có Adobe Creative Suite
+- Gửi bản duyệt thiết kế cho khách hàng không có phần mềm thiết kế chuyên nghiệp
 - In tác phẩm độ phân giải cao từ tệp PSD
 - Tạo hồ sơ năng lực PDF từ nhiều tệp thiết kế PSD, mỗi tệp trở thành một trang trong một tài liệu
 

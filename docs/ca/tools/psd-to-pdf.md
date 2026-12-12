@@ -1,17 +1,17 @@
 ---
 title: PSD a PDF
-description: Converteix fitxers de Photoshop (PSD) a PDF al navegador. Gratuït, privat i sense necessitat de programari d'Adobe.
+description: Converteix fitxers de Photoshop (PSD) a PDF al navegador. Gratuït, privat i sense necessitat de programari addicional.
 ---
 
 # PSD a PDF
 
-Converteix fitxers PSD d'Adobe Photoshop en documents PDF. PSD és el format natiu de Photoshop i obrir-lo normalment requereix programari d'Adobe car. Aquesta eina renderitza la imatge composta aplanada del fitxer PSD com a pàgina PDF a resolució completa.
+Converteix fitxers PSD de Photoshop en documents PDF. PSD és el format natiu de Photoshop i obrir-lo normalment requereix programari de disseny car. Aquesta eina renderitza la imatge composta aplanada del fitxer PSD com a pàgina PDF a resolució completa.
 
 ## Formats admesos
 
-| Format          | Extensió | Notes                                  |
-| :-------------- | :------- | :------------------------------------- |
-| Adobe Photoshop | `.psd`   | Renderitza la imatge composta aplanada |
+| Format    | Extensió | Notes                                  |
+| :-------- | :------- | :------------------------------------- |
+| Photoshop | `.psd`   | Renderitza la imatge composta aplanada |
 
 ## Com funciona
 
@@ -27,7 +27,7 @@ No cal cap configuració. El convertidor utilitza les dades d'imatge aplanades d
 ## Casos d'ús
 
 - Previsualitzar dissenys de Photoshop sense obrir Photoshop
-- Enviar proves de disseny a clients que no tenen Adobe Creative Suite
+- Enviar proves de disseny a clients que no tenen programari de disseny professional
 - Imprimir il·lustracions d'alta resolució a partir de fitxers PSD
 - Crear un porfolio en PDF a partir de diversos fitxers de disseny PSD: cadascun es converteix en una pàgina d'un únic document
 

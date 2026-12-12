@@ -108,6 +108,37 @@ export interface CertsBridge {
   saveId?(name: string, data: Uint8Array): Promise<boolean>;
 }
 
+/** A custom timestamp server and its login, as the page may know it (the
+ *  password stays in the main process: desktop/tsa-logins.cjs) */
+export interface TimestampServer {
+  url: string;
+  username: string;
+  hasPassword: boolean;
+  remembered: boolean;
+}
+
+export interface TimestampServersBridge {
+  /** Use this server (and login) from now on; a blank password keeps the
+   *  saved one for the same username */
+  set(login: {
+    url: string;
+    username: string;
+    password: string | null;
+    remember: boolean;
+    allowHttp: boolean;
+  }): Promise<
+    | (TimestampServer & { ok: true; notRemembered?: boolean })
+    | { ok: false; error: string; needsPassword?: boolean }
+  >;
+  get(url: string): Promise<TimestampServer | null>;
+  forget(url: string): Promise<boolean>;
+  /** How the server last answered: an HTTP status, 'redirect' or
+   *  'unreachable' (null: not asked yet) */
+  status(url: string): Promise<number | 'redirect' | 'unreachable' | null>;
+  /** Whether the system can encrypt a saved password */
+  canRemember(): Promise<boolean>;
+}
+
 /** How a scanner is reached (desktop/scan.cjs) */
 export type ScanDriver = 'twain' | 'wia' | 'escl' | 'twain32' | 'wia1' | 'ica';
 
@@ -279,7 +310,49 @@ export interface SentReport {
   summary: string;
   category: string;
   sentAt: number;
+  /** The maintainer's replies, oldest first, as last read (none yet:
+   *  never read, the online check is off or the relay is older) */
+  replies?: import('./report/logic').ReportReply[];
+  /** This many older replies are only on GitHub */
+  olderReplies?: number;
+  /** Earlier comments weren't read: replies may be on GitHub too */
+  earlierOnGithub?: boolean;
+  /** The issue is no longer on GitHub (deleted): the replies are as they
+   *  were */
+  gone?: boolean;
+  /** When GitHub says a "Same problem" comment was posted */
+  commentedAt?: string;
+  /** Replies (ids) the user has seen in My reports */
+  seen?: number[];
+  /** Replies (ids) the app has told the user about */
+  notified?: number[];
+  /** The reporter's own replies, sent from My reports, oldest first */
+  mine?: MyReply[];
+  /** The report can be replied to from the app (sent from 2.2 on: the
+   *  relay gave it a reply token, which stays in the main process) */
+  canReply?: boolean;
 }
+
+/** A reply the reporter sent from My reports */
+export interface MyReply {
+  id: number;
+  createdAt: string;
+  text: string;
+  url: string | null;
+}
+
+export type ReplySendResult =
+  | { ok: true; reply: MyReply }
+  | {
+      ok: false;
+      kind: 'limit' | 'paused' | 'rejected' | 'offline';
+      error?: string;
+      retryAfter?: number | null;
+      /** The issue takes no more replies (closed long ago, or locked) */
+      closed?: boolean;
+      /** The issue is no longer on GitHub */
+      gone?: boolean;
+    };
 
 export interface WaitingReport {
   id: string;
@@ -328,6 +401,12 @@ export interface ReportBridge {
   ): () => void;
   history(): Promise<SentReport[]>;
   forget(reportId: string): Promise<void>;
+  /** The user opened the report: its replies are seen */
+  markSeen(reportId: string): Promise<void>;
+  /** The reporter's reply to the maintainer, posted on the report's issue */
+  reply(reportId: string, text: string): Promise<ReplySendResult>;
+  /** The app told the user about these reports' replies */
+  markNotified(reportIds: string[]): Promise<void>;
   status(
     numbers: number[]
   ): Promise<Record<string, import('./report/logic').IssueStatus> | null>;
@@ -445,6 +524,7 @@ export interface DesktopBridge {
   }>;
   /** Certificates installed on this computer (Windows and macOS) */
   certs?: CertsBridge;
+  timestampServers?: TimestampServersBridge;
   /** The scanners connected or on the network, one entry each */
   scanners?(): Promise<{
     ok: boolean;
@@ -492,6 +572,8 @@ export interface DesktopBridge {
     dir: string,
     files: { name: string; data: Uint8Array }[]
   ): Promise<{ path: string; name: string }[] | null>;
+  /** Batch actions' files and folders (desktop/batch.cjs) */
+  batch?: BatchBridge;
   /** Report a problem */
   report?: ReportBridge;
   onOpenFile(callback: (file: DesktopFile) => void): () => void;
@@ -506,6 +588,87 @@ export interface DesktopBridge {
   onEngineProgress?(
     callback: (progress: { percent?: number; error?: boolean }) => void
   ): () => void;
+}
+
+/** A file a batch action may process (desktop/batch.cjs) */
+export interface BatchFileInfo {
+  path: string;
+  name: string;
+  size: number;
+}
+
+export interface BatchWritten {
+  ok: boolean;
+  path?: string;
+  name?: string;
+  replaced?: boolean;
+  error?: string;
+  message?: string;
+}
+
+/** A saved action's file: there, gone, or to be picked again (not one
+ *  picked in Paperwing, or no longer the file that was) */
+export type BatchFileState =
+  | ({ state: 'ok' } & BatchFileInfo)
+  | { state: 'missing' }
+  | { state: 'pick' };
+
+export interface BatchBridge {
+  /** Add files… (any file a step takes) */
+  pickFiles(): Promise<BatchFileInfo[]>;
+  /** A folder to process ('source': listed and read) or to save in
+   *  ('output': saved in only) */
+  pickFolder(
+    purpose: 'source' | 'output'
+  ): Promise<{ path: string; name: string } | null>;
+  /** The files in a folder picked to process (and its subfolders) */
+  listFolder(
+    dir: string,
+    subfolders: boolean
+  ): Promise<{ ok: boolean; files?: BatchFileInfo[]; error?: string } | null>;
+  checkFiles(paths: string[]): Promise<BatchFileState[]>;
+  read(path: string): Promise<Uint8Array | null>;
+  /** Which of these files Same folder may save beside */
+  beside(paths: string[]): Promise<boolean[]>;
+  /** A saved action's folder: may it still save there (else ask again) */
+  canSave(dir: string): Promise<boolean>;
+  /** A run starts: when it would replace files, the app asks (its own
+   *  dialog); the token lets this run's writes replace */
+  runStart(opts: {
+    action: string;
+    replace: boolean;
+    originals: boolean;
+  }): Promise<{ replace: boolean; token: string | null }>;
+  runEnd(token: string | null): Promise<void>;
+  /** Saves a made file; a number is added to the name unless the run may
+   *  replace (its token) */
+  write(
+    dir: string,
+    name: string,
+    data: Uint8Array,
+    overwrite: boolean,
+    token: string | null
+  ): Promise<BatchWritten>;
+  /** One ZIP, written as the files come */
+  zipOpen(
+    dir: string,
+    name: string
+  ): Promise<{ ok: boolean; id?: string; error?: string; message?: string }>;
+  zipAdd(id: string, data: Uint8Array): Promise<boolean>;
+  zipClose(
+    id: string,
+    keep: boolean,
+    overwrite: boolean,
+    token: string | null
+  ): Promise<BatchWritten>;
+  /** The files and folders saved actions use, kept across restarts */
+  keep(use: {
+    files: string[];
+    sources: string[];
+    outputs: string[];
+  }): Promise<boolean>;
+  /** Shows a saved file in its folder */
+  show(path: string): Promise<boolean>;
 }
 
 export const desktop: DesktopBridge | undefined = (window as any).paperwing;

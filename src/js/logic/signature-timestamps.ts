@@ -1,5 +1,5 @@
 /**
- * Timestamps in signed PDFs (RFC 3161), checked the way Acrobat shows them:
+ * Timestamps in signed PDFs (RFC 3161), and how they're checked:
  *
  *  - a signature's own timestamp (an unsigned attribute of its CMS): a
  *    timestamp server signed the time together with a digest of the

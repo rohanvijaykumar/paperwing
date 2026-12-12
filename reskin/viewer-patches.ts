@@ -8,6 +8,7 @@
  * fixes. docs/BUILDING.md, "Updating BentoPDF": how to update the viewer.
  */
 import type { CodePatch } from './signer-patches';
+import { MEASURE_PATCHES } from './viewer-patches-measure';
 
 export const VIEWER_PATCHES: CodePatch[] = [
   {
@@ -138,7 +139,7 @@ export const VIEWER_PATCHES: CodePatch[] = [
   {
     // A page smaller than the window was centred across it but sat at the
     // top: zooming out, the page shrank towards the mouse and then jumped
-    // up once the zoom was done. As in Acrobat, it now sits in the middle
+    // up once the zoom was done. Now it sits in the middle
     // both ways (the viewer's own scroll arithmetic already counted on it:
     // computeScrollForZoomChange). Auto margins in a column: centred while
     // it fits, at the top as soon as it's taller than the window. The scroll
@@ -285,6 +286,38 @@ export const VIEWER_PATCHES: CodePatch[] = [
       [
         'const a=gc({page:r,metric:e,scale:o,rotation:((r.rotation??0)+n.rotation)%4,',
         'const a=gc({page:r,metric:1===pwA?e:{...e,scaled:{...e.scaled,pageX:e.scaled.pageX*pwA,pageY:e.scaled.pageY*pwA,visibleWidth:e.scaled.visibleWidth*pwA,visibleHeight:e.scaled.visibleHeight*pwA}},scale:o,rotation:((r.rotation??0)+n.rotation)%4,',
+        1,
+      ],
+    ],
+  },
+  {
+    // Single page view and Two-page view (src/acro/page-display.ts) show the
+    // page (or spread) being read over the viewer's continuous column, kept
+    // in the middle while it fits the window and within its top and bottom
+    // when it's taller. The live preview of a wheel or pinch zoom knew only
+    // the whole column: it kept the point under the mouse still wherever
+    // that took the page (off the middle, past its edge into the blank where
+    // the hidden pages are), and each time the zoom was done the page was
+    // put back, a leap every 100 ms. The preview now keeps to the page the
+    // same way (the scroll area's __pwRow, set by the page turner, says
+    // where it is; null in a continuous layout), so with the zoom done
+    // about the point the preview kept still ('zoom preview centre') it
+    // lands where it was shown and stays.
+    name: 'zoom keeps to the page shown',
+    edits: [
+      [
+        'let pwWant=null,pwHeld=0,pwOff=null;',
+        'let pwWant=null,pwHeld=0,pwOff=null,pwRow=null;',
+        1,
+      ],
+      [
+        'N=(n,o)=>{pwSettle();const r=t.getBoundingClientRect(),a=e.getBoundingClientRect();',
+        'N=(n,o)=>{pwSettle();const r=t.getBoundingClientRect(),a=e.getBoundingClientRect();{const pwR=t.__pwRow?.();pwRow=pwR?{t:pwR.top-(a.top-r.top+t.scrollTop),h:pwR.height,e:pwR.edge,v:t.clientHeight}:null}',
+        1,
+      ],
+      [
+        'o=pwC+(o-pwC)*pwB}return n>x-2*M&&',
+        'o=pwC+(o-pwC)*pwB}if(pwRow){const pwT=pwRow.h*e,pwV=pwRow.v,pwE=pwRow.e;let pwY=b+o+pwRow.t*e;pwY=pwT<=pwV-2*pwE?(pwV-pwT)/2:D(pwY,pwV-pwE-pwT,pwE);o=pwY-b-pwRow.t*e}return n>x-2*M&&',
         1,
       ],
     ],
@@ -443,7 +476,7 @@ export const VIEWER_PATCHES: CodePatch[] = [
     // A comment's note on the page was a hard-edged box with three black
     // lines and a black outline: now the small rounded speech bubble that
     // also marks commented text (comment-box.ts), in the note's colour,
-    // 16 px at any zoom (Acrobat-like, Paperwing's own drawing). Its box
+    // 16 px at any zoom (Paperwing's own drawing). Its box
     // (and so its selection outline) is the icon's size, however large
     // the note's place in the file; new notes are made that size
     name: 'note icon',
@@ -474,7 +507,7 @@ export const VIEWER_PATCHES: CodePatch[] = [
         'const a={origin:{x:i.x-8,y:i.y-8},size:{width:16,height:16}};',
         1,
       ],
-      // New notes in the comment lilac, as commented text (Acrobat's
+      // New notes in the comment lilac, as commented text (Paperwing's
       // comment colour), not the highlighter's yellow
       [
         'defaults:{type:Ut.TEXT,strokeColor:"#FFCD45",opacity:1}',
@@ -510,6 +543,172 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Two-page view with a cover page (spread mode "even"): the cover sits
+    // alone on the right, where a book's first page is, not centred over the
+    // spreads.
+    // The row keeps a spread's width, and its row is drawn with the room on
+    // its left (rows are centred: without it, the page would be too).
+    name: 'cover page on the right',
+    edits: [
+      [
+        'class Pi extends Mi{constructor(e){super(e)}createVirtualItems(e){let t=0;return e.map((e,n)=>{let o=0;',
+        'class Pi extends Mi{constructor(e){super(e)}createVirtualItems(e){let t=0;const __pwRows=e;return e.map((e,n)=>{let o=0===n&&1===e.length&&0===e[0].index&&__pwRows.length>1&&2===__pwRows[1].length?__pwRows[1][0].rotatedSize.width+this.pageGap:0;',
+        1,
+      ],
+      [
+        ',s={id:`item-${n}`,x:0,y:t,offset:t,width:r,',
+        ',s={id:`item-${n}`,x:0,y:t,offset:t,width:r+(i[0]?i[0].x:0),',
+        1,
+      ],
+      [
+        'pageLayouts:o.virtualItems[e].pageLayouts.map(e=>({...e,rotatedWidth:e.rotatedWidth*i,',
+        'pageLayouts:o.virtualItems[e].pageLayouts.map(e=>({...e,__pwPad:e.x*i,rotatedWidth:e.rotatedWidth*i,',
+        1,
+      ],
+      [
+        'style:{display:"flex",justifyContent:"center",gap:a.pageGap},children:e.pageLayouts.map(',
+        'style:{display:"flex",justifyContent:"center",gap:a.pageGap,paddingLeft:1===e.pageLayouts.length&&e.pageLayouts[0].__pwPad?e.pageLayouts[0].__pwPad+"px":void 0},children:e.pageLayouts.map(',
+        1,
+      ],
+    ],
+  },
+  {
+    // Closing a document freed it in PDFium but left it in the engine's
+    // list, so a request still on its way for that document (the
+    // annotations of its pages, asked for as it opened) read freed memory
+    // and the engine crashed ("memory access out of bounds", "null
+    // function"): every page then stopped drawing. Organize pages swaps the
+    // document for a new version and closes the old one after each change,
+    // which made it likely on a slow computer. A closed document now leaves
+    // the list, so such a request is turned down instead ("Document is not
+    // open"). The worker engine (the viewer's) and the direct one alike.
+    name: 'closed document forgotten',
+    edits: [
+      [
+        'if (!ctx) return PdfTaskHelper.resolve(true);',
+        'if (!ctx) return PdfTaskHelper.resolve(true); this.cache.docs.delete(doc.id);',
+        1,
+      ],
+    ],
+  },
+  {
+    // (the same, in the engine that runs without a worker)
+    name: 'closed document forgotten, direct engine',
+    edits: [
+      [
+        '"CloseDocument","Begin",e.id);const n=this.cache.getContext(e.id);return n?(n.dispose(),',
+        '"CloseDocument","Begin",e.id);const n=this.cache.getContext(e.id);return n?(this.cache.docs.delete(e.id),n.dispose(),',
+        1,
+      ],
+    ],
+  },
+  {
+    // A page's visible box needn't start at 0 0: drawings and scans often
+    // have a MediaBox or CropBox like [500 500 2228 1724] or [-100 -50 …].
+    // PDFium draws the page from that box's corner, but the engine turned
+    // the PDF's coordinates into the viewer's (and back) as if every box
+    // started at 0 0. So on such a page markups were drawn off their place
+    // by the box's offset: first by the viewer itself, then, once their
+    // appearance pictures arrived (drawn by PDFium in the right place),
+    // only the part of each that fell inside its wrongly placed box, often
+    // none: "shown displaced for a second, then gone" (issue #82). New
+    // markups, highlights of selected text, search hits and redactions were
+    // placed by the same sums, so saved in the wrong place. The engine now
+    // takes the box's corner (FPDF_GetPageBoundingBox, the box PDFium
+    // draws from) off and on in both directions. (Worker source: written
+    // without single quotes or backslashes, as part of that string.)
+    name: 'page box origin',
+    edits: [
+      [
+        '  convertDevicePointToPagePoint(doc, page, position) {\\n    const DW = page.size.width;',
+        '  pwPageOrigin(doc, page) {\\n' +
+          '    const ctx = this.cache.getContext(doc.id);\\n' +
+          '    if (!ctx) return { x: 0, y: 0 };\\n' +
+          '    return ctx.borrowPage(page.index, (pageCtx) => {\\n' +
+          '      const ptr = this.memoryManager.malloc(16);\\n' +
+          '      try {\\n' +
+          '        if (!this.pdfiumModule.FPDF_GetPageBoundingBox(pageCtx.pagePtr, ptr)) return { x: 0, y: 0 };\\n' +
+          '        const v = (o) => this.pdfiumModule.pdfium.getValue(ptr + o, "float");\\n' +
+          '        return { x: Math.min(v(0), v(8)) || 0, y: Math.min(v(4), v(12)) || 0 };\\n' +
+          '      } finally {\\n' +
+          '        this.memoryManager.free(ptr);\\n' +
+          '      }\\n' +
+          '    });\\n' +
+          '  }\\n' +
+          '  convertDevicePointToPagePoint(doc, page, position) {\\n' +
+          '    const pwO = this.pwPageOrigin(doc, page);\\n' +
+          '    const pwP = this.pwDevicePointToBoxPoint(doc, page, position);\\n' +
+          '    return { x: pwP.x + pwO.x, y: pwP.y + pwO.y };\\n' +
+          '  }\\n' +
+          '  pwDevicePointToBoxPoint(doc, page, position) {\\n    const DW = page.size.width;',
+        1,
+      ],
+      [
+        '  convertPagePointToDevicePoint(doc, page, position) {\\n    const DW = page.size.width;',
+        '  convertPagePointToDevicePoint(doc, page, position) {\\n' +
+          '    const pwO = this.pwPageOrigin(doc, page);\\n' +
+          '    position = { x: position.x - pwO.x, y: position.y - pwO.y };\\n' +
+          '    const DW = page.size.width;',
+        1,
+      ],
+    ],
+  },
+  {
+    // (the same, in the engine that runs without a worker)
+    name: 'page box origin, direct engine',
+    edits: [
+      [
+        'convertDevicePointToPagePoint(e,t,n){const r=t.size.width,',
+        'pwPageOrigin(e,t){const n=this.cache.getContext(e.id);return n?n.borrowPage(t.index,e=>{const t=this.memoryManager.malloc(16);try{if(!this.pdfiumModule.FPDF_GetPageBoundingBox(e.pagePtr,t))return{x:0,y:0};const n=e=>this.pdfiumModule.pdfium.getValue(t+e,"float");return{x:Math.min(n(0),n(8))||0,y:Math.min(n(4),n(12))||0}}finally{this.memoryManager.free(t)}}):{x:0,y:0}}' +
+          'convertDevicePointToPagePoint(e,t,n){const pwO=this.pwPageOrigin(e,t),pwP=this.pwDevicePointToBoxPoint(e,t,n);return{x:pwP.x+pwO.x,y:pwP.y+pwO.y}}' +
+          'pwDevicePointToBoxPoint(e,t,n){const r=t.size.width,',
+        1,
+      ],
+      [
+        'convertPagePointToDevicePoint(e,t,n){const r=t.size.width,',
+        'convertPagePointToDevicePoint(e,t,n){const pwO=this.pwPageOrigin(e,t);n={x:n.x-pwO.x,y:n.y-pwO.y};const r=t.size.width,',
+        1,
+      ],
+    ],
+  },
+  {
+    // Markups a file marks Hidden or NoView (its /F flags) were drawn on
+    // the page all the same: PDFium (thumbnails, printing) and other PDF
+    // apps leave them out, so the viewer does too
+    name: 'hidden markups',
+    edits: [
+      [
+        'c.map(s=>{var l,c,d;const u=R(s);if(!u)return null;',
+        'c.map(s=>{var l,c,d;const u=R(s);if(!u||(s.object.flags||[]).some(e=>"hidden"===e||"noView"===e))return null;',
+        1,
+      ],
+    ],
+  },
+  {
+    // A redaction mark pointed at shows how it will look applied, its
+    // overlay text too: 10 copies of it wrapped in a span, so in a narrow
+    // mark a word went down it a letter at a time, and rows didn't match
+    // what applying draws. It's now laid out as applying lays it out
+    // (src/acro/redact-overlay.ts: whole rows that fit, no word broken, in
+    // the middle). A text mark's lines, and an area mark. (Its page goes
+    // along: on a turned page the words turn back to read across it, as
+    // applying draws them.)
+    name: 'redaction overlay text',
+    edits: [
+      [
+        'children:r&&p&&Ge("span",{style:{color:m,fontSize:Math.min(f*n,e.size.height*n*.8),',
+        'children:r&&p&&globalThis.__pwRedactText?globalThis.__pwRedactText(Ge,{text:p,repeat:g,size:f,font:v,align:y,color:m,rect:e,scale:n,page:s.pageIndex}):r&&p&&Ge("span",{style:{color:m,fontSize:Math.min(f*n,e.size.height*n*.8),',
+        1,
+      ],
+      [
+        'children:r&&h&&Ge("span",{style:{color:u,fontSize:p*n,',
+        'children:r&&h&&globalThis.__pwRedactText?globalThis.__pwRedactText(Ge,{text:h,repeat:m,size:p,font:g,align:f,color:u,rect:s.rect,scale:n,page:s.pageIndex}):r&&h&&Ge("span",{style:{color:u,fontSize:p*n,',
+        1,
+      ],
+    ],
+  },
+  ...MEASURE_PATCHES,
 ];
 
 /**

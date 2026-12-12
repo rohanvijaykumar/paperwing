@@ -53,7 +53,7 @@ Underskrivning kan kræve en internetforbindelse. Signaturbiblioteket henter cer
 
 ## Tips
 
-- Selvsignerede certifikater fungerer til test, men viser advarsler i Adobe Reader. Brug et certifikat fra en betroet certifikatudsteder til produktionsdokumenter.
+- Selvsignerede certifikater fungerer til test, men viser advarsler i de fleste PDF-læsere. Brug et certifikat fra en betroet certifikatudsteder til produktionsdokumenter.
 - Den synlige signatur er rent visuel. Den kryptografiske signatur indlejres, uanset om den synlige blok er aktiveret.
 - Verificér din signerede PDF med værktøjet Validér signatur for at bekræfte, at signaturen er intakt.
 

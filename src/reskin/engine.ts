@@ -44,6 +44,12 @@
  *                    (string | null)[] }
  *       (the page's password prompt for locked files: the shell asks;
  *       null skips that file, as the prompt's Skip does)
+ *   shell -> page  { type: 'acro:node', id, node: string,
+ *                    controls: Record<string, unknown>, files: File[] }
+ *   page  -> shell { type: 'acro:node', id, files?: { name, blob }[],
+ *                    error?: string }
+ *       (a Workflow Builder node run on the files: engine-nodes.ts; what
+ *       it downloads comes as acro:download first)
  *   page  -> shell { type: 'acro:clipboard', text: string }
  *       (what the page copies: the shell puts it on the clipboard)
  *
@@ -626,16 +632,33 @@ function blocked(): boolean {
 
 /** Replies once the page has stopped changing for a moment (it has read
  *  its files and drawn their options) and shows no loader or password
- *  prompt, or after `max` regardless */
-function settle(reply: () => void, quiet = 400, max = 20000) {
+ *  prompt (and, when asked, shows a row for each file), or after `max`
+ *  regardless */
+function settle(
+  reply: () => void,
+  quiet = 400,
+  loaded?: { selector: string; count: number }
+) {
+  // (rows still to come: given up on after a minute with no change, as a
+  // file the page skipped never gets one; many large files take longer
+  // than that in all, so the minute starts again with each change)
+  const max = loaded ? 60000 : 20000;
+  const short = () =>
+    !!loaded &&
+    document.querySelectorAll(loaded.selector).length < loaded.count;
   let timer = window.setTimeout(maybe, quiet);
-  const cap = window.setTimeout(done, max);
+  let cap = window.setTimeout(done, max);
+  const longest = window.setTimeout(done, loaded ? 600000 : max);
   const obs = new MutationObserver(() => {
     clearTimeout(timer);
     timer = window.setTimeout(maybe, quiet);
+    if (loaded) {
+      clearTimeout(cap);
+      cap = window.setTimeout(done, max);
+    }
   });
   function maybe() {
-    if (blocked()) timer = window.setTimeout(maybe, quiet);
+    if (blocked() || short()) timer = window.setTimeout(maybe, quiet);
     else done();
   }
   obs.observe(document.documentElement, {
@@ -647,6 +670,7 @@ function settle(reply: () => void, quiet = 400, max = 20000) {
   function done() {
     clearTimeout(timer);
     clearTimeout(cap);
+    clearTimeout(longest);
     obs.disconnect();
     reply();
   }
@@ -849,9 +873,17 @@ export function initEngine(shell: string): void {
       b?.click();
       toShell({ type: 'acro:run', id: d.id, ok: !!b });
     } else if (d?.type === 'acro:settle') {
+      const loaded = d.loaded as
+        | { selector?: unknown; count?: unknown }
+        | undefined;
       settle(
         () => toShell({ type: 'acro:settle', id: d.id }),
-        typeof d.quiet === 'number' ? d.quiet : undefined
+        typeof d.quiet === 'number' ? d.quiet : undefined,
+        loaded &&
+          typeof loaded.selector === 'string' &&
+          typeof loaded.count === 'number'
+          ? { selector: loaded.selector, count: loaded.count }
+          : undefined
       );
     } else if (d?.type === 'acro:find' && Array.isArray(d.keys)) {
       toShell({
@@ -899,6 +931,24 @@ export function initEngine(shell: string): void {
       toShell({ type: 'acro:old-signatures', id: d.id, data });
     } else if (d?.type === 'acro:warm' && Array.isArray(d.names)) {
       void warmEngines(d.names);
+    } else if (d?.type === 'acro:node' && typeof d.node === 'string') {
+      // A Workflow Builder node run on its own (a batch action's step)
+      const files = Array.isArray(d.files)
+        ? (d.files as unknown[]).filter((f): f is File => f instanceof File)
+        : [];
+      const controls =
+        d.controls && typeof d.controls === 'object' ? d.controls : {};
+      void import('./engine-nodes')
+        .then((m) => m.runNode(d.node, controls, files))
+        .then(
+          (made) => toShell({ type: 'acro:node', id: d.id, files: made }),
+          (err: unknown) =>
+            toShell({
+              type: 'acro:node',
+              id: d.id,
+              error: String((err as Error)?.message ?? err),
+            })
+        );
     } else if (d?.type === 'acro:read' && typeof d.selector === 'string') {
       // Information the tool shows (page sizes, metadata): the shell keeps
       // only the structure (sanitized there)

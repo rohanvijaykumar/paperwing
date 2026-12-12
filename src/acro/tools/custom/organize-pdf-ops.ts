@@ -4,7 +4,8 @@
  * used from there). Ported from BentoPDF's organize mode (the minified
  * `bentopdf-viewer` package: its actions hook, split planner and PDFium
  * page mutations), with the same results:
- * - duplicate: copies of the pages go after the last of them;
+ * - duplicate: copies of the pages go after the last of them, made within
+ *   the document (organize-pdf-duplicate.ts), page labels carrying on;
  * - reverse: last page first; page labels are cleared;
  * - replace: the first page of another PDF takes a page's place;
  * - interleave: one page of another PDF after (or before) each page, the
@@ -35,6 +36,15 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 import { extractPages, insertPagesFrom } from '../../pages';
+import {
+  copyPagesFrom,
+  forgetPages,
+  insertSlots,
+  relabel,
+  retargetPages,
+  type Slot,
+} from '../../page-structure';
+import { copyPageInDoc } from './organize-pdf-duplicate';
 import { parsePageRange } from '../page-select';
 
 export async function load(bytes: ArrayBuffer | Uint8Array) {
@@ -50,6 +60,39 @@ export async function save(doc: PDFDocument): Promise<ArrayBuffer> {
 }
 
 /* Order ---------------------------------------------------------------- */
+
+/** A typed page order (Page order: "3,1,2", current page numbers, each
+ *  page once): what's wrong with it, or the 0-based order */
+export function readOrder(
+  text: string,
+  total: number
+): { ok: boolean; order: number[]; error: string } {
+  const parts = text
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const example = total >= 3 ? '3,1,2' : total === 2 ? '2,1' : '1';
+  const fail = (error: string) => ({ ok: false, order: [] as number[], error });
+  const bad = fail(`Enter every page once, e.g. ${example}`);
+  if (!parts.length) return bad;
+  const nums: number[] = [];
+  for (const p of parts) {
+    if (!/^\d+$/.test(p)) return bad;
+    const n = parseInt(p, 10);
+    if (n < 1) return bad;
+    if (n > total)
+      return fail(
+        `Page ${n} is past the end (${total} ${total === 1 ? 'page' : 'pages'})`
+      );
+    if (nums.includes(n - 1)) return fail(`Page ${n} is in the list twice`);
+    nums.push(n - 1);
+  }
+  if (nums.length !== total)
+    return fail(
+      `There ${total === 1 ? 'is 1 page' : `are ${total} pages`}; you entered ${nums.length}`
+    );
+  return { ok: true, order: nums, error: '' };
+}
 
 /** The pages in this order: an index used again becomes a copy of that
  *  page. Pages left out are removed. The document keeps its outline,
@@ -77,10 +120,16 @@ async function reorderDoc(doc: PDFDocument, order: number[]): Promise<void> {
       used.add(i);
       next.push(pages[i]);
     } else {
-      const [copy] = await doc.copyPages(doc, [i]);
-      next.push(copy);
+      // (a copy within the document: its links, form fields and
+      // annotations stay linked to it, organize-pdf-duplicate.ts)
+      next.push(copyPageInDoc(doc, pages[i]));
     }
   }
+  // (pages left out: their widgets leave the form, links to them go)
+  forgetPages(
+    doc,
+    pages.filter((_, i) => !used.has(i)).map((p) => p.ref)
+  );
   for (let i = count - 1; i >= 0; i--) doc.removePage(i);
   next.forEach((p, k) => doc.insertPage(k, p));
 }
@@ -100,7 +149,19 @@ export async function duplicatePages(
   const order = [...Array(count).keys()];
   order.splice(at, 0, ...chosen);
   await reorderDoc(doc, order);
+  shiftPageLabels(doc, at, chosen.length);
   return save(doc);
+}
+
+/**
+ * Pages were inserted before page `at`: the page labels that started there
+ * or later start that much later, so the inserted pages carry on the
+ * labels before them and the pages
+ * after keep theirs.
+ */
+export function shiftPageLabels(doc: PDFDocument, at: number, by: number) {
+  if (by <= 0) return;
+  relabel(doc, insertSlots(doc.getPageCount() - by, at, by));
 }
 
 /** Last page first. Page labels no longer fit and are cleared, as in
@@ -130,7 +191,9 @@ export async function insertPdfAt(
   };
 }
 
-/** The first page of another PDF takes page `index`'s place */
+/** The first page of another PDF takes page `index`'s place: its page
+ *  label, and the bookmarks and links that went to the page (Replace
+ *  pages); the old page's form widgets leave the form */
 export async function replacePage(
   bytes: ArrayBuffer,
   index: number,
@@ -139,9 +202,17 @@ export async function replacePage(
   const doc = await load(bytes);
   const src = await load(other);
   if (!src.getPageCount()) throw new Error('that PDF has no pages');
-  const [page] = await doc.copyPages(src, [0]);
+  const count = doc.getPageCount();
+  const old = doc.getPage(index);
+  const [page] = await copyPagesFrom(doc, src, [0]);
   doc.insertPage(index + 1, page);
+  retargetPages(doc, new Map([[old.ref, page.ref]]));
+  forgetPages(doc, [old.ref]);
   doc.removePage(index);
+  const slots: Slot[] = [...Array(count).keys()].map((i) =>
+    i === index ? { like: i } : { keep: i }
+  );
+  relabel(doc, slots);
   return save(doc);
 }
 
@@ -157,7 +228,7 @@ export async function interleave(
   const r = doc.getPageCount();
   const s = src.getPageCount();
   if (!s) throw new Error('that PDF has no pages');
-  const copied = await doc.copyPages(src, src.getPageIndices());
+  const copied = await copyPagesFrom(doc, src, src.getPageIndices());
   copied.forEach((p) => doc.addPage(p));
   const n = Math.min(r, s);
   const order: number[] = [];
@@ -167,6 +238,11 @@ export async function interleave(
   for (let d = n; d < r; d++) order.push(d);
   for (let u = n; u < s; u++) order.push(r + u);
   await reorderDoc(doc, order);
+  // (the other PDF's pages carry on the page labels before them)
+  relabel(
+    doc,
+    order.map((i): Slot => (i < r ? { keep: i } : 'new'))
+  );
   return { bytes: await save(doc), count: s };
 }
 
@@ -205,7 +281,7 @@ export async function filesToPdf(files: File[]): Promise<{
         skipped.push(f.name);
         continue;
       }
-      const copied = await out.copyPages(src, src.getPageIndices());
+      const copied = await copyPagesFrom(out, src, src.getPageIndices());
       copied.forEach((p) => out.addPage(p));
     } catch (err) {
       console.error(err);

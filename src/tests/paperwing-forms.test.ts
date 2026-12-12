@@ -243,7 +243,7 @@ describe('the form as PDFium holds it', () => {
 });
 
 describe('saving fields shown formatted by their scripts', () => {
-  it('keeps the value as typed, drawn as shown (as Acrobat saves it)', async () => {
+  it('keeps the value as typed, drawn as shown', async () => {
     const { unformat } = await import('../acro/forms');
     const doc = await PDFDocument.create();
     const page = doc.addPage([300, 200]);
@@ -276,7 +276,7 @@ describe('saving fields shown formatted by their scripts', () => {
   });
 });
 
-describe('Adobe XFA forms', () => {
+describe('XFA forms', () => {
   it('are told apart when they have no regular fields', async () => {
     const doc = await PDFDocument.create();
     doc.addPage();

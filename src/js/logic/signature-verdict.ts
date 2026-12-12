@@ -1,8 +1,8 @@
 /**
  * What Validate signatures tells the user about each signature and document
  * timestamp: a status (valid, a warning, invalid), a title, and a plain
- * explanation of what it means and what to do, like Acrobat's signature
- * panel. Kept apart from the page so each case can be tested.
+ * explanation of what it means and what to do, as the signature panel
+ * shows it. Kept apart from the page so each case can be tested.
  */
 import type { DocTimestampResult, SignatureValidationResult } from '@/types';
 import { trText } from '../i18n/i18n.js';

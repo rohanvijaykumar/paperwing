@@ -69,6 +69,12 @@ export interface CustomToolHost {
    *  Download, closing with unsaved changes), to put work in progress into
    *  it first */
   onBeforeExport(fn: () => Promise<void> | void): () => void;
+  /** The documents open in Paperwing's tabs (a batch action's "Files open
+   *  in Paperwing"), each read as it is now when it's used */
+  openDocuments(): OpenDocument[];
+  /** Opens these PDFs in new tabs (not saved yet), then brings this tab
+   *  back to the front; how many opened */
+  openMany(files: File[]): Promise<number>;
   /** Save as… for a file the tool made */
   saveFile(blob: Blob, name: string): void;
   toast(message: string, action?: { label: string; onClick: () => void }): void;
@@ -90,6 +96,8 @@ export interface CustomToolHost {
   close(): void;
   /** The document was replaced (apply, Undo, Redo, reopened) */
   onDocChanged(fn: () => void): () => void;
+  /** The tool's own Undo steps changed (the Undo button shows them) */
+  stepsChanged?(): void;
   /** The page shown changed */
   onPage(fn: (page: number) => void): () => void;
   /** A tool's BentoPDF page, hidden, to run its own code (see engine.ts) */
@@ -118,6 +126,17 @@ export interface CustomToolHost {
   refreshRail(): void;
   /** Opens or closes the Form fields panel (a document with a form) */
   formPanel(open: boolean): void;
+}
+
+/** A document open in a tab */
+export interface OpenDocument {
+  id: string;
+  name: string;
+  /** Its file on disk (desktop), if it's saved */
+  path?: string;
+  /** Its bytes as they are now (unsaved changes included); null if it
+   *  couldn't be read (said) */
+  bytes(): Promise<ArrayBuffer | null>;
 }
 
 /** A tool view's own zoom, worked by the viewer's zoom controls */
@@ -154,6 +173,15 @@ export interface MountedTool {
   /** Answer before it closes with work not applied ("Discard the fields
    *  you've added?"); false keeps it open */
   canClose?(): Promise<boolean>;
+  /** Its own Undo and Redo, for what it does before applying it (Prepare
+   *  a form's fields): taken before the document's steps, by Ctrl+Z and
+   *  the Undo button */
+  steps?: {
+    /** Undo (redo) its latest step; false when it has none */
+    step(action: 'undo' | 'redo'): boolean;
+    /** Its steps, latest first */
+    labels(action: 'undo' | 'redo'): string[];
+  };
 }
 
 export interface CustomTool {

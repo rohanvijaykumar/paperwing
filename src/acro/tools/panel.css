@@ -546,6 +546,16 @@ select.pref-select.tp-control {
 .tp-datetime {
   font-variant-numeric: tabular-nums;
 }
+.tp-datetime.is-empty:not(:focus-within) {
+  color: var(--text-3);
+}
+.tp-datetime::-webkit-calendar-picker-indicator {
+  opacity: 0.7;
+  cursor: pointer;
+}
+.tp-datetime::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
 
 /* Any number of rows of the same fields (rule cards, custom fields) */
 .tp-repeat {
@@ -685,7 +695,9 @@ select.pref-select optgroup option:checked {
    shapes…), instead of a long floating toolbar */
 .tp-tool-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  /* (two columns, or one in a narrow panel: two buttons ~95px wide broke
+     "Underline" and "Signature" in the middle of the word) */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
   gap: 6px;
 }
 .tp-tool-btn {

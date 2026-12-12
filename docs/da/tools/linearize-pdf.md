@@ -5,7 +5,7 @@ description: Optimér PDF-filer til hurtig visning på nettet med progressiv ind
 
 # Lineariser PDF
 
-Linearisering omstrukturerer en PDF, så den første side kan vises, før hele filen er downloadet. Adobe kalder det "Fast Web View". Hvis du hoster PDF'er på et websted eller leverer dem via en dokumentportal, gør linearisering dem mærkbart hurtigere at åbne.
+Linearisering omstrukturerer en PDF, så den første side kan vises, før hele filen er downloadet. Det er også kendt som "Fast Web View". Hvis du hoster PDF'er på et websted eller leverer dem via en dokumentportal, gør linearisering dem mærkbart hurtigere at åbne.
 
 ## Sådan fungerer det
 

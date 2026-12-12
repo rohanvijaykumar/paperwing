@@ -45,7 +45,7 @@ $specs = @(
   # An older CryptoAPI key (as on many smart cards and tokens)
   @{ label = 'csp'; keyAlg = 'rsa'; curve = $null; expect = 'usable'
      args = @{ KeyAlgorithm = 'RSA'; KeyLength = 2048; KeySpec = 'Signature'; Provider = 'Microsoft Enhanced RSA and AES Cryptographic Provider' } },
-  # Only for logging in: Acrobat hides it, so must Paperwing
+  # Only for logging in: Paperwing hides it, as it cannot sign
   @{ label = 'login'; keyAlg = 'rsa'; curve = $null; expect = 'hidden'; eku = '2.5.29.37={text}1.3.6.1.5.5.7.3.2'
      args = @{ KeyAlgorithm = 'RSA'; KeyLength = 2048; Provider = 'Microsoft Software Key Storage Provider' } },
   # Expired: listed, but it can't sign

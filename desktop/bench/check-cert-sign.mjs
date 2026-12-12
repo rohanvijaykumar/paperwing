@@ -1,7 +1,7 @@
 /**
  * Use a certificate ▸ Digitally sign in the real app, with real clicks:
  * All tools ▸ Use a certificate ▸ Digitally sign, drag a box on the page,
- * the Sign with a Digital ID list (Acrobat's filters, Show all
+ * the Sign with a Digital ID list (only IDs that can sign, Show all
  * certificates, View details), Sign as (reason, location, lock, a new
  * appearance), Sign, Save As; then a second signature with a new
  * self-signed ID (Configure New Digital ID ▸ Create), a wrong password on
@@ -287,6 +287,11 @@ try {
   await until(() => visible('#cfg-dialog'));
   await shot('08-configure', '#cfg-dialog');
   await page.click('#cfg-dialog input[value="create"]');
+  // (the Mac runner can take a moment to draw the dialog's buttons)
+  await page.waitForSelector('#cfg-continue', {
+    visible: true,
+    timeout: 15000,
+  });
   await page.click('#cfg-continue');
   await until(() => visible('#newid-dialog'));
   await page.type('#newid-name', 'Bench Signer');
@@ -328,6 +333,11 @@ try {
   await until(() => visible('#cid-dialog'));
   await page.click('#cid-configure');
   await until(() => visible('#cfg-dialog'));
+  // (the Mac runner can take a moment to draw the dialog's buttons)
+  await page.waitForSelector('#cfg-continue', {
+    visible: true,
+    timeout: 15000,
+  });
   const choosing = page.waitForFileChooser({ timeout: 10000 });
   await page.click('#cfg-continue');
   const chooser = await choosing;

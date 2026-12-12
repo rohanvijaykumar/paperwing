@@ -9,6 +9,7 @@ import { PDFDocument } from 'pdf-lib';
 import { loadPdfWithPasswordPrompt } from '../utils/password-prompt.js';
 import JSZip from 'jszip';
 import { loadPdfDocument } from '../utils/load-pdf-document.js';
+import { keepLabels } from '../../acro/page-labels.js';
 
 import { trText, onPageReady } from '../i18n/i18n.js';
 
@@ -188,6 +189,8 @@ async function extractPages() {
         pageNum - 1,
       ]);
       newPdf.addPage(copiedPage);
+      // (Paperwing: the page keeps its page label, "iii" or "A-2")
+      keepLabels(newPdf, extractState.pdfDoc!, [pageNum - 1]);
       const pdfBytes = await newPdf.save();
       zip.file(`${baseName}_page_${pageNum}.pdf`, pdfBytes);
     }

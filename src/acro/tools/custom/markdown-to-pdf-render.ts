@@ -63,6 +63,25 @@ export interface MarkdownRenderer {
   previewCss(): string[];
 }
 
+interface MermaidLike {
+  render(id: string, code: string, box?: Element): Promise<{ svg: string }>;
+}
+
+/** Where Mermaid draws a diagram to measure it: off screen, out of the
+ *  page's layout */
+function mermaidBox(): HTMLElement {
+  let box = document.getElementById('pw-mermaid-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'pw-mermaid-box';
+    box.setAttribute('aria-hidden', 'true');
+    box.style.cssText =
+      'position:fixed;left:-10000px;top:0;width:800px;pointer-events:none;';
+    document.body.append(box);
+  }
+  return box;
+}
+
 export async function createRenderer(): Promise<MarkdownRenderer> {
   const { MarkdownEditor: Editor } = await loadEditor();
   const proto = Editor.prototype;
@@ -82,7 +101,20 @@ export async function createRenderer(): Promise<MarkdownRenderer> {
     editor: { value: '' },
     preview: document.createElement('div'),
     mermaid: null as unknown,
-    loadMermaid,
+    // (Mermaid draws each diagram in a box it adds to the page's body, to
+    // measure it: in the workspace's column of bars, that box squeezed the
+    // whole window and showed half-drawn diagrams under it while they were
+    // drawn. They're drawn in a box of their own, off screen)
+    async loadMermaid() {
+      const mermaid = await (
+        loadMermaid as (this: unknown) => Promise<MermaidLike>
+      ).call(this);
+      return {
+        ...mermaid,
+        render: (id: string, code: string) =>
+          mermaid.render(id, code, mermaidBox()),
+      };
+    },
     // (kept, to wait for the diagrams before showing them)
     renderMermaidDiagrams(): Promise<void> {
       pending = renderMermaid.call(self as unknown as MarkdownEditor);

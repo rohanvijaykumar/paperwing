@@ -71,7 +71,7 @@ Ubah gambar, dokumen, e-book, dan format file lain menjadi PDF.
 - [**ODP ke PDF**](./odp-to-pdf): Konversi OpenDocument Presentation (ODP) ke PDF.
 - [**PUB ke PDF**](./pub-to-pdf): Konversi Microsoft Publisher (PUB) ke PDF.
 - [**VSD ke PDF**](./vsd-to-pdf): Konversi Microsoft Visio (VSD, VSDX) ke PDF.
-- [**PSD ke PDF**](./psd-to-pdf): Konversi file Adobe Photoshop (PSD) ke PDF.
+- [**PSD ke PDF**](./psd-to-pdf): Konversi file Photoshop (PSD) ke PDF.
 - [**Email ke PDF**](./email-to-pdf): Konversi file email (EML, MSG) ke format PDF.
 
 </div>

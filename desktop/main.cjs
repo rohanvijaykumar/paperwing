@@ -15,6 +15,7 @@ const {
   nativeTheme,
   net,
   protocol,
+  safeStorage,
   screen,
   session,
   shell,
@@ -38,6 +39,8 @@ const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
 const { createSharing, sharePath } = require('./share.cjs');
 const { readPolicies } = require('./policy.cjs');
+const { registerBatch } = require('./batch.cjs');
+const { createTsaLogins } = require('./tsa-logins.cjs');
 const { execFile } = require('node:child_process');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
@@ -124,6 +127,33 @@ if (portableDir) app.setPath('userData', portableDir);
 if (!app.isPackaged && process.env.PAPERWING_USER_DATA)
   app.setPath('userData', process.env.PAPERWING_USER_DATA);
 
+// Benchmarks on a desktop someone is using: PAPERWING_BENCH_OFFSCREEN keeps
+// every window just past the right edge of the screens, out of the taskbar
+// and never taking the focus. They still draw (the bench turns off
+// Chromium's throttling of hidden windows) and take keys through DevTools.
+if (!app.isPackaged && process.env.PAPERWING_BENCH_OFFSCREEN === '1') {
+  app.on('browser-window-created', (_e, win) => {
+    const away = () => {
+      const right = Math.max(
+        ...screen.getAllDisplays().map((d) => d.bounds.x + d.bounds.width)
+      );
+      const b = win.getBounds();
+      if (b.x < right + 100) win.setPosition(right + 400, 0);
+    };
+    win.setSkipTaskbar(true);
+    away();
+    // (a window placed again, or maximized, goes back off the screen)
+    win.on('move', away);
+    win.on('maximize', away);
+    win.show = () => {
+      away();
+      win.showInactive();
+    };
+    win.focus = () => {};
+    win.moveTop = () => {};
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /* Single instance + files opened from the OS                          */
 /* ------------------------------------------------------------------ */
@@ -146,6 +176,13 @@ const pendingCommands = [];
  * write back to these, never to an arbitrary path.
  */
 const knownPaths = new Set();
+/**
+ * Of those, the files the person gave Paperwing themselves: through an
+ * open or save dialog, or the system opening a file with it (not a path
+ * the page names: Recent and dropped files come from the page). Batch
+ * actions may save beside these (batch.cjs).
+ */
+const givenPaths = new Set();
 // (paths are case-insensitive on Windows only)
 const pathKey = (p) =>
   process.platform === 'win32'
@@ -369,6 +406,7 @@ async function sendFile(filePath) {
   try {
     const data = await fsp.readFile(filePath);
     openedPath(filePath);
+    givenPaths.add(filePath);
     mainWindow.webContents.send('paperwing:open-file', {
       path: filePath,
       name: path.basename(filePath),
@@ -510,6 +548,16 @@ const RELAY_TIMEOUT_MS = 30000;
 const relayLocalForTests =
   !app.isPackaged && process.env.PAPERWING_TEST_RELAY_LOCAL === '1';
 
+// Custom timestamp servers' logins (tsa-logins.cjs): added by the relay to
+// requests for exactly that address, never logged
+const tsaLoginsFile = () =>
+  path.join(app.getPath('userData'), 'timestamp-servers.json');
+const tsaLogins = createTsaLogins({
+  read: () => fsp.readFile(tsaLoginsFile(), 'utf8').catch(() => null),
+  write: (text) => writeAtomic(tsaLoginsFile(), text),
+  safeStorage,
+});
+
 function isRelayRequest(url) {
   try {
     const u = new URL(url);
@@ -540,15 +588,24 @@ async function relayFetch(url, method, contentType, body) {
     return { error: 'Method not allowed', status: 405 };
   if (body && body.length > RELAY_MAX_BYTES)
     return { error: 'Too large', status: 413 };
-  trace(`relay ${method} ${target.href}`);
+  // A custom timestamp server (the user's own): its login, if it has one.
+  // Not followed through a redirect, which could take the login elsewhere
+  const custom = await tsaLogins.forRequest(target.href);
+  trace(
+    `relay ${method} ${target.href}${custom?.headers ? ' (with login)' : ''}`
+  );
   try {
     const res = await net.fetch(target.href, {
       method,
-      headers: contentType ? { 'Content-Type': contentType } : {},
+      headers: {
+        ...(contentType ? { 'Content-Type': contentType } : {}),
+        ...(custom?.headers ?? {}),
+      },
       body: method === 'POST' ? body : null,
-      redirect: 'follow',
+      redirect: custom ? 'error' : 'follow',
       signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
     });
+    if (custom) tsaLogins.noteStatus(target.href, res.status);
     // Read up to the limit (not a whole endless response first)
     const parts = [];
     let size = 0;
@@ -565,6 +622,14 @@ async function relayFetch(url, method, contentType, body) {
       body: Buffer.concat(parts),
     };
   } catch (err) {
+    // (a redirect, refused: the login could have gone elsewhere)
+    if (custom)
+      tsaLogins.noteStatus(
+        target.href,
+        /redirect/i.test(String(err?.message ?? err))
+          ? 'redirect'
+          : 'unreachable'
+      );
     return { error: `Relay failed: ${err?.message ?? err}`, status: 502 };
   }
 }
@@ -1177,7 +1242,7 @@ ipcMain.handle('paperwing:write-file', async (e, filePath, data) => {
   return true;
 });
 
-// The folder the Open and Save As dialogs start in, as in Acrobat: the
+// The folder the Open and Save As dialogs start in: the
 // last one a PDF was opened from or saved to (Save As starts in the
 // document's own folder when it has one)
 const foldersFile = () => path.join(app.getPath('userData'), 'folders.json');
@@ -1240,6 +1305,7 @@ ipcMain.handle('paperwing:save-as', async (e, suggestedName, data, near) => {
   if (canceled || !filePath) return null;
   await writeAtomic(filePath, data);
   openedPath(filePath);
+  givenPaths.add(filePath);
   rememberFolder(filePath);
   return { path: filePath, name: path.basename(filePath) };
 });
@@ -1268,6 +1334,7 @@ ipcMain.handle('paperwing:open-dialog', async (e) => {
   return Promise.all(
     filePaths.map(async (p) => {
       openedPath(p);
+      givenPaths.add(p);
       return { path: p, name: path.basename(p), data: await fsp.readFile(p) };
     })
   );
@@ -1364,6 +1431,32 @@ ipcMain.handle('paperwing:certs-fetch', async (e, url, init) => {
     ? { error: res.error, status: res.status }
     : { status: res.status, contentType: res.contentType, body: res.body };
 });
+
+// Custom timestamp servers (tsa-logins.cjs): the app page gives the
+// server and its login before a timestamp; tool pages never see them
+ipcMain.handle('paperwing:tsa-login-set', (e, input) =>
+  senderIsApp(e) && input && typeof input === 'object'
+    ? tsaLogins.set({
+        url: input.url,
+        username: typeof input.username === 'string' ? input.username : '',
+        password: typeof input.password === 'string' ? input.password : null,
+        remember: input.remember === true,
+        allowHttp: input.allowHttp === true,
+      })
+    : { ok: false, error: 'Not allowed' }
+);
+ipcMain.handle('paperwing:tsa-login-get', (e, url) =>
+  senderIsApp(e) ? tsaLogins.get(url) : null
+);
+ipcMain.handle('paperwing:tsa-login-forget', (e, url) =>
+  senderIsApp(e) ? tsaLogins.forget(url) : false
+);
+ipcMain.handle('paperwing:tsa-status', (e, url) =>
+  senderIsApp(e) ? tsaLogins.lastStatus(url) : null
+);
+ipcMain.handle('paperwing:tsa-can-remember', (e) =>
+  senderIsApp(e) ? tsaLogins.canRemember() : false
+);
 
 // Scanning (see scan.cjs): the page's scan dialog lists the scanners and
 // what each can do, previews and scans; each page comes back as it's scanned
@@ -1557,10 +1650,25 @@ ipcMain.handle('paperwing:save-files', async (e, dir, files) => {
     const full = path.join(dir, name);
     await writeAtomic(full, f.data);
     openedPath(full);
+    givenPaths.add(full);
     saved.push({ path: full, name });
   }
   if (saved[0]) rememberFolder(saved[0].path);
   return saved;
+});
+
+// Batch actions: their files and folders (batch.cjs)
+registerBatch({
+  ipcMain,
+  dialog,
+  app,
+  shell,
+  window: () => mainWindow,
+  senderIsApp,
+  pathKey,
+  givenPaths,
+  writeAtomic,
+  lastFolder,
 });
 
 // Home ▸ Clear recent also clears the OS's list
@@ -1792,8 +1900,18 @@ reportHandle('cancel', () => getReporting().cancelSend());
 reportHandle('outbox', () => getReporting().outbox(), []);
 reportHandle('outbox-send', () => getReporting().flushOutbox());
 reportHandle('outbox-discard', (id) => getReporting().discardOutbox(id));
-reportHandle('history', () => getReporting().history(), []);
+reportHandle('history', () => getReporting().historyForPage(), []);
+reportHandle(
+  'reply',
+  (reportId, text) =>
+    typeof reportId === 'string' && typeof text === 'string'
+      ? getReporting().sendReply(reportId, text)
+      : { ok: false, kind: 'rejected' },
+  { ok: false, kind: 'rejected' }
+);
 reportHandle('forget', (reportId) => getReporting().forget(reportId));
+reportHandle('seen', (reportId) => getReporting().markSeen(reportId));
+reportHandle('notified', (reportIds) => getReporting().markNotified(reportIds));
 reportHandle('status', (numbers) => getReporting().status(numbers));
 reportHandle('search', (q) => getReporting().search(q), []);
 reportHandle('save-files', (files) => getReporting().saveForGithub(files));

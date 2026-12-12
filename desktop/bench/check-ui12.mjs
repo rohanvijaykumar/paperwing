@@ -98,7 +98,7 @@ const qb = () =>
 let bar = await qb();
 check(
   JSON.stringify(bar.map((b) => b.arrow)) ===
-    JSON.stringify([true, true, true, true, true, false, false]),
+    JSON.stringify([true, true, true, true, true, true, false, false]),
   `arrows on the buttons with related tools only: ${bar.map((b) => `${b.label}${b.arrow ? '▾' : ''}`).join(', ')}`
 );
 // Open the highlight button's menu with its arrow

@@ -1,5 +1,5 @@
 /**
- * Full screen, as in Acrobat: one page at a time, as big as the screen
+ * Full screen: one page at a time, as big as the screen
  * allows, on black. The arrow keys, Page Up/Down, Space, the mouse wheel and
  * a click move between pages; Esc leaves (app.ts).
  *

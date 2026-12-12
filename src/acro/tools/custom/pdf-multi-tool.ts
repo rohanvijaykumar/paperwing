@@ -8,8 +8,10 @@
  *   with organize's page actions, linked to Page thumbnails' selection.
  * - Left panel: the mixed-size notice, then the tasks BentoPDF opens as
  *   dialogs (Extract pages, Split, Page size, Page labels, Alternate
- *   merge) and Reverse page order. Each task's options open in the panel;
- *   the back arrow returns to the list.
+ *   merge), Duplicate & organize's typed Page order, and Reverse page
+ *   order. Each task's options open in the panel; the back arrow returns
+ *   to the list.
+ * Duplicate & organize (organize-pdf.ts) is this, opened at Page order.
  * Changes apply to the open document (one Ctrl+Z step each); Extract and
  * Split make new tabs or files.
  */
@@ -33,6 +35,8 @@ import {
   isPdfFile,
   load,
   paperOf,
+  readOrder,
+  reorderPages,
   reversePages,
   safeName,
   setPageLabels,
@@ -56,6 +60,7 @@ import {
   errorLine,
   field,
   numberInput,
+  hint,
   pagesText,
   panelFrame,
   segmented,
@@ -72,7 +77,13 @@ interface Task {
   refresh?(): void;
 }
 
-type TaskId = 'extract' | 'split' | 'size' | 'labels' | 'merge';
+export type TaskId =
+  | 'extract'
+  | 'split'
+  | 'size'
+  | 'labels'
+  | 'merge'
+  | 'order';
 
 const TASKS: {
   id: TaskId | 'reverse';
@@ -106,6 +117,12 @@ const TASKS: {
     hint: "Another PDF's pages between these",
   },
   {
+    id: 'order',
+    label: 'Page order',
+    icon: 'listOrdered',
+    hint: 'Type the new order, e.g. 3, 1, 2',
+  },
+  {
     id: 'reverse',
     label: 'Reverse page order',
     icon: 'refresh',
@@ -136,7 +153,14 @@ function remembered<T extends object>(key: string, base: T): T {
   return base;
 }
 
-class MultiToolSession implements MountedTool {
+const MAC = /Mac/.test(navigator.platform);
+
+export interface SessionOptions {
+  /** The task open at first (Duplicate & organize: Page order) */
+  start?: TaskId;
+}
+
+export class MultiToolSession implements MountedTool {
   readonly el: HTMLElement;
   private grid: PageGrid;
   private view: GridView;
@@ -148,7 +172,10 @@ class MultiToolSession implements MountedTool {
   private taskId: TaskId | null = null;
   private offs: (() => void)[] = [];
 
-  constructor(private host: CustomToolHost) {
+  constructor(
+    private host: CustomToolHost,
+    private options: SessionOptions = {}
+  ) {
     this.sel = selectionOf(host);
     this.notice = el('div', { class: 'og-notice', role: 'status' });
     this.notice.hidden = true;
@@ -171,6 +198,8 @@ class MultiToolSession implements MountedTool {
     this.view = new GridView(this.host, this.grid);
     this.offs.push(this.host.onDocChanged(() => this.task?.refresh?.()));
     this.list();
+    // (opened at a task: the focus stays where it was)
+    if (this.options.start) this.open(this.options.start, { focus: false });
   }
 
   /* Started in an empty workspace: BentoPDF's upload area ---------------- */
@@ -313,7 +342,10 @@ class MultiToolSession implements MountedTool {
     this.grid?.setPreview(null);
   }
 
-  private open(id: TaskId, opts: { images?: boolean; pages?: number[] } = {}) {
+  private open(
+    id: TaskId,
+    opts: { images?: boolean; pages?: number[]; focus?: boolean } = {}
+  ) {
     const from = this.taskId;
     this.closeTask();
     this.taskId = id;
@@ -327,7 +359,9 @@ class MultiToolSession implements MountedTool {
             ? this.sizeTask()
             : id === 'labels'
               ? this.labelsTask()
-              : this.mergeTask();
+              : id === 'order'
+                ? this.orderTask()
+                : this.mergeTask();
     this.task = task;
     const back = el(
       'button',
@@ -357,7 +391,7 @@ class MultiToolSession implements MountedTool {
     // (Page size previews the new size in the grid)
     if (id === 'size') this.view.show('grid');
     if (opts.pages) this.sel.set(opts.pages);
-    if (from !== id) back.focus();
+    if (from !== id && opts.focus !== false) back.focus();
   }
 
   /** Pages changed: the notice and the open task follow */
@@ -451,6 +485,74 @@ class MultiToolSession implements MountedTool {
       1,
       "Couldn't reverse the pages"
     );
+  }
+
+  /* Page order (Duplicate & organize) ---------------------------------- */
+
+  private orderTask(): Task {
+    const err = errorLine();
+    const input = textInput('', 'e.g. 3,1,4,2', () => update(false));
+    const run: RunButton = new RunButton('Apply order', () => void go());
+    const update = (showError: boolean) => {
+      const text = input.value.trim();
+      run.setDisabled(!text, 'Enter a page order first');
+      if (!text) return err.say(null);
+      const total = this.host.pageCount();
+      const r = readOrder(text, total);
+      // (while typing, only once the list is long enough to judge)
+      const typedAll = text.split(',').filter((x) => x.trim()).length >= total;
+      err.say(!r.ok && (showError || typedAll) ? r.error : null);
+    };
+    const go = async () => {
+      const r = readOrder(input.value, this.host.pageCount());
+      if (!r.ok) {
+        err.say(r.error);
+        input.focus();
+        return;
+      }
+      run.progress('Applying…');
+      try {
+        const ok = await this.grid.change(
+          (b) => reorderPages(b, r.order),
+          '',
+          undefined,
+          1
+        );
+        if (ok) {
+          input.value = '';
+          update(false);
+        }
+      } finally {
+        run.idle();
+      }
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void go();
+      }
+    });
+    const orderField = field('Page order', input);
+    orderField.append(
+      el(
+        'small',
+        { class: 'tp-hint' },
+        'Current page numbers, each page once.'
+      ),
+      err
+    );
+    update(false);
+    return {
+      body: [
+        hint(
+          `To copy pages, select them in the grid and choose Duplicate (${MAC ? '⌘D' : 'Ctrl+D'}) on its bar or in the page menu. Drag pages to move them.`
+        ),
+        orderField,
+      ],
+      run,
+      dispose() {},
+      refresh: () => update(false),
+    };
   }
 
   /* Extract pages ------------------------------------------------------- */

@@ -569,7 +569,7 @@ export async function validateSignature(
     result.serialNumber = signerCert.serialNumber;
 
     // A timestamp proves when it was signed: the certificate must have been
-    // valid then (as Acrobat checks); without one, now
+    // valid then; without one, now
     const stamp = await signatureTimestamp(signature.contents);
     if (stamp)
       result.timestamp = {

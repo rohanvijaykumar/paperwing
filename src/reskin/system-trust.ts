@@ -1,5 +1,5 @@
 /**
- * Validate signatures in the desktop app: Acrobat's option to trust the
+ * Validate signatures in the desktop app: an option to trust the
  * root certificates the computer trusts (the Windows certificate store,
  * the macOS Keychain), so certificates a company issues itself show as
  * trusted. Off by default. The tool page can't reach the desktop bridge;

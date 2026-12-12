@@ -1,4 +1,4 @@
-/* BentoPDF desktop shell — Acrobat-style workspace */
+/* BentoPDF desktop shell — Paperwing's workspace */
 
 /* This release's look for Home and About: colours in edition/edition.css */
 @import './edition/edition.css';
@@ -65,6 +65,7 @@
   --toast-fg: #ffffff;
   --toast-link: #8fb0ff;
   --backdrop: rgb(0 0 0 / 0.35);
+  --scroll-shadow: rgb(0 0 0 / 0.16);
   --pdf-glyph-bg: #ffffff;
   color-scheme: light;
   accent-color: var(--accent);
@@ -105,6 +106,7 @@
     --toast-bg: #3a3a3a;
     --toast-link: #9db4ff;
     --backdrop: rgb(0 0 0 / 0.6);
+    --scroll-shadow: rgb(0 0 0 / 0.6);
     --pdf-glyph-bg: #2a2a2a;
     color-scheme: dark;
   }
@@ -140,6 +142,7 @@
   --toast-bg: #3a3a3a;
   --toast-link: #9db4ff;
   --backdrop: rgb(0 0 0 / 0.6);
+  --scroll-shadow: rgb(0 0 0 / 0.6);
   --pdf-glyph-bg: #2a2a2a;
   color-scheme: dark;
 }
@@ -654,7 +657,9 @@ body.is-dragging .drop-inner {
 
 .rec-tools {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr));
+  /* (auto-fit: the cards share the row; auto-fill left an empty fifth
+     column's gap at the end of the four) */
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
   gap: 12px;
 }
 .rec-card {
@@ -986,7 +991,7 @@ body.is-dragging .drop-inner {
 .gb-actions .dark-pill {
   margin-left: 8px;
 }
-/* Share: a word and its icon on blue, as in Acrobat. (The same blue in
+/* Share: a word and its icon on blue. (The same blue in
    both themes: white text on dark mode's lighter accent would be too
    faint) */
 .gb-pill {
@@ -1124,6 +1129,16 @@ body.is-dragging .drop-inner {
      opened, so a quick click missed it) */
   z-index: 0;
 }
+/* One of the viewer's own dialogs (Set scale…) open: its layer over
+   everything, its backdrop too, as Paperwing's dialogs (.dlg-backdrop is
+   200). And what floats on the document goes while Calibrate's box would
+   be under it (viewer.ts's keepViewerPopupsOnTop) */
+#viewer-host.has-viewer-dialog {
+  z-index: 190;
+}
+#doc-stage > [data-under-viewer-popup] {
+  visibility: hidden !important;
+}
 #doc-stage.has-full-tool #viewer-host,
 #doc-stage.has-full-tool #quickbar {
   visibility: hidden;
@@ -1212,6 +1227,11 @@ body.is-dragging .drop-inner {
 #form-panel .fp-head h2 {
   font-size: 15px;
   font-weight: 700;
+}
+#form-panel .fp-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 #form-panel .fp-body {
   flex: 1;
@@ -1439,7 +1459,7 @@ body.is-dragging .drop-inner {
   background: var(--accent);
   color: var(--on-accent);
 }
-/* A button with related tools: its small arrow opens them (as in Acrobat) */
+/* A button with related tools: its small arrow opens them */
 .qb-item {
   position: relative;
 }
@@ -1700,6 +1720,13 @@ body:has(> .dlg-backdrop) > #popover-layer {
 .menu-item.has-hint .mi-icon:empty {
   display: none;
 }
+/* (a tick's column stays, ticked or not, so the labels line up) */
+.menu-item.has-hint .mi-icon.mi-tick:empty {
+  display: grid;
+}
+.mi-tick {
+  color: var(--accent);
+}
 .mi-label:has(.mi-hint) {
   display: flex;
   flex-direction: column;
@@ -1835,11 +1862,13 @@ kbd {
   font: 12px var(--font);
 }
 
+/* (under menus and popovers, #popover-layer's 100: a toast never covers
+   a menu; app.ts moves them to the top while a menu would cover them) */
 #toasts {
   position: fixed;
   left: 50%;
   bottom: 24px;
-  z-index: 150;
+  z-index: 90;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1848,6 +1877,10 @@ kbd {
   width: max-content;
   max-width: min(600px, calc(100vw - 32px));
   transform: translateX(-50%);
+}
+#toasts.is-top {
+  top: 16px;
+  bottom: auto;
 }
 .toast {
   display: flex;
@@ -1900,6 +1933,9 @@ kbd {
 }
 body.is-reading-aloud #toasts {
   bottom: 84px;
+}
+body.is-reading-aloud #toasts.is-top {
+  bottom: auto;
 }
 .ra-btn {
   display: grid;
@@ -2837,7 +2873,7 @@ select.pref-select option:disabled {
 }
 .pd-seg-btn.is-on {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .pd-seg-btn:focus-visible {
   outline: 2px solid var(--accent);
@@ -3144,6 +3180,12 @@ body.is-dragging-page * {
 #cert-bar .db-close {
   flex: none;
 }
+/* (a narrow page: its buttons wrap to a second row, not out of the bar) */
+#cert-bar {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 6px;
+}
 #doc-stage:has(#disk-bar) #cert-bar,
 #doc-stage:has(#script-bar) #cert-bar {
   top: 64px;
@@ -3342,6 +3384,16 @@ body.is-dragging-page * {
 }
 .sas-id {
   margin-top: 10px !important;
+}
+.sas-tsa-custom {
+  margin: -2px 0 6px;
+  padding: 10px 12px 4px;
+  border-left: 2px solid var(--border);
+}
+.sas-tsa-custom[hidden],
+.sas-tsa-login[hidden],
+.sas-tsa-http[hidden] {
+  display: none;
 }
 .app-columns {
   display: grid;
@@ -3611,6 +3663,20 @@ body.is-dragging-page * {
 .sd-tabs .pd-seg-btn {
   min-width: 96px;
   padding: 0 14px;
+}
+/* (no scanner that can preview: Pages is the only tab, a title over the
+   pages rather than a switch with one button) */
+.sd-tabs:has(> .pd-seg-btn[hidden]) {
+  border-color: transparent;
+}
+.sd-tabs:has(> .pd-seg-btn[hidden]) .pd-seg-btn {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: default;
 }
 .sd-pane {
   display: flex;
@@ -3971,11 +4037,27 @@ body.is-dragging-page * {
   display: none;
 }
 
-/* A short window: the rail and the quick toolbar scroll */
+/* A short window: the rail and the quick toolbar scroll. The rail shows a
+   shadow at an edge with more buttons past it (it has no scrollbar: a
+   button cut in half by the window's edge was all there was to see) */
 #right-rail {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
+  background:
+    linear-gradient(var(--surface) 40%, transparent) center top / 100% 20px
+      no-repeat local,
+    linear-gradient(transparent, var(--surface) 60%) center bottom / 100% 20px
+      no-repeat local,
+    radial-gradient(farthest-side at 50% 0, var(--scroll-shadow), transparent)
+      center top / 100% 8px no-repeat scroll,
+    radial-gradient(
+        farthest-side at 50% 100%,
+        var(--scroll-shadow),
+        transparent
+      )
+      center bottom / 100% 8px no-repeat scroll,
+    var(--surface);
 }
 .rr-top,
 .rr-bottom {
@@ -4237,7 +4319,7 @@ body.is-dragging-page * {
 }
 
 /* Comments on the page (comment-box.ts): the hover card and the comment
-   box beside a comment, as Acrobat's */
+   box beside a comment */
 .cmt-tip {
   position: fixed;
   z-index: 60;
@@ -4443,4 +4525,136 @@ body.is-dragging-page * {
 .cmt-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Split view (split-view.ts): the document again in a pane below, its
+   share of the stage kept in --split-share */
+#doc-stage.is-split {
+  --split-h: calc(var(--split-share, 0.5) * 100%);
+}
+#doc-stage.is-split #viewer-host {
+  bottom: var(--split-h);
+}
+.split-pane {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--split-h);
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+  border-top: 1px solid var(--border-strong);
+  z-index: 1;
+}
+#doc-stage.has-form-panel .split-pane {
+  right: var(--form-panel-w);
+}
+#doc-stage.has-side-panel .split-pane {
+  right: var(--side-panel-w);
+}
+/* (a tool's own view over the pages, or one taking the stage: the split
+   waits underneath, the viewer has the room) */
+#doc-stage.has-full-tool .split-pane,
+#doc-stage:has(.tool-doc-area:not([hidden])) .split-pane {
+  display: none;
+}
+#doc-stage.is-split.has-full-tool #viewer-host,
+#doc-stage.is-split:has(.tool-doc-area:not([hidden])) #viewer-host {
+  bottom: 0;
+}
+.split-divider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  cursor: row-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.split-divider:hover,
+.split-divider:focus-visible {
+  background: color-mix(in srgb, var(--accent, #3b63fb) 35%, transparent);
+  outline: none;
+}
+.split-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  flex: none;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-2);
+  min-width: 0;
+}
+.split-title {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.split-page {
+  margin-left: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.split-fill {
+  flex: 1;
+}
+.split-btn,
+.split-zoom {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  min-width: 26px;
+  border-radius: 6px;
+  color: var(--text-2);
+  font: inherit;
+}
+.split-zoom {
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+.split-btn:hover,
+.split-zoom:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.split-btn:focus-visible,
+.split-zoom:focus-visible,
+.split-body:focus-visible {
+  outline: 2px solid var(--accent, #3b63fb);
+  outline-offset: -2px;
+}
+.split-body {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  min-height: 0;
+}
+.split-column {
+  position: relative;
+  margin: 0 auto;
+}
+.split-page-box {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+.split-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+@media (max-height: 420px) {
+  .split-title {
+    display: none;
+  }
 }

@@ -5,7 +5,7 @@ description: Optimalkan file PDF untuk penayangan web yang cepat dengan pemuatan
 
 # Linierisasi PDF
 
-Linierisasi menyusun ulang struktur PDF sehingga halaman pertama dapat ditampilkan sebelum seluruh file selesai diunduh. Adobe menyebutnya "Fast Web View". Jika Anda menghosting PDF di situs web atau menyajikannya melalui portal dokumen, linierisasi membuatnya terasa jauh lebih cepat dibuka.
+Linierisasi menyusun ulang struktur PDF sehingga halaman pertama dapat ditampilkan sebelum seluruh file selesai diunduh. Ini juga dikenal sebagai "Fast Web View". Jika Anda menghosting PDF di situs web atau menyajikannya melalui portal dokumen, linierisasi membuatnya terasa jauh lebih cepat dibuka.
 
 ## Cara Kerja
 

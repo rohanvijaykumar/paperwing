@@ -53,7 +53,7 @@ Podpisywanie może wymagać połączenia z internetem. Biblioteka podpisująca p
 
 ## Wskazówki
 
-- Certyfikaty samopodpisane nadają się do testów, ale w Adobe Reader pokażą ostrzeżenia. W dokumentach produkcyjnych używaj certyfikatu od zaufanego urzędu certyfikacji.
+- Certyfikaty samopodpisane nadają się do testów, ale w większości czytników PDF pokażą ostrzeżenia. W dokumentach produkcyjnych używaj certyfikatu od zaufanego urzędu certyfikacji.
 - Widoczny podpis jest wyłącznie wizualny. Podpis kryptograficzny jest osadzany niezależnie od tego, czy widoczny blok jest włączony.
 - Zweryfikuj podpisany PDF narzędziem Zweryfikuj podpis PDF, aby potwierdzić, że podpis jest nienaruszony.
 

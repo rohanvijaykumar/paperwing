@@ -7,16 +7,21 @@
  * right of their labels, flat rows that light up on hover. Tokens only.
  */
 
+/** A panel: beside the pages, or, with the viewer under 768px wide (a
+ *  small window, or the tools panel open in one under ~1100 wide), a sheet
+ *  from the bottom with the same panel in it. The sheet was left in the
+ *  viewer's own look: its font, its tabs, checkboxes on the left */
+const P = `:is(.border-l.flex.flex-col, [data-sidebar-id])`;
 /** The Comments panel (it alone asks who's commenting) */
-const C = `.border-l.flex.flex-col:has(input[aria-label='Commenting as'])`;
+const C = `${P}:has(input[aria-label='Commenting as'])`;
 /** Page thumbnails and Bookmarks: one panel with a tab for each */
-const B = `.border-l.flex.flex-col:has(> .min-h-0 > .flex.h-full > [role='tablist'])`;
+const B = `${P}:has(> .min-h-0 > .flex.h-full > [role='tablist'])`;
 /** Annotation style: its own title on top, or, with nothing selected, a
  *  note alone */
-const A = `.border-l.flex.flex-col:has(> .min-h-0 > .h-full.overflow-y-auto.p-4 > h2)`;
-const A0 = `.border-l.flex.flex-col:has(> .min-h-0 > .text-fg-muted.items-center)`;
+const A = `${P}:has(> .min-h-0 > .h-full.overflow-y-auto.p-4 > h2)`;
+const A0 = `${P}:has(> .min-h-0 > .text-fg-muted.items-center)`;
 /** The Find text panel (a search field over results) */
-const S = `.border-l.flex.flex-col:has(> .min-h-0 > .flex.h-full.flex-col > .p-4 > .relative > input)`;
+const S = `${P}:has(> .min-h-0 > .flex.h-full.flex-col > .p-4 > .relative > input)`;
 
 const FIELD = `
   height: 32px !important;
@@ -42,6 +47,31 @@ export const VIEWER_PANELS_SKIN = `
     color: var(--text);
     font-family: var(--font, 'Source Sans 3', 'Segoe UI', system-ui, sans-serif);
     font-size: 13px;
+  }
+  /* The sheet: Paperwing's floating surface, its grip as the panel's
+     grips, the panel's name under it */
+  /* (as specific as the panels' rule above, and then some: it wins) */
+  :is(${C}, ${S}, ${B}, ${A}, ${A0})[data-sidebar-id] {
+    border-left: 0 !important;
+    border-top: 1px solid var(--border) !important;
+    border-radius: 12px 12px 0 0 !important;
+    background: var(--surface) !important;
+    box-shadow: var(--float-shadow) !important;
+  }
+  [data-sidebar-id] > .cursor-grab {
+    order: 0;
+    padding: 6px 0 !important;
+  }
+  [data-sidebar-id] > .cursor-grab > div {
+    width: 36px !important;
+    height: 4px !important;
+    background: var(--grip) !important;
+  }
+  [data-sidebar-id]::before {
+    order: 1;
+  }
+  [data-sidebar-id] > .min-h-0 {
+    order: 2;
   }
   /* The head: the panel's name, as Paperwing's side panels have it */
   :is(${C}, ${S}, ${B}, ${A0})::before {
@@ -266,7 +296,7 @@ export const VIEWER_PANELS_SKIN = `
     margin-top: 4px !important;
   }
   /* The text a markup marks isn't repeated on its card or its replies'
-     (as in Acrobat: it crowded the comment itself) */
+     (it crowded the comment itself) */
   ${C} .rounded-lg.border.cursor-pointer div.text-fg-muted.text-sm.mt-2,
   ${C} .rounded-lg.border.cursor-pointer div.text-fg-muted.text-sm.mt-1 {
     display: none !important;

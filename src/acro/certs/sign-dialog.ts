@@ -1,9 +1,9 @@
 /**
- * Digitally sign, steps 2 and 3 (Acrobat's flow, Paperwing's look):
+ * Digitally sign, steps 2 and 3:
  *
  *  - Sign with a Digital ID: the IDs on this computer (Windows store, smart
- *    cards and tokens, the Keychain) and ID files added, filtered the way
- *    Acrobat filters them (Show all certificates lists the rest, with why
+ *    cards and tokens, the Keychain) and ID files added, filtered to those
+ *    that can sign (Show all certificates lists the rest, with why
  *    they can't sign), with View details, Refresh and Configure New Digital
  *    ID (use a file, or create a self-signed ID).
  *  - Sign as …: the appearance (made and edited here), reason, location,
@@ -43,6 +43,13 @@ import { signPdf } from './pdf-sign';
 import type { DrawnBox } from './sign-area';
 import { TimestampError, type Fetcher } from './tsa';
 import {
+  CUSTOM_TSA,
+  customUrl,
+  explainCustomFailure,
+  forgetPassword,
+  useCustomServer,
+} from './custom-tsa';
+import {
   createSelfSignedId,
   extKeyUsageLabels,
   formatDate,
@@ -70,6 +77,9 @@ export interface SignContext {
 const fileIds: DigitalId[] = [];
 
 const TSA_KEY = 'paperwing:signTimestamp';
+/** The custom timestamp server's address and username (never its
+ *  password: that's the main process's, encrypted, when remembered) */
+const TSA_CUSTOM_KEY = 'paperwing:signTimestampCustom';
 const LOCK_KEY = 'paperwing:signLock';
 
 const REASONS = [
@@ -814,13 +824,98 @@ function signAs(
       el('option', { value: '' }, 'None'),
       ...TIMESTAMP_TSA_PRESETS.map((p) =>
         el('option', { value: p.url }, `${p.label} (${new URL(p.url).host})`)
-      )
+      ),
+      el('option', { value: CUSTOM_TSA }, 'Custom server…')
     );
     const savedTsa = stored(TSA_KEY) ?? '';
-    tsa.value = TIMESTAMP_TSA_PRESETS.some((p) => p.url === savedTsa)
-      ? savedTsa
-      : '';
+    tsa.value =
+      savedTsa === CUSTOM_TSA ||
+      TIMESTAMP_TSA_PRESETS.some((p) => p.url === savedTsa)
+        ? savedTsa
+        : '';
     tsa.disabled = !ctx.bridge;
+    // A custom server (a company's own), with a login if it needs one
+    let savedCustom: {
+      url?: string;
+      username?: string;
+      remember?: boolean;
+      allowHttp?: boolean;
+    };
+    try {
+      savedCustom = JSON.parse(stored(TSA_CUSTOM_KEY) ?? '{}') ?? {};
+    } catch {
+      savedCustom = {};
+    }
+    const tsaUrl = el('input', {
+      class: 'dlg-input',
+      id: 'sas-tsa-url',
+      placeholder: 'https://timestamp.example.com',
+      spellcheck: 'false',
+      value: String(savedCustom.url ?? ''),
+    });
+    const tsaUser = el('input', {
+      class: 'dlg-input',
+      id: 'sas-tsa-user',
+      placeholder: 'Only if the server asks for a login',
+      autocomplete: 'username',
+      spellcheck: 'false',
+      value: String(savedCustom.username ?? ''),
+    });
+    const tsaPass = el('input', {
+      class: 'dlg-input',
+      id: 'sas-tsa-pass',
+      type: 'password',
+      autocomplete: 'current-password',
+      placeholder: 'Leave blank to use the one Paperwing remembered',
+    });
+    const tsaRemember = el('input', {
+      type: 'checkbox',
+      id: 'sas-tsa-remember',
+    });
+    tsaRemember.checked = savedCustom.remember === true;
+    const tsaHttp = el('input', { type: 'checkbox', id: 'sas-tsa-http' });
+    tsaHttp.checked = savedCustom.allowHttp === true;
+    const loginRows = el(
+      'div',
+      { class: 'sas-tsa-login' },
+      field('Password', tsaPass),
+      el(
+        'label',
+        { class: 'pd-check' },
+        tsaRemember,
+        'Remember the password on this computer'
+      )
+    );
+    const httpRow = el(
+      'label',
+      { class: 'pd-check sas-tsa-http' },
+      tsaHttp,
+      'Send the login over http:// (not encrypted)'
+    );
+    const customRows = el(
+      'div',
+      { class: 'sas-tsa-custom', id: 'sas-tsa-custom' },
+      field('Server address', tsaUrl),
+      field('Username', tsaUser),
+      loginRows,
+      httpRow
+    );
+    const showCustom = () => {
+      const custom = tsa.value === CUSTOM_TSA;
+      const login = custom && tsaUser.value.trim() !== '';
+      customRows.hidden = !custom;
+      loginRows.hidden = !login;
+      httpRow.hidden = !(login && /^http:/i.test(customUrl(tsaUrl.value)));
+    };
+    tsa.addEventListener('change', showCustom);
+    tsaUrl.addEventListener('input', showCustom);
+    tsaUser.addEventListener('input', showCustom);
+    // Unticking Remember forgets the saved password now
+    tsaRemember.addEventListener('change', () => {
+      if (!tsaRemember.checked)
+        forgetPassword(tsaUrl.value, tsaUser.value, tsaHttp.checked);
+    });
+    showCustom();
 
     const settings = el(
       'div',
@@ -846,6 +941,7 @@ function signAs(
         tsa,
         'A timestamp proves when you signed, even after your certificate expires. Needs an internet connection.'
       ),
+      customRows,
       el(
         'p',
         { class: 'pd-hint sas-id' },
@@ -925,6 +1021,11 @@ function signAs(
         location,
         lock,
         tsa,
+        tsaUrl,
+        tsaUser,
+        tsaPass,
+        tsaRemember,
+        tsaHttp,
       ])
         (c as HTMLInputElement).disabled = on;
       if (!on) {
@@ -937,12 +1038,38 @@ function signAs(
       if (!id.keyAlg) return;
       store(TSA_KEY, tsa.value);
       store(LOCK_KEY, lock.checked ? '1' : '0');
+      const custom = tsa.value === CUSTOM_TSA;
+      if (custom)
+        store(
+          TSA_CUSTOM_KEY,
+          JSON.stringify({
+            url: tsaUrl.value.trim(),
+            username: tsaUser.value.trim(),
+            remember: tsaRemember.checked,
+            allowHttp: tsaHttp.checked,
+          })
+        );
       setBusy(true);
-      f.status.textContent =
-        id.source === 'file'
-          ? 'Signing…'
-          : 'Waiting for your PIN or confirmation…';
       try {
+        // A custom server's login goes to the app first (never to the
+        // signing code, which only gets the address)
+        if (custom) {
+          const ready = await useCustomServer({
+            url: tsaUrl.value,
+            username: tsaUser.value,
+            password: tsaPass.value,
+            remember: tsaRemember.checked,
+            allowHttp: tsaHttp.checked,
+          });
+          if (ready.error) {
+            f.status.textContent = ready.error;
+            return;
+          }
+        }
+        f.status.textContent =
+          id.source === 'file'
+            ? 'Signing…'
+            : 'Waiting for your PIN or confirmation…';
         const pdf = await ctx.getPdf();
         if (!pdf) {
           f.status.textContent = 'Couldn’t read the document to sign it.';
@@ -965,7 +1092,7 @@ function signAs(
           location: location.value.trim() || undefined,
           appearance: { page: box.page, box: box.box, png },
           lock: lock.checked,
-          tsaUrl: tsa.value || undefined,
+          tsaUrl: custom ? customUrl(tsaUrl.value) : tsa.value || undefined,
           ltv: !!ctx.bridge,
           fetcher: ctx.bridge ? bridgeFetcher(ctx.bridge) : undefined,
         });
@@ -981,7 +1108,14 @@ function signAs(
         if (e instanceof CertSignError) {
           f.status.textContent = errorMessage(e.code, ctx.mac) ?? '';
         } else if (e instanceof TimestampError || e instanceof RevokedError) {
-          f.status.textContent = e.message;
+          // (a custom server: what it answered, in plain words)
+          f.status.textContent =
+            (e instanceof TimestampError && custom
+              ? await explainCustomFailure(
+                  tsaUrl.value,
+                  tsaUser.value.trim() !== ''
+                )
+              : null) ?? e.message;
         } else {
           console.error(e);
           f.status.textContent = `Couldn’t sign: ${(e as Error)?.message ?? e}`;

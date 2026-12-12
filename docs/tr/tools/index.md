@@ -71,7 +71,7 @@ Görselleri, belgeleri, e-kitapları ve diğer dosya biçimlerini PDF'ye çeviri
 - [**ODP'den PDF'ye**](./odp-to-pdf): OpenDocument Presentation (ODP) dosyalarını PDF'ye dönüştürün.
 - [**PUB'dan PDF'ye**](./pub-to-pdf): Microsoft Publisher (PUB) dosyalarını PDF'ye dönüştürün.
 - [**VSD'den PDF'ye**](./vsd-to-pdf): Microsoft Visio (VSD, VSDX) dosyalarını PDF'ye dönüştürün.
-- [**PSD'den PDF'ye**](./psd-to-pdf): Adobe Photoshop (PSD) dosyalarını PDF'ye dönüştürün.
+- [**PSD'den PDF'ye**](./psd-to-pdf): Photoshop (PSD) dosyalarını PDF'ye dönüştürün.
 - [**E-postadan PDF'ye**](./email-to-pdf): E-posta dosyalarını (EML, MSG) PDF biçimine dönüştürün.
 
 </div>

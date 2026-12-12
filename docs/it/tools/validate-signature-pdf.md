@@ -44,7 +44,7 @@ Se una firma usa un algoritmo non presente in questo elenco (ad esempio Ed25519,
 
 - **Valida**: firma verificata crittograficamente rispetto alla chiave pubblica del firmatario.
 - **Non valida**: la verifica è stata eseguita e ha dato esito negativo (byte modificati, chiave non corrispondente).
-- **Non verificata**: lo strumento non ha potuto eseguire la verifica per questo algoritmo. I metadati del certificato vengono comunque mostrati, ma considera la firma come "sconosciuta" e verificala con Adobe Acrobat o `openssl cms -verify`.
+- **Non verificata**: lo strumento non ha potuto eseguire la verifica per questo algoritmo. I metadati del certificato vengono comunque mostrati, ma considera la firma come "sconosciuta" e verificala con un altro lettore PDF che supporta le firme o `openssl cms -verify`.
 
 ### Algoritmi di digest non sicuri
 

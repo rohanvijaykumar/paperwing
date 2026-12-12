@@ -1,11 +1,93 @@
-## Paperwing 2.1.0
+## Paperwing 2.2.0
 
-Comments work the way they do in Acrobat, you can print a summary of them, and Organize pages zooms
-as far as you like again. If you're coming from 1.3, everything new in 2.0 is listed below too.
+This release brings four big additions: finding and redacting sensitive text by pattern, forms
+that format, check and calculate, running a list of steps on many files at once, and reading a
+document a page or two at a time. My reports now shows replies to what you sent. If you're coming
+from an older version, everything new in 2.1 and 2.0 is listed below too.
+
+### New in 2.2
+
+- **Find text & redact.** Redact a PDF now finds what to redact: a word or phrase, a list of words
+  (typed, or imported from a text or CSV file), or patterns — phone numbers, credit card numbers,
+  social security numbers, email addresses and dates — or a regular expression of your own, in this
+  document or every open one ("Jan 2026"-style dates too). Click a result to see it on the page; the
+  ones you check stay highlighted until you mark them. Or draw a box to redact an area, pictures and
+  scans included. Redaction properties set the fill colour and overlay text (your own words or a
+  FOIA / Privacy Act code), and Apply can remove hidden information in the same step. Apply stops
+  and says so if any mark didn't apply.
+- **Forms that format, check and calculate.** Prepare a form has Format, Validate and Calculate
+  tabs: numbers, currency, percentages, dates, times, phone and zip codes, masks, ranges, sums and
+  simplified field notation, with the calculation order. Set the tab order by row, column or by
+  hand and see each field's number. Import and export form data as FDF, XFDF, XML or text, and
+  merge data files into a spreadsheet. Tab follows a form's own order when you fill it in. Fields
+  get Appearance and Options settings (borders, fill, fonts, check styles, export values and more),
+  and you can select several to line them up, copy and paste them, and undo each change. An Actions
+  tab sets what a field does on a click, on entering or leaving it: run a script, go to a page, open
+  a link, submit or reset the form, show or hide fields.
+- **Batch actions.** Save a list of steps — any of Paperwing's tools with their options: compress,
+  watermark, page numbers, Bates numbering, protect, OCR, PDF/A, convert and more — and run it on
+  the open documents, chosen files or a whole folder. Ten built-in actions do whole jobs in one go:
+  combine files into one numbered PDF, combine scans into one searchable PDF, send a confidential
+  copy, mark a draft for review, prepare documents for court or for distribution, archive
+  documents, optimize scans, optimize for the web and mobile, and publish sensitive information.
+  Each file shows its progress; Stop, a list of what failed and why, and locked files ask for their
+  password once. Export and import actions to share them. Files are never replaced without asking,
+  and a password-protected original is never replaced by an unprotected copy.
+- **Page display.** Single page view, Enable scrolling, Two-page view and Two-page scrolling, with
+  the cover page shown alone on the right (the Page display button on the rail, or
+  Menu ▸ Page display). A page at a time turns with the wheel, the arrows, Page Up / Down and the
+  rail. Documents that ask for a layout open in it, Preferences ▸ Page layout sets one for every
+  document, and each document comes back the way you left it. **Split view** shows the document
+  again in a pane below, scrolled and zoomed on its own.
+- **Replies in My reports.** When the maintainer replies to a problem you reported, the reply
+  shows under it in My reports, with a "New reply" mark, and Paperwing tells you once. Replies are
+  checked along with your reports' status, only while "Check for updates" is on. You can answer
+  from My reports too: Reply (or Add details) posts your words on the report's page on GitHub,
+  without your name, so the conversation stays in one place.
+- **Your organisation's timestamp server.** Add a timestamp and the Sign dialog take a custom
+  timestamp server, with a username and password if it needs one. Paperwing sends the login only
+  to that server, and can remember the password, encrypted by your system.
+- **Measure.** Measure distances, perimeters and areas on drawings, plans and maps. Use the Measure
+  button on the floating toolbar, or All tools ▸ Measure (searching for distance, area, ruler or
+  scale finds it too). Set the scale or calibrate it from a length you know, show feet and inches
+  with fractions, and snap to the ends, middles and crossings of the drawing's lines. Hold Shift
+  for straight lines. A small card shows the value, angle and scale as you draw. Scales saved in
+  the file are used where they apply, and on maps you see latitude and longitude and distances
+  along the earth. Drag a measurement's ends to change it. Give a measurement a label and a
+  comment; its value always comes from the drawing. Set a distance's leader lines and put its value
+  above the line, or drag it clear. Turn off Keep measurements on the page to only read a
+  measurement in the card, with nothing added to the document. Choose how near points snap and the
+  snap mark's colour, show the pointer's position in the scale's units, and turn on rulers along
+  the page (drag a guide out of them). On maps, copy the coordinates under the pointer or find a
+  place by its latitude and longitude. Export every measurement to a CSV file for a spreadsheet.
+  Measurements are saved so other PDF apps can read them.
+
+### Fixed in 2.2
+
+- **Zooming in Single page view and Two-page view** is now as smooth as in the scrolling views.
+- **Duplicated pages** keep working links, form fields, notes and page labels. Duplicate &
+  organize is now Organize pages opened at Page order, with all of its tasks.
+- **Forms on turned pages** put fields where you click, the right way up.
+- **Deleting, moving and inserting pages** keeps page labels, form fields, bookmarks and links
+  right, and the thumbnails act on the page you pick in documents with page labels. Extracted
+  pages keep their page labels ("iii" stays "iii").
+- **Redaction marks** have no overlay text unless you turn it on, and overlay text stays inside its
+  mark, reading across the page as shown on a turned page too.
+- Tool panels, menus and narrow windows tidied to match Paperwing's look.
+- **The pages stopped drawing** after some changes, until Paperwing was restarted: a request still
+  on its way for the version of a document just replaced (Organize pages makes a new one with
+  each change) could crash the PDF engine. Most likely on a slower computer.
+- **Redaction:** two redactions on the same line of text could remove the wrong words.
+- **Prepare a form** keeps the actions it can't edit (Submit form, menu items, mouse and focus
+  events, checkbox and list box scripts) exactly as they were, and importing form data ticks only
+  the checkbox whose value matches.
+- **Markups from other PDF apps on drawings** showed out of place for a moment after opening, then
+  disappeared. They now show where they belong, as their app drew them, and print
+  ([#82](https://github.com/rohanvijaykumar/paperwing/issues/82)).
 
 ### New in 2.1
 
-- **Comments, as in Acrobat.** Select text and choose **Add comment** to highlight it and write a
+- **Comments on any text.** Select text and choose **Add comment** to highlight it and write a
   comment beside it. Hover a comment or a note to see who wrote it and what it says; click it to
   open its comment box, reply, edit or delete. Notes are a rounded bubble that looks the same in
   thumbnails, in Organize pages and in other PDF apps.
@@ -13,7 +95,7 @@ as far as you like again. If you're coming from 1.3, everything new in 2.0 is li
   comments instead of the document: each page with its comments beside it, the pages followed by
   their comments, or just the comments, sorted by page, author, date or type.
 - **More print choices.** Comments & forms adds **Document and stamps**, and **Print note icons**
-  for when you want notes on paper. As in Acrobat, note icons stay out of print by default.
+  for when you want notes on paper. Note icons stay out of print by default.
 - **Organize pages zooms again.** Zoom the page grid with Ctrl+wheel, a pinch or the zoom box, as
   far as you like, with sharp thumbnails. The page you're looking at stays put, dragging a page
   makes room where it'll go, and the side panels open beside the grid. Thanks to the person who
@@ -97,7 +179,7 @@ as far as you like again. If you're coming from 1.3, everything new in 2.0 is li
 <!-- end of the notes shown in the app -->
 
 On Windows, Paperwing 1.1 and later update themselves: open Paperwing and choose **Help ▸ Check
-for updates** if it hasn't offered 2.1.0 yet. On macOS and the portable build, download it below
+for updates** if it hasn't offered 2.2.0 yet. On macOS and the portable build, download it below
 and install it over the old version. On Linux, see
 [Installing Paperwing](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/INSTALL.md#linux).
 Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).

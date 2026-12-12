@@ -23,7 +23,11 @@ import {
   type LiveField,
 } from './form-model';
 import { FormScripts, type SandboxUpdate } from './form-scripts';
+import { checkedBoxes, type DataField } from './form-data';
+import { tabSort } from './tab-order';
 import { loadPdfjs } from './thumbnails';
+import { named, type WidgetActions } from './form-actions';
+import type { Trigger } from './tools/custom/form-creator-actions';
 
 /** Who changed a field: the person filling in, Ctrl+Z/Ctrl+Shift+Z, the
  *  document's scripts as a consequence (a total worked out), or its
@@ -37,6 +41,11 @@ export interface FormChange {
   origin: ChangeOrigin;
   /** More typing in the same field: the same change, not a new one */
   merge: boolean;
+  /** Changes made together (Import data): undone and redone as one */
+  group?: number;
+  /** Checkboxes sharing a name: which one was ticked before and after
+   *  (-1: none), as "ticked" alone doesn't say */
+  boxes?: { before: number; after: number };
 }
 
 /** pdf.js's description of a widget (getFieldObjects) */
@@ -45,6 +54,7 @@ interface FieldObject {
   page?: number;
   rect?: number[];
   type?: string;
+  defaultValue?: unknown;
   items?: { exportValue: string; displayValue: string }[];
   /** A checkbox's or radio button's value when it's on */
   exportValues?: string | string[];
@@ -83,6 +93,8 @@ export class FormSession {
   private saved: LiveField[] = [];
   private pages: PageWidget[][] = [];
   private meta = new Map<string, FieldMeta>();
+  /** Each page's tab order (/Tabs) */
+  private tabs: string[] = [];
   /** pdf.js's copy of the document, whose fields are on the page */
   pdf: PDFDocumentProxy | null = null;
   objects: Record<string, FieldObject[]> | null = null;
@@ -99,6 +111,8 @@ export class FormSession {
   /** Text fields their scripts show otherwise than typed ("$1,234.50") */
   private shown = new Map<string, string>();
   private listeners = new Set<(change: FormChange) => void>();
+  /** Checkboxes sharing a name: the one ticked, as last noticed */
+  private boxes = new Map<string, number>();
   private queue: Promise<unknown> = Promise.resolve();
   /** Fields changed since the last look, and by whom */
   private touched = new Map<string, ChangeOrigin>();
@@ -117,6 +131,11 @@ export class FormSession {
   readonly linkService: Record<string, unknown>;
   /** Where the fields are (to give them what the scripts decided) */
   root: () => ShadowRoot | null;
+  /** Widgets whose actions are run from here (form-actions.ts), by
+   *  pdf.js's id */
+  private runnable = new Map<string, WidgetActions>();
+  /** Fields shown or hidden by an action, by name */
+  private hiddenBy = new Map<string, boolean>();
 
   constructor(
     private viewer: Viewer,
@@ -124,6 +143,9 @@ export class FormSession {
     private hooks: {
       alert: (message: string) => void;
       print: () => void;
+      /** A web link to open (a field's action): where it goes is shown
+       *  first, as for links in the page */
+      link?: (url: string, anchor: DOMRect) => void;
     }
   ) {
     this.root = () => viewer.shadow();
@@ -156,23 +178,43 @@ export class FormSession {
       get pagesCount() {
         return viewer.pageSizes(tabId).length;
       },
-      // A field's link isn't followed (a document's scripts and buttons
-      // can't send anything out); its address shows as a tooltip
-      addLinkAttributes(link: HTMLAnchorElement, url: string) {
+      // A button's link isn't followed at once: where it goes is shown
+      // first, with Open and Copy, as for links in the page (its address
+      // shows as a tooltip too)
+      addLinkAttributes: (link: HTMLAnchorElement, url: string) => {
         link.href = '#';
         link.title = url;
-        link.addEventListener('click', (e) => e.preventDefault());
+        link.addEventListener('click', (e) => {
+          e.preventDefault();
+          this.hooks.link?.(url, link.getBoundingClientRect());
+        });
       },
       getDestinationHash: () => '#',
       getAnchorUrl: () => '#',
       setHash() {},
-      goToDestination: async () => {},
+      // A button's Go to a page view: to its page
+      goToDestination: async (dest: unknown) => {
+        const pdf = this.pdf;
+        if (!pdf) return;
+        try {
+          const explicit =
+            typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+          if (!Array.isArray(explicit)) return;
+          const ref: unknown = explicit[0];
+          const index =
+            ref && typeof ref === 'object'
+              ? await pdf.getPageIndex(ref as { num: number; gen: number })
+              : Number.isInteger(ref)
+                ? (ref as number)
+                : -1;
+          if (index >= 0) goTo(index + 1);
+        } catch {
+          // (a destination that isn't there)
+        }
+      },
       goToPage: goTo,
       goToXY: () => {},
-      executeNamedAction: (action: string) => {
-        if (action === 'FirstPage') goTo(1);
-        else if (action === 'LastPage') goTo(viewer.pageSizes(tabId).length);
-      },
+      executeNamedAction: (action: string) => this.named(action),
       executeSetOCGState: async () => {},
       cachePageRef() {},
       isPageVisible: () => true,
@@ -187,6 +229,9 @@ export class FormSession {
    */
   async load(info: FormInfo | null, bytes: ArrayBuffer): Promise<void> {
     this.meta = new Map((info?.fields ?? []).map((f) => [f.name, f]));
+    this.runnable = new Map((info?.actions ?? []).map((a) => [a.id, a]));
+    this.hiddenBy.clear();
+    this.tabs = info?.tabs ?? [];
     this.pages = (await this.viewer.formWidgets(this.tabId)) ?? [];
     this.fields = buildFields(this.pages, this.meta);
     this.saved = buildFields(this.pages, this.meta);
@@ -250,6 +295,102 @@ export class FormSession {
 
   field(name: string): LiveField | undefined {
     return this.fields.find((f) => f.name === name);
+  }
+
+  /* Actions run from here (form-actions.ts) -------------------------- */
+
+  /** A widget's actions, when they're run from here */
+  actionsOf(id: string): WidgetActions | undefined {
+    return this.runnable.get(id);
+  }
+
+  /** Whether an action showed (false) or hid (true) a widget's field */
+  hiddenOf(id: string): boolean | undefined {
+    const name = this.names.get(id);
+    return name === undefined ? undefined : this.hiddenBy.get(name);
+  }
+
+  /** A menu item (Execute a menu item, or a button's Named action) */
+  named(action: string) {
+    const total = this.viewer.pageSizes(this.tabId).length;
+    const now = this.viewer.pageInfo(this.tabId)?.current ?? 1;
+    const goTo = (n: number) =>
+      this.viewer.goToPage(this.tabId, Math.max(1, Math.min(total, n)));
+    if (action === 'FirstPage') goTo(1);
+    else if (action === 'LastPage') goTo(total);
+    else if (action === 'NextPage') goTo(now + 1);
+    else if (action === 'PrevPage') goTo(now - 1);
+    else if (action === 'Print') this.hooks.print();
+  }
+
+  /**
+   * Runs a widget's actions on a trigger, in order. A button's scripts are
+   * run from here too (in the sandbox), as its click is handled here;
+   * other fields' scripts pdf.js runs itself.
+   */
+  runActions(id: string, trigger: Trigger, anchor: () => DOMRect) {
+    const w = this.runnable.get(id);
+    const steps = w?.triggers[trigger];
+    if (!w || !steps) return;
+    const ran = new Set<string>();
+    for (const step of steps) {
+      if (step.kind === 'js') {
+        if (!w.push || ran.has(step.event)) continue;
+        // (each of its scripts on the event, once)
+        ran.add(step.event);
+        (
+          this.linkService.eventBus as {
+            dispatch: (n: string, e: unknown) => void;
+          }
+        ).dispatch('dispatcheventinsandbox', {
+          detail: { id, name: step.event },
+        });
+      } else if (step.kind === 'goto')
+        this.viewer.goToPage(this.tabId, step.page + 1);
+      else if (step.kind === 'uri') this.hooks.link?.(step.url, anchor());
+      else if (step.kind === 'named') this.named(step.name);
+      else if (step.kind === 'reset')
+        this.resetFields(step.fieldSet, step.fields);
+      else if (step.kind === 'hide') this.showHide(step.fields, step.hide);
+    }
+  }
+
+  /** Reset a form: the fields back to their default values (as pdf.js
+   *  resets them for a button whose one action it is) */
+  private resetFields(fieldSet: 'all' | 'only' | 'except', fields: string[]) {
+    const storage = this.pdf?.annotationStorage;
+    if (!storage) return;
+    const ids: string[] = [];
+    for (const [name, list] of Object.entries(this.objects ?? {})) {
+      if (fieldSet !== 'all' && named(name, fields) !== (fieldSet === 'only'))
+        continue;
+      for (const o of list) {
+        const d = o.defaultValue;
+        if (o.type === 'text' || o.type === 'combobox' || o.type === 'listbox')
+          storage.setValue(o.id, { value: d || '' });
+        else if (o.type === 'checkbox' || o.type === 'radiobutton')
+          storage.setValue(o.id, { value: d === o.exportValues });
+        else continue;
+        ids.push(o.id);
+        this.element(o.id)?.dispatchEvent(new Event('resetform'));
+      }
+    }
+    this.scripts?.dispatch({ id: 'app', ids, name: 'ResetForm' });
+  }
+
+  /** Show/hide a field: its widgets on the page shown or hidden (in
+   *  view: the file's own flags aren't changed) */
+  private showHide(fields: string[], hide: boolean) {
+    for (const [name, list] of Object.entries(this.objects ?? {})) {
+      if (!named(name, fields)) continue;
+      this.hiddenBy.set(name, hide);
+      for (const o of list) {
+        const sec = this.root()?.querySelector<HTMLElement>(
+          `.pwf-layer [data-annotation-id="${CSS.escape(o.id)}"], .pwf-layer .pwf-sig[data-annot="${CSS.escape(o.id)}"]`
+        );
+        if (sec) sec.style.visibility = hide ? 'hidden' : 'visible';
+      }
+    }
   }
 
   /** Can this document's form be filled in at all (encryption can forbid it) */
@@ -353,12 +494,161 @@ export class FormSession {
     return this.names.get(id);
   }
 
+  /** A page's tab order (/Tabs: 'R' by row, 'C' by column; anything else
+   *  is the widgets' own order) */
+  tabOrder(page: number): string {
+    return this.tabs[page] ?? '';
+  }
+
+  /** The form's values, field by field, as Export data writes them: text,
+   *  a checkbox's or radio button's export value ("Off" when none), a
+   *  list's choices */
+  data(): DataField[] {
+    const out: DataField[] = [];
+    const storage = this.pdf?.annotationStorage;
+    for (const f of this.fields) {
+      const ids = this.ids.get(f.name) ?? [];
+      const objects = this.objects?.[f.name] ?? [];
+      const own = (i: number) => {
+        const v = objects.find((o) => o.id === ids[i])?.exportValues;
+        return typeof v === 'string' ? v : undefined;
+      };
+      switch (f.kind) {
+        case 'text':
+          out.push({ name: f.name, value: String(f.value ?? '') });
+          break;
+        case 'checkbox': {
+          const kept = this.keptOn(f);
+          const on = f.widgets.findIndex((w, i) =>
+            kept[i] === undefined ? !!w.field.isChecked : kept[i]
+          );
+          out.push({
+            name: f.name,
+            value: f.value === true && on >= 0 ? (own(on) ?? 'Yes') : 'Off',
+            isName: true,
+          });
+          break;
+        }
+        case 'radio': {
+          const at = typeof f.value === 'number' ? f.value : -1;
+          out.push({
+            name: f.name,
+            value: at >= 0 ? (f.options[at] ?? own(at) ?? 'Off') : 'Off',
+            isName: true,
+          });
+          break;
+        }
+        case 'dropdown':
+        case 'list': {
+          const items = this.items(f.name);
+          const raw = ids[0]
+            ? (storage?.getRawValue(ids[0]) as { value?: unknown } | undefined)
+                ?.value
+            : undefined;
+          if (
+            f.kind === 'list' &&
+            this.multiple(f.name) &&
+            Array.isArray(raw)
+          ) {
+            out.push({ name: f.name, value: raw.map(String) });
+            break;
+          }
+          const at = typeof f.value === 'number' ? f.value : -1;
+          out.push({
+            name: f.name,
+            value:
+              at >= 0 ? (items[at]?.exportValue ?? f.options[at] ?? '') : '',
+          });
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Import data: each value filled in as if typed or chosen (the
+   * document's scripts format, check and work out from it). Gives the
+   * number of fields filled in and the names not in this form.
+   */
+  importData(entries: DataField[]): { set: number; missing: string[] } {
+    let set = 0;
+    const missing: string[] = [];
+    for (const d of entries) {
+      const f = this.field(d.name);
+      if (!f) {
+        missing.push(d.name);
+        continue;
+      }
+      const value = Array.isArray(d.value) ? (d.value[0] ?? '') : d.value;
+      const ids = this.ids.get(f.name) ?? [];
+      const objects = this.objects?.[f.name] ?? [];
+      const own = (i: number) =>
+        objects.find((o) => o.id === ids[i])?.exportValues;
+      let want: FieldState | undefined;
+      let widget: number | undefined;
+      switch (f.kind) {
+        case 'text':
+          want = value;
+          break;
+        case 'checkbox': {
+          // Ticked only by its own export value ("Yes" when it has none
+          // known): "No", "0" or "false" leave it off.
+          // Boxes sharing a name, each with a value of its own: the one
+          // with that value
+          const at = checkedBoxes(
+            value,
+            f.widgets.map((_, i) => {
+              const v = own(i);
+              return typeof v === 'string' ? v : undefined;
+            })
+          ).indexOf(true);
+          want = at >= 0;
+          if (at >= 0) widget = at;
+          break;
+        }
+        case 'radio': {
+          if (value === 'Off' || value === '') break;
+          let at = f.options.indexOf(value);
+          if (at < 0) at = f.widgets.findIndex((_, i) => own(i) === value);
+          if (at >= 0) want = at;
+          break;
+        }
+        case 'dropdown':
+        case 'list': {
+          const items = this.items(f.name);
+          let at = items.findIndex((o) => o.exportValue === value);
+          if (at < 0) at = items.findIndex((o) => o.displayValue === value);
+          if (at < 0) at = f.options.indexOf(value);
+          if (at >= 0) want = at;
+          break;
+        }
+        default:
+          break;
+      }
+      if (want === undefined) continue;
+      // (boxes sharing a name: another may be the one ticked)
+      if (want !== f.value || (f.kind === 'checkbox' && f.widgets.length > 1))
+        this.fill(f.name, want, 'user', widget);
+      set++;
+    }
+    return { set, missing };
+  }
+
   /**
    * Fills in a field from outside the page (the Form fields panel, undo):
    * as if it were filled in on the page, so the document's scripts check,
    * format and work out other fields from it.
    */
-  fill(name: string, want: FieldState, origin: 'user' | 'undo' = 'user') {
+  fill(
+    name: string,
+    want: FieldState,
+    origin: 'user' | 'undo' = 'user',
+    /** A checkbox sharing its name: which one to tick */
+    widget?: number
+  ) {
     const f = this.field(name);
     const ids = this.ids.get(name) ?? [];
     const storage = this.pdf?.annotationStorage;
@@ -401,20 +691,34 @@ export class FormSession {
               storage.setValue(id, { value: text, formattedValue: null });
           });
       } else if (f.kind === 'checkbox') {
-        // (a widget on a page that's shown, which pdf.js keeps in step
-        // with the others)
-        const e = ids.map((_, i) => el(i)).find(Boolean);
+        // The box to tick (or any, to untick: pdf.js keeps the others in
+        // step, ticking those with the same export value, unticking the
+        // rest)
+        const exportOf = (i: number) => {
+          const v = this.objects?.[name]?.find(
+            (o) => o.id === ids[i]
+          )?.exportValues;
+          return typeof v === 'string' ? v : 'Yes';
+        };
+        const at =
+          widget !== undefined && want
+            ? widget
+            : ids.findIndex((_, i) => el(i));
+        const e = at >= 0 ? el(at) : null;
         if (e instanceof HTMLInputElement) {
           e.checked = !!want;
           e.dispatchEvent(new Event('change', { bubbles: true }));
         } else {
-          ids.forEach((id) => id && storage.setValue(id, { value: !!want }));
-          if (ids[0])
-            this.scripts?.dispatch({
-              id: ids[0],
-              name: 'Action',
-              value: !!want,
-            });
+          const on = (i: number) =>
+            !!want &&
+            (widget === undefined || exportOf(i) === exportOf(widget));
+          ids.forEach((id, i) => {
+            const r = el(i);
+            if (r instanceof HTMLInputElement) r.checked = on(i);
+            if (id) storage.setValue(id, { value: on(i) });
+          });
+          const id = ids[widget !== undefined && want ? widget : 0];
+          if (id) this.scripts?.dispatch({ id, name: 'Action', value: !!want });
         }
       } else if (f.kind === 'radio') {
         const at = typeof want === 'number' ? want : -1;
@@ -630,7 +934,16 @@ export class FormSession {
       const shownBefore = this.shown.get(name);
       const after = this.read(f);
       const shownChanged = this.shown.get(name) !== shownBefore;
-      if (after === undefined || after === f.value) {
+      // (boxes sharing a name: another box ticked is a change too)
+      const group = f.kind === 'checkbox' && f.widgets.length > 1;
+      const boxBefore = group
+        ? (this.boxes.get(name) ??
+          f.widgets.findIndex((w) => !!w.field.isChecked))
+        : -1;
+      const boxAfter = group ? this.tickedBox(f) : undefined;
+      if (boxAfter !== undefined) this.boxes.set(name, boxAfter);
+      const boxMoved = boxAfter !== undefined && boxAfter !== boxBefore;
+      if (after === undefined || (after === f.value && !boxMoved)) {
         // (a list's other choices, or which box of a group, changed
         // without its first choice or "ticked" changing)
         if (shownChanged || this.manyStates(f)) this.saveSoon(name);
@@ -643,8 +956,12 @@ export class FormSession {
         merge = this.typing.recorded;
         this.typing.recorded = true;
       }
+      const boxes =
+        boxAfter !== undefined
+          ? { before: boxBefore, after: boxAfter }
+          : undefined;
       this.listeners.forEach((fn) =>
-        fn({ name, before, after, origin, merge })
+        fn({ name, before, after, origin, merge, ...(boxes ? { boxes } : {}) })
       );
       this.saveSoon(name);
     }
@@ -705,6 +1022,22 @@ export class FormSession {
       default:
         return undefined;
     }
+  }
+
+  /** Checkboxes sharing a name: the one ticked, as pdf.js keeps them
+   *  (-1: none; undefined: nothing kept) */
+  private tickedBox(f: LiveField): number | undefined {
+    const storage = this.pdf?.annotationStorage;
+    const kept = (this.ids.get(f.name) ?? []).map((id) =>
+      id
+        ? (storage?.getRawValue(id) as { value?: unknown } | undefined)
+        : undefined
+    );
+    if (!kept.some((v) => v && 'value' in v)) return undefined;
+    return kept.findIndex(
+      (v) =>
+        v?.value === true || (typeof v?.value === 'string' && v.value !== 'Off')
+    );
   }
 
   /** What each widget of a field shows, as pdf.js keeps it (undefined:
@@ -838,6 +1171,8 @@ interface PageLayer {
   /** PDFium's drawings of fields pdf.js leaves to the page */
   patches: { canvas: HTMLCanvasElement; rect: PageWidget['rect'] }[];
   scale: number;
+  /** Each widget's place in the page's /Annots, by pdf.js's id */
+  annots: Map<string, number>;
 }
 
 /** pdf.js looks up a radio button's or checkbox's siblings in `document`;
@@ -932,7 +1267,7 @@ export class FormLayer {
     for (const l of this.layers.values()) this.applyInteractive(l.div);
   }
 
-  /** Tints the fields (as Acrobat's "Highlight existing fields") */
+  /** Tints the fields ("Highlight existing fields") */
   setHighlight(on: boolean) {
     this.highlight = on;
     for (const l of this.layers.values())
@@ -1101,6 +1436,7 @@ export class FormLayer {
       width: 0,
       ready: Promise.resolve(),
       patches: [],
+      annots: new Map(),
       scale: 0,
     };
     layer.ready = this.render(s, layer).catch((err) =>
@@ -1119,6 +1455,7 @@ export class FormLayer {
       (a) => a.annotationType === WIDGET
     );
     if (this.session !== s || !layer.div.isConnected) return;
+    layer.annots = new Map(annotations.map((a, i) => [a.id, i]));
     // The page as the viewer's box holds it, unrotated: the viewer turns
     // the box itself for the page's /Rotate (and the view's rotation)
     const viewport = page.getViewport({ scale: 1, rotation: 0 });
@@ -1158,6 +1495,17 @@ export class FormLayer {
     if (this.session !== s) return;
     // (pdf.js empties the layer first)
     if (sink && !sink.isConnected) layer.div.prepend(sink);
+    // Actions run from here (form-actions.ts), and fields an action showed
+    // or hid
+    for (const sec of layer.div.querySelectorAll<HTMLElement>(
+      'section[data-annotation-id]'
+    )) {
+      const id = sec.getAttribute('data-annotation-id')!;
+      const hidden = s.hiddenOf(id);
+      if (hidden !== undefined)
+        sec.style.visibility = hidden ? 'hidden' : 'visible';
+      if (s.actionsOf(id)) this.wireActions(s, sec, id);
+    }
     // Signatures: PDFium's drawing, and a button to sign with Fill & Sign
     for (const a of annotations) {
       if (a.fieldType !== 'Sig' || a.hidden) continue;
@@ -1165,6 +1513,7 @@ export class FormLayer {
       const box = placeOf(a.rect, viewport);
       const wrap = document.createElement('div');
       wrap.className = 'pwf-sig';
+      wrap.dataset.annot = a.id;
       Object.assign(wrap.style, box.style);
       if (!a.hasOwnCanvas) {
         const canvas = document.createElement('canvas');
@@ -1190,9 +1539,39 @@ export class FormLayer {
     if (this.pendingFocus?.page === layer.index) {
       const { last } = this.pendingFocus;
       this.pendingFocus = undefined;
-      const list = focusables(layer.div);
+      const list = this.ordered(s, layer);
       (last ? list.at(-1) : list[0])?.focus();
     }
+  }
+
+  /** A widget's actions run on its triggers: a button's click is handled
+   *  here instead of by pdf.js (which runs only its first action) */
+  private wireActions(s: FormSession, sec: HTMLElement, id: string) {
+    const push = !!s.actionsOf(id)?.push;
+    const anchor = () => sec.getBoundingClientRect();
+    const run = (t: Trigger) => () => {
+      if (this.interactive) s.runActions(id, t, anchor);
+    };
+    if (push)
+      for (const type of ['click', 'mousedown', 'mouseup'])
+        sec.addEventListener(
+          type,
+          (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (type === 'click') run('U')();
+            else if (type === 'mousedown') run('D')();
+          },
+          true
+        );
+    else {
+      sec.addEventListener('mouseup', run('U'));
+      sec.addEventListener('mousedown', run('D'));
+    }
+    sec.addEventListener('mouseenter', run('E'));
+    sec.addEventListener('mouseleave', run('X'));
+    sec.addEventListener('focusin', run('Fo'));
+    sec.addEventListener('focusout', run('Bl'));
   }
 
   /** The fields' size follows the page's (the zoom) */
@@ -1257,18 +1636,56 @@ export class FormLayer {
       c.tabIndex = this.interactive ? 0 : -1;
   }
 
-  /** Tab and Shift+Tab go on to the next page's fields when that page
-   *  isn't shown yet (when it is, they're next on the page already) */
+  /** A page's fields in its tab order: by row or by column when the page
+   *  asks for it (/Tabs), else as the document lists them (/Annots: pdf.js
+   *  puts them in the page by where they are, so that's not the order) */
+  private ordered(s: FormSession, layer: PageLayer): HTMLElement[] {
+    const list = focusables(layer.div);
+    const order = s.tabOrder(layer.index);
+    if (order !== 'R' && order !== 'C') {
+      const at = (c: HTMLElement) =>
+        layer.annots.get(
+          c.closest('section')?.getAttribute('data-annotation-id') ??
+            c.closest<HTMLElement>('.pwf-sig')?.dataset.annot ??
+            ''
+        ) ?? Infinity;
+      // (stable: a field's own controls keep their order)
+      return list
+        .map((c, i) => ({ c, i, n: at(c) }))
+        .sort((a, b) => a.n - b.n || a.i - b.i)
+        .map((x) => x.c);
+    }
+    // (by where each field is on the page, unrotated, as Prepare a form
+    // numbers them)
+    const box = (c: HTMLElement) => {
+      const sec = c.closest<HTMLElement>('section') ?? c;
+      const pct = (v: string) => parseFloat(v) || 0;
+      return {
+        x: pct(sec.style.left),
+        y: pct(sec.style.top),
+        width: pct(sec.style.width),
+        height: pct(sec.style.height),
+      };
+    };
+    return tabSort(list, box, order);
+  }
+
+  /** Tab and Shift+Tab: through the page's fields in its tab order, then
+   *  on to the next page's fields (shown, or once shown) */
   private onKey(e: KeyboardEvent, index: number) {
     const s = this.session;
     if (e.key !== 'Tab' || !s) return;
     const layer = this.layers.get(index);
     if (!layer) return;
-    const list = focusables(layer.div);
+    const list = this.ordered(s, layer);
     const at = list.indexOf(e.target as HTMLElement);
     if (at < 0) return;
     const back = e.shiftKey;
-    if (back ? at > 0 : at < list.length - 1) return;
+    if (back ? at > 0 : at < list.length - 1) {
+      e.preventDefault();
+      list[at + (back ? -1 : 1)].focus();
+      return;
+    }
     const pages = s.fieldPages;
     const next = back
       ? pages.filter((p) => p < index).at(-1)
@@ -1277,7 +1694,7 @@ export class FormLayer {
     const shownNext = this.layers.get(next);
     if (shownNext && focusables(shownNext.div).length) {
       e.preventDefault();
-      const l = focusables(shownNext.div);
+      const l = this.ordered(s, shownNext);
       (back ? l.at(-1) : l[0])?.focus();
       return;
     }
@@ -1423,6 +1840,11 @@ function ensureStyles(root: ShadowRoot) {
       position: absolute; text-align: initial; pointer-events: auto;
       box-sizing: border-box; transform-origin: 0 0; user-select: none;
     }
+    /* A field turned with /MK /R (its text the right way up on a turned
+       page): pdf.js's rules, which don't reach into the viewer */
+    .pwf-layer section[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+    .pwf-layer section[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+    .pwf-layer section[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
     .pwf-layer .annotationContent { position: absolute; width: 100%; height: 100%; pointer-events: none; }
     .pwf-layer section canvas.annotationContent, .pwf-layer .pwf-sig canvas {
       position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;

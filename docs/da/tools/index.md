@@ -71,7 +71,7 @@ Omdan billeder, dokumenter, ebøger og andre filformater til PDF.
 - [**ODP til PDF**](./odp-to-pdf): Konvertér OpenDocument Presentation (ODP) til PDF.
 - [**PUB til PDF**](./pub-to-pdf): Konvertér Microsoft Publisher (PUB) til PDF.
 - [**VSD til PDF**](./vsd-to-pdf): Konvertér Microsoft Visio (VSD, VSDX) til PDF.
-- [**PSD til PDF**](./psd-to-pdf): Konvertér Adobe Photoshop-filer (PSD) til PDF.
+- [**PSD til PDF**](./psd-to-pdf): Konvertér Photoshop-filer (PSD) til PDF.
 - [**Email til PDF**](./email-to-pdf): Konvertér e-mailfiler (EML, MSG) til PDF-format.
 
 </div>

@@ -44,7 +44,7 @@ Bir imza bu listenin dışında bir algoritma kullanıyorsa (örneğin Ed25519, 
 
 - **Geçerli**: imza, imzalayanın açık anahtarına karşı kriptografik olarak doğrulandı.
 - **Geçersiz**: doğrulama çalıştı ve olumsuz sonuç verdi (baytlar değişti, anahtar uyuşmuyor).
-- **Doğrulanmadı**: araç bu algoritma için doğrulamayı çalıştıramadı. Sertifika meta verileri yine gösterilir, ancak imzayı "bilinmiyor" olarak değerlendirmeli ve Adobe Acrobat veya `openssl cms -verify` ile doğrulamalısınız.
+- **Doğrulanmadı**: araç bu algoritma için doğrulamayı çalıştıramadı. Sertifika meta verileri yine gösterilir, ancak imzayı "bilinmiyor" olarak değerlendirmeli ve imzayı tanıyan başka bir PDF okuyucu veya `openssl cms -verify` ile doğrulamalısınız.
 
 ### Güvensiz Özet Algoritmaları
 

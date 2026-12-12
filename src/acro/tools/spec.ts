@@ -113,6 +113,10 @@ export type Field =
       /** What the open document and the picked file are to the tool, shown
        *  in their rows (Overlay: ['Base', 'Overlay']) */
       roles?: [string, string];
+      /** The page's rows for the files it has read (Bates numbering's
+       *  list): a batch waits for one per file before pressing the
+       *  button, as the page reads them one by one */
+      loaded?: string;
     })
   /** A date and time, as BentoPDF's datetime-local inputs give it
    *  ('2026-12-04T09:30'; blank for none) */
@@ -282,6 +286,14 @@ export interface ToolSpec {
   /** Before the button: values the page needs set first, in order, with a
    *  pause after each (a choice that makes other controls appear) */
   sequence?: string[];
+  /**
+   * Work the app does before the page runs, with what it shouldn't see (a
+   * custom timestamp server's login goes to the app, never to the page).
+   * `error` stops the run and is said instead; `note` is said beside it.
+   */
+  prepare?: (v: Values) => Promise<{ error?: string | null; note?: string }>;
+  /** A failed run in better words, for these values (null: as it is) */
+  explain?: (v: Values) => Promise<string | null>;
 }
 
 /** Two values the same: lists item by item (files by identity), the rest

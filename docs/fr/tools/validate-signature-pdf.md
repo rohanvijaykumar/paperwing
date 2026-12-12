@@ -44,7 +44,7 @@ Si une signature utilise un algorithme absent de cette liste (par exemple Ed2551
 
 - **Valide** : la signature a été vérifiée cryptographiquement avec la clé publique du signataire.
 - **Invalide** : la vérification a été exécutée et a donné un résultat négatif (octets modifiés, clé non correspondante).
-- **Non vérifiée** : l'outil n'a pas pu exécuter la vérification pour cet algorithme. Les métadonnées du certificat sont toujours affichées, mais vous devez considérer la signature comme « inconnue » et la vérifier avec Adobe Acrobat ou `openssl cms -verify`.
+- **Non vérifiée** : l'outil n'a pas pu exécuter la vérification pour cet algorithme. Les métadonnées du certificat sont toujours affichées, mais vous devez considérer la signature comme « inconnue » et la vérifier avec un autre lecteur PDF gérant les signatures ou `openssl cms -verify`.
 
 ### Algorithmes de condensat non sûrs
 

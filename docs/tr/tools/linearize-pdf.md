@@ -5,7 +5,7 @@ description: PDF dosyalarını aşamalı yükleme ile hızlı web görüntüleme
 
 # PDF'yi Doğrusallaştır
 
-Doğrusallaştırma, bir PDF'yi yeniden yapılandırarak ilk sayfanın tüm dosya inmeden görüntülenebilmesini sağlar. Adobe buna "Hızlı Web Görünümü" der. PDF'leri bir web sitesinde barındırıyor veya bir belge portalı üzerinden sunuyorsanız doğrusallaştırma, açılışlarını belirgin biçimde hızlandırır.
+Doğrusallaştırma, bir PDF'yi yeniden yapılandırarak ilk sayfanın tüm dosya inmeden görüntülenebilmesini sağlar. Bu, "Hızlı Web Görünümü" olarak da bilinir. PDF'leri bir web sitesinde barındırıyor veya bir belge portalı üzerinden sunuyorsanız doğrusallaştırma, açılışlarını belirgin biçimde hızlandırır.
 
 ## Nasıl Çalışır
 

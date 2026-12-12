@@ -7,6 +7,7 @@
  */
 import './panel.css';
 import { colorPicker, normalizeHex } from '../color-picker';
+import { tipIfCut } from '../dropdowns';
 import { icon } from '../icons';
 import {
   actionLabel,
@@ -35,6 +36,9 @@ export interface PanelHost {
   currentPage?(): number;
   /** The document's top-level bookmark count (undefined: not known yet) */
   bookmarkCount?(): number | undefined;
+  /** Options gathered for something else (a batch action's step): no
+   *  button, and nothing remembered for the tool itself */
+  embedded?: boolean;
 }
 
 /** The open document's place in a file list (see 'files', includeDoc) */
@@ -77,7 +81,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Options are remembered per tool, as Acrobat does */
+/** Options are remembered per tool */
 const storeKey = (id: string) => `paperwing:tool-options:${id}`;
 
 /** A repeat field's rows as saved: each a row of its fields, with their
@@ -212,6 +216,7 @@ export function toolPanel(
 
   // (files aren't remembered: they're picked each time)
   const save = () =>
+    !host.embedded &&
     localStorage.setItem(
       storeKey(spec.id),
       JSON.stringify(
@@ -400,7 +405,14 @@ export function toolPanel(
         const s = el('select', { class: 'pref-select tp-control', id });
         s.append(...optionEls(f.options));
         s.value = String(bind.get());
-        s.addEventListener('change', () => bind.put(s.value));
+        // A long choice cut short with "…" shows in full on hover
+        const tip = () => tipIfCut(s);
+        requestAnimationFrame(tip);
+        s.addEventListener('pointerenter', tip);
+        s.addEventListener('change', () => {
+          bind.put(s.value);
+          tip();
+        });
         return s;
       }
       case 'segmented': {
@@ -563,7 +575,14 @@ export function toolPanel(
           id,
         });
         input.value = String(bind.get() ?? '');
-        input.addEventListener('change', () => bind.put(input.value));
+        // (empty, its mm/dd/yyyy reads as a placeholder, as other fields')
+        const empty = () => input.classList.toggle('is-empty', !input.value);
+        empty();
+        input.addEventListener('input', empty);
+        input.addEventListener('change', () => {
+          empty();
+          bind.put(input.value);
+        });
         return input;
       }
       case 'textarea': {
@@ -976,11 +995,23 @@ export function toolPanel(
     { type: 'button', class: 'tp-reset' },
     'Reset to defaults'
   );
+  // (a tool with nothing to set, only notes and files to add, has no
+  // defaults to go back to: no lone link under its note)
+  reset.hidden = !fieldsOf(spec).some(
+    (f) => f.kind !== 'note' && f.kind !== 'files'
+  );
   reset.addEventListener('click', () => {
-    localStorage.removeItem(storeKey(spec.id));
+    if (!host.embedded) localStorage.removeItem(storeKey(spec.id));
     pageStores.delete(host);
     const old = panel.el;
-    toolPanel(spec, host, onRun, onExtra, undefined, panel);
+    toolPanel(
+      spec,
+      host,
+      onRun,
+      onExtra,
+      host.embedded ? defaults(spec) : undefined,
+      panel
+    );
     old.replaceWith(panel.el);
   });
   // What the tool gives back (its info): under its options
@@ -1077,12 +1108,15 @@ export function toolPanel(
     'div',
     { class: 'tp' },
     body,
-    el(
-      'div',
-      { class: 'tp-foot' },
-      extraBtns.length ? el('div', { class: 'tp-extras' }, ...extraBtns) : null,
-      run
-    )
+    !host.embedded &&
+      el(
+        'div',
+        { class: 'tp-foot' },
+        extraBtns.length
+          ? el('div', { class: 'tp-extras' }, ...extraBtns)
+          : null,
+        run
+      )
   );
   refresh();
 

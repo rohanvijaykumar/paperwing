@@ -1,7 +1,7 @@
 /**
  * Report a problem: the parts without a screen (PLAN-BUG-REPORTS.md).
  * Recent errors with paths cut out, the "Report on GitHub instead" link,
- * what My reports says about an issue, and drafts.
+ * what My reports says about an issue and its replies, and drafts.
  */
 import {
   categoryById,
@@ -183,6 +183,8 @@ export function githubIssueUrl(
 /* My reports ----------------------------------------------------------- */
 
 export interface IssueStatus {
+  /** The issue is no longer on GitHub (deleted) */
+  gone?: boolean;
   state: 'open' | 'closed';
   reason: string | null;
   milestone: string | null;
@@ -221,6 +223,8 @@ export function describeStatus(
 } {
   if (!status)
     return { label: 'Status unknown', kind: 'unknown', fixedHere: false };
+  if (status.gone)
+    return { label: 'No longer on GitHub', kind: 'closed', fixedHere: false };
   if (status.state === 'open')
     return { label: 'Open', kind: 'open', fixedHere: false };
   if (status.reason === 'not_planned' || status.reason === 'duplicate')
@@ -237,6 +241,58 @@ export function describeStatus(
     fixedHere: false,
   };
 }
+
+/* The maintainer's replies --------------------------------------------- */
+
+/** A reply on a report's issue, as My reports keeps it (desktop/report.cjs
+ *  checked it: plain text, a link only to GitHub) */
+export interface ReportReply {
+  id: number;
+  author: string;
+  createdAt: string;
+  updatedAt: string;
+  text: string;
+  /** Cut short: the rest is on GitHub */
+  truncated?: boolean;
+  url: string | null;
+}
+
+interface WithReplies {
+  replies?: ReportReply[];
+  seen?: number[];
+  notified?: number[];
+}
+
+/** Replies the user hasn't seen in My reports yet */
+export function unseenReplies(r: WithReplies): ReportReply[] {
+  const seen = new Set(r.seen ?? []);
+  return (r.replies ?? []).filter((x) => !seen.has(x.id));
+}
+
+/** Reports with a reply the app hasn't told about (nor the user seen) */
+export function repliesToNotify<T extends WithReplies>(list: T[]): T[] {
+  return list.filter((r) => {
+    const told = new Set(r.notified ?? []);
+    return unseenReplies(r).some((x) => !told.has(x.id));
+  });
+}
+
+/** Edited after it was posted (GitHub's own "edited") */
+export const wasEdited = (x: ReportReply): boolean =>
+  Date.parse(x.updatedAt) - Date.parse(x.createdAt) > 1000;
+
+/** What the one-time notice says, for the reports with new replies (two
+ *  reports on one issue share its replies: that's one) */
+export function replyNotice(reports: { issue: number }[]): string {
+  const issues = new Set(reports.map((r) => r.issue)).size;
+  return issues === 1
+    ? 'The maintainer replied to your report.'
+    : `The maintainer replied to ${issues} of your reports.`;
+}
+
+/** "1 reply", "3 replies" */
+export const replyCount = (n: number): string =>
+  n === 1 ? '1 reply' : `${n} replies`;
 
 /* Drafts --------------------------------------------------------------- */
 

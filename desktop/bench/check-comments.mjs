@@ -1,5 +1,5 @@
 /**
- * Comments on the page, as in Acrobat (comment-box.ts), with the real
+ * Comments on the page (comment-box.ts), with the real
  * mouse and keys:
  * - selected text: "Add comment" in the menu over it highlights exactly
  *   that text (its words only, not the line) and opens its comment box,
@@ -80,7 +80,12 @@ const phraseAt = (nth) =>
       const gs = glyphs.slice(from, to);
       const y = gs[0].origin.y;
       if (gs.some((g) => Math.abs(g.origin.y - y) > 2)) continue;
-      const box = window.__acro.pageBox(tabId, 0);
+      // (on a slow machine the page can still be on its way)
+      let box = window.__acro.pageBox(tabId, 0);
+      for (let i = 0; !box && i < 100; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        box = window.__acro.pageBox(tabId, 0);
+      }
       const size = v.pageSizes(tabId)[0];
       const r = box.getBoundingClientRect();
       const k = r.width / size.width;

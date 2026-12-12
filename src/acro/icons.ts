@@ -1,8 +1,9 @@
-/** UI chrome icons (lucide, thin strokes to match Acrobat's icon style) */
+/** UI chrome icons (lucide, thin strokes) */
 import {
   createElement,
   ArrowLeft,
   Bookmark,
+  BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -72,6 +73,8 @@ import {
   Clock,
   TriangleAlert,
   ArrowDownUp,
+  ArrowUp,
+  ArrowDown,
   Pipette,
   SkipBack,
   SkipForward,
@@ -158,6 +161,7 @@ import {
 const ICONS = {
   arrowLeft: ArrowLeft,
   bookmark: Bookmark,
+  pageDisplay: BookOpen,
   chevronDown: ChevronDown,
   chevronLeft: ChevronLeft,
   chevronRight: ChevronRight,
@@ -224,6 +228,8 @@ const ICONS = {
   clock: Clock,
   alert: TriangleAlert,
   reorder: ArrowDownUp,
+  arrowUp: ArrowUp,
+  arrowDown: ArrowDown,
   play: Play,
   pause: Pause,
   stop: Square,

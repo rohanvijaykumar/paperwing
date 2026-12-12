@@ -7,7 +7,8 @@
  *   window floats over the app and isn't part of the recording.
  * - sending to the relay (relay/), with upload progress; reports that can't
  *   be sent wait in an outbox and go when the connection is back
- * - My reports (what was sent, and its issue), and the last crash
+ * - My reports (what was sent, its issue, and the maintainer's replies),
+ *   and the last crash
  * - a fallback: the report's pictures saved to a folder, for GitHub
  */
 const fs = require('node:fs');
@@ -142,6 +143,187 @@ function multipart(fields, files) {
     body: Buffer.concat(parts),
     type: `multipart/form-data; boundary=${boundary}`,
   };
+}
+
+/* The maintainer's replies (My reports) ---------------------------------- */
+
+/** Replies kept per report, and the most of one reply's text kept (the
+ *  relay sends at most 10 of 1,500 characters: relay/src/replies.ts) */
+const MAX_REPLIES = 10;
+const MAX_REPLY_CHARS = 2000;
+/** A "Same problem" report is a comment on someone else's issue: replies
+ *  from before it aren't to its reporter. Known from the comment itself;
+ *  only for one sent before 2.2 without either, the computer's clock, with
+ *  an hour's grace */
+const COMMENT_GRACE_MS = 3_600_000;
+/** Seen and told-about reply ids kept per report (a reply that drops out
+ *  of the relay's newest ten and comes back isn't new again) */
+const MAX_MARKS = 500;
+/** The reporter's own replies (relay/src/reply.ts): characters of one, and
+ *  how many are kept per report */
+const MAX_MINE_CHARS = 2000;
+const MAX_MINE = 20;
+/** A report's reply token, as the relay makes it */
+const REPLY_TOKEN = /^[A-Za-z0-9_-]{32}$/;
+
+/** A report as the page sees it: its reply token stays here (the page only
+ *  learns whether the report can be replied to) */
+function forPage(r) {
+  if (!r || typeof r !== 'object') return r;
+  const { replyToken, ...rest } = r;
+  return { ...rest, canReply: REPLY_TOKEN.test(String(replyToken ?? '')) };
+}
+
+/** A relay answer to a report, for the page: no reply token */
+function withoutToken(result) {
+  if (!result || typeof result !== 'object') return result;
+  const { replyToken: _token, ...rest } = result;
+  return rest;
+}
+
+/** Where a "Same problem" report starts: replies after it are to its
+ *  reporter. GitHub's comment ids only grow, so the comment's id (in its
+ *  link) is exact; else when GitHub says it was posted */
+function commentStart(r) {
+  const id = /#issuecomment-(\d+)$/.exec(String(r.url ?? ''))?.[1];
+  if (id && Number.isSafeInteger(Number(id))) return (x) => x.id > Number(id);
+  const at = Date.parse(r.commentedAt);
+  if (Number.isFinite(at)) return (x) => Date.parse(x.createdAt) > at;
+  const since = (Number(r.sentAt) || 0) - COMMENT_GRACE_MS;
+  return (x) => Date.parse(x.createdAt) >= since;
+}
+
+/** Text as text: no control characters, no direction overrides, not too
+ *  long (the page shows it with textContent, never as markup) */
+function plainText(value, max) {
+  return Array.from(
+    String(value ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(
+        // eslint-disable-next-line no-control-regex
+        /[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,
+        ''
+      )
+  )
+    .slice(0, max)
+    .join('')
+    .trim();
+}
+
+/** A reply from the relay, checked: only the fields expected, as text, a
+ *  link only to GitHub; null if it isn't one */
+function cleanReply(r) {
+  if (!r || typeof r !== 'object') return null;
+  const id = Number(r.id);
+  const created = Date.parse(r.createdAt);
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(created))
+    return null;
+  const text = plainText(r.text, MAX_REPLY_CHARS);
+  if (!text) return null;
+  const updated = Date.parse(r.updatedAt);
+  const url =
+    typeof r.url === 'string' && /^https:\/\/github\.com\/[^\s]*$/.test(r.url)
+      ? r.url.slice(0, 300)
+      : null;
+  return {
+    id,
+    author: plainText(r.author, 60).replace(/\s+/g, ' ') || 'Maintainer',
+    createdAt: new Date(created).toISOString(),
+    updatedAt: new Date(
+      Number.isFinite(updated) && updated > created ? updated : created
+    ).toISOString(),
+    text,
+    ...(r.truncated === true ? { truncated: true } : {}),
+    url,
+  };
+}
+
+/**
+ * Puts what the relay said about replies into My reports' list (changes
+ * `list`; true if anything changed). An issue's replies replace those kept
+ * (an edited reply is updated, a deleted one goes); an issue the relay
+ * said nothing about keeps its own (offline, GitHub down, an older relay).
+ * `gone`: issues no longer on GitHub (deleted): their reports are marked,
+ * their replies kept, until the issue is back.
+ */
+function mergeReplies(list, issues, gone = []) {
+  if (!issues || typeof issues !== 'object') return false;
+  const goneSet = new Set(Array.isArray(gone) ? gone.map(Number) : []);
+  let changed = false;
+  for (const r of list) {
+    const s = issues[r.issue];
+    if (goneSet.has(Number(r.issue))) {
+      if (!r.gone) changed = r.gone = true;
+      continue;
+    }
+    if (s && typeof s === 'object' && r.gone) {
+      delete r.gone;
+      changed = true;
+    }
+    if (!s || typeof s !== 'object' || !Array.isArray(s.replies)) continue;
+    const after = r.comment ? commentStart(r) : () => true;
+    const replies = s.replies
+      .slice(-MAX_REPLIES * 2)
+      .map(cleanReply)
+      .filter((x) => x && after(x))
+      .sort(
+        (a, b) =>
+          Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id
+      )
+      .slice(-MAX_REPLIES);
+    const older = Math.min(
+      1000,
+      Math.max(0, Math.floor(Number(s.olderReplies) || 0))
+    );
+    // (a "Same problem" report's earlier replies were to someone else)
+    const earlier = !r.comment && s.earlierOnGithub === true;
+    // Seen and told-about marks stay (the newest), even for replies not
+    // in this answer: one that comes back isn't new again
+    const marks = (a) =>
+      Array.isArray(a)
+        ? [...new Set(a.filter((id) => Number.isSafeInteger(id)))].slice(
+            -MAX_MARKS
+          )
+        : [];
+    const next = {
+      replies,
+      olderReplies: r.comment ? 0 : older,
+      ...(earlier ? { earlierOnGithub: true } : {}),
+      seen: marks(r.seen),
+      notified: marks(r.notified),
+    };
+    const before = JSON.stringify({
+      replies: r.replies ?? null,
+      olderReplies: r.olderReplies ?? 0,
+      ...(r.earlierOnGithub ? { earlierOnGithub: true } : {}),
+      seen: r.seen ?? [],
+      notified: r.notified ?? [],
+    });
+    if (before !== JSON.stringify(next)) {
+      delete r.earlierOnGithub;
+      Object.assign(r, next);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Marks a report's replies (all it has now) in `field` ("seen", or
+ *  "notified": the app told about them once); true if anything changed */
+function markReplies(list, reportIds, field) {
+  const wanted = new Set(
+    (Array.isArray(reportIds) ? reportIds : [reportIds]).map(String)
+  );
+  let changed = false;
+  for (const r of list) {
+    if (!wanted.has(String(r.reportId)) || !Array.isArray(r.replies)) continue;
+    const had = new Set(Array.isArray(r[field]) ? r[field] : []);
+    const all = r.replies.map((x) => x.id);
+    if (all.every((id) => had.has(id))) continue;
+    r[field] = [...new Set([...had, ...all])].slice(-MAX_MARKS);
+    changed = true;
+  }
+  return changed;
 }
 
 /**
@@ -511,7 +693,7 @@ function createReporting(o) {
       await saveToOutbox(input, files);
       result.queued = true;
     }
-    return result;
+    return withoutToken(result);
   }
 
   function cancelSend() {
@@ -598,7 +780,10 @@ function createReporting(o) {
           if (r.ok) {
             await remember(m.input, r);
             await discardOutbox(item.id);
-            send('paperwing:report-sent', { ...r, summary: m.input.summary });
+            send('paperwing:report-sent', {
+              ...withoutToken(r),
+              summary: m.input.summary,
+            });
             sent++;
           } else if (r.kind === 'rejected') {
             // It won't ever go as it is: keep it, marked, for the page
@@ -644,23 +829,165 @@ function createReporting(o) {
     await fsp.rename(tmp, historyFile());
   }
 
-  async function remember(input, result) {
-    const list = await history();
-    list.unshift({
-      issue: result.issue,
-      url: result.url,
-      reportId: result.reportId,
-      comment: !!result.comment,
-      summary: input.summary,
-      category: input.category,
-      sentAt: Date.now(),
+  let historyQueue = Promise.resolve();
+  /** Changes the list one change at a time (a report sent while replies
+   *  are being saved mustn't lose either). `change` edits the list, or
+   *  returns a new one; false: nothing to write */
+  function changeHistory(change) {
+    const run = historyQueue.then(async () => {
+      const list = await history();
+      const out = await change(list);
+      if (out === false) return false;
+      await writeHistory(Array.isArray(out) ? out : list);
+      return true;
     });
-    await writeHistory(list.slice(0, 200));
+    historyQueue = run.catch(() => {});
+    return run;
+  }
+
+  function remember(input, result) {
+    return changeHistory((list) => {
+      list.unshift({
+        issue: result.issue,
+        url: result.url,
+        reportId: result.reportId,
+        comment: !!result.comment,
+        // (when GitHub says the "Same problem" comment went up)
+        ...(result.comment && Number.isFinite(Date.parse(result.commentedAt))
+          ? { commentedAt: new Date(result.commentedAt).toISOString() }
+          : {}),
+        // (lets the reporter reply from My reports: kept here, never shown)
+        ...(REPLY_TOKEN.test(String(result.replyToken ?? ''))
+          ? { replyToken: result.replyToken }
+          : {}),
+        summary: input.summary,
+        category: input.category,
+        sentAt: Date.now(),
+      });
+      return list.slice(0, 200);
+    });
+  }
+
+  /** My reports' list, for the page (no reply tokens) */
+  async function historyForPage() {
+    return (await history()).map(forPage);
+  }
+
+  /**
+   * The reporter's reply to the maintainer (relay/src/reply.ts): posted on
+   * the report's issue by the relay, and kept with the report so My reports
+   * shows it in the conversation. Not kept for later when offline: the page
+   * keeps the words and says so.
+   */
+  async function sendReply(reportId, rawText) {
+    const text = plainText(rawText, MAX_MINE_CHARS + 1);
+    if (!text)
+      return { ok: false, kind: 'rejected', error: 'Write a reply first.' };
+    if (Array.from(text).length > MAX_MINE_CHARS)
+      return {
+        ok: false,
+        kind: 'rejected',
+        error: `A reply can be at most ${MAX_MINE_CHARS.toLocaleString('en-US')} characters.`,
+      };
+    const r = (await history()).find((x) => x.reportId === reportId);
+    if (!r || !REPLY_TOKEN.test(String(r.replyToken ?? '')))
+      return {
+        ok: false,
+        kind: 'rejected',
+        error: 'This report can’t be replied to from the app.',
+      };
+    let res;
+    let json;
+    try {
+      res = await o.net.fetch(`${relay}/v1/replies`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': `Paperwing/${o.version}`,
+        },
+        body: JSON.stringify({
+          issue: r.issue,
+          reportId: r.reportId,
+          token: r.replyToken,
+          text,
+        }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(30_000),
+      });
+      json = await res.json().catch(() => ({}));
+    } catch (err) {
+      o.trace(`report: reply failed: ${err?.message ?? err}`);
+      return { ok: false, kind: 'offline' };
+    }
+    if (res.status === 201) {
+      const created = Date.parse(json.createdAt);
+      const id = Number(json.id);
+      const mine = {
+        id: Number.isSafeInteger(id) && id > 0 ? id : Date.now(),
+        createdAt: new Date(
+          Number.isFinite(created) ? created : Date.now()
+        ).toISOString(),
+        text,
+        url:
+          typeof json.url === 'string' &&
+          /^https:\/\/github\.com\/[^\s]*$/.test(json.url)
+            ? json.url.slice(0, 300)
+            : null,
+      };
+      await changeHistory((list) => {
+        const x = list.find((y) => y.reportId === reportId);
+        if (!x) return false;
+        x.mine = [...(Array.isArray(x.mine) ? x.mine : []), mine].slice(
+          -MAX_MINE
+        );
+        return list;
+      });
+      return { ok: true, reply: mine };
+    }
+    const error =
+      typeof json.error === 'string' ? plainText(json.error, 300) : '';
+    if (res.status === 422 && json.gone === true)
+      await changeHistory((list) => {
+        const x = list.find((y) => y.reportId === reportId);
+        if (!x || x.gone) return false;
+        x.gone = true;
+        return list;
+      });
+    if (res.status === 429)
+      return {
+        ok: false,
+        kind: 'limit',
+        error,
+        retryAfter: Number(res.headers.get('Retry-After')) || null,
+      };
+    if (res.status === 503 && json.paused)
+      return { ok: false, kind: 'paused', error };
+    if ([400, 403, 413, 422].includes(res.status))
+      return {
+        ok: false,
+        kind: 'rejected',
+        error: error || `Error ${res.status}`,
+        ...(json.closed === true ? { closed: true } : {}),
+        ...(json.gone === true ? { gone: true } : {}),
+      };
+    return { ok: false, kind: 'offline', error };
   }
 
   async function forget(reportId) {
-    await writeHistory(
-      (await history()).filter((r) => r.reportId !== reportId)
+    await changeHistory((list) => list.filter((r) => r.reportId !== reportId));
+  }
+
+  /** The user opened a report in My reports: its replies are seen */
+  async function markSeen(reportId) {
+    await changeHistory((list) =>
+      markReplies(list, [reportId], 'seen') ? list : false
+    );
+  }
+
+  /** The app told the user about these reports' replies (once) */
+  async function markNotified(reportIds) {
+    await changeHistory((list) =>
+      markReplies(list, reportIds, 'notified') ? list : false
     );
   }
 
@@ -683,9 +1010,21 @@ function createReporting(o) {
       .filter((n) => Number.isInteger(n) && n > 0)
       .slice(0, 20);
     if (!list.length) return {};
-    return (
-      (await getJson(`/v1/status?issues=${list.join(',')}`))?.issues ?? null
+    // (and the maintainer's replies, kept in My reports' list: offline,
+    // the ones known last time stay)
+    const body = await getJson(`/v1/status?issues=${list.join(',')}&replies=1`);
+    const issues =
+      body?.issues && typeof body.issues === 'object' ? body.issues : null;
+    if (!issues) return null;
+    // Issues no longer on GitHub (only those asked about)
+    const gone = (Array.isArray(body.gone) ? body.gone : [])
+      .map(Number)
+      .filter((n) => list.includes(n) && !issues[n]);
+    await changeHistory((all) => mergeReplies(all, issues, gone)).catch((err) =>
+      o.trace(`report: replies not saved: ${err?.message ?? err}`)
     );
+    for (const n of gone) issues[n] = { gone: true };
+    return issues;
   }
 
   async function search(q) {
@@ -770,7 +1109,11 @@ function createReporting(o) {
     flushOutbox,
     startOutbox,
     history,
+    historyForPage,
+    sendReply,
     forget,
+    markSeen,
+    markNotified,
     status,
     search,
     saveForGithub,
@@ -783,4 +1126,14 @@ function createReporting(o) {
   };
 }
 
-module.exports = { createReporting, sniff, systemName, multipart, RELAY };
+module.exports = {
+  createReporting,
+  sniff,
+  systemName,
+  multipart,
+  cleanReply,
+  mergeReplies,
+  forPage,
+  markReplies,
+  RELAY,
+};

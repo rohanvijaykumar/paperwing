@@ -1,5 +1,5 @@
 // The Digital ID dialogs (src/acro/certs/sign-dialog.ts) with a stand-in
-// certificate bridge: Acrobat's filters in the list, Show all certificates,
+// certificate bridge: the signing filters in the list, Show all certificates,
 // errors in plain words (wrong PIN, locked card, card removed), a cancelled
 // PIN prompt coming back quietly, and Save As. The signing itself is stood
 // in for (paperwing-pdf-sign.test.ts covers it).
@@ -51,7 +51,7 @@ beforeAll(async () => {
       })
     ).certDer
   );
-  // A certificate without a private key stands in for one Acrobat hides
+  // A certificate without a private key stands in for one the list hides
   login = toBase64(
     (await createSelfSignedId({ name: 'No Key', keyType: 'rsa' })).certDer
   );
@@ -163,7 +163,7 @@ async function toSignAs(): Promise<{ done: Promise<string> }> {
 }
 
 describe('Sign with a Digital ID', () => {
-  it('lists IDs the way Acrobat filters them', async () => {
+  it('lists only the IDs that can sign', async () => {
     const { done } = await toSignAs();
     const list = rows();
     expect(list.map((r) => r.name)).toEqual(['Jana Nováková', 'Old ID']);
@@ -180,7 +180,9 @@ describe('Sign with a Digital ID', () => {
     expect(all.find((r) => r.name === 'No Key')!.meta).toMatch(
       /private key isn’t on this computer/
     );
-    [...document.querySelectorAll<HTMLButtonElement>('#cid-dialog button')].find((b) => b.textContent === 'Cancel')!.click();
+    [...document.querySelectorAll<HTMLButtonElement>('#cid-dialog button')]
+      .find((b) => b.textContent === 'Cancel')!
+      .click();
     expect(await done).toBe('cancelled');
   });
 
@@ -312,7 +314,7 @@ describe('signature appearance text', async () => {
     location: 'Brno',
   };
 
-  it('Acrobat’s date format, with the time zone', () => {
+  it('the signature date format, with the time zone', () => {
     const s = signatureDate(values.date);
     expect(s).toMatch(/^2026\.11\.06 18:30:05 [+-]\d\d'\d\d'$/);
   });

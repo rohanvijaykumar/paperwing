@@ -5,7 +5,7 @@ description: Optimiza archivos PDF para verlos rápido en la web con carga progr
 
 # Linealizar PDF
 
-La linealización reestructura un PDF para que la primera página pueda mostrarse antes de que se haya descargado todo el archivo. Adobe lo llama "Fast Web View". Si alojas PDF en un sitio web o los sirves desde un portal de documentos, la linealización hace que se abran de forma notablemente más rápida.
+La linealización reestructura un PDF para que la primera página pueda mostrarse antes de que se haya descargado todo el archivo. También se conoce como "Fast Web View". Si alojas PDF en un sitio web o los sirves desde un portal de documentos, la linealización hace que se abran de forma notablemente más rápida.
 
 ## Cómo funciona
 

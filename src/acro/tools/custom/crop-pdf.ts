@@ -26,7 +26,7 @@ import type { CustomTool, CustomToolHost, MountedTool } from '../custom';
 import { el } from '../dom';
 import { icon } from '../../icons';
 import { loadPdfjs } from '../../thumbnails';
-import { PageOverlay, type OverlayPage } from '../page-overlay';
+import { PageOverlay, screenTurn, type OverlayPage } from '../page-overlay';
 import { toolPanel, type ToolPanel } from '../panel';
 import { defineTool, type Values } from '../spec';
 import BASE from '../specs/crop-pdf';
@@ -94,19 +94,6 @@ const OVERLAY_CSS = `
   font: 600 11px/1.4 var(--font, system-ui, sans-serif);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 `;
-
-/** How the page is turned on screen (the viewer's rotation), in degrees */
-function screenTurn(layer: HTMLElement): number {
-  let m = new DOMMatrix();
-  let n: Node | null = layer;
-  while (n instanceof Element) {
-    const t = getComputedStyle(n).transform;
-    if (t && t !== 'none') m = new DOMMatrix(t).multiply(m);
-    n = n.parentNode;
-  }
-  const deg = (Math.atan2(m.b, m.a) * 180) / Math.PI;
-  return (((Math.round(deg / 90) * 90) % 360) + 360) % 360;
-}
 
 /** A point on the screen as fractions of the layer (unturned) */
 function toFrac(page: OverlayPage, clientX: number, clientY: number) {

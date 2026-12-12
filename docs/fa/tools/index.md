@@ -71,7 +71,7 @@ BentoPDF بیش از **130 ابزار** برای کار با PDF ارائه می
 - [**ODP به PDF**](./odp-to-pdf): تبدیل OpenDocument Presentation (ODP) به PDF.
 - [**PUB به PDF**](./pub-to-pdf): تبدیل Microsoft Publisher (PUB) به PDF.
 - [**VSD به PDF**](./vsd-to-pdf): تبدیل Microsoft Visio (VSD، VSDX) به PDF.
-- [**PSD به PDF**](./psd-to-pdf): تبدیل فایل‌های Adobe Photoshop (PSD) به PDF.
+- [**PSD به PDF**](./psd-to-pdf): تبدیل فایل‌های Photoshop (PSD) به PDF.
 - [**ایمیل به PDF**](./email-to-pdf): تبدیل فایل‌های ایمیل (EML، MSG) به قالب PDF.
 
 </div>

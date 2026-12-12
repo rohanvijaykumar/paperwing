@@ -1,0 +1,249 @@
+/* Redact a PDF's left panel (redact.ts): Find text & redact, its results,
+   and the redaction properties. Tokens only. */
+
+.rf-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rf-btns .pill-btn,
+.rf-stop,
+.rf-use-all,
+.rf-more {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.rf-patterns .tp-check {
+  padding: 6px 0;
+}
+.rf-regex-row {
+  padding-top: 0;
+}
+.rf-regex {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+.rf-regex-note.is-error,
+.rf-error {
+  color: var(--danger, #d7193a);
+}
+.rf-error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.rf-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 4px;
+}
+.rf-search-row .rf-search {
+  flex: 1;
+  min-width: 0;
+}
+.rf-search .tp-run-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rf-search.is-busy {
+  cursor: progress;
+}
+
+/* Results */
+.rf-results:empty {
+  display: none;
+}
+.rf-summary {
+  margin: 10px 0 2px;
+  font-weight: 700;
+  color: var(--text);
+}
+.rf-note {
+  margin: 4px 0;
+}
+.rf-bulk {
+  display: flex;
+  gap: 14px;
+  padding: 4px 0 6px;
+}
+.rf-link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rf-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.rf-link:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+.rf-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+.rf-doc {
+  margin: 10px 0 2px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rf-page-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 2px 2px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rf-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 34px;
+  padding: 2px;
+  border-radius: 4px;
+}
+.rf-row:hover {
+  background: var(--hover-soft);
+}
+.rf-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+  cursor: pointer;
+}
+.rf-box input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.rf-snip {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.rf-snip:hover {
+  background: var(--hover);
+}
+.rf-snip mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+  font-weight: 700;
+}
+.rf-row.is-marked .rf-snip mark {
+  background: var(--text);
+  color: var(--surface);
+}
+.rf-tag {
+  flex: none;
+  align-self: center;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+}
+.rf-more {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.rf-mark {
+  width: 100%;
+  margin-top: 10px;
+}
+.rf-mark:disabled,
+.rf-apply:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Redaction properties */
+.rf-props-toggle {
+  margin-top: 14px;
+}
+.rf-props .tp-group-title {
+  margin-top: 10px;
+}
+.rf-use-all {
+  margin-top: 6px;
+}
+
+.rf-link:focus-visible,
+.rf-snip:focus-visible,
+.rf-box:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Apply's dialog (redact-marks.ts) */
+.rd-apply-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 14px 0 4px;
+  cursor: pointer;
+}
+.rd-apply-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+.rd-apply-check > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rd-apply-label {
+  font-weight: 700;
+  color: var(--text);
+}
+.rd-apply-hint {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.rd-apply-check input:disabled + span {
+  opacity: 0.6;
+}
+
+/* The result last shown on its page */
+.rf-row.is-active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.rf-drag .tp-hint {
+  display: block;
+  margin-top: 6px;
+}
+.rf-locked {
+  color: var(--danger, #d7193a);
+}

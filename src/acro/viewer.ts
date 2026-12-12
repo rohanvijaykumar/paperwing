@@ -1,13 +1,16 @@
 /**
  * Wrapper around BentoPDF's bundled EmbedPDF viewer. One viewer instance hosts
  * every open document; its own toolbars are hidden so the shell's
- * Acrobat-style chrome (quick toolbar, right rail) drives it via commands.
+ * chrome (quick toolbar, right rail) drives it via commands.
  */
 import type { EmbedPdfContainer, PluginRegistry } from 'bentopdf-viewer';
 import { editorFontFallback } from '../js/config/editor-fonts.js';
 import { installWheelZoom } from './wheel-zoom';
 import { ZoomReserve } from './zoom-reserve';
+import { drawOverlayOnApply, installOverlayPreview } from './redact-overlay';
 import { VIEWER_PANELS_SKIN } from './viewer-panels-skin';
+import { VIEWER_POPUPS_SKIN } from './viewer-popups-skin';
+import { measureBridge, type Pos } from './measure/bridge';
 import { isMac } from './desktop';
 import notoSansUrl from './fonts/NotoSans-Regular.ttf?url';
 
@@ -57,6 +60,19 @@ import cambriaBI from './fonts/fallback/Caladea-BoldItalic.ttf?url';
 import { getThemePref, onThemeChange } from '../reskin/theme';
 import { initScrollbars } from '../reskin/scrollbars';
 import { getPrefs } from './prefs';
+import { allows, PERMISSION } from './permissions';
+import {
+  DEFAULT_DISPLAY,
+  PageTurner,
+  documentLayout,
+  isLayout,
+  pageAtATime,
+  spreadMode,
+  twoUp,
+  type PageDisplay,
+  type PageLayoutMode,
+  type Row,
+} from './page-display';
 
 /** Zoom level for the viewer from the "Default zoom" preference */
 const zoomLevel = () => {
@@ -64,7 +80,7 @@ const zoomLevel = () => {
   return z === '100' ? 1 : z;
 };
 
-/** Acrobat-like neutral greys for both themes */
+/** Neutral greys for both themes */
 function viewerTheme() {
   return {
     preference: getThemePref(),
@@ -202,6 +218,9 @@ export interface DocView {
   /** Where it was scrolled to at that zoom (see scrollPos), rather than the
    *  top of the page */
   scroll?: { x: number; y: number };
+  /** Its page display (page-display.ts) */
+  layout?: PageLayoutMode;
+  cover?: boolean;
 }
 
 /** PDFium's error code for a document that needs a password */
@@ -210,11 +229,11 @@ const PASSWORD_REQUIRED = 4;
 const WIDGET = 20;
 /** Annotations that mark text: highlight, underline, squiggly, strikethrough */
 const TEXT_MARKUP = new Set([9, 10, 11, 12]);
-/** Annotations the Comments panel lists, as Acrobat does: notes, text
+/** Annotations the Comments panel lists: notes, text
  *  boxes, shapes, lines, markups, stamps, carets, drawings (PDFium's
  *  subtypes; replies and a group's members are part of another's) */
 const COMMENTED = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-/** What "Add comment" marks selected text with (Acrobat's comment lilac) */
+/** What "Add comment" marks selected text with (the comment lilac) */
 export const COMMENT_COLOR = '#CBA6FF';
 
 /** An annotation as the viewer holds it (the fields comments use) */
@@ -228,6 +247,8 @@ export interface Annot {
   };
   segmentRects?: Annot['rect'][];
   contents?: string;
+  /** What it's for (/IT): "LineDimension" for a distance measurement… */
+  intent?: string;
   author?: string;
   created?: Date | string;
   modified?: Date | string;
@@ -236,7 +257,7 @@ export interface Annot {
   opacity?: number;
   strokeColor?: string;
   color?: string;
-  custom?: { text?: string };
+  custom?: { text?: string; [key: string]: unknown };
 }
 
 /** A picture resampled to width × height pixels (null: no canvas) */
@@ -338,8 +359,11 @@ export class Viewer {
   private toolListeners = new Set<
     (tabId: string, toolId: string | null) => void
   >();
-  private changeListeners = new Set<(tabId: string) => void>();
+  private changeListeners = new Set<
+    (tabId: string, amended: boolean) => void
+  >();
   private modeListeners = new Set<(tabId: string, mode: ViewMode) => void>();
+  private swapListeners = new Set<(tabId: string, closed: boolean) => void>();
   /** The right-hand panel (comments, thumbnails, find…) opened or closed */
   private sidebarListeners = new Set<(tabId: string) => void>();
   private zoomListeners = new Set<(tabId: string) => void>();
@@ -360,6 +384,35 @@ export class Viewer {
   private pendingView = new Map<string, DocView | null>();
   /** The view each document being opened should start at */
   private startViews = new Map<string, DocView>();
+  /** Each tab's page display (page-display.ts) */
+  private displays = new Map<string, PageDisplay>();
+  private displayListeners = new Set<(tabId: string) => void>();
+  /** A page (or spread) at a time, in the document shown */
+  private turner = new PageTurner({
+    area: () => this.scrollArea(),
+    root: () => this.shadow(),
+    rows: () => (this.current ? this.rowsOf(this.current) : null),
+    currentPage: () => {
+      const id = this.current && this.docIds.get(this.current);
+      try {
+        return id ? this.cap('scroll').forDocument(id).getCurrentPage() : 1;
+      } catch {
+        return 1;
+      }
+    },
+    turned: () => {
+      if (this.current) this.emitPage(this.current);
+    },
+    zooming: () => this.zoomPreviewing(),
+  });
+  /** The document the turner works in, and its layout as last seen (a
+   *  zoom or a rotation lays the pages out again) */
+  private turnerDoc: string | null = null;
+  private turnerShape = '';
+  private turnerFrame = 0;
+  /** The Automatic zoom each tab was given, while it still has it (it
+   *  follows the layout: two pages side by side fit the width too) */
+  private autoLevels = new Map<string, number>();
 
   constructor(private host: HTMLElement) {}
 
@@ -371,6 +424,16 @@ export class Viewer {
       // Every word the viewer shows as Paperwing writes it: sentence case,
       // British spelling ("Fill Color" -> "Fill colour")
       if (en?.translations) paperwingWording(en.translations);
+      // (the measuring words, and the hints shown when a box is to be
+      // dragged, kept short)
+      const t = en?.translations;
+      if (t?.measurement)
+        Object.assign(t.measurement, {
+          aids: 'Snapping',
+          scaleAreaDragTip: 'Drag a scale area',
+        });
+      if (t?.zoom?.dragTip) t.zoom.dragTip = 'Drag to zoom';
+      if (t?.capture?.dragTip) t.capture.dragTip = 'Drag to capture';
       const words = en?.translations?.annotation;
       if (!words) return;
       Object.assign(words, {
@@ -422,6 +485,7 @@ export class Viewer {
       this.addCopyText();
       this.addReadAloud();
       this.addComments();
+      this.noLinksOnMeasurements();
       installWheelZoom(
         this.host,
         () => this.scrollArea(),
@@ -480,7 +544,7 @@ export class Viewer {
       );
 
       // Thumbnails/bookmarks and annotation styles live on the right, beside
-      // the rail (as in Acrobat), clear of the floating annotation toolbar
+      // the rail, clear of the floating annotation toolbar
       const ui = this.cap('ui');
       const sidebars = ui.getSchema().sidebars ?? {};
       const moved = Object.fromEntries(
@@ -519,12 +583,26 @@ export class Viewer {
 
       // Applying redactions: the document as it was just before, for Undo
       this.hookRedactionApply();
+      this.hookRedactCreate();
+      applyRedactionsOneByOne(this.pdfEngine());
+      // Overlay text on redactions: laid out and drawn by Paperwing, on the
+      // page and once applied (redact-overlay.ts)
+      drawOverlayOnApply(this.pdfEngine());
+      installOverlayPreview((page) =>
+        this.current ? (this.pageRotations(this.current)[page] ?? 0) : 0
+      );
+      // New marks (right-clicked text too) get the redaction properties,
+      // whether or not Redact a PDF has been opened
+      this.applyRedactDefaults();
 
-      // Any undoable edit (annotations, redactions...) marks the doc changed
+      // Any undoable edit (annotations, redactions...) marks the doc changed.
+      // `amended`: the change went into the step before it, no new step
+      // (the "amended history steps" patch: a measurement's value written
+      // just after it's drawn)
       this.cap('history').onHistoryChange((e: any) => {
         this.reserve?.reset();
         const tabId = this.tabFor(e.documentId);
-        if (tabId) this.changeListeners.forEach((fn) => fn(tabId));
+        if (tabId) this.changeListeners.forEach((fn) => fn(tabId, !!e.amended));
       });
 
       // The viewer prints by loading the document into a hidden frame and
@@ -600,6 +678,7 @@ export class Viewer {
       this.cap('scroll').onLayoutReady?.((e: any) => {
         const tabId = this.tabFor(e.documentId);
         if (!tabId) return;
+        this.applyDisplay(tabId);
         if (this.pendingView.has(tabId)) {
           const view = this.pendingView.get(tabId);
           this.pendingView.delete(tabId);
@@ -607,6 +686,42 @@ export class Viewer {
           else this.applyDefaultZoom(tabId);
         }
         this.emitPage(tabId);
+      });
+      this.cap('scroll').onLayoutChange?.((e: any) => {
+        if (this.tabFor(e?.documentId) === this.current) this.layoutMoved();
+      });
+      // Page Up / Down, the arrows, Home / End: a page at a time when the
+      // display shows one
+      this.host.addEventListener(
+        'keydown',
+        (e) => {
+          if (!this.turner.active || e.defaultPrevented) return;
+          const t = e.composedPath()[0] as HTMLElement | undefined;
+          // (typing, or a control of the viewer's own that uses these
+          // keys: its tabs, lists, menus, buttons)
+          if (
+            t?.closest?.(
+              'input, textarea, select, [contenteditable=""], [contenteditable="true"], button, a[href], summary, [role="tab"], [role="tablist"], [role="option"], [role="listbox"], [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="slider"], [role="spinbutton"], [role="tree"], [role="treeitem"], [role="grid"], [role="gridcell"], [role="radio"], [role="radiogroup"], [role="checkbox"], [role="switch"], [role="combobox"], [role="button"]'
+            )
+          )
+            return;
+          if (this.turner.key(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        },
+        true
+      );
+      // (nothing has the focus, after a menu or a dialog closed: the keys
+      // still turn the pages, as they would scroll a document)
+      document.addEventListener('keydown', (e) => {
+        if (!this.turner.active || e.defaultPrevented) return;
+        const f = document.activeElement;
+        if (f && f !== document.body && f !== document.documentElement) return;
+        if (!document.querySelector('#view-doc.is-active')) return;
+        if (document.querySelector('.menu, dialog[open], .dlg-backdrop'))
+          return;
+        if (this.turner.key(e)) e.preventDefault();
       });
     })();
     return this.ready;
@@ -636,6 +751,22 @@ export class Viewer {
   private printFrame(): HTMLIFrameElement | null {
     const root = (this.container as any)?.shadowRoot ?? this.host;
     return root.querySelector('iframe[title="Print Document"]');
+  }
+
+  /** The PDF engine (PDFium) and this tab's document in it, for work
+   *  on the open document's pages (Find text & redact); null before it's
+   *  loaded */
+  engineDoc(tabId: string): { engine: any; doc: any } | null {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return null;
+    const doc = this.cap('document-manager').getDocument(id);
+    const engine = (this.registry as any).getEngine?.();
+    return doc?.pages && engine ? { engine, doc } : null;
+  }
+
+  /** The PDF engine, to open a copy of a document of its own */
+  pdfEngine(): any {
+    return (this.registry as any)?.getEngine?.() ?? null;
   }
 
   /** The viewer's document in this tab */
@@ -680,14 +811,8 @@ export class Viewer {
     if (!id) return;
     performance.mark('pw:zoom');
     let level: number | string = zoomLevel();
-    if (level === 'automatic') {
-      const info = this.docInfo(tabId);
-      const width = this.host.clientWidth - 96; // breathing room either side
-      level =
-        info?.width && width > 0
-          ? Math.min(width / info.width, 1.5)
-          : 'fit-width';
-    }
+    if (level === 'automatic') level = this.automaticZoom(tabId);
+    else this.autoLevels.delete(tabId);
     this.cap('zoom').forDocument(id).requestZoom(level);
     // Zooming keeps the centre in place, which can leave a document zoomed in
     // past its first page; new documents start at the top. (Only when needed:
@@ -701,6 +826,32 @@ export class Viewer {
         /* document closed meanwhile */
       }
     });
+  }
+
+  /** The Automatic zoom: the first page fits the width (two pages side
+   *  by side: the widest spread), but never above 150% */
+  private automaticZoom(tabId: string): number | string {
+    const info = this.docInfo(tabId);
+    const width = this.host.clientWidth - 96; // breathing room either side
+    let content = info?.width ?? 0;
+    const id = this.docIds.get(tabId);
+    if (twoUp(this.pageDisplay(tabId).layout))
+      try {
+        const items: any[] =
+          (id &&
+            this.cap('scroll').forDocument(id).getLayout()?.virtualItems) ||
+          [];
+        for (const it of items) content = Math.max(content, it.width ?? 0);
+      } catch {
+        /* not laid out yet: the first page */
+      }
+    if (!content || width <= 0) {
+      this.autoLevels.delete(tabId);
+      return 'fit-width';
+    }
+    const level = Math.min(width / content, 1.5);
+    this.autoLevels.set(tabId, level);
+    return level;
   }
 
   /** Reopen a document where it was left: its zoom, then its page */
@@ -728,10 +879,17 @@ export class Viewer {
     });
   }
 
-  /** Fires after every undoable edit in a document */
-  onChange(fn: (tabId: string) => void): Unsub {
+  /** Fires after every undoable edit in a document (`amended`: it went
+   *  into the edit before, as one undo step) */
+  onChange(fn: (tabId: string, amended: boolean) => void): Unsub {
     this.changeListeners.add(fn);
     return () => this.changeListeners.delete(fn);
+  }
+
+  /** A change written straight into a document, with no Undo step of
+   *  its own (the page scale, measure/page-scale.ts): it's unsaved */
+  markChanged(tabId: string) {
+    this.changeListeners.forEach((fn) => fn(tabId, true));
   }
 
   /** The Comments panel, open, with the selected note's field focused */
@@ -831,6 +989,37 @@ export class Viewer {
     }
   }
 
+  /** Changes a Redact annotation as it's made, by hand or otherwise
+   *  (Redact a PDF sizes a hand-drawn mark's overlay text to fit it) */
+  redactMarkFilter?: (annotation: any) => any;
+
+  /** The viewer's defaults for new redaction marks (the redaction
+   *  properties: tools/redact-marks.ts), set once it's ready */
+  redactDefaults?: () => Record<string, unknown>;
+
+  /** Sets the redaction marks' defaults (redactDefaults), if it's ready */
+  applyRedactDefaults(): void {
+    if (!this.redactDefaults || !this.registry) return;
+    try {
+      this.cap('annotation').setToolDefaults?.('redact', this.redactDefaults());
+    } catch {
+      /* not ready: set as it starts */
+    }
+  }
+
+  private hookRedactCreate() {
+    const plugin = (this.registry as any)?.getPlugin?.('annotation');
+    const original = plugin?.createAnnotation?.bind(plugin);
+    if (!original) return;
+    // (createAnnotation(pageIndex, annotation, ctx, documentId, options))
+    plugin.createAnnotation = (page: number, a: any, ...rest: any[]) =>
+      original(
+        page,
+        a?.type === 28 && this.redactMarkFilter ? this.redactMarkFilter(a) : a,
+        ...rest
+      );
+  }
+
   /** Has the viewer an edit to undo (or redo) */
   canStep(tabId: string, action: 'undo' | 'redo'): boolean {
     const id = this.docIds.get(tabId);
@@ -913,6 +1102,22 @@ export class Viewer {
       .catch(() => false);
     if (ok) this.refreshPages(tabId, redraw);
     return !!ok;
+  }
+
+  /** The page a thumbnail of the viewer's page thumbnails panel shows,
+   *  from its place in the list (`top`, its CSS top): its caption is the
+   *  page's label, which isn't its number in a document with page labels
+   *  (i, ii, 1, 2, A-1…). Null if no thumbnail is there */
+  thumbPage(tabId: string, top: number): number | null {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return null;
+    const thumbs = (this.registry as any)
+      .getPlugin?.('thumbnail')
+      ?.getDocumentState?.(id)?.thumbs as
+      | { pageIndex: number; top: number }[]
+      | undefined;
+    const t = thumbs?.find((x) => Math.abs(x.top - top) < 0.5);
+    return t ? t.pageIndex : null;
   }
 
   /** Documents whose form fields the form layer shows (form-layer.ts):
@@ -1238,7 +1443,7 @@ export class Viewer {
   }
 
   /**
-   * Comments as in Acrobat: "Add comment" in the menu over selected text
+   * Comments: "Add comment" in the menu over selected text
    * (next to Copy), and the Comment button over a selected annotation
    * opens its comment box (comment-box.ts) rather than only the panel
    */
@@ -1322,6 +1527,23 @@ export class Viewer {
         ),
       };
     ui.mergeSchema({ selectionMenus: menus });
+  }
+
+  /** A measurement's menu had Add link (a measurement is not a link's
+   *  place): the button stays for other markups only */
+  private noLinksOnMeasurements() {
+    const plugin = (this.registry as any)?.getPlugin?.('commands');
+    const orig = plugin?.commands?.get?.('annotation:toggle-link');
+    if (!orig || !plugin?.registerCommand) return;
+    plugin.registerCommand({
+      ...orig,
+      visible: (ctx: { documentId: string }) => {
+        const tabId = this.tabFor(ctx.documentId);
+        const a = tabId ? this.selectedAnnot(tabId) : null;
+        if (/Dimension$/.test(String((a as any)?.intent ?? ''))) return false;
+        return typeof orig.visible === 'function' ? orig.visible(ctx) : true;
+      },
+    });
   }
 
   private hookFormDrawing() {
@@ -1494,9 +1716,17 @@ export class Viewer {
     if (!doc) return false;
     // Bit 9 ("fill in forms") of the permissions; bit 6 (modify annotations)
     // also allows it. Unencrypted documents allow everything.
-    if (!doc.isEncrypted || doc.isOwnerUnlocked) return true;
-    const p = Number(doc.permissions ?? -1);
-    return p < 0 || (p & 0x100) !== 0 || (p & 0x20) !== 0;
+    return allows(doc, PERMISSION.fillForms | PERMISSION.modifyAnnotations);
+  }
+
+  /** May markups be added to it (an encrypted document can forbid it:
+   *  bit 6 of its permissions, modify annotations) */
+  canAnnotate(tabId: string): boolean {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return false;
+    const doc = this.cap('document-manager').getDocument(id);
+    if (!doc) return false;
+    return allows(doc, PERMISSION.modifyAnnotations);
   }
 
   /** The viewer's shadow root (its pages live in it) */
@@ -1547,6 +1777,8 @@ export class Viewer {
     show = true
   ): Promise<void> {
     await this.init();
+    if (!this.displays.has(tabId))
+      this.displays.set(tabId, this.startDisplay(buffer, view));
     if (view) this.startViews.set(tabId, view);
     const docId = `pw-${++this.seq}`;
     await new Promise<void>((resolve, reject) => {
@@ -1650,6 +1882,7 @@ export class Viewer {
     await this.init();
     const id = this.docIds.get(tabId);
     if (id) this.cap('document-manager').setActiveDocument(id);
+    this.layoutMoved();
   }
 
   /** Swaps a tab's document for a new version of it (after its pages
@@ -1663,6 +1896,7 @@ export class Viewer {
     if (old && now && old !== now) {
       this.cap('document-manager').closeDocument(old);
       this.formsShownElsewhere.delete(old);
+      this.swapListeners.forEach((fn) => fn(tabId, false));
     }
   }
 
@@ -1677,6 +1911,9 @@ export class Viewer {
       if (old) this.formsShownElsewhere.delete(old);
       this.docIds.delete(tabId);
       this.passwords.delete(tabId);
+      this.displays.delete(tabId);
+      this.autoLevels.delete(tabId);
+      this.swapListeners.forEach((fn) => fn(tabId, true));
       return;
     }
     const id = this.docIds.get(tabId);
@@ -1685,13 +1922,66 @@ export class Viewer {
     this.formsShownElsewhere.delete(id);
     this.docIds.delete(tabId);
     this.passwords.delete(tabId);
+    this.displays.delete(tabId);
+    this.autoLevels.delete(tabId);
+    this.swapListeners.forEach((fn) => fn(tabId, true));
   }
 
   command(tabId: string, commandId: string) {
     const id = this.docIds.get(tabId);
     if (!id) return;
     if (commandId === 'zoom:in') this.reserve?.zoomingIn();
+    if (commandId === 'measurement:calibrate')
+      this.noteCalibrateLine(tabId, id);
     this.cap('commands').execute(commandId, id);
+  }
+
+  /** The line of the distance measurement selected as Calibrate started,
+   *  by document: its box offers it ("Use selected line") */
+  private calibrateLines = new Map<
+    string,
+    { page: number; start: Pos; end: Pos }
+  >();
+
+  /**
+   * Calibrate starting with a distance measurement selected: its line is
+   * kept, and Calibrate's box offers it (the patch "calibrate with a
+   * line"), so the length it measures needn't be clicked again. Picked,
+   * Calibrate goes straight to how long it really is, the measurement let
+   * go (its menu off the page meanwhile).
+   */
+  private noteCalibrateLine(tabId: string, docId: string) {
+    const g = globalThis as {
+      __pwCalibrateWith?: (d: string, page: number, a: Pos, b: Pos) => void;
+      __pwCalibrateLine?: (d: string) => boolean;
+      __pwCalibrateUseLine?: (d: string) => void;
+    };
+    if (!g.__pwCalibrateLine) {
+      g.__pwCalibrateLine = (d) => this.calibrateLines.has(d);
+      g.__pwCalibrateUseLine = (d) => {
+        const l = this.calibrateLines.get(d);
+        if (!l || !g.__pwCalibrateWith) return;
+        this.calibrateLines.delete(d);
+        try {
+          this.cap('annotation').forDocument(d)?.deselectAnnotation?.();
+        } catch {
+          /* (still selected: Calibrate goes on all the same) */
+        }
+        g.__pwCalibrateWith(d, l.page, l.start, l.end);
+      };
+    }
+    this.calibrateLines.delete(docId);
+    if (measureBridge()?.calibration.get(docId).phase !== 'idle') return;
+    const a = this.selectedAnnot(tabId) as
+      | (Annot & { linePoints?: { start: Pos; end: Pos } })
+      | null;
+    const line = a?.intent === 'LineDimension' ? a.linePoints : undefined;
+    if (a && line)
+      this.calibrateLines.set(docId, {
+        page: a.pageIndex,
+        start: line.start,
+        end: line.end,
+      });
   }
 
   /** Toggle one of the viewer's sidebars, e.g. thumbnails or comments */
@@ -1877,6 +2167,18 @@ export class Viewer {
       });
   }
 
+  /** Changes an annotation's properties (one Undo step) */
+  updateAnnot(tabId: string, a: Annot, patch: Record<string, unknown>) {
+    const docId = this.docIds.get(tabId);
+    if (!docId) return;
+    this.cap('annotation')
+      .forDocument(docId)
+      ?.updateAnnotation?.(a.pageIndex, a.id, {
+        ...patch,
+        modified: new Date(),
+      });
+  }
+
   /** A reply to an annotation, as the Comments panel adds them (a note
    *  in reply to it, not drawn on the page) */
   addReply(tabId: string, to: Annot, text: string) {
@@ -1916,7 +2218,7 @@ export class Viewer {
 
   /**
    * "Add comment" on selected text: a highlight on exactly that text (one
-   * a page), selected, as Acrobat's. Its comment is written next.
+   * a page), selected. Its comment is written next.
    */
   async commentSelection(tabId: string): Promise<Annot | null> {
     const docId = this.docIds.get(tabId);
@@ -1955,7 +2257,7 @@ export class Viewer {
         flags: ['print'],
         type: 9, // HIGHLIGHT
         blendMode: 1, // Multiply
-        // (as Acrobat: commented text is marked in the comment colour, not
+        // (commented text is marked in the comment colour, not
         // the highlighter's yellow)
         strokeColor: COMMENT_COLOR,
         color: COMMENT_COLOR,
@@ -2071,6 +2373,192 @@ export class Viewer {
   onPanel(fn: (tabId: string) => void): Unsub {
     this.sidebarListeners.add(fn);
     return () => this.sidebarListeners.delete(fn);
+  }
+
+  /* Page display (page-display.ts) --------------------------------- */
+
+  /** How a document opens: as it was left, or as the Page layout
+   *  preference says (Automatic: as the document asks, if it does) */
+  private startDisplay(buffer: ArrayBuffer, view?: DocView): PageDisplay {
+    if (view && isLayout(view.layout))
+      return { layout: view.layout, cover: !!view.cover };
+    const pref = getPrefs().pageLayout;
+    if (isLayout(pref)) return { layout: pref, cover: false };
+    try {
+      return documentLayout(buffer) ?? { ...DEFAULT_DISPLAY };
+    } catch {
+      return { ...DEFAULT_DISPLAY };
+    }
+  }
+
+  pageDisplay(tabId: string): PageDisplay {
+    return this.displays.get(tabId) ?? { ...DEFAULT_DISPLAY };
+  }
+
+  setPageDisplay(tabId: string, d: Partial<PageDisplay>) {
+    const next = { ...this.pageDisplay(tabId), ...d };
+    this.displays.set(tabId, next);
+    this.applyDisplay(tabId);
+    this.displayListeners.forEach((fn) => fn(tabId));
+  }
+
+  /** Fires when a document's page display changes */
+  onPageDisplay(fn: (tabId: string) => void): Unsub {
+    this.displayListeners.add(fn);
+    return () => this.displayListeners.delete(fn);
+  }
+
+  /** The viewer's spreads for a document's display, and a page at a time
+   *  if it shows one */
+  private applyDisplay(tabId: string) {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return;
+    const d = this.pageDisplay(tabId);
+    try {
+      const spread = this.cap('spread').forDocument(id);
+      const mode = spreadMode(d);
+      if (spread.getSpreadMode() !== mode) {
+        // (the page being read stays in view: the spreads move it)
+        const page = this.pageInfo(tabId)?.current ?? 1;
+        const auto = this.autoLevels.get(tabId);
+        const was = this.zoom(tabId);
+        spread.setSpreadMode(mode);
+        // (still at the Automatic zoom: it fits the new rows)
+        if (auto !== undefined && was !== null && Math.abs(was - auto) < 0.005)
+          setTimeout(() => {
+            if (this.docIds.get(tabId) !== id) return;
+            const level = this.automaticZoom(tabId);
+            try {
+              this.cap('zoom').forDocument(id).requestZoom(level);
+            } catch {
+              /* closed meanwhile */
+            }
+          });
+        if (!(this.turner.active && this.turnerDoc === id) && page > 1)
+          setTimeout(() => {
+            try {
+              this.cap('scroll')
+                .forDocument(id)
+                .scrollToPage({ pageNumber: page, behavior: 'instant' });
+            } catch {
+              /* closed meanwhile */
+            }
+          });
+      }
+    } catch {
+      /* not loaded yet: done when its layout is ready */
+    }
+    this.layoutMoved();
+  }
+
+  /** The pages were laid out again, or another document shows: the
+   *  turner follows (once a frame) */
+  private layoutMoved() {
+    if (this.turnerFrame) return;
+    this.turnerFrame = requestAnimationFrame(() => {
+      this.turnerFrame = 0;
+      this.updateTurner();
+    });
+  }
+
+  /** A wheel or pinch zoom under way: its live preview stretches the pages
+   *  with a transform (they can't be measured meanwhile), or the viewer is
+   *  still scrolling to match the zoom it has just done ('zoom lands in one
+   *  frame', reskin/viewer-patches.ts) */
+  private zoomPreviewing(): boolean {
+    const area = this.scrollArea();
+    if (!area) return false;
+    if ((area as { __pwHold?: boolean }).__pwHold) return true;
+    for (const el of area.querySelectorAll<HTMLElement>(
+      ':scope > *, :scope > * > *'
+    ))
+      if (/scale\(/.test(el.style.transform)) return true;
+    return false;
+  }
+
+  private updateTurner() {
+    const tabId = this.current;
+    const id = tabId && this.docIds.get(tabId);
+    let shown: string | null = null;
+    try {
+      shown = this.cap('document-manager').getActiveDocumentId?.() ?? null;
+    } catch {
+      /* not started */
+    }
+    const d = tabId ? this.displays.get(tabId) : undefined;
+    if (!tabId || !id || id !== shown || !d || !pageAtATime(d.layout)) {
+      this.turner.disable();
+      this.turnerDoc = null;
+      return;
+    }
+    // (measured once the zoom's preview is gone)
+    if (this.turner.active && this.turnerDoc === id && this.zoomPreviewing()) {
+      this.layoutMoved();
+      return;
+    }
+    const rows = this.rowsOf(tabId);
+    if (!rows?.length) return;
+    const shape = rows
+      .map(
+        (r) =>
+          `${Math.round(r.top)}:${Math.round(r.height)}:${r.pages.join('.')}`
+      )
+      .join(',');
+    if (!this.turner.active || this.turnerDoc !== id) {
+      this.turnerDoc = id;
+      this.turnerShape = shape;
+      this.turner.disable();
+      this.turner.enable();
+      this.emitPage(tabId);
+    } else if (shape !== this.turnerShape) {
+      // (zoomed or rotated: the view stays on the page being read, where
+      // the zoom put it; spreads changed: back to the page being read)
+      const page = this.turner.page() ?? undefined;
+      this.turnerShape = shape;
+      this.turner.relayout(page);
+      this.emitPage(tabId);
+    }
+  }
+
+  /** The layout's rows (a page, or a spread) in the scroll area's pixels */
+  private rowsOf(tabId: string): Row[] | null {
+    const id = this.docIds.get(tabId);
+    const area = this.scrollArea();
+    if (!id || !area || !this.registry) return null;
+    try {
+      const layout = this.cap('scroll').forDocument(id).getLayout();
+      const items: any[] = layout?.virtualItems ?? [];
+      if (!items.length) return null;
+      const scale =
+        this.cap('document-manager').getDocumentState?.(id)?.scale ??
+        this.zoom(tabId) ??
+        1;
+      // Where the layout starts in the scroll area: measured on a page
+      // that's drawn
+      let offset = 0;
+      const el = this.shadow()?.querySelector<HTMLElement>(
+        `[data-document-id="${CSS.escape(id)}"][data-page-index]`
+      );
+      if (el) {
+        const index = Number(el.dataset.pageIndex);
+        for (const it of items)
+          for (const p of it.pageLayouts ?? [])
+            if (p.pageIndex === index) {
+              const top =
+                el.getBoundingClientRect().top -
+                area.getBoundingClientRect().top +
+                area.scrollTop;
+              offset = top - (it.y + p.y) * scale;
+            }
+      }
+      return items.map((it) => ({
+        top: it.y * scale + offset,
+        height: it.height * scale,
+        pages: (it.pageLayouts ?? []).map((p: any) => p.pageIndex as number),
+      }));
+    } catch {
+      return null;
+    }
   }
 
   /** The viewer's scroll area: where its wheel handler listens */
@@ -2367,6 +2855,19 @@ export class Viewer {
         : 'select';
   }
 
+  /** Clicks on the page place points for something other than a tool
+   *  (calibrating a scale, drawing a scale area): another plugin's mode */
+  placing(tabId: string): boolean {
+    const id = this.docIds.get(tabId);
+    if (!id || !this.registry) return false;
+    const m = this.cap('interaction-manager').forDocument(id).getActiveMode();
+    return (
+      !!m &&
+      !['pointerMode', 'panMode', 'marqueeZoom', 'default'].includes(m) &&
+      !this.annotTool(tabId)
+    );
+  }
+
   setMode(tabId: string, mode: ViewMode) {
     const id = this.docIds.get(tabId);
     if (!id || !this.registry) return;
@@ -2375,6 +2876,13 @@ export class Viewer {
     // Select must always enable text selection, regardless of that default.
     if (mode === 'select') im.activate('pointerMode');
     else im.activate(mode === 'hand' ? 'panMode' : 'marqueeZoom');
+  }
+
+  /** Fires when a tab's document is swapped for another version of it
+   *  (replace) or closed: what was read from the old one no longer fits */
+  onDocSwap(fn: (tabId: string, closed: boolean) => void): Unsub {
+    this.swapListeners.add(fn);
+    return () => this.swapListeners.delete(fn);
   }
 
   /** Fires when the mode changes (an annotation tool counts as select) */
@@ -2388,7 +2896,14 @@ export class Viewer {
     if (!id || !this.registry) return null;
     try {
       const s = this.cap('scroll').forDocument(id);
-      return { current: s.getCurrentPage(), total: s.getTotalPages() };
+      const turned =
+        tabId === this.current && this.turnerDoc === id
+          ? this.turner.page()
+          : null;
+      return {
+        current: turned ?? s.getCurrentPage(),
+        total: s.getTotalPages(),
+      };
     } catch {
       return null;
     }
@@ -2399,9 +2914,22 @@ export class Viewer {
   goToPage(tabId: string, page: number) {
     const id = this.docIds.get(tabId);
     if (!id) return;
+    if (this.turner.active && this.turnerDoc === id && tabId === this.current)
+      return this.turner.sync('top', page);
     this.cap('scroll')
       .forDocument(id)
       .scrollToPage({ pageNumber: page, behavior: 'instant' });
+  }
+
+  /** The next page (1) or the previous (-1): the next spread in two-page
+   *  view, the next page shown on its own in single page view */
+  stepPage(tabId: string, dir: 1 | -1) {
+    const id = this.docIds.get(tabId);
+    if (this.turner.active && this.turnerDoc === id && tabId === this.current) {
+      this.turner.turn(dir);
+      return;
+    }
+    this.command(tabId, dir > 0 ? 'scroll:next-page' : 'scroll:previous-page');
   }
 
   /** Current document bytes, including annotations made in the viewer */
@@ -2428,7 +2956,7 @@ export class Viewer {
    * `pdf` ready to be laid out for printing (print-layout.ts): comments,
    * stamps and form fields become part of the pages, as they print (PDFium
    * flattens them, on a copy of its own; the open document isn't touched).
-   * What's kept follows Acrobat's Comments & Forms (forPrint); `true` is
+   * What's kept follows Print's Comments & Forms (forPrint); `true` is
    * "Document and markups", `false` "Document".
    */
   async printReady(
@@ -2439,9 +2967,10 @@ export class Viewer {
       typeof what === 'boolean'
         ? { comments: what ? ('markups' as const) : ('document' as const) }
         : what;
+    const unpictured = new Map<number, Set<string>>();
     const input = await (
       await import('./print-layout')
-    ).forPrint(new Uint8Array(pdf).slice(), choice);
+    ).forPrint(new Uint8Array(pdf).slice(), choice, unpictured);
     // (the engine may take over the buffer it's given)
     const content = input.slice().buffer;
     const engine = (this.registry as any)?.getEngine?.();
@@ -2454,8 +2983,25 @@ export class Viewer {
       .toPromise();
     try {
       // FPDFPage_Flatten's FLAT_PRINT: what prints, not what shows
-      for (const page of doc.pages)
+      for (const page of doc.pages) {
+        // (a markup with no picture of its own, a freehand drawing written
+        // as its strokes only: the engine draws it one from what it is,
+        // as the viewer draws it on the screen; flattening keeps only
+        // pictures, so it wouldn't print)
+        const names = unpictured.get(page.index);
+        if (names) {
+          const annots: any[] = await engine
+            .getPageAnnotations(doc, page)
+            .toPromise()
+            .catch((): any[] => []);
+          for (const a of annots.filter((a) => names.has(a.id)))
+            await engine
+              .updatePageAnnotation(doc, page, a)
+              .toPromise()
+              .catch(() => {});
+        }
         await engine.flattenPage(doc, page, { flag: 1 }).toPromise();
+      }
       return new Uint8Array(await engine.saveAsCopy(doc).toPromise());
     } finally {
       engine.closeDocument(doc);
@@ -2766,9 +3312,20 @@ function skinViewerDialogs(host: HTMLElement) {
       margin: 4px 6px !important;
       border-color: var(--border) !important;
     }
+    /* The keyboard's ring in the viewer: Paperwing's, not the system's
+       (the page area, reached with Tab, had the system accent colour's) */
+    :focus-visible {
+      outline-color: var(--accent);
+    }
+    .bg-bg-app:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
   `;
   // (and its side panels: Comments, Find text)
   style.textContent += VIEWER_PANELS_SKIN;
+  // (and the pop-ups that come up partway through a task: Calibrate…)
+  style.textContent += VIEWER_POPUPS_SKIN;
   root.append(style);
   // A field a dialog still needs (Insert link's URL): said under it in
   // Paperwing's words and look, not in the system's bubble
@@ -2811,6 +3368,62 @@ function skinViewerDialogs(host: HTMLElement) {
     true
   );
   sentenceCaseWords(root);
+  keepViewerPopupsOnTop(host, root);
+}
+
+/**
+ * The viewer's pop-ups are in its own layer, under what floats on the
+ * document (the quick tools, the bars): in a small window those covered
+ * part of them, even its dialogs. While one of its dialogs is open its
+ * layer goes over everything, as Paperwing's dialogs do (app.css's
+ * .has-viewer-dialog); Calibrate's box puts away what it would be under
+ * (data-under-viewer-popup), until it goes.
+ */
+function keepViewerPopupsOnTop(host: HTMLElement, root: ShadowRoot) {
+  let frame = 0;
+  let watched: HTMLElement | null = null;
+  // (the box is placed after it's added: its style changes)
+  const placed = new MutationObserver(() => later());
+  const sync = () => {
+    frame = 0;
+    host.classList.toggle(
+      'has-viewer-dialog',
+      !!root.querySelector("[role='dialog'][aria-modal='true']")
+    );
+    const pop = root.querySelector<HTMLElement>(
+      "[data-floating][aria-label='Calibrate']"
+    );
+    if (pop !== watched) {
+      placed.disconnect();
+      watched = pop;
+      if (pop)
+        placed.observe(pop, { attributes: true, attributeFilter: ['style'] });
+    }
+    const box = pop?.getBoundingClientRect();
+    // (the quick tools, the bars, the measurement card; not the rulers)
+    for (const el of host.parentElement?.children ?? []) {
+      if (!el.matches("#quickbar, [id$='-bar'], #measure-info")) continue;
+      if (!box) {
+        el.removeAttribute('data-under-viewer-popup');
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      el.toggleAttribute(
+        'data-under-viewer-popup',
+        box.width > 0 &&
+          r.width > 0 &&
+          box.left < r.right &&
+          r.left < box.right &&
+          box.top < r.bottom &&
+          r.top < box.bottom
+      );
+    }
+  };
+  function later() {
+    if (!frame) frame = requestAnimationFrame(sync);
+  }
+  new MutationObserver(later).observe(root, { childList: true, subtree: true });
+  window.addEventListener('resize', later);
 }
 
 /** The viewer's words (its i18n tree) as Paperwing writes them, in place */
@@ -2851,8 +3464,10 @@ function toSentenceCase(t: string): string {
  *  Paperwing's own ("Copy Selection" -> "Copy selection") */
 function sentenceCaseWords(root: ShadowRoot) {
   const fix = () => {
+    // (and in its dialogs their buttons and headings: "Add Scale",
+    // "Secondary Units", "Draw a Scale Area")
     for (const h of root.querySelectorAll<HTMLElement>(
-      "[role='dialog'][aria-modal='true'] h2, [role='tooltip'], [role='menuitem'] > span"
+      "[role='dialog'][aria-modal='true'] :is(h2, strong, button), [role='tooltip'], [role='menuitem'] > span"
     )) {
       // (only the element's own text: a tooltip's arrow is a child)
       for (const n of h.childNodes) {
@@ -2869,4 +3484,49 @@ function sentenceCaseWords(root: ShadowRoot) {
     subtree: true,
     characterData: true,
   });
+}
+
+/**
+ * Applying all of a page's redaction marks in one go (PDFium's
+ * EPDFPage_ApplyRedactions) goes wrong when two marks share a line of text:
+ * the second takes out the letters where its own used to be before the
+ * first moved them, so the wrong words go and its own stay. Applied one at
+ * a time (EPDFAnnot_ApplyRedaction, the page written out after each), every
+ * mark takes out exactly what's under it. The engine's apply-all is
+ * replaced with that for every Apply in the viewer (redact-bytes.ts does
+ * the same for the copies it opens).
+ */
+export function applyRedactionsOneByOne(engine: any): void {
+  if (!engine?.applyRedaction || !engine.getPageAnnotations) return;
+  if (engine.__applyAllAtOnce) return;
+  const atOnce = engine.applyAllRedactions?.bind(engine);
+  engine.__applyAllAtOnce = atOnce;
+  // (28: PdfAnnotationSubtype.REDACT)
+  const marksOn = async (doc: any, page: any) =>
+    ((await engine.getPageAnnotations(doc, page).toPromise()) as any[]).filter(
+      (x) => x?.type === 28
+    );
+  engine.applyAllRedactions = (doc: any, page: any) => {
+    const read = engine.getPageAnnotations(doc, page);
+    // (a task of the engine's own kind, which the viewer waits on)
+    const task = new read.constructor();
+    read
+      .toPromise()
+      .then(async (list: { type: number }[]) => {
+        const marks = list.filter((x) => x?.type === 28);
+        for (const a of marks)
+          await engine.applyRedaction(doc, page, a).toPromise();
+        // (any the engine wouldn't apply one at a time: all at once after all)
+        if (marks.length && atOnce && (await marksOn(doc, page)).length)
+          await atOnce(doc, page).toPromise();
+        task.resolve(true);
+      })
+      .catch((err: unknown) =>
+        task.reject({
+          code: 0,
+          message: String((err as Error)?.message ?? err),
+        })
+      );
+    return task;
+  };
 }

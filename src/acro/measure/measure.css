@@ -1,0 +1,210 @@
+/* The measurement info card (info.ts): over the bottom left of the
+   document area, out of the pointer's way */
+.measure-info {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 6;
+  min-width: 190px;
+  max-width: min(300px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 8px 12px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--float-shadow);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.measure-info[hidden] {
+  display: none;
+}
+/* (a small window: the tools panel floats over the page with no room
+   beside it; the card goes over the panel's foot, info.ts) */
+.measure-info.is-over-panel {
+  z-index: 3;
+  left: 8px;
+  bottom: 8px;
+}
+.mic-title {
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.mic-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+.mic-key {
+  flex: none;
+  color: var(--text-2);
+}
+.mic-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  text-align: right;
+}
+.mic-row.mic-extra .mic-value {
+  font-weight: 400;
+}
+.mic-hint {
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+/* A small window: the value and where the pointer is, nothing more */
+@media (max-height: 460px), (max-width: 520px) {
+  .measure-info {
+    left: 8px;
+    bottom: 8px;
+    min-width: 0;
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .measure-info .mic-extra,
+  .measure-info .mic-hint {
+    display: none;
+  }
+}
+
+/* Rulers (rulers.ts): along the top and left of the document area, which
+   moves aside for them */
+#doc-stage.has-rulers #viewer-host {
+  top: 20px;
+  left: 20px;
+}
+.ms-ruler {
+  position: absolute;
+  z-index: 5;
+  display: block;
+  touch-action: none;
+}
+.ms-ruler-top {
+  top: 0;
+  left: 0;
+  cursor: row-resize;
+}
+.ms-ruler-left {
+  top: 0;
+  left: 0;
+  cursor: col-resize;
+}
+.ms-ruler-corner {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 9px;
+  font-weight: 600;
+}
+.ms-guides {
+  position: absolute;
+  inset: 20px 0 0 20px;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ms-guide {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+.ms-guide::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  opacity: 0.85;
+}
+/* (positions are from the stage's corner: the layer starts 20px in) */
+.ms-guide-y {
+  left: 0;
+  right: 0;
+  height: 7px;
+  margin-top: -23px;
+  cursor: row-resize;
+}
+.ms-guide-y::after {
+  left: 0;
+  right: 0;
+  top: 3px;
+  height: 1px;
+}
+.ms-guide-x {
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  margin-left: -23px;
+  cursor: col-resize;
+}
+.ms-guide-x::after {
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+}
+.ms-guide[hidden] {
+  display: none;
+}
+
+/* A place found on a map (coords.ts): a ring and a dot, for a moment */
+.ms-find-mark {
+  position: fixed;
+  z-index: 40;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  box-sizing: border-box;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+  animation: ms-find 1.2s ease-out 2;
+}
+.ms-find-mark::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.ms-find-mark[hidden] {
+  display: none;
+}
+@keyframes ms-find {
+  from {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 16px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-find-mark {
+    animation: none;
+  }
+}

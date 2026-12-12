@@ -5,12 +5,12 @@
 Paperwing is a fork of [BentoPDF](https://github.com/alam00000/bentopdf) that keeps BentoPDF's code
 untouched and adds three layers on top:
 
-| Path                     | What it is                                                                                                                                   |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`, `public/`, …     | **BentoPDF** — the 100+ tool pages and all PDF processing (upstream code)                                                                    |
-| `app.html`, `src/acro/`  | **Paperwing workspace** — tabs, Home, All tools, document view, shortcuts, preferences                                                       |
-| `src/reskin/`, `reskin/` | **Integration layer** — Acrobat-style light/dark theme for every tool page, frame embedding, a Vite plugin that injects it all at build time |
-| `desktop/`               | **Electron app** — window, `app://` protocol, file associations, native dialogs, packaging                                                   |
+| Path                     | What it is                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/`, `public/`, …     | **BentoPDF** — the 100+ tool pages and all PDF processing (upstream code)                                                                  |
+| `app.html`, `src/acro/`  | **Paperwing workspace** — tabs, Home, All tools, document view, shortcuts, preferences                                                     |
+| `src/reskin/`, `reskin/` | **Integration layer** — Paperwing's light/dark theme for every tool page, frame embedding, a Vite plugin that injects it all at build time |
+| `desktop/`               | **Electron app** — window, `app://` protocol, file associations, native dialogs, packaging                                                 |
 
 Paperwing modifies upstream code as little as possible: `vite.config.ts` (two lines registering
 `reskin/vite-plugin-reskin.ts`) plus a few security fixes. Every change is listed in
@@ -56,7 +56,7 @@ PAPERWING_URL=http://localhost:5173 npm run test:e2e
 ```
 
 The end-to-end suite (`desktop/tests/e2e.test.mjs`) drives the real interface in headless Chrome:
-opening documents, Acrobat shortcuts, unsaved-change prompts, reopening closed tabs, running a tool on
+opening documents, keyboard shortcuts, unsaved-change prompts, reopening closed tabs, running a tool on
 the open document, theming of tool pages, and more. Set `CHROME_PATH` if Chrome isn't found.
 
 Checks against the built desktop app (in `desktop/`, after `npm run build:web`; temporary files go
@@ -65,6 +65,7 @@ to `BENCH_TMP`):
 ```bash
 node bench/check-ui12.mjs              # toolbar menus, tooltips, page thumbnails, recovery, prompts
 node bench/check-tools.mjs <out-dir>   # every tool: opens, errors, offline, main action, screenshot
+node bench/check-ui-sweep.mjs          # every tool's panel, chrome, menus, dialogs: layout and look
 node bench/check-results.mjs <a.pdf>   # tool results open unsaved, recovery after a crash
 node bench/check-report.mjs            # Report a problem, against a local stand-in for the relay
 ```
@@ -75,6 +76,14 @@ builds can send reports to another relay with `PAPERWING_REPORT_URL` (packaged b
 
 `check-tools.mjs` takes optional name filters (`node bench/check-tools.mjs out Timestamp`) and
 writes `report.json` plus a screenshot of each tool, for reviewing toolbars and layout.
+
+`check-ui-sweep.mjs` opens every tool in the left panel (as it opens, then with More options open
+and each choice moved to its last), in both themes at the panel's normal and narrow width, with the
+viewer's side panels, menus and main dialogs, and fails on what breaks Paperwing's look: anything
+sticking out of the panel or cut off, rows of controls of different heights, the system's own
+dropdowns or checkboxes, other fonts, unreadable text, white patches in the dark theme, missing
+focus rings (`bench/ui-audit.mjs`). `--shots=<dir>` saves pictures of each for review; `--ci` (as
+CI runs it) checks each tool once, in turn in each theme and width; name filters work as above.
 
 ### The certificate helpers
 
@@ -295,6 +304,8 @@ catch that:
 - `desktop/bench/check-zoom.mjs`: Ctrl/⌘ + wheel and pinch zoom, which use the viewer's own
   wheel handler and zoom preview, and the centred pages and zoom preview patches (where the
   page is painted, frame by frame).
+- `desktop/bench/check-page-display.mjs`: zooming in Single page view and Two-page view, frame
+  by frame (the 'zoom keeps to the page shown' patch).
 
 Every update:
 

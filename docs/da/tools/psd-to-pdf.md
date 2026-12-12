@@ -1,17 +1,17 @@
 ---
 title: PSD til PDF
-description: Konvertér Photoshop-filer (PSD) til PDF i din browser. Gratis, privat, ingen Adobe-software nødvendig.
+description: Konvertér Photoshop-filer (PSD) til PDF i din browser. Gratis, privat, ingen ekstra software nødvendig.
 ---
 
 # PSD til PDF
 
-Konvertér Adobe Photoshop PSD-filer til PDF-dokumenter. PSD er Photoshops eget format, og at åbne en kræver normalt dyr Adobe-software. Dette værktøj gengiver det fladede sammensatte billede fra din PSD-fil som en PDF-side i fuld opløsning.
+Konvertér Photoshop PSD-filer til PDF-dokumenter. PSD er Photoshops eget format, og at åbne en kræver normalt dyr designsoftware. Dette værktøj gengiver det fladede sammensatte billede fra din PSD-fil som en PDF-side i fuld opløsning.
 
 ## Understøttede formater
 
-| Format          | Filendelse | Bemærkninger                             |
-| :-------------- | :--------- | :--------------------------------------- |
-| Adobe Photoshop | `.psd`     | Gengiver det fladede sammensatte billede |
+| Format    | Filendelse | Bemærkninger                             |
+| :-------- | :--------- | :--------------------------------------- |
+| Photoshop | `.psd`     | Gengiver det fladede sammensatte billede |
 
 ## Sådan fungerer det
 
@@ -27,7 +27,7 @@ Ingen indstillinger er nødvendige. Konverteren bruger de fladede billeddata fra
 ## Anvendelsesmuligheder
 
 - Forhåndsvise Photoshop-designs uden at åbne Photoshop
-- Sende designudkast til kunder, der ikke har Adobe Creative Suite
+- Sende designudkast til kunder, der ikke har professionel designsoftware
 - Udskrive højopløste værker fra PSD-filer
 - Lave en PDF-portfolio af flere PSD-designfiler, hvor hver bliver til en side i ét dokument
 

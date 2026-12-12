@@ -1,7 +1,7 @@
 /*
  * Paperwing theme for the PDF.js 5.4 viewer (public/pdfjs-viewer).
  * Injected into the viewer iframe by src/reskin/frames.ts after viewer.css,
- * so equal-specificity rules here win. Acrobat (Spectrum) look:
+ * so equal-specificity rules here win. Paperwing's look:
  * white / near-black chrome, neutral greys, blue accent, pill buttons.
  *
  * Theme resolution mirrors the shell: light by default, dark when the OS
@@ -185,7 +185,7 @@
   --button-signature-hover-bg: var(--pw-hover);
   --button-signature-active-bg: var(--pw-pressed);
 
-  /* Acrobat-like selection outline for editors on the page */
+  /* An accent selection outline for editors on the page */
   --outline-color: var(--pw-accent);
   --hover-outline-color: var(--pw-accent);
   --focus-outline-color: var(--pw-accent);
@@ -382,7 +382,7 @@ body {
   padding-inline: 6px 2px;
 }
 
-/* Zoom dropdown: an Acrobat-style picker field */
+/* Zoom dropdown: a picker field */
 .dropdownToolbarButton {
   min-width: 128px;
   height: 28px;
@@ -439,7 +439,7 @@ body {
   inset-block-start: calc(100% + 6px);
 }
 
-/* Acrobat popovers have no arrow */
+/* Popovers have no arrow */
 :is(.doorHanger, .doorHangerRight)::before,
 :is(.doorHanger, .doorHangerRight)::after {
   display: none;
@@ -596,7 +596,7 @@ body {
   gap: 16px;
 }
 
-/* Native colour inputs as Acrobat swatches */
+/* Native colour inputs as plain swatches */
 input[type='color'] {
   -webkit-appearance: none;
   appearance: none;
@@ -1137,7 +1137,7 @@ dialog :link {
   --signature-hover-bg: var(--pw-hover);
 }
 
-/* Text tabs with an underline, like Acrobat's dialog tabs */
+/* Text tabs with an underline, as in Paperwing's dialogs */
 :is(#addSignatureDialog .mainContainer) [role='tablist'] {
   gap: 24px;
   padding-inline: 24px;

@@ -5,7 +5,7 @@ description: Optymalizuj pliki PDF pod kątem szybkiego wyświetlania w sieci dz
 
 # Linearyzuj PDF
 
-Linearyzacja zmienia strukturę PDF-a tak, aby pierwszą stronę można było wyświetlić, zanim cały plik zostanie pobrany. Adobe nazywa to "Szybkim podglądem w sieci Web". Jeśli udostępniasz PDF-y na stronie internetowej lub przez portal dokumentów, linearyzacja sprawia, że otwierają się wyraźnie szybciej.
+Linearyzacja zmienia strukturę PDF-a tak, aby pierwszą stronę można było wyświetlić, zanim cały plik zostanie pobrany. Jest to również znane jako "Szybki podgląd w sieci Web". Jeśli udostępniasz PDF-y na stronie internetowej lub przez portal dokumentów, linearyzacja sprawia, że otwierają się wyraźnie szybciej.
 
 ## Jak to działa
 

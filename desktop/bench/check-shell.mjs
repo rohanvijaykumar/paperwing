@@ -3,16 +3,20 @@
  *  - full screen: one page at a time on black (portrait, landscape and
  *    rotated pages), turned by keys, the wheel and a click; Esc leaves at
  *    the zoom it had, on the page it got to; read mode stays its own mode
- *  - What's new: offered once after an update (2.0.x opens its tour; also
- *    from 1.2.3, which didn't note its version), never going back; a first
- *    launch of 2.0.x only offers the tour, in a toast
+ *  - What's new: offered once after an update (2.2.x opens its tour, from
+ *    1.2.3, which didn't note its version, 2.0.x and 2.1.0: 2.1's card only
+ *    for those before 2.1), never going back; Help ▸ What's new opens it
+ *    again; card by card to "Get started"; each card's button does what it
+ *    says; every card fits a small window and a large one, light and dark
+ *    (pictures of each in BENCH_TMP/tour-shots); a first launch only
+ *    offers the tour, in a toast, and that tour is Paperwing's features
  *  - shortcuts follow the keyboard layout (#29): the key marked H is H on
  *    Colemak, a Russian layout uses the US places, and characters typed
  *    with AltGr or an input method never trigger shortcuts
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-shell.mjs
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -207,7 +211,7 @@ const seen = () =>
 const version = await seen();
 check(
   !/was updated/.test(await toasts()) && !!version,
-  'a first launch notes the version and offers nothing',
+  'a first launch notes the version and offers no update notice',
   String(version)
 );
 // (the welcome's toast has gone by now: a fresh start shows it again)
@@ -229,23 +233,99 @@ const relaunch = async (prefs) => {
   await sleep(2500);
   return toasts();
 };
-// 2.0.x offers the tour of what's new (tour.ts) after an update from an
-// older version, instead of the notice
-const tourFor = /^2\.0\./.test(version);
+// 2.2.x has a tour of what's new (tour.ts, tour-deck.ts): it opens once
+// after an update from an older version, and What's new opens it again;
+// other versions offer their release notes in a notice
+const tourFor = /^2\.2\./.test(version);
+const tourName = "What's new in Paperwing 2.2";
 const tourShown = () => page.evaluate(() => !!document.querySelector('.tour'));
+const tourInfo = () =>
+  page.evaluate(() => {
+    const t = document.querySelector('.tour');
+    return (
+      t && {
+        label: t.getAttribute('aria-label'),
+        titles: [...t.querySelectorAll('.tour-title')].map(
+          (x) => x.textContent
+        ),
+      }
+    );
+  });
 const offered = async (prefs) => {
   const t = await relaunch(prefs);
   await sleep(600);
   return tourFor ? await tourShown() : /was updated to/.test(t);
 };
+const closeTour = async () => {
+  await press('Escape', 'Escape');
+  await sleep(500);
+  return !(await tourShown());
+};
+// Help ▸ What's new
+const helpWhatsNew = async () => {
+  await page.evaluate(async () => {
+    document.querySelector('#help-btn').click();
+    await new Promise((r) => setTimeout(r, 300));
+    [...document.querySelectorAll('.menu-item')]
+      .find((b) => b.textContent.trim().startsWith("What's new"))
+      ?.click();
+  });
+  await sleep(900);
+};
+// Each card's button: Help ▸ What's new, that card, its button
+const act = async (title, label) => {
+  await helpWhatsNew();
+  return page.evaluate(
+    async (title, label) => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const t = document.querySelector('.tour');
+      if (!t) return 'no tour';
+      const i = [...t.querySelectorAll('.tour-title')].findIndex(
+        (x) => x.textContent === title
+      );
+      if (i < 0) return `no card "${title}"`;
+      t.querySelectorAll('.tour-dot')[i].click();
+      await wait(300);
+      const b = t.querySelector('.tour-slide.is-on .tour-action');
+      if (b?.textContent !== label) return `button: ${b?.textContent}`;
+      b.click();
+      await wait(1500);
+      return document.querySelector('.tour') ? 'tour still open' : 'ok';
+    },
+    title,
+    label
+  );
+};
+// 2.1's card is for those updating from before 2.1
+const comments = 'Comments on any text';
+const deck = (info, from, n) =>
+  !!info &&
+  info.label === tourName &&
+  info.titles.length === n &&
+  info.titles.includes(comments) === (n === 9) &&
+  info.titles.at(-1).includes('timestamp server') &&
+  `${from}: ${info.titles.length} cards`;
+
 check(
   await offered({ restoreSession: false }),
   `updated from 1.2.3 (which didn't note its version): ${tourFor ? 'the tour' : "What's new"} is offered`
 );
 if (tourFor) {
-  await press('Escape', 'Escape');
-  await sleep(500);
-  check(!(await tourShown()), 'Esc closes the tour');
+  let info = await tourInfo();
+  check(
+    deck(info, '1.2.3', 9),
+    "the tour is 2.2's, with 2.1's card too (1.2.3 never had it)",
+    JSON.stringify(info)
+  );
+  check(await closeTour(), 'Esc closes the tour');
+  await helpWhatsNew();
+  info = await tourInfo();
+  check(
+    deck(info, 'again', 9),
+    "Help ▸ What's new opens it again, the same cards",
+    JSON.stringify(info)
+  );
+  await closeTour();
 }
 check(
   !/was updated/.test(
@@ -253,37 +333,133 @@ check(
   ) && !(await tourShown()),
   'the same version again: nothing'
 );
+if (tourFor) {
+  check(
+    await offered({ restoreSession: false, seenVersion: '2.1.0' }),
+    'updated from 2.1.0: the tour opens'
+  );
+  const info = await tourInfo();
+  check(
+    deck(info, '2.1.0', 8),
+    "without 2.1's card (2.1.0 had it)",
+    JSON.stringify(info)
+  );
+  await closeTour();
+  check(
+    !/was updated/.test(
+      await relaunch({ restoreSession: false, seenVersion: version })
+    ) && !(await tourShown()),
+    'and only once'
+  );
+}
+// (the session brings back mixed.pdf: some cards' buttons need a document)
 check(
-  await offered({ restoreSession: false, seenVersion: '1.2.3' }),
+  await offered({
+    restoreSession: true,
+    seenVersion: tourFor ? '2.0.3' : '1.2.3',
+  }),
   `updated from a version that noted itself: ${tourFor ? 'the tour' : "What's new"} is offered`
 );
 if (tourFor) {
-  // Next goes through the cards; the last one's "All the changes" opens
-  // the release notes
+  check(
+    deck(await tourInfo(), '2.0.3', 9),
+    "from 2.0.3: 2.2's cards and 2.1's",
+    JSON.stringify(await tourInfo())
+  );
+  // Next goes through the cards to "Get started", which closes it
   const tour = await page.evaluate(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    const cards = document.querySelectorAll('.tour-slide').length;
-    for (let i = 1; i < cards; i++) {
-      document.querySelector('.tour-next').click();
+    const t = document.querySelector('.tour');
+    const cards = t.querySelectorAll('.tour-slide').length;
+    const seen = [];
+    for (let i = 0; i < cards; i++) {
+      const on = t.querySelector('.tour-slide.is-on');
+      seen.push(
+        `${on.querySelector('.tour-title').textContent}` +
+          (on.querySelector('.tour-action')
+            ? ` [${on.querySelector('.tour-action').textContent}]`
+            : '')
+      );
+      if (i < cards - 1) t.querySelector('.tour-next').click();
       await wait(120);
     }
     const last = {
-      step: document.querySelector('.tour').dataset.step,
-      next: document.querySelector('.tour-next').textContent,
-      title: document.querySelector('.tour-slide.is-on .tour-title')
-        .textContent,
+      step: t.dataset.step,
+      next: t.querySelector('.tour-next').textContent,
     };
-    document.querySelector('.tour-slide.is-on .tour-action').click();
-    return { cards, ...last };
+    t.querySelector('.tour-next').click();
+    await wait(600);
+    return { cards, seen, ...last, closed: !document.querySelector('.tour') };
   });
   check(
-    tour.cards >= 6 &&
-      tour.step === String(tour.cards - 1) &&
-      tour.next === 'Get started',
-    'the tour goes card by card to "Get started"',
+    tour.cards === 9 &&
+      tour.step === '8' &&
+      tour.next === 'Get started' &&
+      tour.closed,
+    'the tour goes card by card to "Get started", which closes it',
     JSON.stringify(tour)
   );
-  await sleep(800);
+  check(
+    !!(await page.evaluate(
+      () =>
+        document.querySelector('#right-rail .rr-display')?.getClientRects()
+          .length
+    )),
+    'and the session brought back the document'
+  );
+
+  let r = await act('Page display and Split view', 'Show me');
+  const ring = await page.evaluate(() => {
+    const s = document
+      .querySelector('.tour-spotlight')
+      ?.getBoundingClientRect();
+    const b = document
+      .querySelector('#right-rail .rr-display')
+      .getBoundingClientRect();
+    return (
+      !!s &&
+      s.left <= b.left &&
+      s.right >= b.right &&
+      s.top <= b.top &&
+      s.bottom >= b.bottom
+    );
+  });
+  check(r === 'ok' && ring, '"Show me" rings the Page display button', r);
+  await sleep(2500);
+  r = await act('Measure', 'Show me');
+  const measureRing = await page.evaluate(() => {
+    const s = document
+      .querySelector('.tour-spotlight')
+      ?.getBoundingClientRect();
+    const btn = [...document.querySelectorAll('#quickbar .qb-btn')].find((b) =>
+      (b.getAttribute('aria-label') ?? '').startsWith('Measure')
+    );
+    const b = btn?.getBoundingClientRect();
+    return (
+      !!s &&
+      !!b &&
+      s.left <= b.left &&
+      s.right >= b.right &&
+      s.top <= b.top &&
+      s.bottom >= b.bottom
+    );
+  });
+  check(
+    r === 'ok' && measureRing,
+    '"Show me" on Measure rings the floating toolbar\'s Measure button',
+    r
+  );
+  r = await act('Replies in My reports', 'Open My reports');
+  check(
+    r === 'ok' &&
+      (await page.evaluate(() => !!document.querySelector('.rp-list'))),
+    '"Open My reports" opens My reports',
+    r
+  );
+  await press('Escape', 'Escape');
+  await sleep(500);
+  r = await act('Your organisation’s timestamp server', 'All the changes');
+  check(r === 'ok', '"All the changes" closes the tour', r);
 } else {
   await page.evaluate(() =>
     [...document.querySelectorAll('.toast button')]
@@ -311,10 +487,158 @@ check(
 );
 await press('Escape', 'Escape');
 await sleep(300);
+if (tourFor) {
+  // (the tools last: they change what's in front)
+  const tool = async (title, label, sel) => {
+    const r = await act(title, label);
+    const ok = await page.evaluate(
+      (sel) => !!document.querySelector(sel)?.getClientRects().length,
+      sel
+    );
+    check(r === 'ok' && ok, `"${label}" opens it`, r);
+  };
+  await tool('Find text & redact', 'Open Redact a PDF', '.rf-search-row');
+  await tool(
+    'Forms that format, check and calculate',
+    'Open Prepare a form',
+    '.tp-tool-grid'
+  );
+  await tool('Batch actions', 'Open Batch actions', '.ba-left');
+}
+
+// The cards, in a small window and a large one, light and dark: the words
+// all show and each picture keeps inside its stage. A picture of each goes
+// in tour-shots (its animations stopped at 6 s) for a look
+if (tourFor) {
+  const shots = join(process.env.BENCH_TMP || tmpdir(), 'tour-shots');
+  mkdirSync(shots, { recursive: true });
+  const theme = await page.evaluate(
+    () => document.documentElement.dataset.theme ?? null
+  );
+  await helpWhatsNew();
+  const n = await page.evaluate(
+    () => document.querySelectorAll('.tour-slide').length
+  );
+  const bad = [];
+  for (const [w, h] of [
+    [760, 520],
+    [1280, 860],
+  ]) {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: w,
+      height: h,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    for (const look of ['light', 'dark']) {
+      await page.evaluate((look) => {
+        document.documentElement.dataset.theme = look;
+      }, look);
+      for (let i = 0; i < n; i++) {
+        const m = await page.evaluate(async (i) => {
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const t = document.querySelector('.tour');
+          t.querySelectorAll('.tour-dot')[i].click();
+          await wait(700);
+          const art = t.querySelectorAll('.tour-art')[i];
+          for (const a of t.getAnimations({ subtree: true })) {
+            a.pause();
+            const end = a.effect.getComputedTiming().endTime;
+            a.currentTime =
+              (a instanceof CSSTransition || !art.contains(a.effect.target)) &&
+              Number.isFinite(end)
+                ? end
+                : 6000;
+          }
+          await wait(80);
+          const box = (e) => e.getBoundingClientRect();
+          const inside = (a, b, slack = 1) =>
+            a.left >= b.left - slack &&
+            a.right <= b.right + slack &&
+            a.top >= b.top - slack &&
+            a.bottom <= b.bottom + slack;
+          const out = [];
+          const slide = t.querySelectorAll('.tour-slide')[i];
+          const title = slide.querySelector('.tour-title').textContent;
+          if (
+            !inside(box(t), {
+              left: 0,
+              top: 0,
+              right: innerWidth,
+              bottom: innerHeight,
+            })
+          )
+            out.push('the tour is outside the window');
+          const words = t.querySelector('.tour-slides');
+          if (words.scrollHeight > words.clientHeight + 1)
+            out.push(
+              `words cut off (${words.scrollHeight}/${words.clientHeight})`
+            );
+          for (const e of slide.querySelectorAll(
+            '.tour-title, .tour-text, .tour-action'
+          ))
+            if (
+              e.scrollWidth > e.clientWidth + 1 ||
+              !inside(box(e), box(words))
+            )
+              out.push(`${e.className} cut off`);
+          const stage = t.querySelector('.tour-stage');
+          if (stage.getClientRects().length) {
+            if (!inside(box(art), box(stage)))
+              out.push('art outside the stage');
+            const ui = art.querySelector('.tour-ui');
+            if (ui) {
+              const u = box(ui);
+              for (const p of ui.children) {
+                const s = getComputedStyle(p);
+                const b = box(p);
+                if (
+                  s.visibility === 'hidden' ||
+                  +s.opacity === 0 ||
+                  !b.width ||
+                  !b.height
+                )
+                  continue;
+                if (!inside(b, u, 2))
+                  out.push(`${p.className} outside the picture`);
+              }
+              if (!inside(u, box(art))) out.push('the picture outside its box');
+            }
+          }
+          const r = box(t);
+          return {
+            title,
+            out,
+            clip: { x: r.x, y: r.y, width: r.width, height: r.height },
+          };
+        }, i);
+        const name = `${String(i + 1).padStart(2, '0')}-${w}x${h}-${look}`;
+        if (m.out.length) bad.push(`${name} ${m.title}: ${m.out.join(', ')}`);
+        await page.screenshot({
+          path: join(shots, `${name}.png`),
+          clip: m.clip,
+          captureBeyondViewport: false,
+        });
+      }
+    }
+  }
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  await page.evaluate((theme) => {
+    if (theme) document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  }, theme);
+  check(
+    !bad.length,
+    `every card fits at 760×520 and 1280×860, light and dark (${n * 4} looks; pictures in ${shots})`,
+    bad.join(' | ')
+  );
+  await closeTour();
+}
+
 check(
   !/was updated/.test(
     await relaunch({ restoreSession: false, seenVersion: '99.0.0' })
-  ),
+  ) && !(await tourShown()),
   'going back to an older version: nothing'
 );
 check((await seen()) === version, 'and the version is noted again');
@@ -325,20 +649,33 @@ if (tourFor) {
     'a first launch: a welcome that offers the tour, and no tour by itself',
     t
   );
-  const title = await page.evaluate(async () => {
+  const welcome = await page.evaluate(async () => {
     [...document.querySelectorAll('.toast button')]
       .find((b) => b.textContent === 'Take the tour')
       ?.click();
     await new Promise((r) => setTimeout(r, 800));
-    return document.querySelector('.tour-slide.is-on .tour-title')?.textContent;
+    const t = document.querySelector('.tour');
+    return (
+      t && {
+        label: t.getAttribute('aria-label'),
+        first: t.querySelector('.tour-slide.is-on .tour-title').textContent,
+        titles: [...t.querySelectorAll('.tour-title')].map(
+          (x) => x.textContent
+        ),
+        kickers: [...t.querySelectorAll('.tour-kicker')].length,
+      }
+    );
   });
   check(
-    title === 'Welcome to Paperwing',
-    'Take the tour opens it, welcoming',
-    String(title)
+    welcome?.label === 'Welcome to Paperwing' &&
+      welcome.first === 'Welcome to Paperwing' &&
+      welcome.titles.includes('Batch actions') &&
+      !welcome.titles.includes(comments) &&
+      welcome.kickers === 1,
+    "Take the tour opens it, welcoming: Paperwing's features, Batch actions among them",
+    JSON.stringify(welcome)
   );
-  await press('Escape', 'Escape');
-  await sleep(500);
+  await closeTour();
   await relaunch({ restoreSession: false, seenVersion: version });
 }
 

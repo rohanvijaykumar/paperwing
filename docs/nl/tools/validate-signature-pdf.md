@@ -44,7 +44,7 @@ Gebruikt een handtekening een algoritme buiten deze lijst (bijvoorbeeld Ed25519,
 
 - **Geldig**: de handtekening is cryptografisch geverifieerd met de publieke sleutel van de ondertekenaar.
 - **Ongeldig**: de controle is uitgevoerd en gaf een negatief resultaat (bytes gewijzigd, sleutel komt niet overeen).
-- **Niet geverifieerd**: de tool kon voor dit algoritme geen controle uitvoeren. De certificaatmetadata wordt nog steeds getoond, maar beschouw de handtekening als "onbekend" en controleer hem met Adobe Acrobat of `openssl cms -verify`.
+- **Niet geverifieerd**: de tool kon voor dit algoritme geen controle uitvoeren. De certificaatmetadata wordt nog steeds getoond, maar beschouw de handtekening als "onbekend" en controleer hem met een andere PDF-lezer die handtekeningen ondersteunt of `openssl cms -verify`.
 
 ### Onveilige digest-algoritmen
 

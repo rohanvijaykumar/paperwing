@@ -1,5 +1,5 @@
 /**
- * Digitally sign, step 1 (Acrobat's): drag a box on the page where the
+ * Digitally sign, step 1: drag a box on the page where the
  * signature goes. While it's on, every page shown gets a layer that takes
  * the mouse (pages come and go as the document scrolls); the box is
  * measured in the page's own coordinates, so zoom and the view's rotation

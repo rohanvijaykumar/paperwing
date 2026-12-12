@@ -53,7 +53,7 @@ La signature peut nécessiter une connexion Internet. La bibliothèque de signat
 
 ## Conseils
 
-- Les certificats auto-signés conviennent pour des tests, mais afficheront des avertissements dans Adobe Reader. Utilisez un certificat d'une autorité de certification de confiance pour les documents en production.
+- Les certificats auto-signés conviennent pour des tests, mais afficheront des avertissements dans la plupart des lecteurs PDF. Utilisez un certificat d'une autorité de certification de confiance pour les documents en production.
 - La signature visible est purement visuelle. La signature cryptographique est intégrée que le bloc visible soit activé ou non.
 - Vérifiez votre PDF signé avec l'outil Valider la signature PDF pour confirmer que la signature est intacte.
 

@@ -1,6 +1,6 @@
 /**
  * Read aloud (#60), with the computer's real voices (turned down):
- *  - Main menu and shortcuts (Acrobat's Read Out Loud keys) start it; the
+ *  - Main menu and shortcuts (⇧+Ctrl+V and ⇧+Ctrl+B) start it; the
  *    control bar shows the voices on this computer, the speed and colour
  *  - the word being read is highlighted where it is on the page (checked
  *    against PDFium's character boxes, and by the pixels under it: dark
@@ -19,7 +19,7 @@
  *  - clicking a word reads on from it; selected text can be read on its
  *    own (the selection's own menu, ⇧⌃V) or from its start on (⇧⌃B)
  *  - volume, and a custom colour from the app's own colour picker
- *  - Read previous / next paragraph (Acrobat's |< and >|), also paused
+ *  - Read previous / next paragraph (|< and >|), also paused
  *  - the window is the size of a Mac build machine's (1024×677), where a
  *    turned page is wider than the window: the reading follows across
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
@@ -106,14 +106,12 @@ let softFont;
   softFont = await doc.embedFont(StandardFonts.Helvetica);
   doc.addPage([612, 792]);
   doc.addPage([612, 792]);
-  doc
-    .addPage([612, 792])
-    .drawText(SOFT, {
-      x: SOFT_AT.x,
-      y: 700,
-      size: SOFT_AT.size,
-      font: softFont,
-    });
+  doc.addPage([612, 792]).drawText(SOFT, {
+    x: SOFT_AT.x,
+    y: 700,
+    size: SOFT_AT.size,
+    font: softFont,
+  });
   await softFont.embed();
   const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
@@ -228,12 +226,23 @@ await press('Escape', 'Escape');
 await sleep(200);
 
 if (!voices) {
-  // No voices (some servers): it says so, and nothing starts
-  await shortcut('v');
-  await sleep(1500);
-  const toast = await page.evaluate(
-    () => document.querySelector('#toasts')?.textContent ?? ''
+  // No voices (some servers): it says so, and nothing starts. A fresh
+  // profile's "Welcome to Paperwing" toast goes first: it would hold the
+  // toast's place
+  await page.evaluate(() =>
+    [...document.querySelectorAll('.toast')]
+      .filter((x) => /Welcome to Paperwing/.test(x.textContent))
+      .forEach((x) => x.remove())
   );
+  await shortcut('v');
+  // It waits up to 3 s for the system to list its voices first
+  let toast = '';
+  for (let i = 0; i < 30 && !/No voices are installed/.test(toast); i++) {
+    await sleep(200);
+    toast = await page.evaluate(
+      () => document.querySelector('#toasts')?.textContent ?? ''
+    );
+  }
   check(
     /No voices are installed/.test(toast) && !(await state()).active,
     'no voices: says so, nothing starts',
@@ -722,7 +731,7 @@ await sleep(200);
 // (back to Green: checked as remembered at the end)
 await colourMenu('Green');
 
-// Read previous / next paragraph (Acrobat's |< and >|)
+// Read previous / next paragraph (|< and >|)
 const paras = await page.evaluate(
   async () =>
     (

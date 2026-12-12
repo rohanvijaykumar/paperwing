@@ -71,7 +71,7 @@ Zamieniaj obrazy, dokumenty, e-booki i inne formaty plików na PDF.
 - [**ODP na PDF**](./odp-to-pdf): konwertuj OpenDocument Presentation (ODP) na PDF.
 - [**PUB na PDF**](./pub-to-pdf): konwertuj Microsoft Publisher (PUB) na PDF.
 - [**VSD na PDF**](./vsd-to-pdf): konwertuj Microsoft Visio (VSD, VSDX) na PDF.
-- [**PSD na PDF**](./psd-to-pdf): konwertuj pliki Adobe Photoshop (PSD) na PDF.
+- [**PSD na PDF**](./psd-to-pdf): konwertuj pliki Photoshop (PSD) na PDF.
 - [**E-mail na PDF**](./email-to-pdf): konwertuj pliki e-mail (EML, MSG) na format PDF.
 
 </div>

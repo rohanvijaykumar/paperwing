@@ -44,7 +44,7 @@ Verwendet eine Signatur einen Algorithmus außerhalb dieser Liste (zum Beispiel 
 
 - **Gültig**: Die Signatur wurde kryptografisch gegen den öffentlichen Schlüssel des Unterzeichners verifiziert.
 - **Ungültig**: Die Verifizierung lief und ergab ein negatives Ergebnis (Bytes geändert, Schlüssel passt nicht).
-- **Ungeprüft**: Das Tool konnte die Verifizierung für diesen Algorithmus nicht durchführen. Die Zertifikatsmetadaten werden weiterhin angezeigt, die Signatur sollten Sie aber als „unbekannt“ behandeln und mit Adobe Acrobat oder `openssl cms -verify` prüfen.
+- **Ungeprüft**: Das Tool konnte die Verifizierung für diesen Algorithmus nicht durchführen. Die Zertifikatsmetadaten werden weiterhin angezeigt, die Signatur sollten Sie aber als „unbekannt“ behandeln und mit einem anderen signaturfähigen PDF-Reader oder `openssl cms -verify` prüfen.
 
 ### Unsichere Digest-Algorithmen
 

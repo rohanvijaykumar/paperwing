@@ -1,5 +1,5 @@
 /**
- * Clean-up for scanned pages (Acrobat's "Optimize image" settings, plus blank
+ * Clean-up for scanned pages ("Optimize image" settings, plus blank
  * page removal): pure functions on pixel buffers, no DOM, so they run in a
  * Web Worker (scan-image.worker.ts) as well as in tests.
  *
@@ -94,7 +94,7 @@ export interface ScanImageSettings {
   flip: boolean;
 }
 
-/** Acrobat's defaults: deskew on, everything else off */
+/** The defaults: deskew on, everything else off */
 export const DEFAULT_SCAN_IMAGE_SETTINGS: ScanImageSettings = {
   crop: null,
   colorMode: 'auto',
@@ -922,7 +922,12 @@ export function detectDocument(image: ScanImage): Rect {
 }
 
 /** A box in inches as whole pixels of a w × h image, kept on the image */
-export function inchesToPixels(box: Rect, dpi: number, w: number, h: number): Rect {
+export function inchesToPixels(
+  box: Rect,
+  dpi: number,
+  w: number,
+  h: number
+): Rect {
   const x = Math.min(w - 1, Math.max(0, Math.round(box.x * dpi)));
   const y = Math.min(h - 1, Math.max(0, Math.round(box.y * dpi)));
   return {
@@ -1226,13 +1231,23 @@ function blur121(px: Uint8Array, w: number, h: number) {
     const o = y * w;
     row.set(px.subarray(o, o + w));
     for (let x = 0; x < w; x++)
-      px[o + x] = (row[Math.max(0, x - 1)] + 2 * row[x] + row[Math.min(w - 1, x + 1)] + 2) >> 2;
+      px[o + x] =
+        (row[Math.max(0, x - 1)] +
+          2 * row[x] +
+          row[Math.min(w - 1, x + 1)] +
+          2) >>
+        2;
   }
   const col = new Uint8Array(h);
   for (let x = 0; x < w; x++) {
     for (let y = 0; y < h; y++) col[y] = px[y * w + x];
     for (let y = 0; y < h; y++)
-      px[y * w + x] = (col[Math.max(0, y - 1)] + 2 * col[y] + col[Math.min(h - 1, y + 1)] + 2) >> 2;
+      px[y * w + x] =
+        (col[Math.max(0, y - 1)] +
+          2 * col[y] +
+          col[Math.min(h - 1, y + 1)] +
+          2) >>
+        2;
   }
 }
 

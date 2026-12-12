@@ -71,7 +71,7 @@ Premeňte obrázky, dokumenty, e-knihy a ďalšie formáty súborov na PDF.
 - [**ODP do PDF**](./odp-to-pdf): Konvertujte OpenDocument Presentation (ODP) do PDF.
 - [**PUB do PDF**](./pub-to-pdf): Konvertujte Microsoft Publisher (PUB) do PDF.
 - [**VSD do PDF**](./vsd-to-pdf): Konvertujte Microsoft Visio (VSD, VSDX) do PDF.
-- [**PSD do PDF**](./psd-to-pdf): Konvertujte súbory Adobe Photoshop (PSD) do PDF.
+- [**PSD do PDF**](./psd-to-pdf): Konvertujte súbory Photoshop (PSD) do PDF.
 - [**E-mail do PDF**](./email-to-pdf): Konvertujte e-mailové súbory (EML, MSG) do formátu PDF.
 
 </div>

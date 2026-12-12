@@ -1,12 +1,12 @@
 /**
- * A note looks the same wherever it's drawn (Acrobat-like):
+ * A note looks the same wherever it's drawn:
  * - on the page: the small bubble, 16 px at any zoom, its selection box
  *   the icon's size (however large its place in the file)
  * - in the file (what thumbnails, Organize pages, other tools and other
  *   PDF apps draw): the same bubble, in the note's colour; a reply draws
  *   nothing (it's part of its comment)
- * - not in print: like Acrobat (its "Print notes and pop-ups" is off by
- *   default), "Document and Markups" prints no note icons
+ * - not in print: "Print note icons" is off by default, so "Document and
+ *   Markups" prints no note icons
  * - a file's notes drawn by another app (or an older Paperwing) get the
  *   bubble when it opens, without the document being marked changed
  * - a new note is made the icon's size
@@ -290,7 +290,7 @@ check(
   JSON.stringify(myReply?.text)
 );
 
-/* Printing: no note icons, as in Acrobat by default ------------------ */
+/* Printing: no note icons by default ------------------------------- */
 const printed = await page.evaluate(async () => {
   const v = window.__acro.viewer;
   const bytes = await v.exportBytes(v.current);
@@ -308,7 +308,7 @@ for (const [, obj] of printedDoc.context.enumerateIndirectObjects())
     bubbles++;
 check(
   Object.keys(await pictures(printed)).length === 0 && bubbles === 0,
-  'printing leaves note icons out (Acrobat’s default)',
+  'printing leaves note icons out (the default)',
   `notes ${Object.keys(await pictures(printed)).length}, bubbles drawn ${bubbles}`
 );
 

@@ -44,7 +44,7 @@ Hvis en signatur bruger en algoritme uden for denne liste (for eksempel Ed25519,
 
 - **Gyldig**: signaturen er kryptografisk verificeret mod underskriverens offentlige nøgle.
 - **Ugyldig**: verificeringen kørte og gav et negativt resultat (ændrede bytes, nøglen passer ikke).
-- **Ikke verificeret**: værktøjet kunne ikke køre verificering for denne algoritme. Certifikatets metadata vises stadig, men du bør behandle signaturen som "ukendt" og verificere den med Adobe Acrobat eller `openssl cms -verify`.
+- **Ikke verificeret**: værktøjet kunne ikke køre verificering for denne algoritme. Certifikatets metadata vises stadig, men du bør behandle signaturen som "ukendt" og verificere den med en anden signaturkompatibel PDF-læser eller `openssl cms -verify`.
 
 ### Usikre digest-algoritmer
 

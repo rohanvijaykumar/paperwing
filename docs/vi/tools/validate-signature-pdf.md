@@ -44,7 +44,7 @@ Nếu chữ ký dùng thuật toán nằm ngoài danh sách này (ví dụ Ed255
 
 - **Hợp lệ**: chữ ký đã được xác minh bằng mật mã với khóa công khai của người ký.
 - **Không hợp lệ**: việc xác minh đã chạy và cho kết quả âm tính (byte bị thay đổi, khóa không khớp).
-- **Chưa xác minh**: công cụ không thể chạy xác minh cho thuật toán này. Siêu dữ liệu chứng chỉ vẫn được hiển thị, nhưng bạn nên coi chữ ký là "không rõ" và xác minh bằng Adobe Acrobat hoặc `openssl cms -verify`.
+- **Chưa xác minh**: công cụ không thể chạy xác minh cho thuật toán này. Siêu dữ liệu chứng chỉ vẫn được hiển thị, nhưng bạn nên coi chữ ký là "không rõ" và xác minh bằng một trình đọc PDF khác hỗ trợ chữ ký hoặc `openssl cms -verify`.
 
 ### Thuật toán digest không an toàn
 

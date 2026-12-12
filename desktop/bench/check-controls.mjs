@@ -468,5 +468,97 @@ for (const name of ['Validate signatures', 'Add a timestamp']) {
   );
 }
 
+/* Export a PDF: a long format cut with "…" shows in full on hover ------- */
+{
+  const opened = await page.evaluate(async () => {
+    const s = (ms) => new Promise((r) => setTimeout(r, ms));
+    document
+      .querySelector('#left-panel .lp-head-tool [aria-label="Back to tools"]')
+      ?.click();
+    await s(400);
+    const inp = [
+      ...document.querySelectorAll('#left-panel .lp-search input'),
+    ].find((i) => i.getClientRects().length);
+    if (!inp) return false;
+    inp.value = 'Export a PDF';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    await s(300);
+    const t = [...document.querySelectorAll('#left-panel .lp-tool')]
+      .filter((x) => x.getClientRects().length)
+      .find((x) => x.textContent.trim() === 'Export a PDF');
+    t?.click();
+    return !!t;
+  });
+  check(opened, 'Export a PDF opens');
+  await until(page, () => document.querySelector('.lp-export select'));
+  await page.evaluate(() => {
+    const s = document.querySelector('.lp-export select');
+    s.value = 'prepare-pdf-for-ai';
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await until(
+    page,
+    () =>
+      document.querySelector('.lp-export select')?.value ===
+      'prepare-pdf-for-ai',
+    undefined,
+    20000
+  );
+  // (a narrow window: the panel is at its narrowest, the choice cut there)
+  await page.setViewport({ width: 820, height: 640 });
+  await sleep(1200);
+  const box = await page.evaluate(() => {
+    const s = document.querySelector('.lp-export select');
+    const c = s.querySelector('selectedcontent') ?? s;
+    const r = s.getBoundingClientRect();
+    return {
+      x: r.x + r.width / 2,
+      y: r.y + r.height / 2,
+      cut: c.scrollWidth > c.clientWidth + 1,
+    };
+  });
+  await page.mouse.move(box.x, box.y);
+  await sleep(1200);
+  const tip = await page.evaluate(() => {
+    const s = document.querySelector('.lp-export select');
+    const t = document.querySelector('#pw-tip');
+    return {
+      attr: s.getAttribute('data-tip') ?? s.getAttribute('title') ?? '',
+      shown: t?.isConnected ? t.textContent.replace(/[\u200b\u00ad]/g, '') : '',
+    };
+  });
+  const full = 'For AI tools (LlamaIndex JSON)';
+  check(
+    box.cut && tip.attr === full && tip.shown.includes(full),
+    'Export to, in a narrow window: "For AI tools (LlamaIndex JSON)", cut with "…", shows in full on hover',
+    JSON.stringify({ ...box, ...tip })
+  );
+  // (wide again: it fits, and has no tooltip)
+  await page.setViewport({ width: 1600, height: 1000 });
+  await page.mouse.move(5, 5);
+  await sleep(800);
+  const wide = await page.evaluate(() => {
+    const s = document.querySelector('.lp-export select');
+    const r = s.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.move(wide.x, wide.y);
+  await sleep(1200);
+  const wideTip = await page.evaluate(() => {
+    const s = document.querySelector('.lp-export select');
+    const c = s.querySelector('selectedcontent') ?? s;
+    return {
+      cut: c.scrollWidth > c.clientWidth + 1,
+      attr: s.getAttribute('data-tip') ?? s.getAttribute('title') ?? '',
+    };
+  });
+  check(
+    !wideTip.cut && !wideTip.attr,
+    'Export to, in a wide window: the format fits, with no tooltip',
+    JSON.stringify(wideTip)
+  );
+  await page.mouse.move(5, 5);
+}
+
 await app.close();
 L.finish();

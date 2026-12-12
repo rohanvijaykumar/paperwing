@@ -1,17 +1,17 @@
 ---
 title: PSD 转 PDF
-description: 在浏览器中将 Photoshop（PSD）文件转换为 PDF。免费、私密，无需 Adobe 软件。
+description: 在浏览器中将 Photoshop（PSD）文件转换为 PDF。免费、私密，无需额外软件。
 ---
 
 # PSD 转 PDF
 
-将 Adobe Photoshop PSD 文件转换为 PDF 文档。PSD 是 Photoshop 的原生格式，通常需要昂贵的 Adobe 软件才能打开。此工具会将 PSD 文件的合并图像以完整分辨率渲染为 PDF 页面。
+将 Photoshop PSD 文件转换为 PDF 文档。PSD 是 Photoshop 的原生格式，通常需要昂贵的设计软件才能打开。此工具会将 PSD 文件的合并图像以完整分辨率渲染为 PDF 页面。
 
 ## 支持的格式
 
-| 格式            | 扩展名 | 说明                 |
-| :-------------- | :----- | :------------------- |
-| Adobe Photoshop | `.psd` | 渲染合并后的复合图像 |
+| 格式      | 扩展名 | 说明                 |
+| :-------- | :----- | :------------------- |
+| Photoshop | `.psd` | 渲染合并后的复合图像 |
 
 ## 工作原理
 
@@ -27,7 +27,7 @@ description: 在浏览器中将 Photoshop（PSD）文件转换为 PDF。免费�
 ## 使用场景
 
 - 无需打开 Photoshop 即可预览设计稿
-- 向没有 Adobe Creative Suite 的客户发送设计样稿
+- 向没有专业设计软件的客户发送设计样稿
 - 打印 PSD 文件中的高分辨率作品
 - 用多个 PSD 设计文件创建 PDF 作品集，每个文件成为单个文档中的一页
 

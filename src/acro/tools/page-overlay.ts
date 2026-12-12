@@ -40,6 +40,53 @@ export interface OverlayOptions {
   draw(page: OverlayPage): void;
 }
 
+/** How a layer is turned on the screen (its page's rotation and the
+ *  view's), in degrees clockwise: 0, 90, 180 or 270 */
+export function screenTurn(layer: HTMLElement): number {
+  let m = new DOMMatrix();
+  let n: Node | null = layer;
+  while (n instanceof Element) {
+    const t = getComputedStyle(n).transform;
+    if (t && t !== 'none') m = new DOMMatrix(t).multiply(m);
+    n = n.parentNode;
+  }
+  const deg = (Math.atan2(m.b, m.a) * 180) / Math.PI;
+  return (((Math.round(deg / 90) * 90) % 360) + 360) % 360;
+}
+
+/** A movement on the screen (px) as one on a layer turned `turn` degrees
+ *  (in its own px) */
+export function unturnDelta(
+  dx: number,
+  dy: number,
+  turn: number
+): { x: number; y: number } {
+  const a = (turn * Math.PI) / 180;
+  const c = Math.round(Math.cos(a));
+  const s = Math.round(Math.sin(a));
+  return { x: dx * c + dy * s, y: -dx * s + dy * c };
+}
+
+/** A point on the screen as PDF points on a layer's page, from its
+ *  unturned top left (the page may be turned on the screen) */
+export function toPagePoint(
+  page: OverlayPage,
+  clientX: number,
+  clientY: number,
+  turn = screenTurn(page.layer)
+): { x: number; y: number } {
+  const r = page.layer.getBoundingClientRect();
+  const d = unturnDelta(
+    clientX - (r.left + r.width / 2),
+    clientY - (r.top + r.height / 2),
+    turn
+  );
+  return {
+    x: d.x / page.scale + page.width / 2,
+    y: d.y / page.scale + page.height / 2,
+  };
+}
+
 const BASE_CSS = `
 .po-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none;
   overflow: visible; }
@@ -205,8 +252,14 @@ export class PageOverlay {
       // what a tool draws
       for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick'])
         layer.addEventListener(type, (e) => {
-          const t = e.target as Element;
-          if (this.capture || t.closest?.('.po-hit')) e.stopPropagation();
+          // (by the path as it was: what was clicked may have been drawn
+          // again, and gone, by now)
+          const hit = e
+            .composedPath()
+            .some(
+              (n) => n instanceof Element && n.classList.contains('po-hit')
+            );
+          if (this.capture || hit) e.stopPropagation();
         });
       box.append(layer);
       const l = {

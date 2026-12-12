@@ -12,28 +12,130 @@
  * - a field read from the document keeps its checkbox export value, and
  *   one shown in several places (linked widgets) is written once with all
  *   its widgets
+ * - a field read from the document keeps its actions: those Paperwing
+ *   has no settings for, and those it does while they're left alone, are
+ *   copied back as they were (form-creator-actions.ts); BentoPDF wrote
+ *   each field anew, without them
+ * - every field's actions (Actions tab: a list for each
+ *   trigger) are written in the standard form; BentoPDF's single button
+ *   action is read as one of them
  */
 import {
   PDFArray,
+  PDFButton,
+  PDFCheckBox,
   PDFDict,
   PDFDocument,
+  PDFDropdown,
+  PDFHexString,
   PDFName,
+  PDFOptionList,
   PDFRadioGroup,
   PDFRef,
   PDFString,
+  PDFTextField,
   StandardFonts,
   TextAlignment,
+  defaultButtonAppearanceProvider,
+  defaultDropdownAppearanceProvider,
+  defaultOptionListAppearanceProvider,
+  defaultTextFieldAppearanceProvider,
   rgb,
   type PDFField,
+  type PDFFont,
   type PDFPage,
+  type PDFWidgetAnnotation,
 } from 'pdf-lib';
 import type { FormField } from '@/types';
-import { hexToRgb } from './form-creator-model';
+import {
+  FONTS,
+  fillOf,
+  hexToRgb,
+  type FieldExtras,
+} from './form-creator-model';
+import {
+  addFontResources,
+  borderWidthOf,
+  checkAppearance,
+  defaultAppearance,
+  framed,
+  writeWidgetLook,
+} from './form-creator-look';
+import {
+  calculateScript,
+  formatScripts,
+  validateScript,
+  type FieldCalculate,
+  type FieldFormat,
+  type FieldValidate,
+} from './form-creator-scripts';
+import {
+  linkAddress,
+  pdfText,
+  writeFieldAA,
+  writeWidgetActions,
+  type FieldAction,
+  type FieldActions,
+  type KeptActions,
+} from './form-creator-actions';
 
-export type BuildField = FormField & {
-  /** Widgets of one field: written as one field with several widgets */
-  linkId?: string;
-};
+export type BuildField = FormField &
+  FieldExtras & {
+    /** Widgets of one field: written as one field with several widgets */
+    linkId?: string;
+    format?: FieldFormat;
+    validate?: FieldValidate;
+    calculate?: FieldCalculate;
+    actions?: FieldActions;
+    keptActions?: KeptActions;
+  };
+
+/** A page's tab order (/Tabs): by row, by column, by structure, manually
+ *  (the widgets' order), or '' for unspecified */
+export type TabOrder = 'R' | 'C' | 'S' | 'W' | '';
+
+export interface BuildOptions {
+  /** The calculated fields' names, in the order they're worked out (the
+   *  form's /CO); undefined leaves it as it was */
+  calcOrder?: string[];
+  /** Every page's tab order; undefined leaves each page's as it was */
+  tabOrder?: TabOrder;
+}
+
+/** A script as a PDF string: literal (escaped) when it's plain ASCII,
+ *  else UTF-16 (pdf-lib writes literals unescaped) */
+export const scriptString = pdfText;
+
+function jsAction(pdfDoc: PDFDocument, js: string): PDFDict {
+  return pdfDoc.context.obj({
+    Type: 'Action',
+    S: 'JavaScript',
+    JS: scriptString(js),
+  }) as PDFDict;
+}
+
+/** The field's additional actions (/AA): its
+ *  Format, Validate and Calculate scripts, and the actions read from the
+ *  document copied back (form-creator-actions.ts) */
+function writeActions(pdfDoc: PDFDocument, dict: PDFDict, field: BuildField) {
+  writeFieldAA(
+    pdfDoc,
+    dict,
+    field,
+    () => {
+      const format: FieldFormat | undefined =
+        field.type === 'date'
+          ? { kind: 'date', pattern: field.dateFormat || 'mm/dd/yyyy' }
+          : field.format;
+      return {
+        ...formatScripts(format ?? { kind: 'none' }),
+        V: validateScript(field.validate ?? { kind: 'none' }),
+        C: calculateScript(field.calculate ?? { kind: 'none' }),
+      };
+    },
+    (js) => jsAction(pdfDoc, js)
+  );
+}
 
 type Bwip = typeof import('bwip-js/browser');
 let bwipLoad: Promise<Bwip> | null = null;
@@ -68,25 +170,26 @@ export function drawBarcode(
   }
 }
 
-const hasTransparentBackground = (field: FormField) =>
-  Boolean(field.transparentBackground);
-
-function background(field: FormField, r: number, g: number, b: number) {
-  return hasTransparentBackground(field)
-    ? {}
-    : { backgroundColor: rgb(r, g, b) };
+/** pdf-lib's fill option for a field's fill colour (none: no fill) */
+function background(field: BuildField) {
+  const hex = fillOf(field);
+  if (!hex) return { backgroundColor: undefined };
+  const c = hexToRgb(hex);
+  return { backgroundColor: rgb(c.r, c.g, c.b) };
 }
 
-function clearTransparentWidgetBackground(
-  field: FormField,
+/** A field with no fill: no /MK /BG (pdf-lib's addToPage puts one in) */
+function clearBackground(
+  field: BuildField,
   widgetDict: PDFDict,
   pdfDoc: PDFDocument
-): void {
-  if (!hasTransparentBackground(field)) return;
+) {
+  const mk = pdfDoc.context.lookupMaybe(
+    widgetDict.get(PDFName.of('MK')),
+    PDFDict
+  );
   widgetDict.delete(PDFName.of('BG'));
-  const mk = widgetDict.get(PDFName.of('MK'));
-  const mkDict = mk ? pdfDoc.context.lookupMaybe(mk, PDFDict) : undefined;
-  mkDict?.delete(PDFName.of('BG'));
+  if (!fillOf(field)) mk?.delete(PDFName.of('BG'));
 }
 
 /** A checkbox's "on" state under another name than pdf-lib's "Yes" */
@@ -137,61 +240,185 @@ function removeField(pdfDoc: PDFDocument, field: PDFField) {
   for (const ref of refs) context.delete(ref);
 }
 
-/** The button action BentoPDF writes for each choice */
-function buttonAction(
-  field: FormField,
-  pdfDoc: PDFDocument
-): PDFDict | undefined {
-  if (field.action === 'reset')
-    return pdfDoc.context.obj({ Type: 'Action', S: 'ResetForm' });
-  if (field.action === 'print')
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'JavaScript',
-      JS: PDFString.of('print();'),
-    });
-  if (field.action === 'url' && field.actionUrl) {
-    let url = field.actionUrl.trim();
-    if (!url.startsWith('http://') && !url.startsWith('https://'))
-      url = 'https://' + url;
-    try {
-      url = encodeURI(url);
-    } catch (e) {
-      console.warn('Failed to encode URL:', e);
+/** BentoPDF's single button action (Reset, Print, Open URL, Run
+ *  JavaScript, Show or hide), as the Mouse Up actions it stands for */
+export function legacyActions(field: FormField): FieldActions | undefined {
+  const one = ((): FieldAction | undefined => {
+    switch (field.action) {
+      case 'reset':
+        return { kind: 'reset', fieldSet: 'all', fields: [] };
+      case 'print':
+        return { kind: 'named', name: 'Print' };
+      case 'url':
+        return field.actionUrl
+          ? { kind: 'uri', url: linkAddress(field.actionUrl) }
+          : undefined;
+      case 'js':
+        return field.jsScript
+          ? { kind: 'js', script: field.jsScript }
+          : undefined;
+      case 'showHide': {
+        const target = field.targetFieldName;
+        if (!target) return undefined;
+        if (field.visibilityAction !== 'toggle')
+          return {
+            kind: 'hide',
+            fields: [target],
+            hide: field.visibilityAction === 'hide',
+          };
+        const name = target
+          .replace(/\\/g, '\\\\')
+          .replace(/"/g, '\\"')
+          .replace(/\r/g, '\\r')
+          .replace(/\n/g, '\\n')
+          .replace(/\0/g, '\\0');
+        return {
+          kind: 'js',
+          script: `var f = this.getField("${name}"); if(f) f.display = (f.display === display.visible) ? display.hidden : display.visible;`,
+        };
+      }
     }
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'URI',
-      URI: PDFString.of(url),
-    });
+    return undefined;
+  })();
+  return one ? { U: [one] } : undefined;
+}
+
+/** The options a dropdown or list starts with selected (as shown) */
+export function chosenOf(f: BuildField): string[] {
+  const options = f.options ?? [];
+  if (f.type === 'optionlist' && f.multiSelect && f.selected?.length)
+    return f.selected.filter((o) => options.includes(o));
+  return f.defaultValue && options.includes(f.defaultValue)
+    ? [f.defaultValue]
+    : [];
+}
+
+/** An option's export value (the option itself unless one was given) */
+export const exportOf = (f: BuildField, i: number): string =>
+  f.optionValues?.[i] || (f.options ?? [])[i] || '';
+
+/** A dropdown's or list's options (/Opt): plain, or [export, shown]
+ *  pairs when they have export values */
+function writeOptions(pdfDoc: PDFDocument, dict: PDFDict, f: BuildField) {
+  const options = f.options ?? [];
+  const items = options.map((o, i) => {
+    const value = exportOf(f, i);
+    return value !== o
+      ? pdfDoc.context.obj([
+          PDFHexString.fromText(value),
+          PDFHexString.fromText(o),
+        ])
+      : PDFHexString.fromText(o);
+  });
+  if (items.length) dict.set(PDFName.of('Opt'), pdfDoc.context.obj(items));
+  else dict.delete(PDFName.of('Opt'));
+}
+
+/**
+ * Each field's look, once they're all written: its default appearance
+ * (font, size, colour) and the fonts in the form's resources, and every
+ * widget's appearance drawn again with its line style, fill, orientation
+ * and mark. A value a standard font can't show (Devanagari, Chinese…)
+ * is left for the viewer to draw (/NeedAppearances).
+ */
+async function writeLooks(
+  pdfDoc: PDFDocument,
+  made: Map<PDFField, BuildField>,
+  looks: Map<PDFDict, BuildField>,
+  fontFor: (key: string | undefined) => Promise<PDFFont>
+) {
+  const used = new Set<string>();
+  let needAppearances = false;
+  const lookOf = (w: PDFWidgetAnnotation, f: BuildField) =>
+    looks.get(w.dict) ?? f;
+  for (const [pdf, f] of made) {
+    const da = defaultAppearance(f);
+    const setDA = () => {
+      pdf.acroField.setDefaultAppearance(da);
+      for (const w of pdf.acroField.getWidgets())
+        w.dict.delete(PDFName.of('DA'));
+    };
+    used.add(/^\/(\S+)/.exec(da)?.[1] ?? 'Helv');
+    setDA();
+    try {
+      if (pdf instanceof PDFCheckBox || pdf instanceof PDFRadioGroup) {
+        const provider = (_: unknown, w: PDFWidgetAnnotation) =>
+          checkAppearance(w, lookOf(w, f));
+        if (pdf instanceof PDFCheckBox) pdf.updateAppearances(provider);
+        else pdf.updateAppearances(provider);
+      } else {
+        const font = await fontFor(f.font);
+        if (pdf instanceof PDFTextField) {
+          try {
+            pdf.updateAppearances(font, (field, w, ft) =>
+              framed(w, lookOf(w, f), () =>
+                defaultTextFieldAppearanceProvider(field, w, ft)
+              )
+            );
+          } catch {
+            // A value the font can't show: drawn without it, the viewer
+            // draws it
+            const text = pdf.acroField.dict.get(PDFName.of('V'));
+            pdf.acroField.dict.delete(PDFName.of('V'));
+            pdf.updateAppearances(font, (field, w, ft) =>
+              framed(w, lookOf(w, f), () =>
+                defaultTextFieldAppearanceProvider(field, w, ft)
+              )
+            );
+            if (text) pdf.acroField.dict.set(PDFName.of('V'), text);
+            needAppearances = true;
+          }
+        } else if (pdf instanceof PDFDropdown) {
+          pdf.updateAppearances(font, (field, w, ft) =>
+            framed(w, lookOf(w, f), () =>
+              defaultDropdownAppearanceProvider(field, w, ft)
+            )
+          );
+        } else if (pdf instanceof PDFOptionList) {
+          pdf.updateAppearances(font, (field, w, ft) =>
+            framed(w, lookOf(w, f), () =>
+              defaultOptionListAppearanceProvider(field, w, ft)
+            )
+          );
+        } else if (pdf instanceof PDFButton) {
+          pdf.updateAppearances(font, (field, w, ft) =>
+            framed(w, lookOf(w, f), () =>
+              defaultButtonAppearanceProvider(field, w, ft)
+            )
+          );
+        }
+      }
+    } catch (err) {
+      console.warn(`Couldn't draw the field "${f.name}":`, err);
+      needAppearances = true;
+    }
+    // (pdf-lib's drawing writes its own default appearance: the field's put
+    // back, Auto staying Auto)
+    setDA();
+    // A dropdown's or list's value is its export value
+    if (
+      (pdf instanceof PDFDropdown || pdf instanceof PDFOptionList) &&
+      f.optionValues?.some(Boolean)
+    ) {
+      const chosen = chosenOf(f);
+      const values = chosen.map((c) =>
+        PDFHexString.fromText(exportOf(f, (f.options ?? []).indexOf(c)))
+      );
+      if (values.length)
+        pdf.acroField.dict.set(
+          PDFName.of('V'),
+          values.length === 1 ? values[0] : pdfDoc.context.obj(values)
+        );
+    }
   }
-  if (field.action === 'js' && field.jsScript)
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'JavaScript',
-      JS: PDFString.of(field.jsScript),
-    });
-  if (field.action === 'showHide' && field.targetFieldName) {
-    const target = field.targetFieldName
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/\r/g, '\\r')
-      .replace(/\n/g, '\\n')
-      .replace(/\0/g, '\\0');
-    let script: string;
-    if (field.visibilityAction === 'show')
-      script = `var f = this.getField("${target}"); if(f) f.display = display.visible;`;
-    else if (field.visibilityAction === 'hide')
-      script = `var f = this.getField("${target}"); if(f) f.display = display.hidden;`;
-    else
-      script = `var f = this.getField("${target}"); if(f) f.display = (f.display === display.visible) ? display.hidden : display.visible;`;
-    return pdfDoc.context.obj({
-      Type: 'Action',
-      S: 'JavaScript',
-      JS: PDFString.of(script),
-    });
-  }
-  return undefined;
+  addFontResources(pdfDoc, used);
+  if (needAppearances)
+    pdfDoc
+      .getForm()
+      .acroForm.dict.set(
+        PDFName.of('NeedAppearances'),
+        pdfDoc.context.obj(true)
+      );
 }
 
 /**
@@ -201,12 +428,14 @@ function buttonAction(
 export async function buildForm(
   pdfBytes: ArrayBuffer,
   fields: BuildField[],
-  replace: Iterable<string> = []
+  replace: Iterable<string> = [],
+  options: BuildOptions = {}
 ): Promise<ArrayBuffer> {
   const pdfDoc = await PDFDocument.load(pdfBytes, { updateMetadata: false });
   const form = pdfDoc.getForm();
+  const replaced = [...replace];
 
-  for (const fieldName of replace) {
+  for (const fieldName of replaced) {
     try {
       const existing = form.getFieldMaybe(fieldName);
       if (existing) removeField(pdfDoc, existing);
@@ -216,16 +445,38 @@ export async function buildForm(
   }
 
   const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  /** The standard fonts the fields use, embedded once each */
+  const fonts = new Map<string, PDFFont>([['Helv', helveticaFont]]);
+  const fontFor = async (key: string | undefined) => {
+    const k = key && FONTS.some((x) => x.value === key) ? key : 'Helv';
+    let font = fonts.get(k);
+    if (!font) {
+      const base = FONTS.find((x) => x.value === k)!.base;
+      font = await pdfDoc.embedFont(base as StandardFonts);
+      fonts.set(k, font);
+    }
+    return font;
+  };
   const radioGroups = new Map<string, PDFRadioGroup>();
   /** Linked widgets: their field, made by the first of them */
   const linked = new Map<string, PDFField | PDFDict>();
+  /** Each widget written and the field it was written from (its look) */
+  const looks = new Map<PDFDict, BuildField>();
+  /** Each field written, with what it was written from (its first
+   *  widget's settings: the field's own) */
+  const made = new Map<PDFField, BuildField>();
   const bwip = fields.some((f) => f.type === 'barcode' && f.barcodeValue)
     ? await loadBwip()
     : null;
 
-  for (const field of fields) {
-    if (field.pageIndex < 0 || field.pageIndex >= pdfDoc.getPageCount())
+  for (const given of fields) {
+    if (given.pageIndex < 0 || given.pageIndex >= pdfDoc.getPageCount())
       continue;
+    // (BentoPDF's button action, from a field made by its own tool)
+    const field: BuildField =
+      given.actions === undefined && given.action && given.action !== 'none'
+        ? { ...given, actions: legacyActions(given) }
+        : given;
     const pdfPage: PDFPage = pdfDoc.getPage(field.pageIndex);
     // (from the top left of the page as shown: its crop box)
     const box = pdfPage.getCropBox();
@@ -239,8 +490,9 @@ export async function buildForm(
       y,
       width,
       height,
-      borderWidth: field.hideBorder ? 0 : 1,
+      borderWidth: borderWidthOf(field),
       borderColor: rgb(borderRgb.r, borderRgb.g, borderRgb.b),
+      ...background(field),
     };
     const linkKey = field.linkId ? `${field.linkId}\n${field.name}` : '';
     const earlier = linkKey ? linked.get(linkKey) : undefined;
@@ -252,9 +504,17 @@ export async function buildForm(
     const tooltip = (f: PDFField) => {
       const w = lastWidget(f);
       if (!w) return;
-      if (field.tooltip)
+      if (field.tooltip) {
         w.dict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
-      clearTransparentWidgetBackground(field, w.dict, pdfDoc);
+        // (a field's tooltip is the field's: where it's read from)
+        f.acroField.dict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
+      }
+      clearBackground(field, w.dict, pdfDoc);
+      writeWidgetLook(pdfDoc, w.dict, field);
+      looks.set(w.dict, field);
+      if (!made.has(f)) made.set(f, field);
+      // (a widget's own events go on it)
+      writeWidgetActions(pdfDoc, w.dict, field);
     };
 
     if (field.type === 'text') {
@@ -264,27 +524,34 @@ export async function buildForm(
         : form.createTextField(field.name);
       textField.addToPage(pdfPage, {
         ...look,
-        ...background(field, 1, 1, 1),
         textColor: rgb(rgbColor.r, rgbColor.g, rgbColor.b),
       });
       if (!earlier) {
-        textField.setText(field.defaultValue);
-        textField.setFontSize(field.fontSize);
-        if (field.alignment === 'center')
-          textField.setAlignment(TextAlignment.Center);
-        else if (field.alignment === 'right')
-          textField.setAlignment(TextAlignment.Right);
-        else textField.setAlignment(TextAlignment.Left);
         if (field.combCells > 0) {
           textField.setMaxLength(field.combCells);
           textField.enableCombing();
         } else if (field.maxLength > 0) {
           textField.setMaxLength(field.maxLength);
         }
+        textField.setText(
+          field.combCells > 0 || field.maxLength > 0
+            ? field.defaultValue.slice(0, field.combCells || field.maxLength)
+            : field.defaultValue
+        );
+        if (field.alignment === 'center')
+          textField.setAlignment(TextAlignment.Center);
+        else if (field.alignment === 'right')
+          textField.setAlignment(TextAlignment.Right);
+        else textField.setAlignment(TextAlignment.Left);
         if (!field.multiline) textField.disableMultiline();
         else textField.enableMultiline();
+        if (field.password) textField.enablePassword();
+        if (field.noScroll) textField.disableScrolling();
+        if (field.noSpellCheck) textField.disableSpellChecking();
+        if (field.fileSelect) textField.enableFileSelection();
         if (field.required) textField.enableRequired();
         if (field.readOnly) textField.enableReadOnly();
+        writeActions(pdfDoc, textField.acroField.dict, field);
       }
       tooltip(textField);
       if (linkKey) linked.set(linkKey, textField);
@@ -292,14 +559,16 @@ export async function buildForm(
       const checkBox = earlier
         ? form.getCheckBox(field.name)
         : form.createCheckBox(field.name);
-      checkBox.addToPage(pdfPage, { ...look, ...background(field, 1, 1, 1) });
+      checkBox.addToPage(pdfPage, look);
       const exportValue = field.exportValue || 'Yes';
       if (exportValue !== 'Yes')
         renameOnState(lastWidget(checkBox).dict, pdfDoc, exportValue);
+      // (on as its own export value: boxes of one name can differ)
+      if (field.checked) checkBox.acroField.setValue(PDFName.of(exportValue));
       if (!earlier) {
-        if (field.checked) checkBox.check();
         if (field.required) checkBox.enableRequired();
         if (field.readOnly) checkBox.enableReadOnly();
+        writeActions(pdfDoc, checkBox.acroField.dict, field);
       }
       tooltip(checkBox);
       if (linkKey) linked.set(linkKey, checkBox);
@@ -313,11 +582,10 @@ export async function buildForm(
             ? existing
             : form.createRadioGroup(groupName);
         radioGroups.set(groupName, radioGroup);
+        if (!(existing instanceof PDFRadioGroup))
+          writeActions(pdfDoc, radioGroup.acroField.dict, field);
       }
-      radioGroup.addOptionToPage(field.exportValue || 'Yes', pdfPage, {
-        ...look,
-        ...background(field, 1, 1, 1),
-      });
+      radioGroup.addOptionToPage(field.exportValue || 'Yes', pdfPage, look);
       if (field.checked) radioGroup.select(field.exportValue || 'Yes');
       if (field.required) radioGroup.enableRequired();
       if (field.readOnly) radioGroup.enableReadOnly();
@@ -330,17 +598,26 @@ export async function buildForm(
         : field.type === 'dropdown'
           ? form.createDropdown(field.name)
           : form.createOptionList(field.name);
-      choice.addToPage(pdfPage, { ...look, ...background(field, 1, 1, 1) });
+      choice.addToPage(pdfPage, look);
       if (!earlier) {
-        if (field.options) choice.setOptions(field.options);
-        if (field.defaultValue && field.options?.includes(field.defaultValue))
-          choice.select(field.defaultValue);
-        choice.acroField.setFontSize(field.fontSize);
-        choice.acroField.setDefaultAppearance(
-          `0 0 0 rg /Helv ${field.fontSize} Tf`
-        );
+        if (choice instanceof PDFDropdown) {
+          if (field.editable) choice.enableEditing();
+          if (field.noSpellCheck) choice.disableSpellChecking();
+        } else if (field.multiSelect) choice.enableMultiselect();
+        if (field.sortItems) choice.enableSorting();
+        if (field.commitOnChange) choice.enableSelectOnClick();
+        writeOptions(pdfDoc, choice.acroField.dict, field);
+        // (chosen by what's shown, for pdf-lib's drawing of it; the value
+        // is the export value, put in once it's drawn)
+        const chosen = chosenOf(field);
+        if (chosen.length)
+          choice.select(
+            choice instanceof PDFOptionList ? chosen : chosen[0],
+            false
+          );
         if (field.required) choice.enableRequired();
         if (field.readOnly) choice.enableReadOnly();
+        writeActions(pdfDoc, choice.acroField.dict, field);
       }
       tooltip(choice);
       if (linkKey) linked.set(linkKey, choice);
@@ -352,24 +629,13 @@ export async function buildForm(
       button.addToPage(
         field.label || (isImage ? 'Click to Upload Image' : 'Button'),
         pdfPage,
-        {
-          ...look,
-          ...(isImage
-            ? background(field, 0.9, 0.9, 0.9)
-            : background(field, 0.8, 0.8, 0.8)),
-        }
+        look
       );
+      if (!earlier) writeActions(pdfDoc, button.acroField.dict, field);
       const widget = lastWidget(button);
+      // (clicking an image field picks an image, which replaces the
+      // prompt: its Mouse Up, written with its actions)
       if (isImage) {
-        // Clicking it picks an image, which replaces the prompt
-        widget.dict.set(
-          PDFName.of('A'),
-          pdfDoc.context.obj({
-            Type: 'Action',
-            S: 'JavaScript',
-            JS: PDFString.of('event.target.buttonImportIcon();'),
-          })
-        );
         // (its prompt kept as the caption, and its own border colour:
         // BentoPDF's black border and no caption left the field blank)
         const mkDict = pdfDoc.context.obj({
@@ -382,40 +648,33 @@ export async function buildForm(
             PDFName.of('BC'),
             pdfDoc.context.obj([borderRgb.r, borderRgb.g, borderRgb.b])
           );
-        if (!hasTransparentBackground(field))
-          mkDict.set(PDFName.of('BG'), pdfDoc.context.obj([0.9, 0.9, 0.9]));
+        const fillHex = fillOf(field);
+        if (fillHex) {
+          const c = hexToRgb(fillHex);
+          mkDict.set(PDFName.of('BG'), pdfDoc.context.obj([c.r, c.g, c.b]));
+        }
         widget.dict.set(PDFName.of('MK'), mkDict);
-      } else if (field.action && field.action !== 'none') {
-        const action = buttonAction(field, pdfDoc);
-        if (action) widget.dict.set(PDFName.of('A'), action);
       }
       tooltip(button);
       if (linkKey) linked.set(linkKey, button);
     } else if (field.type === 'date') {
+      const rgbColor = hexToRgb(field.textColor || '#000000');
       const dateField = earlier
         ? form.getTextField(field.name)
         : form.createTextField(field.name);
-      dateField.addToPage(pdfPage, { ...look, ...background(field, 1, 1, 1) });
+      dateField.addToPage(pdfPage, {
+        ...look,
+        textColor: rgb(rgbColor.r, rgbColor.g, rgbColor.b),
+      });
       if (!earlier) {
-        // Its format and keystroke actions, on the field
-        const dateFormat = (field.dateFormat || 'mm/dd/yyyy').replace(
-          /[^a-zA-Z0-9/:.,\- ]/g,
-          ''
-        );
-        const formatAction = pdfDoc.context.obj({
-          Type: 'Action',
-          S: 'JavaScript',
-          JS: PDFString.of(`AFDate_FormatEx("${dateFormat}");`),
-        });
-        const keystrokeAction = pdfDoc.context.obj({
-          Type: 'Action',
-          S: 'JavaScript',
-          JS: PDFString.of(`AFDate_KeystrokeEx("${dateFormat}");`),
-        });
-        dateField.acroField.dict.set(
-          PDFName.of('AA'),
-          pdfDoc.context.obj({ F: formatAction, K: keystrokeAction })
-        );
+        if (field.defaultValue) dateField.setText(field.defaultValue);
+        if (field.alignment === 'center')
+          dateField.setAlignment(TextAlignment.Center);
+        else if (field.alignment === 'right')
+          dateField.setAlignment(TextAlignment.Right);
+        // Its format and keystroke actions (and any check or
+        // calculation), on the field
+        writeActions(pdfDoc, dateField.acroField.dict, field);
         if (field.required) dateField.enableRequired();
         if (field.readOnly) dateField.enableReadOnly();
       }
@@ -433,8 +692,17 @@ export async function buildForm(
         }) as PDFDict;
         sigRef = context.register(sigDict);
         form.acroForm.addField(sigRef);
+        writeActions(pdfDoc, sigDict, field);
+        if (field.tooltip)
+          sigDict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
+        if (field.readOnly || field.required)
+          sigDict.set(
+            PDFName.of('Ff'),
+            context.obj((field.readOnly ? 1 : 0) | (field.required ? 2 : 0))
+          );
         if (linkKey) linked.set(linkKey, sigDict);
       }
+      // (its box as it is: pdf-lib doesn't write it, so doesn't grow it)
       const widgetDict = context.obj({
         Type: PDFName.of('Annot'),
         Subtype: PDFName.of('Widget'),
@@ -443,21 +711,25 @@ export async function buildForm(
         P: pdfPage.ref,
         Parent: sigRef,
       }) as PDFDict;
-      widgetDict.set(
-        PDFName.of('BS'),
-        context.obj({ W: field.hideBorder ? 0 : 1, S: PDFName.of('S') })
-      );
-      widgetDict.set(
-        PDFName.of('BC'),
-        context.obj([borderRgb.r, borderRgb.g, borderRgb.b])
-      );
-      if (!hasTransparentBackground(field))
-        widgetDict.set(PDFName.of('BG'), context.obj([0.95, 0.95, 0.95]));
+      const mk = context.obj({}) as PDFDict;
+      if (!field.hideBorder)
+        mk.set(
+          PDFName.of('BC'),
+          context.obj([borderRgb.r, borderRgb.g, borderRgb.b])
+        );
+      const fillHex = fillOf(field);
+      if (fillHex) {
+        const c = hexToRgb(fillHex);
+        mk.set(PDFName.of('BG'), context.obj([c.r, c.g, c.b]));
+      }
+      widgetDict.set(PDFName.of('MK'), mk);
+      writeWidgetLook(pdfDoc, widgetDict, field);
       const widgetRef = context.register(widgetDict);
       (sigDict.get(PDFName.of('Kids')) as PDFArray).push(widgetRef);
       pdfPage.node.addAnnot(widgetRef);
       if (field.tooltip)
         widgetDict.set(PDFName.of('TU'), PDFString.of(field.tooltip));
+      writeWidgetActions(pdfDoc, widgetDict, field);
     } else if (field.type === 'barcode') {
       if (field.barcodeValue && bwip) {
         const canvas = drawBarcode(
@@ -483,12 +755,60 @@ export async function buildForm(
     }
   }
 
+  await writeLooks(pdfDoc, made, looks, fontFor);
+
+  if (options.calcOrder) writeCalcOrder(pdfDoc, options.calcOrder, replaced);
+  if (options.tabOrder !== undefined)
+    for (const page of pdfDoc.getPages())
+      if (options.tabOrder)
+        page.node.set(PDFName.of('Tabs'), PDFName.of(options.tabOrder));
+      else page.node.delete(PDFName.of('Tabs'));
+
+  // (the document's other fields, if any lack an appearance)
   form.updateFieldAppearances(helveticaFont);
   const out = await pdfDoc.save();
   return out.buffer.slice(
     out.byteOffset,
     out.byteOffset + out.byteLength
   ) as ArrayBuffer;
+}
+
+/**
+ * The form's calculation order (/CO): the fields that weren't written
+ * again first, as they were, then `names` in order. Only fields with a
+ * calculation are listed ("Set field calculation order").
+ */
+function writeCalcOrder(
+  pdfDoc: PDFDocument,
+  names: string[],
+  replaced: Iterable<string>
+) {
+  const acro = pdfDoc.getForm().acroForm.dict;
+  const { context } = pdfDoc;
+  const gone = new Set(replaced);
+  const refs: PDFRef[] = [];
+  const seen = new Set<string>();
+  const old = context.lookupMaybe(acro.get(PDFName.of('CO')), PDFArray);
+  for (const r of old?.asArray() ?? []) {
+    if (!(r instanceof PDFRef) || !context.lookup(r)) continue;
+    const field = pdfDoc
+      .getForm()
+      .getFields()
+      .find((f) => f.ref === r);
+    // (a field written again is placed by `names`)
+    if (!field || gone.has(field.getName()) || names.includes(field.getName()))
+      continue;
+    refs.push(r);
+    seen.add(r.toString());
+  }
+  for (const name of names) {
+    const field = pdfDoc.getForm().getFieldMaybe(name);
+    if (!field || seen.has(field.ref.toString())) continue;
+    refs.push(field.ref);
+    seen.add(field.ref.toString());
+  }
+  if (refs.length) acro.set(PDFName.of('CO'), context.obj(refs));
+  else acro.delete(PDFName.of('CO'));
 }
 
 /** A new PDF with one blank page of this size (BentoPDF's Create Blank

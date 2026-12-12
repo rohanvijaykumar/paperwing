@@ -53,7 +53,7 @@ La firma può richiedere una connessione a Internet. La libreria di firma recupe
 
 ## Suggerimenti
 
-- I certificati autofirmati vanno bene per i test, ma mostreranno avvisi in Adobe Reader. Per i documenti di produzione usa un certificato di un'autorità di certificazione attendibile.
+- I certificati autofirmati vanno bene per i test, ma mostreranno avvisi nella maggior parte dei lettori PDF. Per i documenti di produzione usa un certificato di un'autorità di certificazione attendibile.
 - La firma visibile è puramente grafica. La firma crittografica viene incorporata indipendentemente dal fatto che il blocco visibile sia attivo.
 - Verifica il PDF firmato con lo strumento Convalida Firma per confermare che la firma sia integra.
 

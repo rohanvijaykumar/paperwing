@@ -211,6 +211,16 @@ check(
 );
 await page.evaluate(() => document.querySelector('.og-scroll').scrollTo(0, 0));
 await sleep(300);
+// (the grid may still be gliding to the page typed: wait till it's at the top)
+await until(
+  page,
+  () => document.querySelector('.og-scroll')?.scrollTop === 0,
+  undefined,
+  5000
+);
+await sleep(500);
+await page.evaluate(() => document.querySelector('.og-scroll').scrollTo(0, 0));
+await sleep(300);
 await clickRail('Next pages');
 // (the grid glides there: slow on a busy runner)
 await until(

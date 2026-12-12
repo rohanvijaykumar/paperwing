@@ -62,7 +62,7 @@ describe('keymap', () => {
     expect(findShortcut(e, false, true)?.id).toBe('saveAs');
   });
 
-  it('maps Acrobat zoom and rotate keys', () => {
+  it('maps the zoom and rotate keys', () => {
     expect(
       findShortcut(key({ key: '=', code: 'Equal', ctrlKey: true }), false, true)
         ?.id

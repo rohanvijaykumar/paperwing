@@ -23,7 +23,7 @@ concurrency:
 jobs:
   macos:
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       HUSKY: 0
       BENCH_TMP: ${{ github.workspace }}/../bench-tmp
@@ -93,6 +93,10 @@ jobs:
       - name: Certificate bridge tests
         if: ${{ !cancelled() }}
         run: node --test desktop/tests/certs.test.mjs
+
+      - name: Batch actions' files (what the page may read, list and write)
+        if: ${{ !cancelled() }}
+        run: node --test desktop/tests/batch.test.mjs
 
       - name: Test IDs in a keychain
         if: ${{ !cancelled() }}
@@ -204,6 +208,21 @@ jobs:
         working-directory: desktop
         run: node bench/check-forms.mjs
 
+      - name: Form authoring bench (Format, Validate, Calculate, tab order, form data)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-authoring.mjs
+
+      - name: Prepare a form bench (field settings, arranging, undo, round trip)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-prepare.mjs
+
+      - name: Prepare a form actions bench (triggers, action kinds, fill mode)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-form-actions.mjs
+
       - name: Full screen, What's new and keyboard layouts
         if: ${{ !cancelled() }}
         working-directory: desktop
@@ -229,10 +248,30 @@ jobs:
         working-directory: desktop
         run: node bench/check-comments.mjs
 
+      - name: Measuring (distance, perimeter, area, scales, snapping, maps, CSV)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-measure.mjs
+
+      - name: Measuring with the mouse and keys (unfinished shapes, zoom, Lock angles, the panel's keys, Delete, locked files)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-measure-use.mjs
+
+      - name: The viewer's own pop-ups look like Paperwing's (Calibrate, scale dialogs, hints; both themes, 360x280)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-viewer-popups.mjs
+
       - name: A comment's note looks the same in every tool and app (its picture in the file)
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: node bench/check-note-picture.mjs
+
+      - name: Markups from other PDF apps on drawings (page boxes not at 0 0, turned pages; #82)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-foreign-markups.mjs
 
       - name: Comments in print, and Summarize comments, through the print dialog
         if: ${{ !cancelled() }}
@@ -273,6 +312,26 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: node bench/check-organize-zoom.mjs
+
+      - name: Duplicate & organize is Organize pages at Page order; Duplicate keeps links, fields, notes and labels (320 pages, CPU 4x slower)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-organize-duplicate.mjs
+
+      - name: Page changes (delete, insert, move, drop, cut and paste) keep page labels, form fields, links and bookmarks right
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-ops.mjs
+
+      - name: Bates numbering numbers every one of many files, some large
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-bates-files.mjs
+
+      - name: Page display (single, two-page, cover page; a page at a time)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-display.mjs
 
       - name: Home and About look (edition)
         if: ${{ !cancelled() }}
@@ -327,10 +386,41 @@ jobs:
         working-directory: desktop
         run: node bench/check-crop-undo.mjs
 
+      - name: 'Find text & redact: phrases, lists, patterns, apply and sanitize, saved text, 520 pages, a password'
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-redact-find.mjs
+
       - name: Report a problem (screenshot, recording, sending, outbox, a stand-in relay)
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: node bench/check-report.mjs
+
+      - name: My reports shows the maintainer's replies (a stand-in relay)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-report-replies.mjs
+
+      - name: Every tool's panel, the viewer's chrome, menus and dialogs look like Paperwing's (both themes, normal and narrow panel)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-ui-sweep.mjs --ci
+
+      - name: Custom timestamp servers with a login (a timestamp server on the runner)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-custom-tsa.mjs
+
+      - name: Batch actions (make, save, restart, run on 5 files, stop, export and import)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-batch.mjs
+
+      - name: Batch actions end to end (every built-in, custom actions, outputs read back)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        timeout-minutes: 45
+        run: node bench/check-batch-actions.mjs
 
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}

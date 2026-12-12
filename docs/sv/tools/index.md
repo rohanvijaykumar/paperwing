@@ -71,7 +71,7 @@ Gör om bilder, dokument, e-böcker och andra filformat till PDF.
 - [**ODP till PDF**](./odp-to-pdf): Konvertera OpenDocument Presentation (ODP) till PDF.
 - [**PUB till PDF**](./pub-to-pdf): Konvertera Microsoft Publisher (PUB) till PDF.
 - [**VSD till PDF**](./vsd-to-pdf): Konvertera Microsoft Visio (VSD, VSDX) till PDF.
-- [**PSD till PDF**](./psd-to-pdf): Konvertera Adobe Photoshop-filer (PSD) till PDF.
+- [**PSD till PDF**](./psd-to-pdf): Konvertera Photoshop-filer (PSD) till PDF.
 - [**E-post till PDF**](./email-to-pdf): Konvertera e-postfiler (EML, MSG) till PDF-format.
 
 </div>

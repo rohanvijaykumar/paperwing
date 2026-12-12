@@ -220,7 +220,7 @@ BentoPDF offers a comprehensive suite of tools to handle all your PDF needs.
 | **BMP to PDF**        | Convert BMP images to PDF.                                                                             |
 | **HEIC to PDF**       | Convert HEIC images to PDF.                                                                            |
 | **TIFF to PDF**       | Convert TIFF images to PDF.                                                                            |
-| **PSD to PDF**        | Convert Adobe Photoshop (PSD) files to PDF.                                                            |
+| **PSD to PDF**        | Convert Photoshop (PSD) files to PDF.                                                                  |
 | **Word to PDF**       | Convert Word documents (DOCX, DOC, ODT, RTF) to PDF.                                                   |
 | **Excel to PDF**      | Convert Excel spreadsheets (XLSX, XLS, ODS, CSV) to PDF.                                               |
 | **PowerPoint to PDF** | Convert PowerPoint presentations (PPTX, PPT, ODP) to PDF.                                              |

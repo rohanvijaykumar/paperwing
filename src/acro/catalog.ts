@@ -1,12 +1,12 @@
 /**
  * Tool catalogue for the desktop shell: BentoPDF's tools (src/js/config/tools.ts)
- * regrouped the way Acrobat presents them, plus actions that run in the
+ * regrouped by task, plus actions that run in the
  * built-in viewer (comment, redact...).
  */
 import { categories } from '../js/config/tools';
 import { desktop } from './desktop';
 
-export type ViewerAction = 'comment' | 'redact' | 'certificate';
+export type ViewerAction = 'comment' | 'redact' | 'certificate' | 'measure';
 
 export interface AppTool {
   id: string;
@@ -44,7 +44,7 @@ const C = {
   ai: '#6b5bed',
 };
 
-/** Upstream category name -> Acrobat-style group name + colour */
+/** Upstream category name -> Paperwing's group name + colour */
 const GROUPS: Record<string, { name: string; color: string }> = {
   'Edit & Annotate': { name: 'Edit', color: C.edit },
   'Convert to PDF': { name: 'Create a PDF', color: C.create },
@@ -164,6 +164,7 @@ const NAMES: Record<string, string> = {
   'pdf-to-webp': 'PDF to WebP',
   'pdf-to-word': 'PDF to Word',
   'pdf-to-zip': 'PDFs to ZIP',
+  'pdf-workflow': 'Batch actions',
   'png-to-pdf': 'PNG to PDF',
   'posterize-pdf': 'Posterize PDF',
   'powerpoint-to-pdf': 'PowerPoint to PDF',
@@ -229,6 +230,26 @@ export const groups: ToolGroup[] = categories
     };
   });
 
+// Batch actions (src/acro/batch/): BentoPDF's Workflow Builder made a
+// native tool, guided actions as a list of steps; its page is
+// the engine for the steps only a workflow node does
+const workflowHref = categories
+  .flatMap((c) => c.tools)
+  .find((t) => slug(t.href) === 'pdf-workflow')?.href;
+if (workflowHref) {
+  const batch: AppTool = {
+    id: 'pdf-workflow',
+    name: 'Batch actions',
+    icon: 'list-checks',
+    color: C.organize,
+    desc: 'Run saved steps (guided actions) on many files at once: compress, protect, number, convert and more.',
+    href: workflowHref,
+    full: true,
+  };
+  byId.set(batch.id, batch);
+  groups.find((g) => g.name === 'Organize & manage')?.tools.push(batch);
+}
+
 const viewerTools: AppTool[] = [
   {
     id: 'comment',
@@ -246,11 +267,20 @@ const viewerTools: AppTool[] = [
     desc: 'Permanently remove sensitive text and images.',
     action: 'redact',
   },
+  // (tools/custom/measure.ts)
+  {
+    id: 'measure',
+    name: 'Measure',
+    icon: 'ruler',
+    color: C.review,
+    desc: "Measure distances, perimeters and areas at the drawing's scale, and export them to CSV.",
+    action: 'measure',
+  },
 ];
 viewerTools.forEach((t) => byId.set(t.id, t));
 
-// In the desktop app, Use a certificate signs inside the document, the way
-// Acrobat does (src/acro/certs/), with the IDs installed on the computer;
+// In the desktop app, Use a certificate signs inside the document
+// (src/acro/certs/), with the IDs installed on the computer;
 // in a browser it stays BentoPDF's page (a certificate file)
 const certificate = byId.get('digital-sign-pdf');
 if (certificate && desktop?.certs) certificate.action = 'certificate';
@@ -370,13 +400,13 @@ const scanAndOcr = (): AppTool =>
         'Make scanned documents searchable and editable.'
       );
 
-/** Override name/description to match Acrobat's wording */
+/** Override a tool's name and description */
 function alias(id: string, name: string, desc?: string): AppTool {
   const t = byId.get(id)!;
   return { ...t, name, desc: desc ?? t.desc };
 }
 
-/** "All tools" list in the left panel (Acrobat's order) */
+/** "All tools" list in the left panel, in Paperwing's order */
 export const quickTools = (): AppTool[] => [
   alias(
     'pdf-to-word',
@@ -404,6 +434,7 @@ export const quickTools = (): AppTool[] => [
     'Reorder, rotate, insert and delete pages.'
   ),
   byId.get('comment')!,
+  byId.get('measure')!,
   scanAndOcr(),
   alias('protect-pdf', 'Protect a PDF', 'Add a password to restrict access.'),
   byId.get('redact')!,
@@ -414,7 +445,7 @@ export const quickTools = (): AppTool[] => [
   ),
   alias('form-creator', 'Prepare a form', 'Create fillable form fields.'),
   alias('sign-pdf', 'Fill & Sign', 'Fill in forms and add your signature.'),
-  // (desktop app: signing with installed Digital IDs, as in Acrobat)
+  // (desktop app: signing with installed Digital IDs)
   ...(desktop?.certs
     ? [
         alias(
@@ -429,6 +460,8 @@ export const quickTools = (): AppTool[] => [
     'Compare files',
     'See the differences between two PDFs.'
   ),
+  // ("Use guided actions")
+  ...(byId.has('pdf-workflow') ? [byId.get('pdf-workflow')!] : []),
 ];
 
 /** Left panel lists for the Edit / Convert / E-Sign global tabs */
@@ -440,6 +473,7 @@ export const editTools = (): ToolGroup[] => [
       byId.get('comment')!,
       byId.get('redact')!,
       alias('edit-pdf', 'Annotate & draw'),
+      byId.get('measure')!,
       ...[
         'add-watermark',
         'header-footer',
@@ -492,7 +526,8 @@ export const recommendedTools = (): AppTool[] => [
   alias('pdf-to-word', 'Export a PDF', 'Convert a PDF to Word.'),
 ];
 
-/** Every tool, Acrobat's sections first: the order tool search ranks results in */
+/** Every tool, the All tools sections first: the order tool search ranks
+ *  results in */
 export const allToolGroups = (): ToolGroup[] => [
   {
     name: 'Edit',
@@ -500,6 +535,7 @@ export const allToolGroups = (): ToolGroup[] => [
       alias('edit-pdf-text', 'Edit a PDF'),
       alias('pdf-multi-tool', 'Organize pages'),
       byId.get('comment')!,
+      byId.get('measure')!,
       alias('form-creator', 'Prepare a form'),
     ],
   },

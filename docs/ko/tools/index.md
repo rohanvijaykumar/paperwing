@@ -71,7 +71,7 @@ BentoPDF는 PDF 작업을 위한 **130개 이상의 도구**를 제공합니다.
 - [**ODP를 PDF로**](./odp-to-pdf): OpenDocument Presentation(ODP)을 PDF로 변환합니다.
 - [**PUB를 PDF로**](./pub-to-pdf): Microsoft Publisher(PUB)를 PDF로 변환합니다.
 - [**VSD를 PDF로**](./vsd-to-pdf): Microsoft Visio(VSD, VSDX)를 PDF로 변환합니다.
-- [**PSD를 PDF로**](./psd-to-pdf): Adobe Photoshop(PSD) 파일을 PDF로 변환합니다.
+- [**PSD를 PDF로**](./psd-to-pdf): Photoshop(PSD) 파일을 PDF로 변환합니다.
 - [**이메일을 PDF로**](./email-to-pdf): 이메일 파일(EML, MSG)을 PDF 형식으로 변환합니다.
 
 </div>

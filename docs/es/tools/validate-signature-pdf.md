@@ -44,7 +44,7 @@ Si una firma usa un algoritmo que no está en esta lista (por ejemplo Ed25519, S
 
 - **Válida**: la firma se verificó criptográficamente con la clave pública del firmante.
 - **Inválida**: la verificación se ejecutó y dio un resultado negativo (bytes modificados, clave que no coincide).
-- **Sin verificar**: la herramienta no pudo ejecutar la verificación para este algoritmo. Los metadatos del certificado se siguen mostrando, pero debes tratar la firma como "desconocida" y verificarla con Adobe Acrobat o `openssl cms -verify`.
+- **Sin verificar**: la herramienta no pudo ejecutar la verificación para este algoritmo. Los metadatos del certificado se siguen mostrando, pero debes tratar la firma como "desconocida" y verificarla con otro lector de PDF compatible con firmas o `openssl cms -verify`.
 
 ### Algoritmos de resumen inseguros
 

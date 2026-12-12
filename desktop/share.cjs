@@ -1,6 +1,6 @@
 /**
  * Share (the Share button, Menu ▸ Share): the document goes out as a PDF
- * file, the way Acrobat's Share does without its cloud:
+ * file, with no cloud in between:
  *
  * - email: a new email with the PDF attached, in the email app. On Windows
  *   through Simple MAPI (Outlook, Thunderbird…), on macOS by opening the

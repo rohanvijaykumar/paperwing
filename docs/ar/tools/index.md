@@ -71,7 +71,7 @@
 - [**ODP إلى PDF**](./odp-to-pdf): حوّل OpenDocument Presentation (ODP) إلى PDF.
 - [**PUB إلى PDF**](./pub-to-pdf): حوّل Microsoft Publisher (PUB) إلى PDF.
 - [**VSD إلى PDF**](./vsd-to-pdf): حوّل Microsoft Visio (VSD وVSDX) إلى PDF.
-- [**PSD إلى PDF**](./psd-to-pdf): حوّل ملفات Adobe Photoshop (PSD) إلى PDF.
+- [**PSD إلى PDF**](./psd-to-pdf): حوّل ملفات Photoshop (PSD) إلى PDF.
 - [**بريد إلكتروني إلى PDF**](./email-to-pdf): حوّل ملفات البريد الإلكتروني (EML وMSG) إلى صيغة PDF.
 
 </div>

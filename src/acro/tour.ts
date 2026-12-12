@@ -1,25 +1,34 @@
 /**
- * A tour of Paperwing's main features, those new in 2.0 marked as such:
- * shown once after updating to 2.0, from Help ▸ What's new, and from the
- * welcome on a first launch (then without the "New in 2.0"s). Loaded
- * only when it's shown (with its styles, tour.css). The pictures are
- * mockups of the app's own controls.
+ * What's new in 2.2, as a tour of cards: shown once after updating to 2.2
+ * from an older version and from Help ▸ What's new (tour-deck.ts says
+ * when). A first launch's welcome uses it too, with cards about
+ * Paperwing's main features instead. Loaded only when it's shown (with its
+ * styles, tour.css). The pictures are mockups of the app's own controls.
  * Their animations are light (transforms, opacity, a few colours), run only
  * on the card shown, and stop with Reduce motion.
  */
 import './tour.css';
 import { isMac } from './desktop';
-import { recommendedTools } from './catalog';
+import { getTool, recommendedTools } from './catalog';
 import { icon, toolIcon, type IconName } from './icons';
 import { showModal } from './modal';
+import { TOUR_FOR, showsCard } from './tour-deck';
 
 export interface TourActions {
   /** A first launch: the tour welcomes rather than says what changed */
   welcome?: boolean;
+  /** The version updated from ('0.0.0': one too old to say), if known:
+   *  an earlier version's cards are for those updating from before it */
+  from?: string;
   /** Reads the page shown aloud; false when no PDF is open */
   readAloud(): boolean;
   /** Opens Report a problem */
   report(): void;
+  /** Opens My reports */
+  myReports(): void;
+  /** Opens a tool (catalog.ts's id); false when it needs an open PDF and
+   *  there's none */
+  tool(id: string): boolean;
   /** Opens the full release notes */
   notes(): void;
   /** Says something briefly (the app's toast) */
@@ -740,11 +749,784 @@ function linuxArt(): HTMLElement {
   );
 }
 
+/* ---- 2.2's pictures ---------------------------------------------------- */
+
+/** A tool's icon in its colour, as the app shows it (the catalog's) */
+const appIcon = (id: string, size = 18): Node | null => {
+  const t = getTool(id);
+  return t ? toolIcon(t.icon, t.color, size) : null;
+};
+/** A tick, drawn on as it's shown */
+const tick = (cls = 'tour-tick') =>
+  svg('0 0 24 24', cls, `<path d="m5 12.5 4.5 4.5L19 7.5" pathLength="1"/>`);
+/** One of the app's checkboxes (ticked: the accent colour, a white tick) */
+const checkbox = (on = true) =>
+  el('span', { class: `tour-check${on ? ' is-on' : ''}` }, on && tick());
+/** Words that type themselves, a character at a time from `from` seconds */
+const typing = (text: string, from: number, cls = '') =>
+  el(
+    'span',
+    { class: `tour-typed ${cls}`.trim() },
+    ...[...text].map((c, k) =>
+      el('span', { style: `--c:${k};--from:${from}s` }, c)
+    )
+  );
+
+function helloArt(): HTMLElement {
+  // What 2.2 brings, as Home's tool cards (the app's icons and colours):
+  // they come in, then each lifts in turn
+  const cards: [Node | null, string, string, string][] = [
+    [
+      appIcon('pdf-workflow', 24),
+      getTool('pdf-workflow')?.color ?? '',
+      'Batch actions',
+      'A list of steps, run on many files at once',
+    ],
+    [
+      appIcon('redact', 24),
+      getTool('redact')?.color ?? '',
+      'Find text & redact',
+      'Phone numbers, emails, dates and more',
+    ],
+    [
+      appIcon('form-creator', 24),
+      getTool('form-creator')?.color ?? '',
+      'Forms that calculate',
+      'Format, Validate, Calculate and Actions',
+    ],
+    [
+      ic('pageDisplay', 22),
+      '',
+      'Page display',
+      'A page or two at a time, and Split view',
+    ],
+  ];
+  return wide(
+    'tour-hello',
+    ...cards.map(([iconEl, color, name, desc], k) =>
+      el(
+        'div',
+        {
+          class: 'tour-hello-card',
+          style: `--i:${k};--k:${k}${color ? `;--c:${color}` : ''}`,
+        },
+        el('span', { class: 'tour-hello-ic' }, iconEl),
+        el(
+          'span',
+          { class: 'tour-hello-words' },
+          el('b', {}, name),
+          el('span', {}, desc)
+        )
+      )
+    )
+  );
+}
+
+function batchArt(): HTMLElement {
+  // A built-in action run on four files (a 10s loop): its steps on the
+  // left, lit in turn as each file goes through them; on the right the
+  // run, each file waiting, working, then done with the file it made
+  const steps: [string, string, string][] = [
+    ['flatten-pdf', 'Flatten PDF', 'Usual options'],
+    ['remove-metadata', 'Remove metadata', 'Usual options'],
+    ['bates-numbering', 'Bates numbering', 'Prompt user'],
+    ['pdf-to-pdfa', 'PDF to PDF/A', 'Usual options'],
+  ];
+  const files = [
+    'Lease agreement',
+    'Exhibit A',
+    'Witness statement',
+    'Invoice 2041',
+  ];
+  return wide(
+    'tour-batch',
+    part(
+      'tour-ba-action',
+      0,
+      el('div', { class: 'tour-ba-title' }, 'Prepare documents for court'),
+      el('div', { class: 'tour-ba-label' }, 'Steps'),
+      el(
+        'div',
+        { class: 'tour-ba-steps' },
+        ...steps.map(([id, name, sum], j) =>
+          el(
+            'div',
+            { class: 'tour-ba-step', style: `--j:${j}` },
+            el('span', { class: 'tour-ba-lit' }),
+            el('span', { class: 'tour-ba-num' }, String(j + 1)),
+            el('span', { class: 'tour-ba-icon' }, appIcon(id)),
+            el('span', { class: 'tour-ba-name' }, name),
+            el('span', { class: 'tour-ba-sum' }, sum)
+          )
+        )
+      )
+    ),
+    part(
+      'tour-ba-run',
+      1,
+      el(
+        'div',
+        { class: 'tour-ba-head' },
+        el('span', { class: 'tour-ba-status' }),
+        el('span', { class: 'tour-pill tour-ba-stop' }, ic('stop', 14), 'Stop'),
+        el('span', { class: 'tour-accent tour-ba-done' }, 'Done')
+      ),
+      el(
+        'div',
+        { class: 'tour-ba-bar' },
+        el('span', { class: 'tour-ba-fill' })
+      ),
+      el(
+        'div',
+        { class: 'tour-ba-files' },
+        ...files.map((name, k) =>
+          el(
+            'div',
+            { class: `tour-ba-row r${k}` },
+            el(
+              'span',
+              { class: 'tour-ba-state' },
+              el('span', { class: 'tour-ba-wait' }, ic('clock')),
+              el('span', { class: 'tour-ba-spin' }, ic('refresh')),
+              el('span', { class: 'tour-ba-ok' }, ic('check'))
+            ),
+            el(
+              'span',
+              { class: 'tour-ba-main' },
+              el('span', { class: 'tour-ba-file' }, `${name}.pdf`),
+              el(
+                'span',
+                { class: 'tour-ba-sub' },
+                el('span', { class: 'tour-ba-doing' }),
+                el(
+                  'span',
+                  { class: 'tour-ba-out' },
+                  ic('file', 14),
+                  `${name}_bates.pdf`
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+}
+
+function redactArt(): HTMLElement {
+  // Find text & redact looking for patterns: the results come in and are
+  // lit on the page, they're marked (red outlines), then applied: black
+  // boxes, with no words on them (marks have none unless asked for)
+  const found: [string, string][] = [
+    ['on ', 'March 5, 2026'],
+    ['call ', '(555) 201-4417'],
+    ['to ', 'maya.patel@example.com'],
+    ['card ', '4111 1111 1111 1111'],
+  ];
+  const hit = (k: number) =>
+    el('span', { class: 'tour-rf-hit', style: `--k:${k}` }, found[k][1]);
+  return wide(
+    'tour-redact',
+    part(
+      'tour-lp tour-rf',
+      0,
+      el('div', { class: 'tour-tp-label' }, 'Search for'),
+      el(
+        'div',
+        { class: 'tour-seg' },
+        el('span', {}, 'Word or phrase'),
+        el('span', {}, 'Word list'),
+        el('span', { class: 'is-on' }, 'Patterns')
+      ),
+      el('div', { class: 'tour-rf-summary' }, '4 results on 1 page'),
+      el(
+        'div',
+        { class: 'tour-rf-list' },
+        ...found.map(([before, text], k) =>
+          el(
+            'div',
+            { class: 'tour-rf-row', style: `--k:${k}` },
+            checkbox(),
+            el(
+              'span',
+              { class: 'tour-rf-snip' },
+              el('span', {}, before),
+              el('mark', {}, text)
+            )
+          )
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-accent tour-rf-mark' },
+        'Mark 4 results for redaction'
+      ),
+      el('div', { class: 'tour-tp-run tour-rf-apply' }, 'Apply 4 marks')
+    ),
+    part(
+      'tour-paper tour-rf-page',
+      1,
+      el('div', { class: 'tour-paper-title' }, 'Tenant record'),
+      el(
+        'p',
+        {},
+        'Maya Patel moved in on ',
+        hit(0),
+        '. To reach her, call ',
+        hit(1),
+        ' or write to ',
+        hit(2),
+        '.'
+      ),
+      el(
+        'p',
+        {},
+        'Rent is paid on the first of each month by card ',
+        hit(3),
+        '.'
+      ),
+      el('span', { class: 'tour-gline' }),
+      el('span', { class: 'tour-gline is-short' })
+    )
+  );
+}
+
+function formsArt(): HTMLElement {
+  // An order form filled in: each amount typed shows as currency (Format)
+  // when the next field is reached, and the total works itself out
+  // (Calculate), as the field's Calculate tab says
+  const rows: [string, string, string, number][] = [
+    ['Paper, A4', '24', '$24.00', 0.9],
+    ['Ink cartridges', '36.5', '$36.50', 2.0],
+    ['Folders', '8.75', '$8.75', 3.1],
+  ];
+  const totals = ['$0.00', '$24.00', '$60.50', '$69.25'];
+  return wide(
+    'tour-forms',
+    part(
+      'tour-paper tour-fm-page',
+      0,
+      el('div', { class: 'tour-paper-title' }, 'Order form'),
+      ...rows.map(([label, raw, shown, from], k) =>
+        el(
+          'div',
+          { class: 'tour-fm-row', style: `--k:${k};--from:${from}s` },
+          el('span', {}, label),
+          el(
+            'span',
+            { class: 'tour-field tour-fm-field' },
+            typing(raw, from, 'tour-fm-raw'),
+            el('span', { class: 'tour-fm-shown' }, shown)
+          )
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-fm-row tour-fm-total' },
+        el('b', {}, 'Total'),
+        el(
+          'span',
+          { class: 'tour-field tour-fm-field' },
+          ...totals.map((t, k) =>
+            el('span', { class: 'tour-fm-sum', style: `--k:${k}` }, t)
+          )
+        )
+      )
+    ),
+    part(
+      'tour-ff',
+      1,
+      el(
+        'div',
+        { class: 'tour-ff-head' },
+        el('b', {}, 'Form fields'),
+        el('span', { class: 'tour-ff-name' }, ic('text', 14), 'total')
+      ),
+      el(
+        'div',
+        { class: 'tour-seg tour-ff-tabs' },
+        ...[
+          'General',
+          'Appearance',
+          'Options',
+          'Format',
+          'Validate',
+          'Calculate',
+          'Actions',
+        ].map((t) => el('span', { class: t === 'Calculate' ? 'is-on' : '' }, t))
+      ),
+      el(
+        'div',
+        { class: 'tour-radio' },
+        el('span', { class: 'tour-radio-dot' }),
+        'Value is not calculated'
+      ),
+      el(
+        'div',
+        { class: 'tour-radio is-on' },
+        el('span', { class: 'tour-radio-dot' }),
+        'Value is the'
+      ),
+      el(
+        'div',
+        { class: 'tour-ff-inline' },
+        el(
+          'span',
+          { class: 'tour-select tour-ff-op' },
+          el('span', {}, 'sum (+)'),
+          ic('chevronDown', 14)
+        ),
+        el('span', {}, 'of the fields')
+      ),
+      el(
+        'div',
+        { class: 'tour-ff-inline' },
+        el('span', { class: 'tour-ff-input' }, 'paper, ink, folders'),
+        el('span', { class: 'tour-pill tour-ff-pick' }, 'Pick…')
+      ),
+      el(
+        'div',
+        { class: 'tour-radio' },
+        el('span', { class: 'tour-radio-dot' }),
+        'Simplified field notation'
+      )
+    )
+  );
+}
+
+function displayArt(): HTMLElement {
+  // Two-page view with the cover on its own, turned to pages 2 and 3;
+  // then Page display on the rail, Split view chosen, and the document
+  // again in a pane below, scrolling on its own
+  const page = (n: number, cls = '') =>
+    el(
+      'span',
+      { class: `tour-pd-page ${cls}`.trim() },
+      n === 1
+        ? el(
+            'span',
+            { class: 'tour-pd-cover' },
+            el('b', {}, 'Annual report'),
+            el('span', {}, '2026')
+          )
+        : el('span', { class: 'tour-scan-lines' }),
+      el('i', {}, String(n))
+    );
+  const tickItem = (label: string, on = false, hint = '') =>
+    el(
+      'div',
+      { class: 'tour-mi tour-mi-plain tour-pd-mi' },
+      el('span', { class: 'tour-pd-tick' }, on && ic('check', 14)),
+      el(
+        'span',
+        { class: 'tour-mi-label' },
+        el('span', {}, label),
+        hint && el('span', { class: 'tour-mi-hint' }, hint)
+      )
+    );
+  return wide(
+    'tour-display',
+    part(
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb' },
+        el(
+          'div',
+          { class: 'tour-gb-tabs' },
+          el('span', { class: 'is-active' }, 'All tools'),
+          el('span', {}, 'Edit'),
+          el('span', {}, 'Convert'),
+          el('span', {}, 'E-Sign')
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-body' },
+        el(
+          'div',
+          { class: 'tour-canvas tour-pd-canvas' },
+          el(
+            'div',
+            { class: 'tour-pd-spread is-cover' },
+            el('span', { class: 'tour-pd-gap' }),
+            page(1)
+          ),
+          el('div', { class: 'tour-pd-spread is-turned' }, page(2), page(3)),
+          el(
+            'div',
+            { class: 'tour-pd-split' },
+            el(
+              'div',
+              { class: 'tour-pd-bar' },
+              el('b', {}, 'Split view'),
+              el('span', { class: 'tour-pd-where' }, 'Page 7 of 12'),
+              el('span', { class: 'tour-pd-fill' }),
+              ic('zoomOut', 16),
+              el('span', {}, '125%'),
+              ic('zoomIn', 16),
+              ic('close', 16)
+            ),
+            el(
+              'div',
+              { class: 'tour-pd-body' },
+              el(
+                'div',
+                { class: 'tour-paper tour-pd-wide' },
+                el('div', { class: 'tour-paper-title' }, '7. Definitions'),
+                el(
+                  'p',
+                  {},
+                  '“Agreement” means this contract and its schedules. “Services” means the work described in Schedule A, and “Fees” the amounts set out in Schedule B.'
+                ),
+                el(
+                  'p',
+                  {},
+                  '“Effective Date” means the date both parties have signed.'
+                )
+              )
+            )
+          )
+        ),
+        el(
+          'div',
+          { class: 'tour-rail' },
+          ic('panelOpen'),
+          ic('comments'),
+          ic('bookmark'),
+          ic('thumbnails'),
+          el('span', { class: 'tour-rail-fill' }),
+          ic('rotate'),
+          el('span', { class: 'tour-rail-btn' }, ic('pageDisplay')),
+          ic('zoomIn'),
+          ic('zoomOut')
+        )
+      )
+    ),
+    el(
+      'div',
+      { class: 'tour-menu tour-pd-menu' },
+      tickItem('Single page view'),
+      tickItem('Enable scrolling'),
+      tickItem('Two-page view', true),
+      tickItem('Two-page scrolling'),
+      el('div', { class: 'tour-menu-div' }),
+      tickItem('Show cover page in two-page view', true),
+      el('div', { class: 'tour-menu-div' }),
+      tickItem(
+        'Split view',
+        false,
+        'The document again below, to read one part while working on another.'
+      )
+    ),
+    pointer('tour-pd-pointer')
+  );
+}
+
+function repliesArt(): HTMLElement {
+  // My reports: a report with "New reply"; the pointer opens it, the mark
+  // goes, and the maintainer's reply shows, with Reply under it
+  const row = (title: string, sub: string, status: string) =>
+    el(
+      'div',
+      { class: 'tour-rp-row' },
+      el(
+        'span',
+        { class: 'tour-rp-text' },
+        el('b', {}, title),
+        el('small', {}, sub)
+      ),
+      el('span', { class: 'tour-rp-status' }, status),
+      el('span', { class: 'tour-dlg-x' }, ic('externalLink')),
+      el('span', { class: 'tour-dlg-x' }, ic('trash'))
+    );
+  return wide(
+    'tour-replies',
+    part(
+      'tour-dlg tour-rp-dlg',
+      0,
+      el(
+        'div',
+        { class: 'tour-dlg-head' },
+        el('span', { class: 'tour-dlg-title' }, 'My reports'),
+        el('span', { class: 'tour-dlg-x' }, ic('close'))
+      ),
+      row('Compress turns photos black', '#72 · Dec 2, 2026', 'Open'),
+      el(
+        'div',
+        { class: 'tour-rp-summary' },
+        ic('chevronRight', 14),
+        el('span', {}, '1 reply from the maintainer'),
+        el('span', { class: 'tour-rp-new tour-rp-badge' }, 'New reply')
+      ),
+      el(
+        'div',
+        { class: 'tour-rp-thread' },
+        el(
+          'div',
+          { class: 'tour-rp-inner' },
+          el(
+            'div',
+            { class: 'tour-rp-reply' },
+            el(
+              'div',
+              { class: 'tour-rp-reply-head' },
+              el('b', {}, 'rohanvijaykumar'),
+              el('span', {}, 'Dec 9, 2026, 4:12 PM'),
+              el('span', { class: 'tour-rp-new' }, 'New')
+            ),
+            el(
+              'p',
+              {},
+              'Thanks for the screenshot! Could you try it again in 2.2.0 and say if the photos still come out black?'
+            )
+          ),
+          el('span', { class: 'tour-rp-link' }, 'Reply')
+        )
+      ),
+      row('Two-page view skips a page', '#81 · Dec 4, 2026', 'Fixed in 2.2.0')
+    ),
+    pointer('tour-rp-pointer')
+  );
+}
+
+function tsaArt(): HTMLElement {
+  // The Sign dialog: Custom server… chosen, its address and username
+  // typed, the password asked for once there's a username, Remember
+  // ticked, then Sign
+  const field = (label: string, value: Node, cls: string) =>
+    el(
+      'div',
+      { class: `tour-ts-field ${cls}` },
+      el('span', { class: 'tour-ts-label' }, label),
+      el('span', { class: 'tour-ts-input' }, value)
+    );
+  return wide(
+    'tour-tsa',
+    part(
+      'tour-dlg tour-ts-dlg',
+      0,
+      el(
+        'div',
+        { class: 'tour-dlg-head' },
+        el('span', { class: 'tour-dlg-title' }, 'Sign as “Maya Patel”'),
+        el('span', { class: 'tour-dlg-x' }, ic('close'))
+      ),
+      el(
+        'div',
+        { class: 'tour-ts-body' },
+        el(
+          'div',
+          { class: 'tour-ts-left' },
+          el(
+            'div',
+            { class: 'tour-ts-ap' },
+            el('span', { class: 'tour-ts-ap-name' }, 'Maya Patel'),
+            el(
+              'span',
+              { class: 'tour-ts-ap-text' },
+              el('span', {}, 'Digitally signed by Maya Patel'),
+              el('span', {}, 'Date: 2026.12.10 16:42')
+            )
+          ),
+          el('span', { class: 'tour-ts-label' }, 'Timestamp server'),
+          el(
+            'span',
+            { class: 'tour-select tour-ts-select' },
+            el(
+              'span',
+              { class: 'tour-ts-choice' },
+              el('span', { class: 'tour-ts-none' }, 'None'),
+              el('span', { class: 'tour-ts-custom' }, 'Custom server…')
+            ),
+            ic('chevronDown', 14)
+          )
+        ),
+        el(
+          'div',
+          { class: 'tour-ts-right' },
+          field(
+            'Server address',
+            typing('https://tsa.example.com', 1.5),
+            'is-url'
+          ),
+          field('Username', typing('maya.patel', 2.85), 'is-user'),
+          field('Password', typing('••••••••••', 3.6), 'is-pass'),
+          el(
+            'div',
+            { class: 'tour-ts-remember' },
+            checkbox(),
+            'Remember the password on this computer'
+          )
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-dlg-actions' },
+        el('span', { class: 'tour-quiet' }, 'Back'),
+        el('span', { class: 'tour-accent tour-ts-sign' }, 'Sign')
+      )
+    )
+  );
+}
+
+function commentsArt(): HTMLElement {
+  // 2.1's comments: words are selected and highlighted, a comment box
+  // opens beside them, a comment is typed and a reply comes in
+  const comment = (
+    who: string,
+    when: string,
+    text: Node,
+    colour: string,
+    cls: string
+  ) =>
+    el(
+      'div',
+      { class: `tour-cm-item ${cls}` },
+      el('span', { class: 'tour-cm-avatar', style: `--c:${colour}` }, who[0]),
+      el(
+        'span',
+        { class: 'tour-cm-words' },
+        el('b', {}, who),
+        el('small', {}, when),
+        el('span', { class: 'tour-cm-text' }, text)
+      )
+    );
+  return wide(
+    'tour-comments',
+    part(
+      'tour-paper tour-cm-page',
+      0,
+      el('div', { class: 'tour-paper-title' }, '1. Scope of work'),
+      el(
+        'p',
+        {},
+        'The Service Provider will deliver a complete brand identity, including ',
+        el('span', { class: 'tour-cm-hl' }, 'logo, typography and colour'),
+        ' system, together with the design and build of the Client’s website, as described in Schedule A.'
+      ),
+      el('span', { class: 'tour-gline' }),
+      el('span', { class: 'tour-gline is-short' })
+    ),
+    part(
+      'tour-cm-box',
+      1,
+      el(
+        'div',
+        { class: 'tour-cm-head' },
+        el('span', {}, 'Highlight · Page 1'),
+        ic('close', 14)
+      ),
+      comment(
+        'Maya',
+        '4:26 PM',
+        typing('Please check clause 4', 1.9),
+        '#8e44ad',
+        'is-first'
+      ),
+      comment(
+        'Sam',
+        '4:31 PM',
+        document.createTextNode('Agreed, will fix'),
+        '#16a085',
+        'is-reply'
+      ),
+      el(
+        'div',
+        { class: 'tour-cm-foot' },
+        el('span', { class: 'tour-cm-input' }, 'Add a reply…'),
+        el('span', { class: 'tour-accent tour-cm-send' }, 'Reply')
+      )
+    )
+  );
+}
+
+function measureArt(): HTMLElement {
+  // A floor plan with rulers: the floating toolbar's Measure button is
+  // picked, a distance is dragged across the kitchen and drawn with its
+  // leader lines and its label, and the info card shows what it measures
+  const plan = svg(
+    '0 0 380 210',
+    'tour-ms-svg',
+    `<g fill="none" stroke="#2b2a30" stroke-linecap="square">` +
+      `<rect x="20" y="20" width="340" height="170" stroke-width="4"/>` +
+      `<path d="M220 20v62M220 118v72M220 100h140" stroke-width="3"/>` +
+      `<path d="M220 82a36 36 0 0 1 36 36" stroke-width="1" stroke-dasharray="3 3"/>` +
+      `<path d="M60 20h50M250 190h60" stroke="#fff" stroke-width="5"/>` +
+      `<path d="M60 20h50M250 190h60" stroke="#8a8892" stroke-width="1"/>` +
+      `</g>` +
+      `<g fill="#c9c7d1"><rect x="34" y="34" width="70" height="22"/><rect x="236" y="34" width="22" height="50"/><circle cx="300" cy="150" r="16"/></g>` +
+      `<g fill="#6f6c78" font-size="11" font-family="system-ui, sans-serif"><text x="92" y="98">Kitchen</text><text x="276" y="68">Hall</text><text x="268" y="128">Living</text></g>` +
+      `<g class="tour-ms-dim" stroke="#e5484d" stroke-width="1.4" fill="none">` +
+      `<path class="tour-ms-leader" d="M40 146V126M200 146V126"/>` +
+      `<path class="tour-ms-line" pathLength="1" d="M40 132H200"/>` +
+      `<path class="tour-ms-ends" d="M47 128l-7 4 7 4M193 128l7 4-7 4"/>` +
+      `</g>`
+  );
+  const row = (k: string, v: string) =>
+    el('div', { class: 'tour-ms-row' }, el('span', {}, k), el('b', {}, v));
+  return wide(
+    'tour-measure',
+    part(
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb' },
+        el(
+          'div',
+          { class: 'tour-gb-tabs' },
+          el('span', { class: 'is-active' }, 'All tools'),
+          el('span', {}, 'Edit'),
+          el('span', {}, 'Convert'),
+          el('span', {}, 'E-Sign')
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-body' },
+        el(
+          'div',
+          { class: 'tour-canvas tour-ms-canvas' },
+          el('span', { class: 'tour-ms-ruler is-top' }),
+          el('span', { class: 'tour-ms-ruler is-left' }),
+          el('span', { class: 'tour-ms-corner' }, 'ft'),
+          el(
+            'div',
+            { class: 'tour-ms-qb' },
+            el('span', {}, ic('select')),
+            el('span', { class: 'tour-ms-qb-btn' }, ic('distance')),
+            el('span', {}, ic('polyline')),
+            el('span', {}, ic('area'))
+          ),
+          el(
+            'div',
+            { class: 'tour-paper tour-ms-plan' },
+            plan,
+            el('span', { class: 'tour-ms-value' }, 'Kitchen: 12 ft 6 in')
+          ),
+          el(
+            'div',
+            { class: 'tour-ms-card' },
+            el('div', { class: 'tour-ms-card-title' }, 'Distance'),
+            row('Distance', '12 ft 6 in'),
+            row('Label', 'Kitchen'),
+            row('Angle', '0.0°'),
+            row('Scale', '1/4 in = 1 ft')
+          )
+        )
+      )
+    ),
+    pointer('tour-ms-pointer')
+  );
+}
+
 /* ---- the cards -------------------------------------------------------- */
 
 interface Card {
   id: string;
-  /** What changed in 2.0 ("New in 2.0"): shown after an update only */
+  /** "New in 2.2", say: shown in What's new, not in the welcome */
   kicker: string;
   title: string;
   text: string | ((a: TourActions) => string);
@@ -752,26 +1534,182 @@ interface Card {
   action?: {
     label: string;
     run: (a: TourActions, close: () => void) => void;
-    /** (only after an update: the release notes, say) */
-    updateOnly?: boolean;
   };
+  /** About an earlier version ('2.1'): shown only to those updating from
+   *  before it (tour-deck.ts) */
+  since?: string;
 }
 
-/** Paperwing's main features, one card each; those new or better in 2.0
- *  say so after an update */
-const CARDS: Card[] = [
+const batchCard: Card = {
+  id: 'batch',
+  kicker: 'New in 2.2',
+  title: 'Batch actions',
+  text: 'Save a list of steps, from compress and watermark to Bates numbers, OCR and PDF/A, and run it on the open documents, chosen files or a whole folder. Ten built-in actions do whole jobs, like preparing documents for court. Each file shows its progress, and files are never replaced without asking.',
+  art: batchArt,
+  action: {
+    label: 'Open Batch actions',
+    run: (a, close) => {
+      close();
+      if (!a.tool('pdf-workflow'))
+        a.say('Batch actions is in All tools, under Organize & manage');
+    },
+  },
+};
+
+/** What's new in 2.2, one card each (and 2.1's, for those it may never
+ *  have reached); the last one leads to the release notes */
+const NEW: Card[] = [
   {
     id: 'hello',
-    kicker: 'Paperwing 2.0',
-    title: 'A new look, and a lot more',
-    text: 'Every tool now opens in Paperwing’s own panels, any change can be undone, and Paperwing reads aloud, shares in a click and runs on Linux. Plus a new icon, brighter colours on Home and a new About. Here’s a quick look.',
+    kicker: 'Paperwing 2.2',
+    title: 'A lot more in 2.2',
+    text: 'Run a list of steps on many files at once, find and redact sensitive text by pattern, build forms that format, check and calculate, measure drawings and maps, and read a document a page or two at a time. Plus replies in My reports. Here’s a quick look.',
+    art: helloArt,
+  },
+  batchCard,
+  {
+    id: 'redact',
+    kicker: 'New in 2.2',
+    title: 'Find text & redact',
+    text: 'Redact a PDF finds what to remove: a word or phrase, a list of words, or patterns such as phone numbers, email addresses, dates and credit card numbers, in this document or every open one. Check the results you want, mark them, then apply.',
+    art: redactArt,
+    action: {
+      label: 'Open Redact a PDF',
+      run: (a, close) => {
+        close();
+        if (!a.tool('redact'))
+          a.say('Open a PDF, then choose Redact a PDF in All tools');
+      },
+    },
+  },
+  {
+    id: 'forms',
+    kicker: 'New in 2.2',
+    title: 'Forms that format, check and calculate',
+    text: 'Prepare a form has Format, Validate, Calculate and Actions tabs: amounts shown as currency, dates and phone numbers, values checked against a range, and totals worked out for you. Set the tab order, and import or export form data.',
+    art: formsArt,
+    action: {
+      label: 'Open Prepare a form',
+      run: (a, close) => {
+        close();
+        if (!a.tool('form-creator'))
+          a.say('Open a PDF, then choose Prepare a form in All tools');
+      },
+    },
+  },
+  {
+    id: 'display',
+    kicker: 'New in 2.2',
+    title: 'Page display and Split view',
+    text: 'Read a page at a time, or two side by side with the cover on its own: the Page display button on the rail, or Menu ▸ Page display. Split view shows the document again in a pane below, scrolled and zoomed on its own.',
+    art: displayArt,
+    action: {
+      label: 'Show me',
+      run: (a, close) => {
+        close();
+        const btn = document.querySelector<HTMLElement>(
+          '#right-rail .rr-display'
+        );
+        if (btn && btn.getClientRects().length) spotlight(btn);
+        else a.say('Open a PDF: Page display is on the rail at the right');
+      },
+    },
+  },
+  {
+    id: 'measure',
+    kicker: 'New in 2.2',
+    title: 'Measure',
+    text: 'Measure distances, perimeters and areas on drawings, plans and maps, at the scale in the file or one you set or calibrate. Points snap to the drawing, each measurement can have a label and a comment, rulers follow the zoom, and Export to CSV lists them all.',
+    art: measureArt,
+    action: {
+      label: 'Show me',
+      run: (a, close) => {
+        close();
+        // The floating toolbar's Measure button (or, with the Measure
+        // panel open, the toolbar's measuring tools)
+        const find = () => {
+          const bar = document.querySelector<HTMLElement>('#quickbar');
+          if (bar?.getAttribute('aria-label') === 'Measure') return bar;
+          return [
+            ...document.querySelectorAll<HTMLElement>('#quickbar .qb-btn'),
+          ].find((b) =>
+            (b.getAttribute('aria-label') ?? '').startsWith('Measure')
+          );
+        };
+        let btn = find();
+        if (!btn?.getClientRects().length) {
+          a.say(
+            'Open a PDF: Measure is on the floating toolbar, and in All tools'
+          );
+          return;
+        }
+        btn.scrollIntoView({ block: 'nearest' });
+        // (a small window: the panel floating over the page hides the
+        // toolbar; it's closed, as its own Close does)
+        const closePanel = document.querySelector<HTMLElement>(
+          '#left-panel .lp-close-small'
+        );
+        if (covered(btn) && closePanel?.getClientRects().length) {
+          closePanel.click();
+          btn = find() ?? btn;
+          btn.scrollIntoView({ block: 'nearest' });
+        }
+        spotlight(btn);
+      },
+    },
+  },
+  {
+    id: 'replies',
+    kicker: 'New in 2.2',
+    title: 'Replies in My reports',
+    text: 'When the maintainer replies to a problem you reported, the reply shows under it in My reports, marked “New reply”, and Paperwing tells you once. Answer right there: your words go on the report’s page, without your name.',
+    art: repliesArt,
+    action: {
+      label: 'Open My reports',
+      run: (a, close) => {
+        close();
+        a.myReports();
+      },
+    },
+  },
+  {
+    id: 'comments',
+    kicker: 'New in 2.1',
+    title: 'Comments on any text',
+    text: 'Select text and choose Add comment to highlight it and write beside it. Point at a comment to read it; click it to reply, edit or delete. Print can summarize the comments, and Organize pages zooms again.',
+    art: commentsArt,
+    since: '2.1',
+  },
+  {
+    id: 'timestamp',
+    kicker: 'New in 2.2',
+    title: 'Your organisation’s timestamp server',
+    text: 'Add a timestamp and the Sign dialog take a custom timestamp server, with a username and password if it needs one. Paperwing sends the login only to that server, and can remember the password, encrypted by your system.',
+    art: tsaArt,
+    action: {
+      label: 'All the changes',
+      run: (a, close) => {
+        close();
+        a.notes();
+      },
+    },
+  },
+];
+
+/** Paperwing's main features, one card each: the welcome on a first launch */
+const FEATURES: Card[] = [
+  {
+    id: 'hello',
+    kicker: 'Welcome',
+    title: 'Welcome to Paperwing',
+    text: 'A free PDF editor for your desktop. It works offline, and nothing you open is uploaded. Here’s a quick look at what it does.',
     art: homeArt,
   },
   {
     id: 'edit',
-    kicker: 'Better in 2.0',
+    kicker: '',
     title: 'Edit text and images',
-    text: 'Change any line, swap an image or fix a number, right on the page. Arabic, Hebrew, Hindi, Thai, Chinese, Japanese, Korean and more now edit correctly, with letters joined and spaces in place.',
+    text: 'Change any line, swap an image or fix a number, right on the page. Arabic, Hebrew, Hindi, Thai, Chinese, Japanese, Korean and more edit correctly, with letters joined and spaces in place.',
     art: langArt,
   },
   {
@@ -783,14 +1721,15 @@ const CARDS: Card[] = [
   },
   {
     id: 'tools',
-    kicker: 'Better in 2.0',
+    kicker: '',
     title: 'Every tool, right by your page',
-    text: 'More than 100 free tools, from Combine and Compress to Redact and Compare, now open in Paperwing’s own panel beside your PDF. Watermarks, stamps and page numbers show on the page as you set them up.',
+    text: 'More than 100 free tools, from Combine and Compress to Redact and Compare, open in Paperwing’s own panel beside your PDF. Watermarks, stamps and page numbers show on the page as you set them up.',
     art: toolsArt,
   },
+  { ...batchCard, kicker: '' },
   {
     id: 'undo',
-    kicker: 'New in 2.0',
+    kicker: '',
     title: 'Undo anything',
     text: (a) =>
       `Undo and Redo beside Save take back any change: an edit, a markup, a tool applied to the pages. Right-click either one to see every step and go back several at once. Or press ${a.shortcut('undo')}.`,
@@ -798,14 +1737,14 @@ const CARDS: Card[] = [
   },
   {
     id: 'scan',
-    kicker: 'Better in 2.0',
+    kicker: '',
     title: 'Scan to PDF',
     text: 'Scan from any scanner straight into a PDF, cleaned up and searchable. Two-sided documents scanned one side at a time come out in order.',
     art: scanArt,
   },
   {
     id: 'read',
-    kicker: 'New in 2.0',
+    kicker: '',
     title: 'Read aloud',
     text: (a) =>
       `Paperwing reads your PDF with your computer’s voices and highlights each word as it goes. Choose the voice, speed and highlight colour. Menu ▸ Read this page aloud, or ${a.shortcut('readPage')}.`,
@@ -821,7 +1760,7 @@ const CARDS: Card[] = [
   },
   {
     id: 'share',
-    kicker: 'New in 2.0',
+    kicker: '',
     title: 'Share in a click',
     text: 'The Share button above your PDF emails it, sends it to WhatsApp or another app, copies it to paste anywhere, or shows it in its folder.',
     art: shareArt,
@@ -837,7 +1776,7 @@ const CARDS: Card[] = [
   },
   {
     id: 'report',
-    kicker: 'New in 2.0',
+    kicker: '',
     title: 'Tell us what’s wrong',
     text: 'Help ▸ Report a problem sends a description straight from the app, with a screenshot or a screen recording if you like. No account needed, and My reports keeps what you’ve sent.',
     art: reportArt,
@@ -851,27 +1790,35 @@ const CARDS: Card[] = [
   },
   {
     id: 'linux',
-    kicker: 'New in 2.0',
+    kicker: '',
     title: 'On Windows, the Mac and Linux',
     text: 'On Linux, an AppImage runs on any distribution and updates itself, and a .deb and .rpm install like any other app. Scanning, read aloud, printing and every tool work everywhere.',
     art: linuxArt,
-    action: {
-      label: 'All the changes',
-      run: (a, close) => {
-        close();
-        a.notes();
-      },
-      updateOnly: true,
-    },
   },
 ];
 
-/** The first card, for someone who's just installed Paperwing */
-const WELCOME = {
-  kicker: 'Welcome',
-  title: 'Welcome to Paperwing',
-  text: 'A free PDF editor for your desktop. It works offline, and nothing you open is uploaded. Here’s a quick look at what it does.',
-};
+/**
+ * The cards shown: the features welcoming someone new (without "New in"),
+ * else what's new, with an earlier version's cards only for someone
+ * updating from before it (`from`: the version updated from)
+ */
+export function tourCards(
+  welcome: boolean,
+  from?: string
+): readonly Readonly<Card>[] {
+  if (welcome) return FEATURES;
+  return NEW.filter((c) => showsCard(c, from));
+}
+
+/** Whether something else is drawn over the middle of an element */
+function covered(target: HTMLElement): boolean {
+  const r = target.getBoundingClientRect();
+  const at = document.elementFromPoint(
+    r.left + r.width / 2,
+    r.top + Math.min(r.height / 2, 16)
+  );
+  return !!at && !target.contains(at);
+}
 
 /** A soft ring that pulses around a button for a moment, to point at it */
 function spotlight(target: HTMLElement): void {
@@ -900,24 +1847,15 @@ export function showTour(actions: TourActions): void {
   if (open) return;
   let step = 0;
 
-  const slides = CARDS.map((card, i) => {
-    // (welcoming someone new: "New" and "Better" mean nothing yet)
-    const c = !actions.welcome
-      ? card
-      : card.id === 'hello'
-        ? { ...card, ...WELCOME }
-        : {
-            ...card,
-            kicker: '',
-            action: card.action?.updateOnly ? undefined : card.action,
-          };
+  const cards = tourCards(!!actions.welcome, actions.from);
+  const slides = cards.map((c, i) => {
     const text = typeof c.text === 'function' ? c.text(actions) : c.text;
     const slide = el(
       'section',
       {
         class: 'tour-slide',
         'aria-roledescription': 'slide',
-        'aria-label': `${i + 1} of ${CARDS.length}: ${c.title}`,
+        'aria-label': `${i + 1} of ${cards.length}: ${c.title}`,
       },
       c.kicker && el('p', { class: 'tour-kicker' }, c.kicker),
       el('h2', { class: 'tour-title' }, c.title),
@@ -930,14 +1868,14 @@ export function showTour(actions: TourActions): void {
       ?.addEventListener('click', () => c.action!.run(actions, close));
     return slide;
   });
-  const arts = CARDS.map((c) => c.art());
+  const arts = cards.map((c) => c.art());
 
   const stage = el('div', { class: 'tour-stage' }, ...arts);
-  const dots = CARDS.map((c, i) => {
+  const dots = cards.map((c, i) => {
     const d = el('button', {
       type: 'button',
       class: 'tour-dot',
-      'aria-label': `${c.title} (${i + 1} of ${CARDS.length})`,
+      'aria-label': `${c.title} (${i + 1} of ${cards.length})`,
     });
     d.addEventListener('click', () => go(i));
     return d;
@@ -966,7 +1904,7 @@ export function showTour(actions: TourActions): void {
       role: 'dialog',
       'aria-label': actions.welcome
         ? 'Welcome to Paperwing'
-        : "What's new in Paperwing 2.0",
+        : `What's new in Paperwing ${TOUR_FOR}`,
     },
     // soft colour that drifts behind everything, and moves on with each card
     el(
@@ -996,7 +1934,7 @@ export function showTour(actions: TourActions): void {
   const backdrop = el('div', { class: 'dlg-backdrop tour-backdrop' }, box);
 
   function go(to: number) {
-    if (to < 0 || to >= CARDS.length) return;
+    if (to < 0 || to >= cards.length) return;
     const dir = to >= step ? 1 : -1;
     box.style.setProperty('--dir', String(dir));
     step = to;
@@ -1015,7 +1953,7 @@ export function showTour(actions: TourActions): void {
     });
     back.classList.toggle('is-hidden', to === 0);
     back.toggleAttribute('inert', to === 0);
-    const last = to === CARDS.length - 1;
+    const last = to === cards.length - 1;
     next.textContent = last ? 'Get started' : 'Next';
     live.textContent = slides[to].getAttribute('aria-label') ?? '';
   }
@@ -1057,7 +1995,7 @@ export function showTour(actions: TourActions): void {
 
   back.addEventListener('click', () => go(step - 1));
   next.addEventListener('click', () =>
-    step === CARDS.length - 1 ? close() : go(step + 1)
+    step === cards.length - 1 ? close() : go(step + 1)
   );
   closeBtn.addEventListener('click', close);
   backdrop.addEventListener(

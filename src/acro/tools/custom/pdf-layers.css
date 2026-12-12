@@ -150,6 +150,11 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+/* (as Edit bookmarks': the row's buttons share its width) */
+.ly-left-row > .pill-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
 .ly-left-tips {
   margin: 0;
   padding-left: 16px;

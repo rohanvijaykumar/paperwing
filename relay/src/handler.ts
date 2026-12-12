@@ -6,8 +6,11 @@
  * emails or addresses are stored or logged. PLAN-BUG-REPORTS.md, section 10.
  *
  *   POST /v1/reports        a report (multipart: "report" JSON + files)
- *   GET  /v1/status?issues= the state of up to 20 issues (My reports)
+ *   GET  /v1/status?issues= the state of up to 20 issues (My reports), and
+ *                           with &replies=1 the maintainer's replies
  *   GET  /v1/search?q=      open issues matching a summary ("Is it one of these?")
+ *   POST /v1/replies        the reporter's reply to the maintainer (JSON:
+ *                           issue, reportId, token, text), as a comment
  *   GET  /v1/health         { ok, paused }
  *   GET  /v/<y>/<m>/<id>/recording.mp4   a report's recording, played
  */
@@ -29,6 +32,24 @@ import {
   newReportId,
   problems,
 } from './report';
+import { type GithubComment, type Reply, maintainerReplies } from './replies';
+import {
+  REPLY_LIMITS,
+  type ReplyInput,
+  buildReply,
+  replyProblem,
+  replyToken,
+  sameToken,
+} from './reply';
+
+/** An issue's replies, as /v1/status adds them */
+interface IssueReplies {
+  replies: Reply[];
+  /** Older replies counted among the comments read, not shown */
+  olderReplies: number;
+  /** Earlier comments weren't read: there may be more replies on GitHub */
+  earlierOnGithub?: true;
+}
 
 /** The bits of Cloudflare's KV the relay uses (counters) */
 export interface CounterStore {
@@ -65,6 +86,36 @@ export interface Env {
    * relay, /v/…), "blob" (GitHub's file page) or "raw" (a download)
    */
   VIDEO_LINK?: string;
+  /** Cloudflare's rate limiter for status with replies, per address
+   *  (wrangler.toml [[ratelimits]]); without it, no limit but the caps */
+  REPLIES_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  /** The key of reporters' reply tokens (reply.ts); without it, IP_SALT */
+  REPLY_SECRET?: string;
+}
+
+/** The key reply tokens are made with */
+const replySecret = (env: Env) =>
+  env.REPLY_SECRET?.trim() || env.IP_SALT.trim();
+
+/** Status with replies: replies for at most this many issues a request
+ *  (the first ones asked: the app asks newest first) */
+export const REPLIES_MAX_ISSUES = 10;
+
+/**
+ * The page of an issue's comments (oldest first) that holds the newest at
+ * least 30 of them, in one request: a page size from 100 down to 50 whose
+ * last page is that full. Null: none fits (two pages of 100 are read).
+ */
+export function newestPage(
+  count: number
+): { perPage: number; page: number } | null {
+  if (count <= 100) return { perPage: 100, page: 1 };
+  for (let perPage = 100; perPage >= 50; perPage--) {
+    const rest = count % perPage;
+    if (rest === 0 || rest >= 30)
+      return { perPage, page: Math.ceil(count / perPage) };
+  }
+  return null;
 }
 
 export interface Deps {
@@ -395,12 +446,18 @@ export function createHandler(deps: Deps) {
     };
 
     // The issue (or the comment), tried up to three times
-    let result: { number: number; url: string; comment?: boolean } | null =
-      null;
+    let result: {
+      number: number;
+      url: string;
+      comment?: boolean;
+      /** When GitHub says the "Same problem" comment was posted (My
+       *  reports shows only replies after it) */
+      commentedAt?: string;
+    } | null = null;
     for (let attempt = 0; attempt < 3 && !result; attempt++) {
       try {
         if (input.duplicateOf) {
-          const c = await github<{ html_url: string }>(
+          const c = await github<{ html_url: string; created_at?: string }>(
             deps.fetch,
             token,
             'POST',
@@ -411,6 +468,7 @@ export function createHandler(deps: Deps) {
             number: input.duplicateOf,
             url: c.html_url,
             comment: true,
+            commentedAt: c.created_at,
           };
         } else {
           const issue = buildIssue(input, media, reportId, gh || undefined);
@@ -468,7 +526,148 @@ export function createHandler(deps: Deps) {
       issue: result.number,
       url: result.url,
       reportId,
-      ...(result.comment ? { comment: true } : {}),
+      // (lets this report's sender reply from My reports: reply.ts)
+      replyToken: await replyToken(
+        replySecret(env),
+        `${env.REPO_OWNER}/${env.ISSUES_REPO}`,
+        result.number,
+        reportId
+      ),
+      ...(result.comment
+        ? {
+            comment: true,
+            ...(result.commentedAt ? { commentedAt: result.commentedAt } : {}),
+          }
+        : {}),
+    });
+  }
+
+  /**
+   * The reporter's reply (reply.ts): only with the report's reply token, on
+   * an issue that's open or closed less than 30 days ago (and not locked),
+   * counted like a report against the address's daily limit.
+   */
+  async function reply(request: Request, env: Env): Promise<Response> {
+    if (Number(request.headers.get('Content-Length') || 0) > 32 * 1024)
+      return json(413, { error: 'The reply is too long.' });
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const who = await hashAddress(ip, env.IP_SALT.trim());
+    if ((env.BLOCKED ?? '').split(',').includes(who))
+      return json(403, { error: 'Replies from this address are blocked.' });
+    let input: ReplyInput;
+    try {
+      const text = await request.text();
+      if (text.length > 32 * 1024)
+        return json(413, { error: 'The reply is too long.' });
+      input = JSON.parse(text);
+    } catch {
+      return json(400, { error: 'The reply could not be read.' });
+    }
+    const problem = replyProblem(input);
+    if (problem) return json(422, { error: problem });
+    const expected = await replyToken(
+      replySecret(env),
+      `${env.REPO_OWNER}/${env.ISSUES_REPO}`,
+      input.issue,
+      input.reportId
+    );
+    if (!sameToken(expected, input.token)) {
+      log({ outcome: 'reply refused', issue: input.issue });
+      return json(403, {
+        error: 'This report can’t be replied to from the app.',
+      });
+    }
+
+    let token: string;
+    try {
+      token = await issuesToken(env, true);
+    } catch (err) {
+      log({ outcome: 'issues token failed', status: status(err) });
+      return json(502, { error: 'GitHub can’t be reached right now.' });
+    }
+    try {
+      const issue = await github<{
+        state: string;
+        closed_at: string | null;
+        locked?: boolean;
+        pull_request?: unknown;
+      }>(
+        deps.fetch,
+        token,
+        'GET',
+        `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${input.issue}`
+      );
+      if (issue.pull_request)
+        return json(422, { error: 'That issue doesn’t exist.' });
+      if (issue.locked)
+        return json(422, {
+          error: 'This issue is closed to new comments.',
+          closed: true,
+        });
+      const closedFor =
+        issue.state === 'closed' && issue.closed_at
+          ? deps.now() - Date.parse(issue.closed_at)
+          : 0;
+      if (closedFor > REPLY_LIMITS.closedDays * 86_400_000)
+        return json(422, {
+          error: `This issue was closed more than ${REPLY_LIMITS.closedDays} days ago. If the problem is back, report it again.`,
+          closed: true,
+        });
+    } catch (err) {
+      const s = status(err);
+      return json(s === 404 || s === 410 ? 422 : 502, {
+        error:
+          s === 404 || s === 410
+            ? 'This issue is no longer on GitHub.'
+            : 'GitHub can’t be reached right now.',
+        ...(s === 404 || s === 410 ? { gone: true } : {}),
+      });
+    }
+
+    // Only now count it (a reply turned away doesn't use one up)
+    const wait = await overLimit(env, who, deps.now());
+    if (wait !== null)
+      return json(
+        429,
+        {
+          error: 'Too many reports and replies from here today.',
+          retryAfter: wait,
+        },
+        { 'Retry-After': String(wait) }
+      );
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const c = await github<{
+          id: number;
+          html_url: string;
+          created_at: string;
+        }>(
+          deps.fetch,
+          token,
+          'POST',
+          `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${input.issue}/comments`,
+          { body: buildReply(input.text.trim(), input.reportId) }
+        );
+        log({
+          reportId: input.reportId,
+          outcome: 'replied',
+          issue: input.issue,
+        });
+        return json(201, {
+          id: c.id,
+          url: c.html_url,
+          createdAt: c.created_at,
+        });
+      } catch (err) {
+        const s = status(err);
+        if (s >= 400 && s < 500 && s !== 429) break;
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      }
+    }
+    log({ reportId: input.reportId, outcome: 'reply failed' });
+    return json(502, {
+      error: 'GitHub can’t be reached right now. Try again.',
     });
   }
 
@@ -497,15 +696,108 @@ export function createHandler(deps: Deps) {
     }
   }
 
-  async function issueStatus(url: URL, env: Env): Promise<Response> {
+  /**
+   * The maintainer's replies on an issue (replies.ts), kept as long as its
+   * status: the cache key has the comment count, so a new comment is read
+   * as soon as the status is. No comments, no request; otherwise one (the
+   * page with the newest comments), rarely two. Null if GitHub couldn't be
+   * read (the app keeps the replies it knew).
+   */
+  async function issueReplies(
+    env: Env,
+    token: string | undefined,
+    n: number,
+    count: number | null
+  ): Promise<IssueReplies | null> {
+    if (count === 0) return { replies: [], olderReplies: 0 };
+    const res = await cached(
+      `https://relay.cache/replies/${env.ISSUES_REPO}/${n}?comments=${count ?? 'unknown'}`,
+      600,
+      async () => {
+        const get = (perPage: number, page: number) =>
+          github<GithubComment[]>(
+            deps.fetch,
+            token,
+            'GET',
+            `/repos/${env.REPO_OWNER}/${env.ISSUES_REPO}/issues/${n}/comments?per_page=${perPage}&page=${page}`
+          );
+        try {
+          const at = newestPage(count ?? 1);
+          const pages = at
+            ? [{ ...at, list: await get(at.perPage, at.page) }]
+            : await Promise.all(
+                [Math.ceil(count! / 100) - 1, Math.ceil(count! / 100)].map(
+                  async (page) => ({
+                    perPage: 100,
+                    page,
+                    list: await get(100, page),
+                  })
+                )
+              );
+          // A page fuller than the count said: newer comments came since
+          // the status was read (it's kept 10 minutes), so read on once
+          const last = pages[pages.length - 1];
+          const expected = (count ?? 0) - (last.page - 1) * last.perPage;
+          if (
+            count !== null &&
+            last.list.length === last.perPage &&
+            last.list.length > expected
+          )
+            pages.push({
+              ...last,
+              page: last.page + 1,
+              list: await get(last.perPage, last.page + 1),
+            });
+          const { replies, older } = maintainerReplies(
+            pages.flatMap((p) => p.list)
+          );
+          return json(200, {
+            replies,
+            // (counted among the comments read; earlier pages weren't)
+            olderReplies: older,
+            ...(pages[0].page > 1 ? { earlierOnGithub: true } : {}),
+          });
+        } catch (err) {
+          log({ outcome: 'replies failed', issue: n, status: status(err) });
+          return json(502, {});
+        }
+      }
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as IssueReplies;
+  }
+
+  async function issueStatus(
+    request: Request,
+    url: URL,
+    env: Env
+  ): Promise<Response> {
     const numbers = (url.searchParams.get('issues') ?? '')
       .split(',')
       .map(Number)
       .filter((n) => Number.isInteger(n) && n > 0);
     if (!numbers.length || numbers.length > 20)
       return json(400, { error: 'Ask for 1 to 20 issues.' });
+    // Apps from 2.2 ask for the maintainer's replies too; older ones get
+    // what they always did (and cost no more GitHub requests). Replies for
+    // the first 10 issues only, and not for an address asking too often
+    // (then the status alone: the app keeps the replies it knew)
+    let withReplies = url.searchParams.get('replies') === '1';
+    if (withReplies && env.REPLIES_LIMIT) {
+      const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+      const who = await hashAddress(ip, env.IP_SALT.trim());
+      const { success } = await env.REPLIES_LIMIT.limit({ key: who }).catch(
+        () => ({ success: true })
+      );
+      if (!success) {
+        log({ outcome: 'replies limited', who });
+        withReplies = false;
+      }
+    }
+    const repliesFor = new Set(numbers.slice(0, REPLIES_MAX_ISSUES));
     const token = await issuesToken(env).catch((): undefined => undefined);
     const out: Record<string, unknown> = {};
+    const gone: number[] = [];
     await Promise.all(
       numbers.map(async (n) => {
         const res = await cached(
@@ -519,6 +811,7 @@ export function createHandler(deps: Deps) {
                 milestone: { title: string } | null;
                 html_url: string;
                 closed_at: string | null;
+                comments?: number;
               }>(
                 deps.fetch,
                 token,
@@ -531,16 +824,43 @@ export function createHandler(deps: Deps) {
                 milestone: i.milestone?.title ?? null,
                 url: i.html_url,
                 closedAt: i.closed_at,
+                comments: i.comments ?? null,
               });
             } catch (err) {
-              return json(status(err) === 404 ? 404 : 502, {});
+              // (410: deleted; a transferred issue is followed to its new
+              // place)
+              const s = status(err);
+              return json(s === 404 || s === 410 ? 404 : 502, {});
             }
           }
         );
-        if (res.ok) out[n] = await res.json();
+        if (res.status === 404) gone.push(n);
+        if (!res.ok) return;
+        // (the comment count is only for reading replies; a status kept
+        // from before this relay has none, so they're read anyway)
+        const { comments, ...issue } = (await res.json()) as Record<
+          string,
+          unknown
+        >;
+        out[n] = issue;
+        if (!withReplies || !repliesFor.has(n)) return;
+        const r = await issueReplies(
+          env,
+          token,
+          n,
+          typeof comments === 'number' ? comments : null
+        );
+        if (r) Object.assign(issue, r);
       })
     );
-    return json(200, { issues: out });
+    // Issues that are gone (deleted), for apps that read replies: theirs
+    // are marked so (older apps don't get the field)
+    return json(200, {
+      issues: out,
+      ...(url.searchParams.get('replies') === '1' && gone.length
+        ? { gone: gone.sort((a, b) => a - b) }
+        : {}),
+    });
   }
 
   async function search(url: URL, env: Env): Promise<Response> {
@@ -669,8 +989,16 @@ export function createHandler(deps: Deps) {
           });
         return await report(request, env);
       }
+      if (url.pathname === '/v1/replies' && request.method === 'POST') {
+        if (paused)
+          return json(503, {
+            paused: true,
+            error: 'Reporting is paused for now.',
+          });
+        return await reply(request, env);
+      }
       if (url.pathname === '/v1/status' && request.method === 'GET')
-        return await issueStatus(url, env);
+        return await issueStatus(request, url, env);
       if (url.pathname === '/v1/search' && request.method === 'GET')
         return await search(url, env);
       const video =

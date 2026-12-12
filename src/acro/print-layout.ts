@@ -1,5 +1,5 @@
 /**
- * Lays out what will print, as Acrobat's Print dialog does: which pages,
+ * Lays out what will print, as the Print dialog sets it: which pages,
  * on what paper, which way round, how large, how many to a sheet, or as a
  * booklet. The result is a PDF of the sheets themselves, so the preview
  * shows exactly what the printer gets, and the printer gets it at its own
@@ -11,9 +11,11 @@
 import {
   PDFDict,
   PDFDocument,
+  PDFHexString,
   PDFName,
   PDFNumber,
   PDFPage,
+  PDFString,
   degrees,
   rgb,
 } from 'pdf-lib';
@@ -445,48 +447,62 @@ export async function layOut(
   };
 }
 
+/** A name (/NM) the engine keeps as it is (it renames others) */
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 /** Annotations that never print, whatever their flags */
 const NEVER_PRINTED = new Set(['Popup', 'Link']);
 const PRINT_FLAG = 4;
 
-/** Comments shown as an icon (notes, sound and attached-file pins): like
- *  Acrobat with its "Print notes and pop-ups" preference off (the default),
+/** Comments shown as an icon (notes, sound and attached-file pins): with
+ *  "Print notes and pop-ups" off (the default),
  *  these print only when asked for (PrintComments.noteIcons) */
 const ICON_COMMENTS = new Set(['Text', 'Sound', 'FileAttachment']);
 
-/** What prints of a document's comments and forms, as in Acrobat's
- *  Comments & Forms: everything ("Document and markups"), its stamps
+/** What prints of a document's comments and forms (Comments &
+ *  Forms): everything ("Document and markups"), its stamps
  *  ("Document and stamps"), or neither ("Document"); form fields always */
 export type CommentsChoice = 'markups' | 'stamps' | 'document';
 
 export interface PrintComments {
   comments: CommentsChoice;
-  /** With 'markups': note icons too (Acrobat's "Print notes and pop-ups") */
+  /** With 'markups': note icons too ("Print notes and pop-ups") */
   noteIcons?: boolean;
 }
 
 /**
  * `pdf` with what's to print set to print, and the rest taken off its
  * pages. Comments with no flags at all, as Paperwing's viewer makes them,
- * would otherwise be left out (print-mode flattening, like Acrobat, prints
+ * would otherwise be left out (print-mode flattening prints
  * only annotations flagged for printing). Flags an author set explicitly
  * are kept, so a comment hidden from print stays hidden.
+ *
+ * `unpictured` gets, by page index, the names (/NM) of markups to print
+ * that have no picture of its own (no appearance stream: a freehand
+ * drawing written as its strokes only). PDFium draws those on the screen
+ * from what they are, but flattening keeps only pictures: printReady has
+ * the engine draw them one first. (One without a name the engine keeps,
+ * a UUID, is given one, in this copy only.)
  */
 export async function forPrint(
   pdf: Uint8Array,
-  { comments, noteIcons = false }: PrintComments
+  { comments, noteIcons = false }: PrintComments,
+  unpictured?: Map<number, Set<string>>
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(pdf, {
     updateMetadata: false,
     ignoreEncryption: true,
   });
   const F = PDFName.of('F');
+  const AP = PDFName.of('AP');
+  const NM = PDFName.of('NM');
   const prints = (subtype: string) =>
     subtype === 'Widget' ||
     (comments === 'markups' && (noteIcons || !ICON_COMMENTS.has(subtype))) ||
     (comments === 'stamps' && subtype === 'Stamp');
   let changed = false;
-  for (const page of doc.getPages()) {
+  for (const [pageIndex, page] of doc.getPages().entries()) {
     const annots = page.node.Annots()?.asArray() ?? [];
     const keep = annots.filter((ref) => {
       const annot = doc.context.lookupMaybe(ref, PDFDict);
@@ -507,6 +523,20 @@ export async function forPrint(
         annot.set(F, PDFNumber.of(PRINT_FLAG));
         changed = true;
       }
+      if (unpictured && !NEVER_PRINTED.has(subtype) && !annot.has(AP)) {
+        const v = annot.lookup(NM);
+        let nm =
+          v instanceof PDFString || v instanceof PDFHexString
+            ? v.decodeText()
+            : undefined;
+        if (!nm || !UUID.test(nm)) {
+          nm = crypto.randomUUID();
+          annot.set(NM, PDFString.of(nm));
+          changed = true;
+        }
+        const names = unpictured.get(pageIndex) ?? new Set<string>();
+        unpictured.set(pageIndex, names.add(nm));
+      }
       return true;
     });
     if (keep.length === annots.length) continue;
@@ -521,6 +551,6 @@ export const printableComments = (pdf: Uint8Array) =>
   forPrint(pdf, { comments: 'markups' });
 
 /** `pdf` without its comments, stamps and other markups: form fields stay
- *  (Acrobat's "Document" in Comments & Forms) */
+ *  ("Document" in Comments & Forms) */
 export const withoutComments = (pdf: Uint8Array) =>
   forPrint(pdf, { comments: 'document' });

@@ -53,7 +53,7 @@ Penandatanganan mungkin memerlukan koneksi internet. Pustaka penandatanganan men
 
 ## Tips
 
-- Sertifikat self-signed berfungsi untuk pengujian tetapi akan menampilkan peringatan di Adobe Reader. Gunakan sertifikat dari Certificate Authority tepercaya untuk dokumen produksi.
+- Sertifikat self-signed berfungsi untuk pengujian tetapi akan menampilkan peringatan di kebanyakan pembaca PDF. Gunakan sertifikat dari Certificate Authority tepercaya untuk dokumen produksi.
 - Tanda tangan yang terlihat hanya bersifat visual. Tanda tangan kriptografis tertanam terlepas dari apakah blok yang terlihat diaktifkan.
 - Verifikasi PDF yang sudah ditandatangani dengan alat Validasi Tanda Tangan untuk memastikan tanda tangan masih utuh.
 

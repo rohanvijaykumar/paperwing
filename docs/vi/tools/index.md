@@ -71,7 +71,7 @@ Biến hình ảnh, tài liệu, sách điện tử và các định dạng tệ
 - [**ODP sang PDF**](./odp-to-pdf): Chuyển OpenDocument Presentation (ODP) sang PDF.
 - [**PUB sang PDF**](./pub-to-pdf): Chuyển Microsoft Publisher (PUB) sang PDF.
 - [**VSD sang PDF**](./vsd-to-pdf): Chuyển Microsoft Visio (VSD, VSDX) sang PDF.
-- [**PSD sang PDF**](./psd-to-pdf): Chuyển tệp Adobe Photoshop (PSD) sang PDF.
+- [**PSD sang PDF**](./psd-to-pdf): Chuyển tệp Photoshop (PSD) sang PDF.
 - [**Email sang PDF**](./email-to-pdf): Chuyển tệp email (EML, MSG) sang định dạng PDF.
 
 </div>

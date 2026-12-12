@@ -121,3 +121,13 @@ button.at-info:hover {
   flex-wrap: wrap;
   gap: 6px;
 }
+/* (as Edit bookmarks': the row's buttons share its width) */
+.at-left-row > .pill-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+/* (the tip under the buttons: a line of its own, spaced as the hints are) */
+.at-left-tip {
+  margin: 4px 0 0;
+}

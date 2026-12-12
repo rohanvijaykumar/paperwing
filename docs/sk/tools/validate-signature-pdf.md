@@ -44,7 +44,7 @@ Ak podpis používa algoritmus mimo tohto zoznamu (napríklad Ed25519, SM2 alebo
 
 - **Platný**: podpis bol kryptograficky overený voči verejnému kľúču podpisujúceho.
 - **Neplatný**: overenie prebehlo a dopadlo negatívne (zmenené bajty, nezhoda kľúča).
-- **Neoverený**: nástroj nedokázal spustiť overenie pre tento algoritmus. Metadáta certifikátu sa stále zobrazia, ale podpis považujte za „neznámy" a overte ho v Adobe Acrobat alebo príkazom `openssl cms -verify`.
+- **Neoverený**: nástroj nedokázal spustiť overenie pre tento algoritmus. Metadáta certifikátu sa stále zobrazia, ale podpis považujte za „neznámy" a overte ho v inej čítačke PDF podporujúcej podpisy alebo príkazom `openssl cms -verify`.
 
 ### Nezabezpečené hašovacie algoritmy
 

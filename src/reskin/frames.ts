@@ -1,6 +1,6 @@
 /**
  * Themes viewers that tools embed in iframes (PDF.js viewer, annotation
- * viewer) to match Paperwing's light/dark Acrobat-style look.
+ * viewer) to match Paperwing's light/dark look.
  *
  * The viewers are vendored upstream builds under public/, so instead of
  * editing them we inject a stylesheet into each (same-origin) iframe document

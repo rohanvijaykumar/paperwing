@@ -57,9 +57,12 @@ for (const m of source.matchAll(/\b(cap|getPlugin)(\?\.)?\('([a-z-]+)'\)/g)) {
   const call = /^(\?\.|\.)(\w+)/.exec(rest);
   if (call) used.methods.add(`${m[3]}${doc ? ' doc' : ''}.${call[2]}`);
 }
-// The viewer's PDFium engine is held in viewer.ts only (elsewhere, `engine`
+// The viewer's PDFium engine is held in viewer.ts, and redact-overlay.ts
+// (which draws redactions' overlay text) works on it (elsewhere, `engine`
 // is a native tool's BentoPDF page: tools/engine.ts)
-const viewerSource = readFileSync(join(acro, 'viewer.ts'), 'utf8');
+const viewerSource = ['viewer.ts', 'redact-overlay.ts']
+  .map((f) => readFileSync(join(acro, f), 'utf8'))
+  .join('\n');
 for (const m of viewerSource.matchAll(/\bengine\s*\.(\w+)\(/g))
   used.engine.add(m[1]);
 // Called on a capability held in a variable (viewer.ts)
@@ -348,6 +351,44 @@ const tmp = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-viewer-'));
     r.hits === 1,
     'tab spaces: a phrase search finds it',
     `${r.hits} result(s)`
+  );
+
+  // "closed document forgotten": a request for a document already closed
+  // (one on its way as Organize pages swaps in a new version) is turned
+  // down; it used to read freed memory and crash the engine
+  const closed = await p.evaluate(
+    async (bytes) => {
+      const engine = window.__acro.viewer.registry.getEngine();
+      const doc = await engine
+        .openDocumentBuffer({
+          id: `closed-${Date.now()}`,
+          content: new Uint8Array(bytes).buffer,
+        })
+        .toPromise();
+      await engine.closeDocument(doc).toPromise();
+      try {
+        await engine.getPageAnnotations(doc, doc.pages[0]).toPromise();
+        return 'answered';
+      } catch (e) {
+        return String(e?.reason?.message ?? e?.message ?? JSON.stringify(e));
+      }
+    },
+    [...(await doc.save())]
+  );
+  check(
+    /not open/i.test(closed),
+    'a closed document: a request for it is turned down (not read from freed memory)',
+    closed
+  );
+  const stillDraws = await p.evaluate(async () => {
+    const v = window.__acro.viewer;
+    const blob = await v.pageImage(v.current, 0, 0.5);
+    return blob?.size ?? 0;
+  });
+  check(
+    stillDraws > 0,
+    'a closed document: the open one still draws',
+    `${stillDraws} bytes`
   );
   await app.close();
 }

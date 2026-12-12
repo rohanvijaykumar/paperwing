@@ -1,11 +1,11 @@
 /**
  * A form's scripts, run as Firefox runs them: in pdf.js's sandbox, a small
- * JavaScript engine (QuickJS, compiled to WebAssembly) that holds only
- * Acrobat's form functions. Scripts can work out totals, format numbers and
- * dates, check what's typed and show messages; they can't reach files, the
- * network or the rest of the app (pdf.js leaves out submitting forms,
- * opening links and mailing documents). It runs in a frame of its own, so
- * its messages come here, not to the app's window.
+ * JavaScript engine (QuickJS, compiled to WebAssembly) that holds only the
+ * standard form functions (AFNumber_Format and the rest). Scripts can work
+ * out totals, format numbers and dates, check what's typed and show messages;
+ * they can't reach files, the network or the rest of the app (pdf.js leaves
+ * out submitting forms, opening links and mailing documents). It runs in a
+ * frame of its own, so its messages come here, not to the app's window.
  *
  * The fields on the page (pdf.js's own, form-layer.ts) send it what's
  * typed, clicked and chosen; what it decides comes back to them.

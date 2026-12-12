@@ -553,7 +553,7 @@ check(
   'and active again when selecting'
 );
 
-// Hand: the fields stay on the page and fill in, as in Acrobat (the viewer
+// Hand: the fields stay on the page and fill in (the viewer
 // changes the pages' styles in Hand mode; the fields mustn't depend on them)
 const setMode = (mode) =>
   page.evaluate((mode) => {
@@ -796,7 +796,7 @@ check(
   `Home's preview of a form shows its fields (${(inked * 100).toFixed(1)}% inked)`
 );
 
-// An Adobe XFA form, with no regular fields: the page can't fill it in, so
+// An XFA form, with no regular fields: the page can't fill it in, so
 // it says to use Fill a form, whose button opens it on the document
 {
   const xdoc = await PDFDocument.create();
@@ -816,9 +816,7 @@ check(
     );
   }
   check(
-    /xfa-form\.pdf is an Adobe XFA form: fill it in with Fill a form/.test(
-      note
-    ),
+    /xfa-form\.pdf is an XFA form: fill it in with Fill a form/.test(note),
     'an XFA form says to fill it in with Fill a form',
     note
   );

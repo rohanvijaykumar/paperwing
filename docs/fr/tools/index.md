@@ -71,7 +71,7 @@ Transformez des images, documents, livres numériques et autres formats de fichi
 - [**ODP vers PDF**](./odp-to-pdf) : convertissez des présentations OpenDocument (ODP) en PDF.
 - [**PUB vers PDF**](./pub-to-pdf) : convertissez des fichiers Microsoft Publisher (PUB) en PDF.
 - [**VSD vers PDF**](./vsd-to-pdf) : convertissez des fichiers Microsoft Visio (VSD, VSDX) en PDF.
-- [**PSD vers PDF**](./psd-to-pdf) : convertissez des fichiers Adobe Photoshop (PSD) en PDF.
+- [**PSD vers PDF**](./psd-to-pdf) : convertissez des fichiers Photoshop (PSD) en PDF.
 - [**Email vers PDF**](./email-to-pdf) : convertissez des fichiers d'email (EML, MSG) au format PDF.
 
 </div>

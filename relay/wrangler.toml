@@ -22,6 +22,14 @@ FROM_EMAIL = "reports@paperwingapp.com"
 binding = "LIMITS"
 id = "a2b66b3aaf5548aea1b91bdf93eef900"
 
+# My reports' replies: at most 30 status-with-replies requests a minute
+# per address (Workers Rate Limiting; counted per Cloudflare location, no
+# KV writes). Over it, the status comes without replies.
+[[ratelimits]]
+name = "REPLIES_LIMIT"
+namespace_id = "2201"
+simple = { limit = 30, period = 60 }
+
 # The private email to the maintainer: sent to the MAINTAINER_EMAIL secret,
 # which must be a verified Email Routing destination. No address here: this
 # file is public.
@@ -51,3 +59,7 @@ binding = "LIMITS"
 id = "8f06e4110f384bfcb54573ea588fc8c7"
 [[env.staging.send_email]]
 name = "REPORT_EMAIL"
+[[env.staging.ratelimits]]
+name = "REPLIES_LIMIT"
+namespace_id = "2202"
+simple = { limit = 30, period = 60 }

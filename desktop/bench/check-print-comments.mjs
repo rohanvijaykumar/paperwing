@@ -1,7 +1,6 @@
 /**
  * Comments in print, through the real print dialog (print.ts) and saved
- * with its Save as PDF, as Acrobat's Comments & Forms and Summarize
- * Comments do:
+ * with its Save as PDF (Comments & Forms, and Summarize comments):
  * - "Document and markups": highlights, shapes and stamps print, note icons
  *   don't, unless "Print note icons" is ticked
  * - "Document and stamps": stamps only; "Document": no comments

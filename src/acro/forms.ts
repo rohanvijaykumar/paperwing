@@ -21,6 +21,7 @@ import {
   PDFTextField,
 } from 'pdf-lib';
 import { hasScripts } from './scripts';
+import { widgetActions, type WidgetActions } from './form-actions';
 
 export interface FieldMeta {
   /** Fully qualified field name */
@@ -48,6 +49,10 @@ export interface FormInfo {
   fields: FieldMeta[];
   /** Encrypted: pdf-lib can't read its fields (PDFium still can) */
   locked: boolean;
+  /** Each page's tab order (/Tabs: R, C, S, W, or '' for none) */
+  tabs?: string[];
+  /** The widgets whose actions Paperwing runs itself (form-actions.ts) */
+  actions?: WidgetActions[];
 }
 
 /** The document's form (null if it has no fields) and whether it carries
@@ -67,7 +72,7 @@ export async function inspectPdf(
   return { form, scripted: hasScripts(doc), xfa: xfa && !form };
 }
 
-/** Does it carry an Adobe XFA form. With no regular fields beside it, the
+/** Does it carry an XFA form. With no regular fields beside it, the
  *  page can't fill it in (browsers, like PDFium, show the page it carries for
  *  other viewers); Fill a form, whose viewer reads XFA, can. */
 function hasXfa(doc: PDFDocument): boolean {
@@ -103,10 +108,15 @@ function readForm(doc: PDFDocument, locked: boolean): FormInfo | null {
   if (!doc.catalog.getAcroForm()) return null;
   const all = doc.getForm().getFields();
   if (!all.length) return null;
-  // Encrypted strings (names, values) can't be read without the key
-  if (locked) return { fields: [], locked };
-
   const pages = doc.getPages();
+  // (a name: readable even when the document is encrypted)
+  const tabs = pages.map((p) => {
+    const t = p.node.get(PDFName.of('Tabs'));
+    return t instanceof PDFName ? t.decodeText() : '';
+  });
+  // Encrypted strings (names, values) can't be read without the key
+  if (locked) return { fields: [], locked, tabs };
+
   const pageOf = new Map<string, number>();
   pages.forEach((p, i) =>
     p.node
@@ -121,8 +131,27 @@ function readForm(doc: PDFDocument, locked: boolean): FormInfo | null {
       : '';
   };
 
+  const actions: WidgetActions[] = [];
+  for (const f of all)
+    for (const w of f.acroField.getWidgets()) {
+      try {
+        const a = widgetActions(
+          doc,
+          f.getName(),
+          f.acroField.dict,
+          w.dict,
+          f instanceof PDFButton
+        );
+        if (a) actions.push(a);
+      } catch {
+        // (actions that can't be read: not run here)
+      }
+    }
+
   return {
     locked,
+    tabs,
+    ...(actions.length ? { actions } : {}),
     fields: all.map((f) => {
       const kind = kindOf(f);
       const meta: FieldMeta = {
@@ -168,7 +197,7 @@ function readForm(doc: PDFDocument, locked: boolean): FormInfo | null {
 /**
  * The document as it should be saved: fields its scripts show formatted
  * keep their values as typed ("1234.5"), drawn as shown ("$1,234.50"), as
- * Acrobat saves them. (PDFium holds the formatted text, as that's what it
+ * form fields are saved. (PDFium holds the formatted text, as that's what it
  * draws; form-scripts.ts) Unchanged if no field is formatted.
  */
 export async function unformat(

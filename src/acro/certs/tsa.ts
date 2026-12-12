@@ -1,7 +1,7 @@
 /**
  * Timestamps (RFC 3161) for signatures: a timestamp server signs the time
  * together with a digest of the signature value, which proves the signature
- * existed then (Acrobat shows "Signature is timestamped"). Requests go out
+ * existed then ("Signature is timestamped"). Requests go out
  * through `Fetcher`: in the desktop app, the main process (timestamp
  * servers don't accept requests from web pages).
  */
@@ -150,6 +150,10 @@ export async function requestTimestamp(
       `Couldn’t reach the timestamp server (${new URL(url).host}). Check your internet connection, or choose another server.`
     );
   }
+  if (res.status === 401 || res.status === 407)
+    throw new TimestampError(
+      `The timestamp server (${new URL(url).host}) asks for a login, or didn’t accept the username or password.`
+    );
   if (res.status < 200 || res.status >= 300)
     throw new TimestampError(
       `The timestamp server (${new URL(url).host}) answered with an error (${res.status}). Try another server.`

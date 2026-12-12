@@ -1,4 +1,4 @@
-/* What's new in 2.0 (tour.ts): a picture on top that changes with each
+/* What's new (tour.ts): a picture on top that changes with each
    card, the card's words below, and dots and buttons at the foot. The
    picture's loops run on the card shown only, and Reduce motion keeps
    everything still. */
@@ -93,6 +93,8 @@
   animation: tour-fade 0.3s ease-out both;
 }
 .tour-backdrop.is-closing {
+  /* (what's under it is there to be used, and pointed at: Show me) */
+  pointer-events: none;
   animation: tour-fade-out 0.22s ease-in both;
 }
 .tour-backdrop.is-closing .tour {
@@ -1915,6 +1917,1584 @@
   }
 }
 
+/* ---- 2.2's pictures (tour.ts): the same 720 x 300 box, the same looks */
+
+/* (the state of a file in Batch actions' run: 0 waiting, 1 working,
+   2 done; and whether its steps are lit, while files are being worked on) */
+@property --ba-s {
+  syntax: '<integer>';
+  inherits: true;
+  initial-value: 2;
+}
+@property --ba-on {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* The app's checkboxes, radio buttons and button rows (panel.css's) */
+.tour-check {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+}
+.tour-check.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.tour-check .tour-tick {
+  width: 13px;
+  height: 13px;
+}
+.tour-check .tour-tick path {
+  stroke: var(--on-accent);
+  stroke-width: 3.2;
+}
+.tour-seg {
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.tour-seg > span {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 30px;
+  padding: 4px 6px;
+  box-sizing: border-box;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+.tour-seg > span + span {
+  border-left: 1px solid var(--border-strong);
+}
+.tour-seg > .is-on {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.tour-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+  font-size: 13px;
+}
+.tour-radio-dot {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+}
+.tour-radio.is-on .tour-radio-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--surface);
+}
+/* Words that type themselves (from --from, a character at a time), and
+   what stays put only for a while */
+.tour-forms.is-on .tour-typed span,
+.tour-tsa.is-on .tour-typed span,
+.tour-comments.is-on .tour-typed span {
+  animation: tour-char 0.01s steps(1) backwards;
+  animation-delay: calc(var(--from) + var(--c) * 0.05s);
+}
+.tour-forms.is-on .tour-fm-raw span {
+  animation-delay: calc(var(--from) + var(--c) * 0.12s);
+}
+@keyframes tour-vis {
+  from,
+  to {
+    visibility: visible;
+  }
+}
+@keyframes tour-unseen {
+  from {
+    visibility: hidden;
+  }
+}
+@keyframes tour-on {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes tour-in-row {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes tour-focus {
+  from,
+  to {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+  }
+}
+@keyframes tour-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* Hello: what 2.2 brings, as Home's tool cards, lifting in turn */
+.tour-hello-card {
+  left: 18px;
+  top: 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 334px;
+  height: 116px;
+  box-sizing: border-box;
+  padding: 0 20px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background:
+    var(--home-card-fill) padding-box,
+    var(--home-card-rim) border-box;
+  box-shadow: var(--home-card-shadow);
+}
+.tour-hello-card:nth-child(2),
+.tour-hello-card:nth-child(4) {
+  left: 368px;
+}
+.tour-hello-card:nth-child(3),
+.tour-hello-card:nth-child(4) {
+  top: 158px;
+}
+.tour-hello-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--c, var(--text-2)) 14%, var(--surface));
+}
+.tour-hello-words {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.tour-hello-words b {
+  font-size: 17px;
+}
+.tour-hello-words span {
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.tour-hello.is-on .tour-hello-ic {
+  animation: tour-lift 6s ease-in-out infinite;
+  animation-delay: calc(1.1s + var(--k) * 1.5s);
+}
+@keyframes tour-lift {
+  0%,
+  14%,
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+  6% {
+    translate: 0 -6px;
+    scale: 1.08;
+  }
+}
+
+/* Batch actions: an action's steps, lit as each file goes through them,
+   and its run (a 10s loop: four files of four steps, 1.6s each, from
+   0.4s; finished at 6.8s; begun again at 9.6s) */
+.tour-ba-action {
+  left: 0;
+  top: 10px;
+  width: 316px;
+}
+.tour-ba-title {
+  margin-bottom: 12px;
+  font-size: 18px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tour-ba-label {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.tour-ba-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tour-ba-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  white-space: nowrap;
+}
+.tour-ba-num {
+  flex: none;
+  min-width: 18px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.tour-ba-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+}
+.tour-ba-name {
+  font-weight: 600;
+}
+.tour-ba-sum {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.tour-ba-lit {
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  opacity: var(--ba-on);
+  visibility: hidden;
+}
+.tour-batch.is-on .tour-ba-steps {
+  animation: tour-ba-on 10s step-end 0.9s infinite both;
+}
+@keyframes tour-ba-on {
+  0% {
+    --ba-on: 0;
+  }
+  4% {
+    --ba-on: 1;
+  }
+  68%,
+  100% {
+    --ba-on: 0;
+  }
+}
+/* (each step lit for a quarter of a file's 1.6s) */
+.tour-batch.is-on .tour-ba-lit {
+  animation: tour-ba-lit 1.6s step-end infinite;
+  animation-delay: calc(1.3s + var(--j) * 0.4s);
+}
+@keyframes tour-ba-lit {
+  0% {
+    visibility: visible;
+  }
+  25%,
+  100% {
+    visibility: hidden;
+  }
+}
+.tour-ba-run {
+  left: 336px;
+  top: 10px;
+  width: 384px;
+  height: 282px;
+  overflow: hidden;
+  padding: 14px 16px 0;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 16px 40px -14px rgb(30 10 50 / 0.4);
+}
+.tour-ba-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 32px;
+}
+.tour-ba-status::after {
+  content: 'Finished: 4 done.';
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.tour-ba-stop,
+.tour-ba-done {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.tour-ba-stop {
+  padding: 0 14px 0 12px;
+  opacity: 0;
+}
+.tour-ba-done {
+  height: 32px;
+  padding: 0 18px;
+}
+.tour-ba-bar {
+  height: 6px;
+  margin: 12px 0 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--hover-soft);
+}
+.tour-ba-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+}
+.tour-ba-files {
+  border-top: 1px solid var(--border);
+}
+.tour-ba-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.tour-ba-state {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.tour-ba-state > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.tour-ba-wait {
+  color: var(--text-3);
+  opacity: clamp(0, 1 - var(--ba-s), 1);
+}
+.tour-ba-spin,
+.tour-ba-doing {
+  opacity: calc(clamp(0, var(--ba-s), 1) - clamp(0, var(--ba-s) - 1, 1));
+}
+.tour-ba-ok,
+.tour-ba-out {
+  opacity: clamp(0, var(--ba-s) - 1, 1);
+}
+.tour-ba-spin,
+.tour-ba-ok {
+  color: var(--accent);
+}
+.tour-batch.is-on .tour-ba-spin .ic {
+  animation: tour-spin 1.2s linear infinite;
+}
+.tour-ba-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tour-ba-file {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tour-ba-sub {
+  position: relative;
+  height: 16px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.tour-ba-sub > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.tour-ba-doing::after {
+  content: 'Step 4 of 4: PDF to PDF/A';
+}
+.tour-batch.is-on .tour-ba-row.r0 {
+  animation: tour-ba-r0 10s step-end 0.9s infinite both;
+}
+.tour-batch.is-on .tour-ba-row.r1 {
+  animation: tour-ba-r1 10s step-end 0.9s infinite both;
+}
+.tour-batch.is-on .tour-ba-row.r2 {
+  animation: tour-ba-r2 10s step-end 0.9s infinite both;
+}
+.tour-batch.is-on .tour-ba-row.r3 {
+  animation: tour-ba-r3 10s step-end 0.9s infinite both;
+}
+@keyframes tour-ba-r0 {
+  0% {
+    --ba-s: 0;
+  }
+  4% {
+    --ba-s: 1;
+  }
+  20% {
+    --ba-s: 2;
+  }
+  96%,
+  100% {
+    --ba-s: 0;
+  }
+}
+@keyframes tour-ba-r1 {
+  0% {
+    --ba-s: 0;
+  }
+  20% {
+    --ba-s: 1;
+  }
+  36% {
+    --ba-s: 2;
+  }
+  96%,
+  100% {
+    --ba-s: 0;
+  }
+}
+@keyframes tour-ba-r2 {
+  0% {
+    --ba-s: 0;
+  }
+  36% {
+    --ba-s: 1;
+  }
+  52% {
+    --ba-s: 2;
+  }
+  96%,
+  100% {
+    --ba-s: 0;
+  }
+}
+@keyframes tour-ba-r3 {
+  0% {
+    --ba-s: 0;
+  }
+  52% {
+    --ba-s: 1;
+  }
+  68% {
+    --ba-s: 2;
+  }
+  96%,
+  100% {
+    --ba-s: 0;
+  }
+}
+.tour-batch.is-on .tour-ba-doing::after {
+  animation: tour-ba-doing 1.6s step-end 1.3s infinite both;
+}
+@keyframes tour-ba-doing {
+  0% {
+    content: 'Step 1 of 4: Flatten PDF';
+  }
+  25% {
+    content: 'Step 2 of 4: Remove metadata';
+  }
+  50% {
+    content: 'Step 3 of 4: Bates numbering';
+  }
+  75%,
+  100% {
+    content: 'Step 4 of 4: PDF to PDF/A';
+  }
+}
+.tour-batch.is-on .tour-ba-status::after {
+  animation: tour-ba-status 10s step-end 0.9s infinite both;
+}
+@keyframes tour-ba-status {
+  0% {
+    content: 'Starting…';
+  }
+  4% {
+    content: '1 of 4: Lease agreement.pdf';
+  }
+  20% {
+    content: '2 of 4: Exhibit A.pdf';
+  }
+  36% {
+    content: '3 of 4: Witness statement.pdf';
+  }
+  52% {
+    content: '4 of 4: Invoice 2041.pdf';
+  }
+  68% {
+    content: 'Finished: 4 done.';
+  }
+  96%,
+  100% {
+    content: 'Starting…';
+  }
+}
+.tour-batch.is-on .tour-ba-fill {
+  animation: tour-ba-fill 10s linear 0.9s infinite both;
+}
+@keyframes tour-ba-fill {
+  0%,
+  4% {
+    width: 0;
+  }
+  68%,
+  95.9% {
+    width: 100%;
+  }
+  96%,
+  100% {
+    width: 0;
+  }
+}
+.tour-batch.is-on .tour-ba-stop {
+  animation: tour-ba-stop 10s step-end 0.9s infinite both;
+}
+.tour-batch.is-on .tour-ba-done {
+  animation: tour-ba-done 10s step-end 0.9s infinite both;
+}
+@keyframes tour-ba-stop {
+  0% {
+    opacity: 1;
+  }
+  68% {
+    opacity: 0;
+  }
+  96%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes tour-ba-done {
+  0% {
+    opacity: 0;
+  }
+  68% {
+    opacity: 1;
+  }
+  96%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Find text & redact: the results come in and are lit on the page
+   (from 1s), they're marked (3.2s), then applied (4.8s) */
+.tour-lp.tour-rf {
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  height: 300px;
+  padding: 12px 16px 12px;
+  border-right: 0;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 16px 40px -14px rgb(30 10 50 / 0.4);
+}
+.tour-rf .tour-seg {
+  margin-bottom: 8px;
+}
+.tour-rf-summary {
+  margin: 0 0 2px;
+  font-weight: 700;
+}
+.tour-rf-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 25px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+.tour-rf-snip {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tour-rf-snip mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  color: var(--surface);
+  background: var(--text);
+  font-weight: 700;
+}
+/* (marked: the result dark, its box unticked and greyed) */
+.tour-rf-row .tour-check {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  opacity: 0.5;
+}
+.tour-rf-row .tour-tick {
+  opacity: 0;
+}
+.tour-rf-mark {
+  justify-content: center;
+  flex: none;
+  margin: 6px 0 8px;
+}
+.tour-redact.is-on .tour-rf-summary {
+  animation: tour-in-row 0.35s var(--ease-out) 0.95s both;
+}
+.tour-redact.is-on .tour-rf-row {
+  animation: tour-in-row 0.35s var(--ease-out) both;
+  animation-delay: calc(1s + var(--k) * 0.25s);
+}
+.tour-redact.is-on .tour-rf-snip mark {
+  animation: tour-rf-found 3.2s step-end backwards;
+}
+@keyframes tour-rf-found {
+  from {
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+.tour-redact.is-on .tour-rf-row .tour-check {
+  animation: tour-rf-box 3.2s step-end backwards;
+}
+@keyframes tour-rf-box {
+  from {
+    border-color: var(--accent);
+    background: var(--accent);
+    opacity: 1;
+  }
+}
+.tour-redact.is-on .tour-rf-row .tour-tick {
+  animation: tour-on 3.2s step-end;
+}
+.tour-redact.is-on .tour-rf-mark {
+  animation: tour-press 0.26s ease-in-out 2.95s;
+}
+.tour-redact.is-on .tour-rf-apply {
+  animation: tour-press 0.26s ease-in-out 4.55s;
+}
+.tour-rf-page {
+  left: 320px;
+  top: 0;
+  width: 400px;
+  height: 300px;
+}
+.tour-rf-hit {
+  position: relative;
+  z-index: 0;
+  white-space: nowrap;
+}
+.tour-rf-hit::before,
+.tour-rf-hit::after {
+  content: '';
+  position: absolute;
+  inset: 1px -1px;
+  border-radius: 1px;
+}
+/* (lit: the results, as Find text & redact shows them on the page) */
+.tour-rf-hit::before {
+  z-index: -1;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  opacity: 0;
+}
+/* (applied: a black box, nothing on it) */
+.tour-rf-hit::after {
+  background: #000;
+}
+.tour-redact.is-on .tour-rf-hit::before {
+  animation: tour-on calc(2.2s - var(--k) * 0.25s) step-end;
+  animation-delay: calc(1s + var(--k) * 0.25s);
+}
+.tour-redact.is-on .tour-rf-hit::after {
+  animation: tour-rf-mark 4.8s step-end both;
+}
+@keyframes tour-rf-mark {
+  0% {
+    background: transparent;
+    box-shadow: none;
+  }
+  66.67% {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--tour-red);
+  }
+  100% {
+    background: #000;
+    box-shadow: none;
+  }
+}
+
+/* Forms: amounts typed show as currency, and the total works itself out
+   (the fields typed at 0.9s, 2s and 3.1s; each shown formatted 0.7s on) */
+.tour-fm-page {
+  left: 0;
+  top: 0;
+  width: 400px;
+  height: 300px;
+}
+.tour-fm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 10px 0;
+  color: #2b2a30;
+}
+.tour-field.tour-fm-field {
+  position: relative;
+  justify-content: flex-end;
+  width: 150px;
+  box-sizing: border-box;
+}
+.tour-fm-total {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #d6d4dc;
+}
+.tour-fm-total b {
+  color: #16151a;
+}
+.tour-fm-total .tour-fm-field {
+  font-weight: 700;
+}
+/* (what was typed, then the same shown formatted; the totals in turn) */
+.tour-fm-raw,
+.tour-fm-sum {
+  position: absolute;
+  right: 8px;
+  visibility: hidden;
+}
+.tour-forms.is-on .tour-fm-raw {
+  animation: tour-vis calc(var(--from) + 0.7s) step-end;
+}
+.tour-forms.is-on .tour-fm-shown {
+  animation: tour-unseen 0.01s steps(1) backwards;
+  animation-delay: calc(var(--from) + 0.7s);
+}
+.tour-forms.is-on .tour-fm-row:not(.tour-fm-total) .tour-fm-field {
+  animation: tour-focus 0.7s step-end;
+  animation-delay: var(--from);
+}
+.tour-fm-sum:last-child {
+  visibility: visible;
+}
+.tour-forms.is-on .tour-fm-sum {
+  animation: tour-vis 1.1s step-end;
+  animation-delay: calc(0.5s + var(--k) * 1.1s);
+}
+.tour-forms.is-on .tour-fm-sum:first-child {
+  animation: tour-vis 1.6s step-end;
+}
+.tour-forms.is-on .tour-fm-sum:last-child {
+  animation: tour-unseen 0.01s steps(1) 3.8s backwards;
+}
+.tour-forms.is-on .tour-fm-total .tour-fm-field {
+  animation:
+    tour-flash 0.7s ease-out 1.6s,
+    tour-flash 0.7s ease-out 2.7s,
+    tour-flash 0.7s ease-out 3.8s;
+}
+@keyframes tour-flash {
+  from {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+/* (the total's Calculate tab, in Prepare a form's Form fields panel) */
+.tour-ff {
+  left: 420px;
+  top: 0;
+  width: 300px;
+  height: 300px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 16px 40px -14px rgb(30 10 50 / 0.4);
+  font-size: 13px;
+}
+.tour-ff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  margin: 0 -16px 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.tour-ff-head b {
+  font-size: 15px;
+}
+.tour-ff-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--hover-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tour-seg.tour-ff-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin-bottom: 12px;
+  background: var(--border-strong);
+}
+.tour-ff-tabs > span {
+  min-height: 0;
+  padding: 5px 2px;
+  border: 0;
+  background: var(--surface);
+  font-size: 12px;
+}
+.tour-ff-tabs > span + span {
+  border-left: 0;
+}
+.tour-ff-tabs > span:last-child {
+  grid-column: 1 / -1;
+}
+.tour-ff-tabs > .is-on {
+  background: var(--accent);
+}
+.tour-ff-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px 24px;
+}
+.tour-select.tour-ff-op {
+  width: 112px;
+  height: 30px;
+}
+.tour-ff-input {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.tour-pill.tour-ff-pick {
+  height: 30px;
+  padding: 0 12px;
+}
+.tour-ff-inline + .tour-ff-inline {
+  margin-bottom: 10px;
+}
+
+/* Page display: the cover alone, turned to pages 2 and 3 (1.4s), the rail's
+   Page display (2.3s), Split view chosen (3.5s) and its pane (3.9s) */
+.tour-display .tour-win {
+  left: 0;
+  top: 4px;
+  width: 720px;
+  height: 292px;
+}
+.tour-canvas.tour-pd-canvas {
+  padding-top: 0;
+}
+.tour-pd-spread {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  display: flex;
+  gap: 3px;
+  translate: -50% 0;
+}
+.tour-pd-gap {
+  width: 118px;
+}
+.tour-pd-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 118px;
+  height: 154px;
+  box-sizing: border-box;
+  padding: 16px 12px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.15),
+    0 10px 24px -12px rgb(40 20 60 / 0.45);
+}
+.tour-pd-page .tour-scan-lines {
+  height: 96px;
+}
+.tour-pd-page i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  color: #8a8892;
+  font-size: 11px;
+  font-style: normal;
+  text-align: center;
+}
+.tour-pd-cover {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  margin: -16px -12px;
+  padding: 0 12px 20px;
+  color: #fff;
+  background: linear-gradient(160deg, #3b63fb, #8e44ad);
+  font-size: 12px;
+}
+.tour-pd-cover b {
+  font-size: 15px;
+  line-height: 1.2;
+}
+.tour-pd-spread.is-cover {
+  opacity: 0;
+}
+.tour-display.is-on .tour-pd-spread.is-cover {
+  animation: tour-pd-out 0.5s var(--ease-out) 1.4s backwards;
+}
+.tour-display.is-on .tour-pd-spread.is-turned {
+  animation: tour-pd-in 0.5s var(--ease-out) 1.45s both;
+}
+@keyframes tour-pd-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-30px);
+  }
+}
+@keyframes tour-pd-in {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+}
+.tour-pd-split {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  height: 112px;
+  border-top: 1px solid var(--border-strong);
+  background: var(--canvas);
+}
+.tour-display.is-on .tour-pd-split {
+  animation: tour-pd-split 0.5s var(--ease-out) 3.9s both;
+}
+@keyframes tour-pd-split {
+  from {
+    transform: translateY(100%);
+  }
+}
+.tour-pd-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  background: var(--surface);
+  font-size: 12px;
+}
+.tour-pd-bar b {
+  color: var(--text);
+  font-weight: 600;
+}
+.tour-pd-where {
+  margin-left: 4px;
+}
+.tour-pd-fill {
+  flex: 1;
+}
+.tour-pd-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+}
+.tour-paper.tour-pd-wide {
+  flex: none;
+  width: 430px;
+  height: 230px;
+  margin-top: 10px;
+  padding: 18px 28px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.tour-display.is-on .tour-pd-wide {
+  animation: tour-pd-scroll 7s ease-in-out 4.6s infinite alternate;
+}
+@keyframes tour-pd-scroll {
+  to {
+    transform: translateY(-110px);
+  }
+}
+/* (the rail at the right, its Page display button pressed) */
+.tour-rail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 44px;
+  padding: 8px 0;
+  box-sizing: border-box;
+  border-left: 1px solid var(--border);
+  color: var(--text-2);
+  background: var(--surface);
+}
+.tour-rail > * {
+  flex: none;
+  margin: 5px 0;
+}
+.tour-rail > .tour-rail-fill {
+  flex: 1;
+}
+.tour-rail > .tour-rail-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border-radius: 6px;
+}
+.tour-display.is-on .tour-rail-btn {
+  animation:
+    tour-press 0.26s ease-in-out 2.25s,
+    tour-pd-held 1.6s step-end 2.3s;
+}
+@keyframes tour-pd-held {
+  from,
+  to {
+    background: var(--hover);
+  }
+}
+.tour-pd-menu {
+  right: 52px;
+  bottom: 8px;
+  width: 290px;
+  transform-origin: bottom right;
+  opacity: 0;
+}
+.tour-display.is-on .tour-pd-menu {
+  animation: tour-pd-menu 1.5s ease-out 2.4s both;
+}
+@keyframes tour-pd-menu {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+  12%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.tour-mi.tour-pd-mi {
+  white-space: normal;
+}
+.tour-pd-tick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+}
+.tour-pd-mi:last-child {
+  align-items: flex-start;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.tour-display.is-on .tour-pd-mi:last-child {
+  animation: tour-pd-held-soft 0.6s step-end 3.15s;
+}
+@keyframes tour-pd-held-soft {
+  from,
+  to {
+    background: var(--hover-soft);
+  }
+}
+.tour-pd-pointer {
+  opacity: 0;
+}
+.tour-display.is-on .tour-pd-pointer {
+  animation: tour-pd-ptr 5.5s ease-in-out both;
+}
+@keyframes tour-pd-ptr {
+  0% {
+    opacity: 0;
+    translate: 560px 120px;
+  }
+  10% {
+    opacity: 1;
+  }
+  40% {
+    translate: 689px 214px;
+    scale: 1;
+  }
+  42% {
+    scale: 0.85;
+  }
+  44% {
+    translate: 689px 214px;
+    scale: 1;
+  }
+  58% {
+    translate: 470px 248px;
+    scale: 1;
+  }
+  62% {
+    scale: 0.85;
+  }
+  64% {
+    scale: 1;
+  }
+  82% {
+    opacity: 1;
+    translate: 470px 248px;
+  }
+  100% {
+    opacity: 0;
+    translate: 470px 248px;
+  }
+}
+
+/* Replies in My reports: the report's replies opened (2s), its "New
+   reply" gone and the maintainer's reply shown, with Reply under it */
+.tour-dlg.tour-rp-dlg {
+  left: 100px;
+  width: 520px;
+  overflow: hidden;
+}
+.tour-rp-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0;
+}
+.tour-rp-row:last-child {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.tour-rp-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tour-rp-text b {
+  white-space: nowrap;
+}
+.tour-rp-text small {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.tour-rp-status {
+  margin-right: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.tour-rp-summary {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -4px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tour-rp-summary .ic {
+  rotate: 90deg;
+}
+.tour-replies.is-on .tour-rp-summary .ic {
+  animation: tour-rp-chev 0.15s ease-out 2s both;
+}
+@keyframes tour-rp-chev {
+  from {
+    rotate: 0deg;
+  }
+}
+.tour-rp-new {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--on-accent);
+  background: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.tour-rp-badge {
+  opacity: 0;
+}
+.tour-replies.is-on .tour-rp-badge {
+  animation: tour-on 2s step-end;
+}
+.tour-rp-thread {
+  flex: none;
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.tour-rp-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.tour-replies.is-on .tour-rp-thread {
+  animation: tour-rp-open 0.4s var(--ease-out) 2.05s both;
+}
+@keyframes tour-rp-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.tour-rp-reply {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--hover-soft);
+}
+.tour-rp-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.tour-rp-reply-head span:not(.tour-rp-new) {
+  color: var(--text-3);
+}
+.tour-rp-reply p {
+  margin: 4px 0 0;
+}
+.tour-rp-link {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.tour-rp-pointer {
+  opacity: 0;
+}
+.tour-replies.is-on .tour-rp-pointer {
+  animation: tour-rp-ptr 4.5s ease-in-out both;
+}
+@keyframes tour-rp-ptr {
+  0% {
+    opacity: 0;
+    translate: 330px 270px;
+  }
+  10% {
+    opacity: 1;
+  }
+  40% {
+    translate: 195px 112px;
+    scale: 1;
+  }
+  44% {
+    scale: 0.85;
+  }
+  47% {
+    translate: 195px 112px;
+    scale: 1;
+  }
+  75%,
+  100% {
+    opacity: 1;
+    translate: 140px 236px;
+  }
+}
+
+/* Timestamp server: Custom server… chosen (1s), its address typed, the
+   username, then the password (shown once there's a username), Remember
+   ticked (4.4s) and Sign (4.9s) */
+.tour-dlg.tour-ts-dlg {
+  left: 30px;
+  width: 660px;
+}
+.tour-ts-body {
+  display: flex;
+  gap: 22px;
+  padding-top: 6px;
+}
+.tour-ts-left {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 250px;
+}
+.tour-ts-ap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 92px;
+  margin-bottom: 14px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: #16151a;
+  background: #fff;
+}
+.tour-ts-ap-name {
+  flex: none;
+  font-size: 21px;
+  font-weight: 600;
+}
+.tour-ts-ap-text {
+  display: flex;
+  flex-direction: column;
+  color: #55535c;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.tour-ts-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tour-select.tour-ts-select {
+  width: 100%;
+}
+.tour-ts-choice {
+  display: grid;
+}
+.tour-ts-choice > span {
+  grid-area: 1 / 1;
+}
+.tour-ts-none {
+  visibility: hidden;
+}
+.tour-tsa.is-on .tour-ts-none {
+  animation: tour-vis 1s step-end;
+}
+.tour-tsa.is-on .tour-ts-custom {
+  animation: tour-unseen 0.01s steps(1) 1s backwards;
+}
+.tour-tsa.is-on .tour-ts-select {
+  animation: tour-press 0.26s ease-in-out 0.75s;
+}
+.tour-ts-right {
+  flex: 1;
+  min-width: 0;
+}
+.tour-ts-field {
+  margin-bottom: 6px;
+}
+.tour-ts-field .tour-ts-label {
+  margin-bottom: 3px;
+}
+.tour-ts-input {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.tour-ts-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.tour-ts-dlg .tour-dlg-actions {
+  padding: 4px 0 12px;
+}
+.tour-tsa.is-on .tour-ts-field.is-url,
+.tour-tsa.is-on .tour-ts-field.is-user {
+  animation: tour-in-row 0.35s var(--ease-out) 1.1s both;
+}
+.tour-tsa.is-on .tour-ts-field.is-pass,
+.tour-tsa.is-on .tour-ts-remember {
+  animation: tour-in-row 0.35s var(--ease-out) 2.95s both;
+}
+.tour-tsa.is-on .is-url .tour-ts-input {
+  animation: tour-focus 1.35s step-end 1.4s;
+}
+.tour-tsa.is-on .is-user .tour-ts-input {
+  animation: tour-focus 0.75s step-end 2.75s;
+}
+.tour-tsa.is-on .is-pass .tour-ts-input {
+  animation: tour-focus 0.8s step-end 3.5s;
+}
+.tour-tsa.is-on .tour-ts-remember .tour-check {
+  animation: tour-ts-box 0.01s steps(1) 4.4s backwards;
+}
+@keyframes tour-ts-box {
+  from {
+    border-color: var(--border-strong);
+    background: var(--surface);
+  }
+}
+.tour-tsa.is-on .tour-ts-remember .tour-tick path {
+  animation: tour-draw 0.3s ease-out 4.4s both;
+}
+.tour-tsa.is-on .tour-ts-sign {
+  animation: tour-press 0.26s ease-in-out 4.9s;
+}
+
+/* 2.1's comments: words highlighted (0.9s), the comment box (1.5s), a
+   comment typed and a reply (3.6s) */
+.tour-cm-page {
+  left: 0;
+  top: 0;
+  width: 400px;
+  height: 300px;
+  padding: 30px 34px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 14.5px;
+}
+.tour-cm-hl {
+  padding: 1px 0;
+  outline: 1.5px solid #8b5cf6;
+  background: linear-gradient(rgb(167 139 250 / 0.45), rgb(167 139 250 / 0.45))
+    no-repeat 0 0 / 100% 100%;
+  white-space: nowrap;
+}
+.tour-comments.is-on .tour-cm-hl {
+  animation: tour-cm-sweep 0.6s ease-in-out 0.9s both;
+}
+@keyframes tour-cm-sweep {
+  from {
+    outline-color: transparent;
+    background-size: 0% 100%;
+  }
+  90% {
+    outline-color: transparent;
+  }
+}
+.tour-cm-box {
+  left: 420px;
+  top: 40px;
+  width: 300px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    var(--shadow-pop),
+    0 16px 40px -14px rgb(30 10 50 / 0.45);
+  font-size: 13px;
+}
+.tour-comments.is-on .tour-ui > .tour-cm-box {
+  animation: tour-pop 0.6s var(--ease-spring) 1.5s both;
+}
+.tour-cm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 12px;
+}
+.tour-cm-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.tour-cm-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--c);
+  font-size: 12px;
+  font-weight: 700;
+}
+.tour-cm-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tour-cm-words small {
+  color: var(--text-3);
+  font-size: 11px;
+}
+.tour-cm-text {
+  margin-top: 4px;
+  font-weight: 600;
+}
+.tour-comments.is-on .tour-cm-item.is-reply {
+  animation: tour-in-row 0.35s var(--ease-out) 3.6s both;
+}
+.tour-cm-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.tour-cm-input {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--text-3);
+}
+.tour-accent.tour-cm-send {
+  height: 30px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
 /* ---- the words */
 
 .tour-panel {
@@ -2189,11 +3769,247 @@
   }
 }
 
+/* Measure: a plan with rulers; the floating toolbar's Measure button
+   picked (1.3s), a distance dragged across the kitchen (2.4s to 3.85s),
+   its leader lines and label, then the info card (3.95s) */
+.tour-measure .tour-win {
+  left: 0;
+  top: 4px;
+  width: 720px;
+  height: 292px;
+}
+.tour-canvas.tour-ms-canvas {
+  padding-top: 0;
+}
+.tour-ms-canvas > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+.tour-ms-ruler {
+  background-color: var(--surface);
+  background-repeat: repeat-x;
+}
+.tour-ms-ruler.is-top {
+  left: 16px;
+  right: 0;
+  top: 0;
+  height: 16px;
+  border-bottom: 1px solid var(--border-strong);
+  background-image:
+    repeating-linear-gradient(90deg, var(--text-3) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(90deg, var(--text-3) 0 1px, transparent 1px 10px);
+  background-size:
+    100% 10px,
+    100% 4px;
+  background-position:
+    104px 100%,
+    104px 100%;
+}
+.tour-ms-ruler.is-left {
+  left: 0;
+  top: 16px;
+  bottom: 0;
+  width: 16px;
+  border-right: 1px solid var(--border-strong);
+  background-repeat: repeat-y;
+  background-image:
+    repeating-linear-gradient(
+      180deg,
+      var(--text-3) 0 1px,
+      transparent 1px 40px
+    ),
+    repeating-linear-gradient(180deg, var(--text-3) 0 1px, transparent 1px 10px);
+  background-size:
+    10px 100%,
+    4px 100%;
+  background-position:
+    100% 6px,
+    100% 6px;
+}
+.tour-ms-corner {
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-2);
+  background: var(--surface);
+  font-size: 8px;
+  font-weight: 600;
+}
+.tour-ms-qb {
+  left: 24px;
+  top: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 10px;
+  color: var(--text-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.tour-ms-qb > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+.tour-ms-qb > .tour-ms-qb-btn {
+  color: #fff;
+  background: var(--accent);
+}
+.tour-measure.is-on .tour-ms-qb-btn {
+  animation:
+    tour-ms-pick 1.45s step-end backwards,
+    tour-press 0.26s ease-in-out 1.3s;
+}
+@keyframes tour-ms-pick {
+  from,
+  to {
+    color: var(--text-2);
+    background: transparent;
+  }
+}
+.tour-paper.tour-ms-plan {
+  left: 120px;
+  top: 22px;
+  width: 380px;
+  height: 210px;
+  padding: 0;
+}
+.tour-ms-svg {
+  display: block;
+  width: 380px;
+  height: 210px;
+}
+.tour-ms-line {
+  stroke-dasharray: 1;
+}
+.tour-measure.is-on .tour-ms-dim {
+  animation: tour-ms-fade 0.15s linear 2.37s backwards;
+}
+.tour-measure.is-on .tour-ms-line {
+  animation: tour-draw 1.48s ease-in-out 2.37s backwards;
+}
+.tour-measure.is-on .tour-ms-leader,
+.tour-measure.is-on .tour-ms-ends {
+  animation: tour-ms-fade 0.3s ease-out 3.85s backwards;
+}
+@keyframes tour-ms-fade {
+  from {
+    opacity: 0;
+  }
+}
+.tour-ms-value {
+  position: absolute;
+  left: 120px;
+  top: 118px;
+  translate: -50% -50%;
+  color: #d13438;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tour-measure.is-on .tour-ms-value {
+  animation: tour-ms-rise 0.4s var(--ease-out) 3.9s backwards;
+}
+@keyframes tour-ms-rise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+.tour-ms-card {
+  right: 16px;
+  bottom: 14px;
+  width: 180px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--text-2);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.tour-ms-card-title {
+  margin-bottom: 2px;
+  color: var(--text);
+  font-weight: 700;
+}
+.tour-ms-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tour-ms-row b {
+  color: var(--text);
+  font-weight: 600;
+}
+.tour-measure.is-on .tour-ms-card {
+  animation: tour-ms-rise 0.4s var(--ease-out) 3.95s backwards;
+}
+.tour-ms-pointer {
+  opacity: 0;
+}
+.tour-measure.is-on .tour-ms-pointer {
+  animation: tour-ms-ptr 5.5s ease-in-out both;
+}
+@keyframes tour-ms-ptr {
+  0% {
+    opacity: 0;
+    translate: 420px 170px;
+  }
+  8% {
+    opacity: 1;
+  }
+  22% {
+    translate: 39px 128px;
+    scale: 1;
+  }
+  24% {
+    scale: 0.85;
+  }
+  26% {
+    translate: 39px 128px;
+    scale: 1;
+  }
+  40% {
+    translate: 155px 216px;
+    scale: 1;
+  }
+  43% {
+    translate: 155px 216px;
+    scale: 0.88;
+  }
+  70% {
+    translate: 315px 216px;
+    scale: 0.88;
+  }
+  73% {
+    scale: 1;
+  }
+  88% {
+    opacity: 1;
+    translate: 315px 216px;
+  }
+  100% {
+    opacity: 0;
+    translate: 315px 216px;
+  }
+}
+
 /* ---- Reduce motion: no movement; every picture rests on its last frame */
 
 @media (prefers-reduced-motion: reduce) {
   .tour,
   .tour *,
+  .tour *::before,
+  .tour *::after,
   .tour-backdrop,
   .tour-spotlight {
     animation: none !important;

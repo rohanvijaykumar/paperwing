@@ -7,7 +7,12 @@ import '@phosphor-icons/web/duotone';
 // (first: its Escape handler runs before the app's own)
 import './dropdowns';
 import { icon, toolIcon, type IconName } from './icons';
-import { linkPopover, linkTarget, plainAddress } from './links';
+import {
+  linkPopover,
+  linkTarget,
+  plainAddress,
+  type LinkTarget,
+} from './links';
 import {
   allToolGroups,
   convertTools,
@@ -34,6 +39,9 @@ import {
   type ViewMode,
 } from './viewer';
 import { Thumbnails, thumbUrl, loadPdfjs } from './thumbnails';
+import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
+import { SplitView } from './split-view';
+import { hasTour, launchNotice, updatedFrom } from './tour-deck';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
@@ -45,6 +53,8 @@ import {
   type FormChange,
 } from './form-layer';
 import { fillable, type FieldState, type LiveField } from './form-model';
+import { takeFormStep } from './form-steps';
+import { exportFormData, mergeFormData, pickFormData } from './form-dialogs';
 import type { PrintBridge } from './print';
 import type { Presentation } from './present';
 import { ReadAloud } from './read-aloud';
@@ -56,7 +66,6 @@ import {
   type AvailableUpdate,
   checkForUpdates,
   knownUpdate,
-  isNewer,
   isRemindLater,
   onUpdateAvailable,
   remindLater,
@@ -88,6 +97,7 @@ import {
 } from '../reskin/theme';
 import { toolsOrigin } from '../reskin/origins';
 import { nativeSpec } from './tools/registry';
+import { toolOutputs, unwrapLone } from './tools/outputs';
 import {
   actionLabel,
   bentoSteps,
@@ -97,6 +107,7 @@ import {
   optionalKeys,
   perPageSteps,
   resultOf,
+  type Field,
   type ResultKind,
   type ToolSpec,
   type Values,
@@ -189,6 +200,25 @@ import {
   installRedactionsPanel,
   showRedactionsPanel,
 } from './tools/redactions-panel';
+import { installRedactMarks } from './tools/redact-marks';
+import {
+  exportMeasurements,
+  measurePanelOn,
+  NO_MEASURING,
+} from './tools/custom/measure';
+import { installMeasuring } from './measure';
+import { readAids, writeAids } from './measure/aids';
+import { lockAnglesPref, setLockAnglesPref } from './measure/constrain';
+import { coordinatesText } from './measure/coords';
+import { parseLatLon } from './measure/geo';
+import { measurePrefs, setMeasurePrefs } from './measure/prefs';
+import { findLocation } from './measure/view';
+import {
+  COMMAND_OF,
+  KIND_OF_INTENT,
+  measureBridge,
+  type MeasureKind,
+} from './measure/bridge';
 import { ToolPreviewer } from './tools/preview';
 import { engineSettingsSection } from './tools/engine-settings';
 
@@ -361,6 +391,8 @@ interface MenuItem {
   divider?: boolean;
   /** The current choice among the items (shown ticked) */
   checked?: boolean;
+  /** An on/off setting (ticked when on) rather than one of the choices */
+  toggle?: boolean;
   /** What it does, in a line under the label (read as its description) */
   hint?: string;
   onClick?: () => void;
@@ -470,6 +502,11 @@ function showMenu(
 ) {
   const list = h('div', { class: 'menu', role: 'menu' }, header);
   const choice = items.some((it) => it.checked !== undefined);
+  // A menu of choices without icons ticks them on the left, as menus do
+  // (every item keeps the column, so the labels line up); with icons, the
+  // tick goes on the right
+  const hasIcons = items.some((it) => it.icon);
+  const leftTick = choice && !hasIcons;
   for (const it of items) {
     if (it.divider) {
       list.append(h('div', { class: 'menu-div' }));
@@ -482,7 +519,11 @@ function showMenu(
         {
           type: 'button',
           class: `menu-item${it.checked ? ' is-checked' : ''}${it.hint ? ' has-hint' : ''}`,
-          role: choice ? 'menuitemradio' : 'menuitem',
+          role: !choice
+            ? 'menuitem'
+            : it.toggle
+              ? 'menuitemcheckbox'
+              : 'menuitemradio',
           'aria-checked': choice ? String(!!it.checked) : undefined,
           // (named by its label alone; the line under it describes it)
           'aria-label': it.hint ? it.label : undefined,
@@ -493,7 +534,13 @@ function showMenu(
             it.onClick?.();
           },
         },
-        h('span', { class: 'mi-icon' }, it.icon),
+        leftTick
+          ? h(
+              'span',
+              { class: 'mi-icon mi-tick' },
+              it.checked && icon('check', 14)
+            )
+          : (hasIcons || choice) && h('span', { class: 'mi-icon' }, it.icon),
         it.hint
           ? h(
               'span',
@@ -504,6 +551,7 @@ function showMenu(
           : h('span', { class: 'mi-label' }, it.label),
         it.shortcut && h('span', { class: 'mi-key' }, it.shortcut),
         choice &&
+          !leftTick &&
           h('span', { class: 'mi-check' }, it.checked && icon('check', 14))
       )
     );
@@ -575,8 +623,59 @@ function toast(
       )
   );
   $('#toasts').append(el);
+  watchToasts();
   setTimeout(() => el.classList.add('is-leaving'), showFor);
   setTimeout(() => el.remove(), showFor + 400);
+}
+
+/**
+ * Toasts keep clear of open menus: under them (app.css), and at the top of
+ * the window while a menu would cover them at the bottom (a small window:
+ * the Welcome toast sat over the menus it opens near).
+ */
+let toastWatch = 0;
+function watchToasts() {
+  if (toastWatch) return;
+  const tick = () => {
+    const box = document.getElementById('toasts');
+    if (!box?.childElementCount) {
+      toastWatch = 0;
+      box?.classList.remove('is-top');
+      return;
+    }
+    box.classList.toggle('is-top', menuOverToasts(box));
+    toastWatch = window.setTimeout(tick, 150);
+  };
+  tick();
+}
+
+/** Whether an open menu (Paperwing's, or the viewer's) covers where the
+ *  toasts go, at the bottom of the window */
+function menuOverToasts(box: HTMLElement): boolean {
+  const viewerRoot = document.querySelector(
+    '#viewer-host embedpdf-container'
+  )?.shadowRoot;
+  const menus = [
+    ...document.querySelectorAll('#popover-layer .popover, [role="menu"]'),
+    ...(viewerRoot?.querySelectorAll('[role="menu"], [role="listbox"]') ?? []),
+  ];
+  if (!menus.length) return false;
+  const r = box.getBoundingClientRect();
+  const bottom =
+    window.innerHeight -
+    (document.body.classList.contains('is-reading-aloud') ? 84 : 24);
+  const top = bottom - r.height;
+  return menus.some((m) => {
+    const b = m.getBoundingClientRect();
+    return (
+      b.width > 0 &&
+      b.height > 0 &&
+      b.left < r.right &&
+      b.right > r.left &&
+      b.top < bottom &&
+      b.bottom > top
+    );
+  });
 }
 
 /** Something failed: a toast with a Report button. The report gets
@@ -616,6 +715,7 @@ function updateReadyToast(version: string) {
     h('button', { type: 'button', onClick: () => el.remove() }, 'Later')
   );
   $('#toasts').append(el);
+  watchToasts();
 }
 
 /** Once: this Linux system keeps the AppImage from using Chromium's
@@ -671,6 +771,7 @@ function updateAvailableToast(update: AvailableUpdate) {
     )
   );
   $('#toasts').append(el);
+  watchToasts();
 }
 
 /** The user agreed to update: the self-updating build downloads it (with
@@ -736,6 +837,7 @@ function statusToast(message: string) {
   const text = h('span', {}, message);
   const el = h('div', { class: 'toast', role: 'status' }, text);
   $('#toasts').append(el);
+  watchToasts();
   return {
     update: (m: string) => (text.textContent = m),
     close: () => {
@@ -915,6 +1017,26 @@ let tabSeq = 0;
 
 const viewer = new Viewer($('#viewer-host'));
 installRedactionsPanel(viewer);
+// Find text & redact and Apply's sanitizing (tools/redact-marks.ts): what
+// they need of the tabs
+installRedactMarks(viewer, {
+  change: (tabId, change, done, failed) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    return tab
+      ? changePages(tab, change, tab.page.current || 1, done, true, failed)
+      : Promise.resolve(false);
+  },
+  docs: () =>
+    tabs
+      .filter((t) => !t.blank && !t.loading && viewer.docIdOf(t.id))
+      .map((t) => ({ tabId: t.id, name: t.name })),
+  show: (tabId, page) => {
+    if (activeId !== tabId) activate(tabId);
+    viewer.goToPage(tabId, page);
+  },
+  toast: (message, action) => toast(message, action),
+  error: (message) => errorToast(message, `redact: ${message}`),
+});
 /** Full screen shows one page at a time (present.ts) */
 let presenting: Presentation | null = null;
 /** Read aloud (#60): the computer's voices read the document */
@@ -944,7 +1066,7 @@ const readAloudFrom = (tabId: string, scope: 'page' | 'end'): void =>
   void readAloud.start(tabId, scope, viewer.textSelection(tabId));
 viewer.onReadSelection = (tabId) => readAloudFrom(tabId, 'page');
 
-/** Comments on the page as in Acrobat: hover, the comment box, Add
+/** Comments on the page: hover, the comment box, Add
  *  comment over selected text (comment-box.ts) */
 const comments = new Comments({
   viewer,
@@ -970,6 +1092,15 @@ const activeDoc = () => {
   const t = activeTab();
   return t && !t.blank ? t : undefined;
 };
+/** Split view: the document again in a pane below (split-view.ts) */
+const split = new SplitView({
+  viewer,
+  stage: $('#doc-stage'),
+  activeTab: () => {
+    const t = activeDoc();
+    return t && !t.pending ? t.id : null;
+  },
+});
 
 /* ------------------------------------------------------------------ */
 /* Title bar & tabs                                                    */
@@ -1150,6 +1281,7 @@ function activate(id: string) {
     else if (!tab.blank) void viewer.activate(tab.id);
     renderDocChrome(tab);
   }
+  split.sync();
   renderTabs();
   document.title = tab ? `${tab.name} - Paperwing` : 'Paperwing';
 }
@@ -1196,6 +1328,7 @@ function closeTab(id: string) {
   disposeFrameTool(tab.fullTool);
   tab.panelTool = tab.fullTool = undefined;
   viewer.close(tab.id);
+  split.forget(tab.id);
   if (tab.recoveryId) void desktop?.recovery?.delete(tab.recoveryId);
   if (activeId === id) {
     const next = tabs[Math.min(i, tabs.length - 1)];
@@ -1648,7 +1781,7 @@ function renderDiskBar(): void {
 /** Digitally sign is waiting for a box to be drawn on this tab */
 let drawingBox: { tabId: string; cancel: () => void } | null = null;
 
-/** Acrobat's Use a certificate tools, over the document: Digitally sign
+/** The Use a certificate tools, over the document: Digitally sign
  *  (draw the box, choose an ID, sign, save), Add a timestamp, Validate */
 function renderCertBar(): void {
   const tab = activeTab();
@@ -1771,7 +1904,7 @@ async function startDigitalSign(tab: Tab): Promise<void> {
   });
 }
 
-/** The signed document, just saved, takes the tab's place (as in Acrobat) */
+/** The signed document, just saved, takes the tab's place */
 async function showSignedVersion(
   tab: Tab,
   signed: Uint8Array,
@@ -1797,6 +1930,12 @@ async function showSignedVersion(
   tab.diskChanged = tab.diskDismissed = undefined;
   tab.savedVersion = tab.version;
   resetUndo(tab, bytes.slice().buffer);
+  // The signed bytes are the document now (signing again, Validate): not
+  // what an earlier signature tool left (a timestamp added before signing)
+  tab.asOpened = {
+    version: tab.version,
+    file: new File([bytes.slice()], saved.name, { type: 'application/pdf' }),
+  };
   cancelRecoveryCopy(tab);
   if (tab.recoveryId) {
     void desktop?.recovery?.delete(tab.recoveryId);
@@ -1871,6 +2010,9 @@ async function inspectDoc(
       print: () => {
         if (activeId === tab.id) void printActiveDoc();
       },
+      link: (url, anchor) => {
+        if (activeId === tab.id) openFieldLink(tab.id, url, anchor);
+      },
     });
     session.onChange((change) => onFormChange(tab, change));
     let loaded = false;
@@ -1927,7 +2069,7 @@ async function inspectDoc(
       .flatMap((g) => g.tools)
       .find((t) => t.id === 'form-filler');
     toast(
-      `${tab.name} is an Adobe XFA form: fill it in with Fill a form`,
+      `${tab.name} is an XFA form: fill it in with Fill a form`,
       filler && {
         label: 'Fill a form',
         onClick: () => void openToolOnDoc(tab, filler),
@@ -1979,8 +2121,8 @@ function syncFormLayer(tab: Tab | undefined, rebuilt = false) {
       : null;
   if (rebuilt && show) formLayer.show(null);
   formLayer.show(show);
-  // Fields take clicks with Select and Hand (as in Acrobat, whose Hand
-  // fills in forms), not while zooming to a rectangle or drawing comments
+  // Fields take clicks with Select and Hand (Hand fills in forms too),
+  // not while zooming to a rectangle or drawing comments
   if (show && tab)
     formLayer.setInteractive(
       !tab.activeAnnot && viewer.mode(tab.id) !== 'marquee'
@@ -2002,11 +2144,21 @@ function onFormChange(tab: Tab, change: FormChange) {
       last.after = change.after;
       staleUndoCopy(tab);
     } else if (change.origin === 'user') {
+      const batch = formBatches.get(tab);
+      if (batch) change.group = batch.id;
+      const first = !batch || !batch.pushed;
       tab.formUndo = [...(tab.formUndo ?? []), change].slice(-200);
       tab.formRedo = [];
-      const field = change.name.split('.').pop() || change.name;
-      pushStep(tab, { kind: 'form', name: `Fill in “${field}”` });
-      renderUndo();
+      // (an import's changes are one step)
+      if (first) {
+        const field = change.name.split('.').pop() || change.name;
+        pushStep(tab, {
+          kind: 'form',
+          name: batch ? batch.name : `Fill in “${field}”`,
+        });
+        if (batch) batch.pushed = true;
+        renderUndo();
+      }
     } else {
       // (the document's scripts, or undo: what follows from the step)
       staleUndoCopy(tab);
@@ -2020,23 +2172,109 @@ function onFormChange(tab: Tab, change: FormChange) {
   if (activeId === tab.id) renderFormPanel();
 }
 
-/** Ctrl+Z / Ctrl+Shift+Z for a form change. False if there was none. */
+/** Changes being made together in each tab (Import data): one step */
+const formBatches = new WeakMap<
+  Tab,
+  { id: number; name: string; pushed: boolean }
+>();
+let formBatchIds = 0;
+
+/** Ctrl+Z / Ctrl+Shift+Z for a form change (an import's changes all at
+ *  once). False if there was none. */
 async function stepForm(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
   const from = action === 'undo' ? tab.formUndo : tab.formRedo;
-  const change = from?.pop();
   const session = tab.formSession;
-  if (!change || !session) return false;
-  const value = action === 'undo' ? change.before : change.after;
+  if (!from || !session) return false;
+  const step = takeFormStep(from, action);
+  if (!step) return false;
   const to = action === 'undo' ? 'formRedo' : 'formUndo';
-  const f = session.field(change.name);
-  // A radio button or an option can't be unchosen (in the document PDFium
-  // keeps, as in Acrobat): passed over
-  if (!f || (value === -1 && f.kind !== 'text' && f.kind !== 'checkbox'))
-    return false;
-  // As if filled in again, so what the scripts work out from it follows
-  session.fill(change.name, value, 'undo');
-  tab[to] = [...(tab[to] ?? []), change];
-  return true;
+  let done = false;
+  for (const c of step.apply) {
+    const value = action === 'undo' ? c.before : c.after;
+    const f = session.field(c.name);
+    // A radio button or an option can't be unchosen (in the document
+    // PDFium keeps): passed over
+    if (!f || (value === -1 && f.kind !== 'text' && f.kind !== 'checkbox'))
+      continue;
+    // As if filled in again, so what the scripts work out from it follows
+    // (boxes sharing a name: the one that was ticked)
+    const box = c.boxes && (action === 'undo' ? c.boxes.before : c.boxes.after);
+    session.fill(
+      c.name,
+      value,
+      'undo',
+      box !== undefined && box >= 0 ? box : undefined
+    );
+    done = true;
+  }
+  // (kept in the order they were made, for the other way)
+  if (done) tab[to] = [...(tab[to] ?? []), ...step.keep];
+  return done;
+}
+
+/** Import data (the Form fields panel's More): a data file's values
+ *  filled in, as one change Ctrl+Z takes back */
+async function importFormData(tab: Tab) {
+  const session = tab.formSession;
+  if (!session) return;
+  if (!session.allowed) {
+    toast("This document doesn't allow its form to be filled in.");
+    return;
+  }
+  let picked: Awaited<ReturnType<typeof pickFormData>>;
+  try {
+    picked = await pickFormData();
+  } catch (err) {
+    toast(`Couldn't read the data file: ${(err as Error).message ?? err}`);
+    return;
+  }
+  if (!picked || tab.formSession !== session) return;
+  await settleForms([tab]);
+  formBatches.set(tab, {
+    id: ++formBatchIds,
+    name: `Import data from ${picked.file}`,
+    pushed: false,
+  });
+  let result: { set: number; missing: string[] };
+  try {
+    result = session.importData(picked.fields);
+    // (what the scripts work out from it comes in after)
+    await new Promise((r) => setTimeout(r, 0));
+  } finally {
+    formBatches.delete(tab);
+  }
+  const { set, missing } = result;
+  toast(
+    !set
+      ? `None of the fields in ${picked.file} are in this form.`
+      : `Imported ${set} value${set === 1 ? '' : 's'} from ${picked.file}` +
+          (missing.length
+            ? ` (${missing.length} field${missing.length === 1 ? '' : 's'} not in this form)`
+            : '')
+  );
+}
+
+/** Export data (the Form fields panel's More) */
+async function exportFormDataOf(tab: Tab) {
+  const session = tab.formSession;
+  if (!session) return;
+  await settleForms([tab]);
+  const fields = session.data();
+  if (!fields.length) {
+    toast('This form has no fields with values to export.');
+    return;
+  }
+  await exportFormData(fields, tab.name, saveBlob);
+}
+
+/** Merge data files into spreadsheet (the Form fields panel's More) */
+async function mergeFormDataFiles() {
+  try {
+    const n = await mergeFormData(saveBlob);
+    if (n) toast(`Merged ${n} file${n === 1 ? '' : 's'} into a spreadsheet.`);
+  } catch (err) {
+    toast(`Couldn't merge the files: ${(err as Error).message ?? err}`);
+  }
 }
 
 /* Form scripts ----------------------------------------------------------- */
@@ -2069,7 +2307,7 @@ function showScriptMessage(tab: Tab, message: string) {
   scriptMessagesShown.set(tab, shown);
   if (shown.has(message)) return;
   shown.add(message);
-  // One after another, as Acrobat shows them
+  // One after another, never several at once
   const next = (scriptMessages.get(tab) ?? Promise.resolve())
     .then(() =>
       askDialog(
@@ -2278,6 +2516,24 @@ function renderFormPanel(): void {
     setPrefs({ highlightFields: highlight.checked });
     formLayer.setHighlight(highlight.checked);
   });
+  // The form data commands (Prepare form ▸ More)
+  const more: HTMLElement = iconBtn('more', 'More', () =>
+    showMenu(more, [
+      {
+        label: 'Import data…',
+        disabled: !allowed,
+        onClick: () => void importFormData(tab),
+      },
+      { label: 'Export data…', onClick: () => void exportFormDataOf(tab) },
+      { divider: true },
+      {
+        label: 'Merge data files into spreadsheet…',
+        onClick: () => void mergeFormDataFiles(),
+      },
+    ])
+  );
+  more.setAttribute('aria-haspopup', 'menu');
+  more.classList.add('fp-more');
   const next = h(
     'aside',
     { id: 'form-panel', 'aria-label': 'Form fields' },
@@ -2285,7 +2541,12 @@ function renderFormPanel(): void {
       'div',
       { class: 'fp-head' },
       h('h2', {}, 'Form fields'),
-      iconBtn('close', 'Close', () => toggleFormPanel(tab, false))
+      h(
+        'div',
+        { class: 'fp-actions' },
+        more,
+        iconBtn('close', 'Close', () => toggleFormPanel(tab, false))
+      )
     ),
     h(
       'div',
@@ -2542,7 +2803,8 @@ function saveView(tab: Tab): Promise<void> | undefined {
   const zoom = viewer.zoom(tab.id);
   const page = viewer.pageInfo(tab.id)?.current;
   if (!tab.tracksView || !tab.recentId || !zoom || !page) return undefined;
-  return updateRecent(tab.recentId, { view: { page, zoom } });
+  const { layout, cover } = viewer.pageDisplay(tab.id);
+  return updateRecent(tab.recentId, { view: { page, zoom, layout, cover } });
 }
 
 /** Save a pending view change now (before the document goes away) */
@@ -2910,6 +3172,7 @@ const STARTS_EMPTY = new Set([
   'pdf-workflow',
   'form-creator',
   'pdf-multi-tool',
+  'organize-pdf',
   'wasm-settings',
 ]);
 const startsEmpty = (tool: AppTool) =>
@@ -3139,6 +3402,33 @@ function mountCustomTool(
         );
     },
     saveFile: (blob, name) => saveBlob(blob, name),
+    openDocuments: () =>
+      tabs
+        .filter((t) => !t.blank && !t.loading)
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          path: t.path,
+          bytes: () => exportDoc(t, `use ${tool.name} on`),
+        })),
+    openMany: async (list) => {
+      let opened = 0;
+      for (const file of list) {
+        const t = await openDocument(
+          new File([file], uniqueTabName(file.name), {
+            type: 'application/pdf',
+          }),
+          {},
+          undefined,
+          undefined,
+          {}
+        );
+        if (t) opened++;
+      }
+      // (back to the tool, whose summary says what opened)
+      if (tabs.includes(tab)) activate(tab.id);
+      return opened;
+    },
     toast: (message, action) => toast(message, action),
     error: (message) => errorToast(message, `${tool.id}: ${message}`),
     ask: (title, message, choices, cancel) =>
@@ -3208,6 +3498,7 @@ function mountCustomTool(
       unsubs.push(off);
       return off;
     },
+    stepsChanged: () => renderUndo(),
     onPage: (fn) => {
       const off = listen(pageFns, tab.id, fn);
       unsubs.push(off);
@@ -3571,70 +3862,6 @@ async function startNativeTool(tab: Tab, nt: NativeTool) {
   }
 }
 
-/** A file a tool made, by what it is: PDFs and the files inside a ZIP of
- *  them (BentoPDF zips several results) */
-async function toolOutputs(
-  files: EngineFile[]
-): Promise<{ pdfs: EngineFile[]; others: EngineFile[] }> {
-  const pdfs: EngineFile[] = [];
-  const others: EngineFile[] = [];
-  for (const f of files) {
-    if (isPdf({ name: f.name, type: f.blob.type })) {
-      pdfs.push(f);
-      continue;
-    }
-    if (/\.zip$/i.test(f.name) || f.blob.type === 'application/zip') {
-      try {
-        const { default: JSZip } = await import('jszip');
-        const zip = await JSZip.loadAsync(await f.blob.arrayBuffer());
-        const inside = Object.values(zip.files).filter((x) => !x.dir);
-        // Only a ZIP of PDFs is unpacked (anything else stays a ZIP, as
-        // BentoPDF gives it)
-        if (inside.length && inside.every((x) => /\.pdf$/i.test(x.name))) {
-          for (const x of inside)
-            pdfs.push({
-              name: x.name.split('/').pop() || x.name,
-              blob: new Blob([await x.async('arraybuffer')], {
-                type: 'application/pdf',
-              }),
-            });
-          continue;
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
-    others.push(f);
-  }
-  return { pdfs, others };
-}
-
-/** A ZIP with just one file in it (Linearize on the open document alone)
- *  is that file: no archive to unpack for one PDF */
-async function unwrapLone(files: EngineFile[]): Promise<EngineFile[]> {
-  if (files.length !== 1) return files;
-  const [f] = files;
-  if (!/\.zip$/i.test(f.name) && f.blob.type !== 'application/zip')
-    return files;
-  try {
-    const { default: JSZip } = await import('jszip');
-    const zip = await JSZip.loadAsync(await f.blob.arrayBuffer());
-    const inside = Object.values(zip.files).filter((x) => !x.dir);
-    if (inside.length !== 1) return files;
-    const name = inside[0].name.split('/').pop() || inside[0].name;
-    const type = /\.pdf$/i.test(name) ? 'application/pdf' : '';
-    return [
-      {
-        name,
-        blob: new Blob([await inside[0].async('arraybuffer')], { type }),
-      },
-    ];
-  } catch (err) {
-    console.error(err);
-    return files;
-  }
-}
-
 /** A document's top-level bookmarks, as shown now (unsaved edits count) */
 async function countBookmarks(tab: Tab): Promise<number> {
   const bytes = await viewer.exportBytes(tab.id);
@@ -3695,6 +3922,30 @@ async function runNativeTool(
   nt.running = true;
   nt.panel.busy(busy);
   const work = async (bytes: ArrayBuffer | null) => {
+    // (the app's own part first: a timestamp server's login)
+    if (!extra && spec.prepare) {
+      const ready = await spec.prepare(values);
+      if (ready.error) throw new ToolSaid(ready.error);
+      if (ready.note) toast(ready.note);
+    }
+    const explained = async () =>
+      !extra && spec.explain ? await spec.explain(values) : null;
+    let made: Awaited<ReturnType<typeof runPage>>;
+    try {
+      made = await runPage(bytes);
+    } catch (err) {
+      const better = await explained();
+      if (better) throw new ToolSaid(better);
+      throw err;
+    }
+    // (the page said what went wrong instead of making something)
+    if (!made.files.length && made.messages.some((m) => m.kind === 'error')) {
+      const better = await explained();
+      if (better) throw new ToolSaid(better);
+    }
+    return made;
+  };
+  const runPage = async (bytes: ArrayBuffer | null) => {
     const engine = await nt.engine();
     const file = bytes
       ? new File([bytes], tab.name, { type: 'application/pdf' })
@@ -3708,8 +3959,22 @@ async function runNativeTool(
           : v,
       ])
     );
+    const docs = file && loadsDoc(spec) ? [file] : [];
+    // A list the page reads one file at a time, listing a row for each
+    // (Bates numbering, Alternate & mix): the button waits for every row,
+    // or the page works on the files it has read so far
+    const listed = fieldsOf(spec).find(
+      (f): f is Extract<Field, { kind: 'files' }> =>
+        f.kind === 'files' && !!f.loaded
+    );
+    const rowCount = listed
+      ? docs.length +
+        (Array.isArray(withDoc[listed.key])
+          ? (withDoc[listed.key] as unknown[]).length
+          : 0)
+      : 0;
     const made = await engine.perform(
-      file && loadsDoc(spec) ? [file] : [],
+      docs,
       pageSettings
         ? perPageSteps(spec, withDoc, pageSettings)
         : bentoSteps(spec, withDoc),
@@ -3723,6 +3988,10 @@ async function runNativeTool(
         reveal: spec.reveal?.(withDoc),
         optional: optionalKeys(spec, withDoc),
         slow: spec.perPage ? [spec.perPage.nav] : undefined,
+        loaded:
+          listed?.loaded && rowCount > 1
+            ? { selector: listed.loaded, count: rowCount }
+            : undefined,
         onConfirm: (title, text) =>
           askDialog(
             sentenceCase(toolWords(title)) || tool.name,
@@ -3966,12 +4235,13 @@ async function openToolOnDoc(tab: Tab, tool: AppTool, files: File[] = []) {
     await pickThenRun(tab, tool);
     return;
   }
-  // Converters from other formats get their own workspace
-  if (isCreateTool(tool)) {
+  // Converters from other formats get their own workspace, and so do
+  // Batch actions (many files; open documents are added from their tabs)
+  if (isCreateTool(tool) || tool.id === 'pdf-workflow') {
     return void openToolOnDoc(newWorkspace(tool.name), tool, files);
   }
-  // Another tool takes the place of Use a certificate's bar (as in
-  // Acrobat; it stayed over the next tools, covering the page grid's
+  // Another tool takes the place of Use a certificate's bar (it
+  // stayed over the next tools, covering the page grid's
   // buttons). Its own Add a timestamp and Validate signatures keep it.
   if (
     tab.certBar &&
@@ -4084,10 +4354,191 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     if (tab.activeAnnot !== 'comment') useQuickTool(tab, 'comment', 'note');
   } else if (tool.action === 'redact') {
     installRedactionTracking(viewer);
+    // Its left panel (marking, Find text & redact, properties, Apply:
+    // tools/custom/redact.ts) turns marking on and opens Redactions
+    const custom = customTool('redact');
+    if (custom && !tab.loading) {
+      if (!(await mayCloseCustomTool(tab))) return;
+      mountCustomTool(tab, tool, custom);
+      return;
+    }
     viewer.command(tab.id, 'redaction:redact');
     showRedactionsPanel(tab.id);
+  } else if (tool.action === 'measure') {
+    // Its left panel (tools/custom/measure.ts) starts Distance
+    const custom = customTool('measure');
+    if (!custom || tab.loading) return;
+    if (measurePanelOn(tab.id)) return;
+    if (!(await mayCloseCustomTool(tab))) return;
+    mountCustomTool(tab, tool, custom);
   }
 }
+
+/** Measure ▸ Measure settings: the Measure panel (with the tool picked,
+ *  if one is) */
+function openMeasurePanel(tab: Tab) {
+  const tool = getTool('measure');
+  if (tool) void openToolOnDoc(tab, tool);
+}
+
+/** Starts a measuring tool: in the Measure panel if it's open, else from
+ *  the floating toolbar's Measure button */
+function startMeasuring(tab: Tab, kind: MeasureKind) {
+  const panel = measurePanelOn(tab.id);
+  if (panel) return panel.use(kind);
+  useQuickTool(tab, 'measure', kind);
+}
+
+/** Every measurement in the document, as a CSV file */
+function exportMeasurementsOf(tab: Tab) {
+  const ok = exportMeasurements({
+    viewer,
+    tabId: tab.id,
+    docName: () => tab.name,
+    saveFile: (blob, name) => saveBlob(blob, name),
+  });
+  if (!ok) toast('There are no measurements in this document yet.');
+}
+
+/** Copy coordinates: a latitude and longitude on the clipboard */
+function copyCoordinates(text: string) {
+  void navigator.clipboard.writeText(text).then(
+    () => toast(`Copied ${text}`),
+    () => toast("The coordinates couldn't be copied.")
+  );
+}
+
+/** Find a location: asks for a latitude and longitude, then marks it on
+ *  the document's map */
+function askLocation(tab: Tab) {
+  void import('./tools/batch/ui').then(async ({ askText }) => {
+    const typed = await askText({
+      title: 'Find a location',
+      label: 'Latitude and longitude (as 39.9, -104.7)',
+      value: '',
+      ok: 'Find',
+      empty: 'Type a latitude and longitude.',
+      check: (v) =>
+        parseLatLon(v)
+          ? null
+          : 'Type a latitude and longitude, as 39.9, -104.7.',
+    });
+    if (typed === null) return;
+    const r = findLocation(viewer, tab.id, typed);
+    if ('why' in r) toast(r.why);
+  });
+}
+
+/**
+ * Right-click on the page while measuring: finish or cancel the perimeter
+ * or area being drawn, another kind, snapping and Lock angles, the Measure
+ * panel and the CSV export.
+ */
+function measureMenu(tab: Tab, e: MouseEvent) {
+  const b = measureBridge();
+  const docId = viewer.docIdOf(tab.id);
+  const kind = docId ? b?.mode.get(docId) : null;
+  if (!b || !docId || !kind) return;
+  const drawing = b.preview.get();
+  const unfinished = !!drawing && drawing.toolId !== 'distance';
+  // (the page under the pointer gets the double-click that finishes it)
+  const target = e.composedPath()[0];
+  const at = { x: e.clientX, y: e.clientY };
+  const aids = readAids();
+  const items: MenuItem[] = [];
+  // On a map: where the pointer is, to paste elsewhere
+  const p = b.pointer.get();
+  const coords =
+    p && p.documentId === docId ? coordinatesText(docId, p.pageIndex, p) : null;
+  if (coords)
+    items.push(
+      {
+        label: 'Copy coordinates',
+        icon: icon('copy', 16),
+        hint: coords,
+        onClick: () => copyCoordinates(coords),
+      },
+      { divider: true }
+    );
+  if (unfinished)
+    items.push(
+      {
+        label: 'Finish measurement',
+        icon: icon('check', 16),
+        onClick: () =>
+          target instanceof Element &&
+          target.dispatchEvent(
+            new MouseEvent('dblclick', {
+              bubbles: true,
+              composed: true,
+              clientX: at.x,
+              clientY: at.y,
+            })
+          ),
+      },
+      {
+        label: 'Cancel measurement',
+        icon: icon('close', 16),
+        onClick: () => {
+          viewer.setTool(tab.id, null);
+          startMeasuring(tab, kind);
+        },
+      },
+      { divider: true }
+    );
+  items.push(
+    ...(['distance', 'perimeter', 'area'] as const).map((k) => ({
+      label: `Measure ${k}`,
+      icon: icon(
+        k === 'distance' ? 'distance' : k === 'area' ? 'area' : 'polyline',
+        16
+      ),
+      checked: k === kind,
+      onClick: () => {
+        if (k !== kind) startMeasuring(tab, k);
+      },
+    })),
+    { divider: true },
+    {
+      label: 'Snap to the drawing',
+      toggle: true,
+      checked: aids.enabled,
+      onClick: () => writeAids({ ...aids, enabled: !aids.enabled }, docId),
+    },
+    {
+      label: 'Lock angles',
+      toggle: true,
+      checked: lockAnglesPref(),
+      hint: 'Lines at 45° steps (else hold Shift)',
+      onClick: () => setLockAnglesPref(!lockAnglesPref()),
+    },
+    { divider: true },
+    {
+      label: 'Measure settings…',
+      icon: icon('ruler', 16),
+      hint: 'Scale, calibration, snapping',
+      onClick: () => openMeasurePanel(tab),
+    },
+    {
+      label: 'Export measurements to CSV…',
+      icon: icon('download', 16),
+      onClick: () => exportMeasurementsOf(tab),
+    }
+  );
+  showMenu(menuPoint(at.x, at.y), items, 'below');
+}
+
+$('#viewer-host').addEventListener(
+  'contextmenu',
+  (e) => {
+    const tab = activeDoc();
+    if (!tab || tab.activeAnnot !== 'measure') return;
+    e.preventDefault();
+    e.stopPropagation();
+    measureMenu(tab, e);
+  },
+  true
+);
 
 /* ------------------------------------------------------------------ */
 /* Document view                                                       */
@@ -4361,6 +4812,7 @@ function renderToolList(tab: Tab, list: HTMLElement) {
 
 function renderDocChrome(tab: Tab) {
   if (activeId !== tab.id) return;
+  split.sync();
   document
     .querySelectorAll<HTMLButtonElement>('#gb-tabs button')
     .forEach((b) =>
@@ -4446,7 +4898,7 @@ interface QuickTool {
 }
 
 /**
- * The quick toolbar's buttons. As in Acrobat, a button with several tools
+ * The quick toolbar's buttons. A button with several tools
  * has a small arrow: it (or a right-click, or pressing and holding the
  * button) opens the button's tools, and the one picked becomes the
  * button's tool until another is picked (remembered in prefs).
@@ -4593,6 +5045,30 @@ const QUICK_GROUPS: { id: string; tools: QuickTool[] }[] = [
       },
     ],
   },
+  // (its menu also has Measure settings: the Measure panel)
+  {
+    id: 'measure',
+    tools: [
+      {
+        id: 'distance',
+        label: 'Measure distance',
+        icon: 'distance',
+        command: COMMAND_OF.distance,
+      },
+      {
+        id: 'perimeter',
+        label: 'Measure perimeter',
+        icon: 'polyline',
+        command: COMMAND_OF.perimeter,
+      },
+      {
+        id: 'area',
+        label: 'Measure area',
+        icon: 'area',
+        command: COMMAND_OF.area,
+      },
+    ],
+  },
   {
     id: 'sign',
     tools: [{ id: 'sign', label: 'Fill & Sign', icon: 'sign' }],
@@ -4642,6 +5118,11 @@ function useQuickTool(tab: Tab, groupId: string, toolId?: string) {
     // Pressing the active button again goes back to selecting
     viewer.setTool(tab.id, null);
   } else if (t.command) {
+    // (a locked document that allows no markups: the tool did nothing)
+    if (groupId === 'measure' && !viewer.canAnnotate(tab.id)) {
+      toast(NO_MEASURING);
+      return renderQuickbar(tab);
+    }
     if (viewer.mode(tab.id) !== 'select') viewer.setMode(tab.id, 'select');
     // (a text box still being typed in, or a mark left selected, took the
     // tool's first click: a note was placed with the second)
@@ -4663,9 +5144,18 @@ function setAnnot(tab: Tab, groupId: string) {
 viewer.onActiveTool((tabId, toolId) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
-  if (toolId && pendingButton) buttonForTool.set(toolId, pendingButton);
+  // (a measuring tool draws with the line, polyline or polygon: the
+  // viewer's measuring mode tells it apart)
+  const docId = viewer.docIdOf(tabId);
+  const measuring = !!(toolId && docId && measureBridge()?.mode.get(docId));
+  if (toolId && pendingButton && pendingButton !== 'measure')
+    buttonForTool.set(toolId, pendingButton);
   pendingButton = null;
-  tab.activeAnnot = toolId ? (buttonForTool.get(toolId) ?? 'more') : null;
+  tab.activeAnnot = toolId
+    ? measuring
+      ? 'measure'
+      : (buttonForTool.get(toolId) ?? 'more')
+    : null;
   if (activeId === tabId) {
     renderQuickbar(tab);
     syncFormLayer(tab);
@@ -4688,17 +5178,24 @@ const withShortcut = (t: QuickTool) =>
 
 function quickMenu(tab: Tab, groupId: string, anchor: HTMLElement) {
   const current = quickTool(groupId).id;
-  showMenu(
-    anchor,
-    quickGroup(groupId).tools.map((t) => ({
-      label: t.label,
-      icon: icon(t.icon, 16),
-      shortcut: t.shortcut ? shortcutLabel(t.shortcut) : undefined,
-      checked: t.id === current,
-      onClick: () => useQuickTool(tab, groupId, t.id),
-    })),
-    'right'
-  );
+  const items: MenuItem[] = quickGroup(groupId).tools.map((t) => ({
+    label: t.label,
+    icon: icon(t.icon, 16),
+    shortcut: t.shortcut ? shortcutLabel(t.shortcut) : undefined,
+    checked: t.id === current,
+    onClick: () => useQuickTool(tab, groupId, t.id),
+  }));
+  if (groupId === 'measure')
+    items.push(
+      { divider: true },
+      {
+        label: 'Measure settings…',
+        icon: icon('ruler', 16),
+        hint: 'Scale, snapping, export',
+        onClick: () => openMeasurePanel(tab),
+      }
+    );
+  showMenu(anchor, items, 'right');
 }
 
 function renderQuickbar(tab: Tab) {
@@ -4759,7 +5256,7 @@ function renderQuickbar(tab: Tab) {
       },
       icon('chevronDown', 10, 2.4)
     );
-    // Right-click, or press and hold, opens the menu too (as in Acrobat)
+    // Right-click, or press and hold, opens the menu too
     btn.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       quickMenu(tab, g.id, btn);
@@ -5031,7 +5528,9 @@ async function changePages(
   } catch (err) {
     console.error(err);
     toast(
-      /encrypt/i.test(String(err))
+      // (a tool's own words are said as they are: "unencrypted" isn't a
+      // password-protected PDF)
+      !(err instanceof ToolSaid) && /encrypt/i.test(String(err))
         ? "Pages of a password-protected PDF can't be changed here. Remove its password first (Protect ▸ Remove password)."
         : `${failed}: ${(err as Error).message ?? err}`
     );
@@ -5070,6 +5569,7 @@ async function showPageVersion(
   tab.formRedo = [];
   tab.base = bytes;
   tab.viewerStale = false;
+  split.pagesChanged(tab.id);
   void inspectDoc(tab, shown);
   if (panel) viewer.toggleSidebar(tab.id, panel.id, panel.tab);
   tab.page = viewer.pageInfo(tab.id) ?? tab.page;
@@ -5324,14 +5824,23 @@ async function applyDocStep(
 /** Undo (or redo) the latest step, whatever made it. False: nothing was
  *  undone. One at a time: presses that come quicker wait their turn. */
 let viewerStepping = false;
-function stepEdit(tab: Tab, action: 'undo' | 'redo'): Promise<boolean> {
-  return queueUndo(tab, () => stepEditNow(tab, action));
+function stepEdit(
+  tab: Tab,
+  action: 'undo' | 'redo',
+  withTool = true
+): Promise<boolean> {
+  return queueUndo(tab, () => stepEditNow(tab, action, withTool));
 }
 async function stepEditNow(
   tab: Tab,
-  action: 'undo' | 'redo'
+  action: 'undo' | 'redo',
+  withTool = true
 ): Promise<boolean> {
   if (!tabs.includes(tab)) return false;
+  if (withTool && toolSteps(tab)?.step(action)) {
+    renderUndo();
+    return true;
+  }
   const logOf = (a: 'undo' | 'redo') =>
     a === 'undo' ? (tab.edits ??= []) : (tab.editsRedo ??= []);
   const back = action === 'undo' ? 'redo' : 'undo';
@@ -5347,7 +5856,7 @@ async function stepEditNow(
         logOf(back).push(top);
         return true;
       }
-      return stepEditNow(tab, action);
+      return stepEditNow(tab, action, withTool);
     }
     // The viewer's own step (or, with nothing in the list, one it made
     // that the list missed: not once it holds steps from before applied
@@ -5370,7 +5879,7 @@ async function stepEditNow(
     // (the viewer has nothing left to step: its names in the list go)
     if (top?.kind === 'viewer') {
       while (log.at(-1)?.kind === 'viewer') log.pop();
-      if (log.length) return stepEditNow(tab, action);
+      if (log.length) return stepEditNow(tab, action, withTool);
     }
     return false;
   } finally {
@@ -5378,11 +5887,18 @@ async function stepEditNow(
   }
 }
 
+/** The open tool's own Undo and Redo (Prepare a form's fields before
+ *  they're applied), taken before the document's */
+function toolSteps(tab: Tab) {
+  const pt = tab.panelTool;
+  return pt && 'custom' in pt ? pt.mounted.steps : undefined;
+}
+
 /** The steps Undo (or Redo) would take, latest first, by name */
 function undoSteps(tab: Tab, action: 'undo' | 'redo'): string[] {
   const log = (action === 'undo' ? tab.edits : tab.editsRedo) ?? [];
   const viewerCan = viewer.canStep(tab.id, action);
-  const out: string[] = [];
+  const out: string[] = [...(toolSteps(tab)?.labels(action) ?? [])];
   for (const step of [...log].reverse()) {
     if (step.kind === 'viewer' && !viewerCan) continue;
     out.push(step.name);
@@ -5395,11 +5911,17 @@ function undoSteps(tab: Tab, action: 'undo' | 'redo'): string[] {
 
 /** Undo (or redo) several steps: back to one picked from the list */
 let stepping = false;
-async function stepMany(tab: Tab, action: 'undo' | 'redo', n: number) {
+async function stepMany(
+  tab: Tab,
+  action: 'undo' | 'redo',
+  n: number,
+  withTool = true
+) {
   if (stepping) return;
   stepping = true;
   try {
-    for (let i = 0; i < n; i++) if (!(await stepEdit(tab, action))) break;
+    for (let i = 0; i < n; i++)
+      if (!(await stepEdit(tab, action, withTool))) break;
   } finally {
     stepping = false;
     renderUndo();
@@ -5409,7 +5931,8 @@ async function stepMany(tab: Tab, action: 'undo' | 'redo', n: number) {
 /** Undo back to this step (a toast's Undo): it, and anything done since */
 function undoTo(tab: Tab, step: EditStep) {
   const i = tab.edits?.indexOf(step) ?? -1;
-  if (i >= 0) void stepMany(tab, 'undo', tab.edits!.length - i);
+  // (the document's steps only: not a tool's own since)
+  if (i >= 0) void stepMany(tab, 'undo', tab.edits!.length - i, false);
 }
 
 /** The Undo and Redo buttons beside Save: what they'd undo, in their
@@ -5460,6 +5983,8 @@ function drawUndo() {
 /** The buttons do what the keys do, wherever focus is (a tool's own steps
  *  first, as Ctrl+Z there) */
 function pressUndoKey(action: 'undo' | 'redo') {
+  // (not while a dialog is open: as the keys, they wait)
+  if (document.querySelector('.dlg-backdrop')) return;
   document.body.dispatchEvent(
     new KeyboardEvent('keydown', {
       key: 'z',
@@ -5504,16 +6029,27 @@ for (const action of ['undo', 'redo'] as const) {
   });
 }
 
-/** Is this one of the viewer's page thumbnails: a box labelled with its
- *  page number, holding the page image */
+/** Is this one of the viewer's page thumbnails: a box holding the page
+ *  image, captioned with the page's label (its number, or i, ii, A-1… in
+ *  a document with page labels) */
 function isThumb(n: unknown): n is HTMLElement {
   // Cheapest tests first: this runs over the viewer's elements
   return (
     n instanceof HTMLElement &&
     n.style.position === 'absolute' &&
     !!n.querySelector(':scope > div > img, :scope > div > canvas') &&
-    /^\d+$/.test(n.textContent?.trim() ?? '')
+    !!n.querySelector(':scope > div > span')?.textContent?.trim()
   );
+}
+
+/** The page (0-based) a thumbnail shows: by its place in the list, as its
+ *  caption is a label ("1" may be the fourth page, after i, ii, iii) */
+function thumbPage(n: HTMLElement): number {
+  const tab = activeDoc();
+  const top = parseFloat(n.style.top);
+  const page =
+    tab && Number.isFinite(top) ? viewer.thumbPage(tab.id, top) : null;
+  return page ?? parseInt(n.textContent!.trim(), 10) - 1;
 }
 
 /** The thumbnail an event is on, in the viewer's page thumbnails panel */
@@ -5522,7 +6058,7 @@ function thumbFor(e: Event): { item: HTMLElement; page: number } | null {
     if (!(n instanceof HTMLElement) || n.id === 'viewer-host') break;
     if (isThumb(n)) {
       thumbRoot = n.getRootNode();
-      return { item: n, page: parseInt(n.textContent!.trim(), 10) - 1 };
+      return { item: n, page: thumbPage(n) };
     }
   }
   return null;
@@ -5567,7 +6103,7 @@ function dropSpot(
     const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
     if (d < dist) {
       dist = d;
-      best = { el, page: parseInt(el.textContent!.trim(), 10) - 1 };
+      best = { el, page: thumbPage(el) };
     }
   }
   if (!best) return null;
@@ -5658,8 +6194,7 @@ function paintPageSelection() {
   }
   for (const el of root.querySelectorAll('div[style*="position: absolute"]')) {
     if (!isThumb(el)) continue;
-    const page = parseInt(el.textContent!.trim(), 10) - 1;
-    const on = sel.has(page);
+    const on = sel.has(thumbPage(el));
     if (on !== el.hasAttribute('data-pw-selected'))
       el.toggleAttribute('data-pw-selected', on);
   }
@@ -6236,19 +6771,13 @@ function renderRightRail(tab: Tab) {
     iconBtn(
       'chevronUp',
       pagesView ? 'Previous pages' : 'Previous page',
-      () =>
-        pagesView
-          ? pagesView.step(-1)
-          : viewer.command(tab.id, 'scroll:previous-page'),
+      () => (pagesView ? pagesView.step(-1) : viewer.stepPage(tab.id, -1)),
       'rr-btn'
     ),
     iconBtn(
       'chevronDown',
       pagesView ? 'Next pages' : 'Next page',
-      () =>
-        pagesView
-          ? pagesView.step(1)
-          : viewer.command(tab.id, 'scroll:next-page'),
+      () => (pagesView ? pagesView.step(1) : viewer.stepPage(tab.id, 1)),
       'rr-btn'
     ),
     h('div', { class: 'rr-div' }),
@@ -6260,6 +6789,13 @@ function renderRightRail(tab: Tab) {
         'Rotate view',
         () => viewer.command(tab.id, 'rotate:clockwise'),
         'rr-btn'
+      ),
+    !pagesView &&
+      iconBtn(
+        'pageDisplay',
+        'Page display',
+        (e) => showPageDisplayMenu(tab, e.currentTarget as HTMLElement),
+        'rr-btn rr-display'
       ),
     iconBtn('zoomIn', 'Zoom in', () => zoomStep(tab, 1), 'rr-btn'),
     zoomBtn,
@@ -6362,6 +6898,11 @@ function updateRailPanels(tab: Tab) {
 }
 
 viewer.onZoom((tabId) => {
+  const tab = tabs.find((t) => t.id === tabId);
+  if (tab) noteView(tab);
+});
+
+viewer.onPageDisplay((tabId) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (tab) noteView(tab);
 });
@@ -6487,8 +7028,8 @@ function hasSignatures(bytes: Uint8Array): boolean {
 
 /**
  * Changes to a signed document are saved by writing it anew, which leaves
- * its signatures invalid (Acrobat adds them after the signed version
- * instead). Like Acrobat, ask first: before saving (`save`, `save-as`) or
+ * its signatures invalid (they aren't added after the signed version as
+ * an incremental update), so ask first: before saving (`save`, `save-as`) or
  * signing (`sign`) a signed document that has changes. True to go ahead
  * (`copy`: save as a copy instead).
  */
@@ -6989,6 +7530,16 @@ const SEARCH_ALIASES: Record<string, string[]> = {
   password: ['protect', 'unlock'],
   shrink: ['compress'],
   smaller: ['compress'],
+  measurement: ['measure'],
+  measurements: ['measure'],
+  measuring: ['measure'],
+  length: ['measure'],
+  ruler: ['measure'],
+  calibrate: ['measure'],
+  calibration: ['measure'],
+  dimension: ['measure'],
+  dimensions: ['measure'],
+  perimeter: ['measure'],
 };
 
 function searchTools(q: string): AppTool[] {
@@ -7491,6 +8042,17 @@ $('#menu-btn').addEventListener('click', (e) => {
       disabled: !doc,
       onClick: () => void toggleFullScreen(),
     },
+    {
+      label: 'Page display…',
+      disabled: !doc,
+      onClick: () => doc && showPageDisplayMenu(doc),
+    },
+    {
+      label: 'Rulers',
+      toggle: true,
+      checked: measurePrefs().rulers,
+      onClick: () => setMeasurePrefs({ rulers: !measurePrefs().rulers }),
+    },
     { divider: true },
     ...(readAloud.active && doc && readAloud.tabId === doc.id
       ? [
@@ -7772,7 +8334,7 @@ function showAbout() {
 
 let scanningNow = false;
 
-/** File ▸ Create PDF from scanner ▸ a preset scans at once, as in Acrobat
+/** File ▸ Create PDF from scanner ▸ a preset scans at once
  *  (your own presets too) */
 function showScanPresetMenu(anchor: HTMLElement) {
   void Promise.all([import('./scan-settings'), import('./scan')]).then(
@@ -7943,7 +8505,7 @@ async function placeScan(result: ScanOutcome, into?: Tab) {
     target,
     `Scanned ${result.pages} ${pageWord} into ${name}. It isn't saved yet`
   );
-  // One tool at a time: the metadata first (Acrobat asks for it right
+  // One tool at a time: the metadata first (it's asked for right
   // away), else Compress a PDF (text recognized already: it comes first)
   const next = result.metadata
     ? getTool('edit-metadata')
@@ -7955,7 +8517,7 @@ async function placeScan(result: ScanOutcome, into?: Tab) {
     toast('To make the file smaller afterwards: Compress a PDF');
 }
 
-/** All tools ▸ Scan & OCR: a start page like Acrobat's */
+/** All tools ▸ Scan & OCR: its start page */
 function showScanOcrStart(): Promise<void> {
   if (document.querySelector('.dlg-backdrop')) return Promise.resolve();
   const ocrTool = getTool('ocr-pdf');
@@ -8057,16 +8619,15 @@ async function enhanceScanned(): Promise<void> {
 
 /* What's new ---------------------------------------------------------- */
 
-/** The tour of what's new (tour.ts) is about 2.0: What's new shows it in
- *  any 2.0.x, and later versions get their release notes until it's
- *  replaced */
-const TOUR_FOR = '2.0.';
-const hasTour = () => __PAPERWING_VERSION__.startsWith(TOUR_FOR);
+/** The tour of what's new (tour.ts): tour-deck.ts says which version it's
+ *  about (2.2: What's new shows it in any 2.2.x) and when it opens by
+ *  itself; later versions get their release notes until it's replaced */
 
 async function openTour(welcome = false) {
   const tour = await import('./tour');
   tour.showTour({
     welcome,
+    from: getPrefs().tourFrom || undefined,
     readAloud: () => {
       const doc = activeDoc();
       if (!doc) return false;
@@ -8074,6 +8635,15 @@ async function openTour(welcome = false) {
       return true;
     },
     report: () => openReport(),
+    myReports: () => void showMyReports(),
+    tool: (id) => {
+      const tool = getTool(id);
+      // (Batch actions opens a workspace of its own; the others work on
+      // the open document)
+      if (!tool || (id !== 'pdf-workflow' && !activeDoc())) return false;
+      void runTool(tool);
+      return true;
+    },
     notes: () => void showReleaseNotes(),
     say: (message) => toast(message, undefined, 6000),
     shortcut: (id) => shortcutLabel(id),
@@ -8081,7 +8651,7 @@ async function openTour(welcome = false) {
 }
 
 async function showWhatsNew() {
-  return hasTour() ? openTour() : showReleaseNotes();
+  return hasTour(__PAPERWING_VERSION__) ? openTour() : showReleaseNotes();
 }
 
 async function showReleaseNotes() {
@@ -8114,32 +8684,30 @@ async function showReleaseNotes() {
 function noteUpdated() {
   const seen = getPrefs().seenVersion;
   const now = __PAPERWING_VERSION__;
+  const notice = launchNotice(now, seen, ranBefore);
   if (seen === now) return;
   setPrefs({ seenVersion: now });
-  // A first launch of 2.0: a welcome that offers the tour. (A toast, not
-  // the tour itself: someone opening a PDF with Paperwing for the first
-  // time wants the PDF.)
-  if (!seen && !ranBefore) {
-    if (hasTour())
-      toast(
-        'Welcome to Paperwing',
-        { label: 'Take the tour', onClick: () => void openTour(true) },
-        12000
-      );
+  // A first launch: a welcome that offers the tour. (A toast, not the tour
+  // itself: someone opening a PDF with Paperwing for the first time wants
+  // the PDF.)
+  if (notice === 'welcome') {
+    toast(
+      'Welcome to Paperwing',
+      { label: 'Take the tour', onClick: () => void openTour(true) },
+      12000
+    );
     return;
   }
-  // Nothing to tell going back to an older version. (1.2.3 and earlier
-  // didn't note their version: having run before is enough.)
-  if (seen && !isNewer(now, seen)) return;
-  // Updated into 2.0 from an older version: the tour, once (unless a
-  // dialog is up already)
-  if (
-    hasTour() &&
-    !seen.startsWith(TOUR_FOR) &&
-    !document.querySelector('.dlg-backdrop')
-  ) {
-    void openTour();
-    return;
+  if (notice === 'nothing') return;
+  // Updated into the tour's version from an older one: where from is
+  // kept (an earlier version's cards are for those it may not have
+  // reached), and the tour opens, once (unless a dialog is up already)
+  if (notice === 'tour') {
+    setPrefs({ tourFrom: updatedFrom(seen) });
+    if (!document.querySelector('.dlg-backdrop')) {
+      void openTour();
+      return;
+    }
   }
   toast(
     `Paperwing was updated to ${now}`,
@@ -8455,6 +9023,25 @@ viewer.onLinkClick((tabId, link) => {
         0
       );
     })();
+  showLinkPopover(tabId, t, r, true);
+});
+
+/** A form field's Open a web link (form-layer.ts): where it goes, with
+ *  Open and Copy, as for a link in the page */
+function openFieldLink(tabId: string, url: string, r: DOMRect) {
+  const t = linkTarget({ type: 'action', action: { type: 3, uri: url } });
+  if (t.kind === 'page' || t.kind === 'none') return;
+  showLinkPopover(tabId, t, r, false);
+}
+
+/** Where a link goes, under (or over) it: Open, Copy, and Remove for a
+ *  link annotation */
+function showLinkPopover(
+  tabId: string,
+  t: Exclude<LinkTarget, { kind: 'page' | 'none' }>,
+  r: DOMRect,
+  removable: boolean
+) {
   const anchor = h('div', { class: 'lk-anchor', 'aria-hidden': 'true' });
   Object.assign(anchor.style, {
     left: `${r.left}px`,
@@ -8487,11 +9074,13 @@ viewer.onLinkClick((tabId, link) => {
                 : 'Copied the link'
           );
         },
-        remove: () => {
-          // (while it's still selected: closing deselects it)
-          viewer.command(tabId, 'annotation:delete-selected');
-          done();
-        },
+        remove: removable
+          ? () => {
+              // (while it's still selected: closing deselects it)
+              viewer.command(tabId, 'annotation:delete-selected');
+              done();
+            }
+          : undefined,
       },
       h,
       icon
@@ -8520,7 +9109,7 @@ viewer.onLinkClick((tabId, link) => {
     if (pop.isConnected) done();
   };
   area?.addEventListener('scroll', onScroll, { passive: true });
-});
+}
 
 // Ctrl+C with a highlight (underline, strikethrough, squiggly) selected and
 // no text selected copies the text it marks (#38); a text selection is the
@@ -8539,6 +9128,27 @@ window.addEventListener(
   },
   true
 );
+
+// Delete or Backspace takes away the markup selected (comment, drawing,
+// measurement…), one Undo step, as the More menu's Delete selected (whose
+// Del it shows): it did nothing. Not while typing in a field, a form field
+// or a text box, nor with a menu or dialog open.
+window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.isComposing) return;
+  if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (
+    isEditable(deepTarget(e)) ||
+    isEditable(deepFocus(document.activeElement))
+  )
+    return;
+  if (document.querySelector('.popover, .dlg-backdrop, dialog[open]')) return;
+  const tab = activeDoc();
+  if (!tab || tab.fullTool || !viewer.isShowing(tab.id)) return;
+  if (!viewer.hasSelection(tab.id) || !viewer.canAnnotate(tab.id)) return;
+  e.preventDefault();
+  viewer.command(tab.id, 'annotation:delete-selected');
+});
 
 viewer.passwordPrompt = (tabId, wrong) =>
   passwordDialog(
@@ -8626,7 +9236,11 @@ function watchAnnotNames() {
   if (watchingAnnots) return;
   let cap: {
     onAnnotationEvent?(
-      fn: (e: { type: string; annotation?: { type?: number } }) => void
+      fn: (e: {
+        type: string;
+        documentId?: string;
+        annotation?: { type?: number; intent?: string };
+      }) => void
     ): unknown;
   };
   try {
@@ -8646,7 +9260,23 @@ function watchAnnotNames() {
             ? 'Change'
             : null;
     if (!verb) return;
-    const what = ANNOT_NAMES[e.annotation?.type ?? -1] ?? 'comment';
+    // (a measurement is made, then given its value at once: still "Add")
+    if (
+      verb === 'Change' &&
+      lastAnnot?.name.startsWith('Add ') &&
+      performance.now() - lastAnnot.at < 600
+    )
+      return;
+    // A measurement: by its kind (it's made as a plain line, polyline or
+    // polygon, while the viewer measures)
+    const kind =
+      KIND_OF_INTENT[e.annotation?.intent ?? ''] ??
+      (e.type === 'create' && e.documentId
+        ? measureBridge()?.mode.get(e.documentId)
+        : null);
+    const what = kind
+      ? `${kind} measurement`
+      : (ANNOT_NAMES[e.annotation?.type ?? -1] ?? 'comment');
     lastAnnot = { name: `${verb} ${what}`, at: performance.now() };
   });
 }
@@ -8667,12 +9297,14 @@ function viewerStepName(): string {
     : 'Edit comments and markup';
 }
 
-viewer.onChange((tabId) => {
+viewer.onChange((tabId, amended) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
   // (applying redactions changes the viewer's history too: one step for it
-  // all, see viewer.onRedactionApply)
-  if (!viewerStepping && !tab.committing)
+  // all, see viewer.onRedactionApply. A change that went into the step
+  // before is no step of its own: a measurement's value, just after it's
+  // drawn)
+  if (!viewerStepping && !tab.committing && !amended)
     pushStep(tab, { kind: 'viewer', name: viewerStepName() });
   renderUndo();
   const wasDirty = isDirty(tab);
@@ -8841,13 +9473,63 @@ function zoomStep(tab: Tab, dir: 1 | -1) {
   else viewer.command(tab.id, dir > 0 ? 'zoom:in' : 'zoom:out');
 }
 
+/** Page display (View ▸ Page display): the layouts, and the
+ *  cover page on its own in two-page view */
+function showPageDisplayMenu(
+  doc: Tab,
+  anchor: HTMLElement = $('#right-rail .rr-display') ?? $('#menu-btn')
+) {
+  const now = viewer.pageDisplay(doc.id);
+  showMenu(
+    anchor,
+    [
+      ...LAYOUTS.map(
+        (layout): MenuItem => ({
+          label: LAYOUT_NAMES[layout],
+          checked: now.layout === layout,
+          onClick: () => viewer.setPageDisplay(doc.id, { layout }),
+        })
+      ),
+      { divider: true },
+      {
+        label: 'Show cover page in two-page view',
+        checked: now.cover,
+        toggle: true,
+        hint: twoUp(now.layout)
+          ? undefined
+          : 'Applies in two-page view and two-page scrolling.',
+        onClick: () => viewer.setPageDisplay(doc.id, { cover: !now.cover }),
+      },
+      { divider: true },
+      {
+        label: 'Split view',
+        checked: split.isOn(doc.id),
+        toggle: true,
+        hint: 'The document again below, to read one part while working on another.',
+        onClick: () => split.toggle(doc.id),
+      },
+      {
+        label: 'Rulers',
+        checked: measurePrefs().rulers,
+        toggle: true,
+        hint: "Along the page, in the measuring scale's units.",
+        onClick: () => setMeasurePrefs({ rulers: !measurePrefs().rulers }),
+      },
+    ],
+    anchor.closest('#right-rail') ? 'left' : 'below'
+  );
+}
+
 function showZoomMenu(
   doc: Tab,
   anchor: HTMLElement = $('#right-rail .rr-zoom') ?? $('#find-btn')
 ) {
   const vz = toolViewZoom(doc);
+  const now = vz ? vz.level() : viewer.zoom(doc.id);
   const level = (label: string, zoom: number | string): MenuItem => ({
     label,
+    // (the level it's at, ticked; a fit isn't a level it stays at)
+    checked: typeof zoom === 'number' && !!now && Math.abs(now - zoom) < 0.005,
     onClick: () =>
       vz && typeof zoom === 'number'
         ? vz.set(zoom)
@@ -9027,10 +9709,37 @@ function showPreferences() {
           sel
         );
       })(),
+      (() => {
+        const sel = h(
+          'select',
+          { class: 'pref-select', 'aria-label': 'Page layout' },
+          h('option', { value: 'automatic' }, 'Automatic'),
+          ...LAYOUTS.map((l) => h('option', { value: l }, LAYOUT_NAMES[l]))
+        );
+        sel.value = getPrefs().pageLayout;
+        sel.addEventListener('change', () =>
+          setPrefs({ pageLayout: sel.value as Prefs['pageLayout'] })
+        );
+        return h(
+          'label',
+          { class: 'pref-row' },
+          h(
+            'span',
+            {},
+            h('b', {}, 'Page layout'),
+            h(
+              'small',
+              {},
+              'How new documents show their pages. Automatic: as the document asks, or scrolling.'
+            )
+          ),
+          sel
+        );
+      })(),
       h('div', { class: 'pref-group' }, 'Keyboard'),
       toggle(
         'Single-key accelerators',
-        'Press H, V, S, U, D, X… to pick tools, like Acrobat.',
+        'Press H, V, S, U, D, X… to pick tools.',
         prefs.singleKey,
         (v) => setPrefs({ singleKey: v })
       ),
@@ -9131,6 +9840,70 @@ function paletteCommands(): PaletteItem[] {
       icon: icon('theme', 16),
       run: () => setThemePref('system'),
     },
+    // Page display (as View ▸ Page display)
+    ...(doc
+      ? [
+          ...LAYOUTS.map((layout) => ({
+            label: `Page display: ${LAYOUT_NAMES[layout]}`,
+            icon: icon('pageDisplay', 16),
+            run: (): void => viewer.setPageDisplay(doc.id, { layout }),
+          })),
+          {
+            label: viewer.pageDisplay(doc.id).cover
+              ? 'Page display: Hide cover page in two-page view'
+              : 'Page display: Show cover page in two-page view',
+            icon: icon('pageDisplay', 16),
+            run: (): void =>
+              viewer.setPageDisplay(doc.id, {
+                cover: !viewer.pageDisplay(doc.id).cover,
+              }),
+          },
+          {
+            label: split.isOn(doc.id) ? 'Close split view' : 'Split view',
+            icon: icon('pageDisplay', 16),
+            run: (): void => split.toggle(doc.id),
+          },
+          {
+            label: measurePrefs().rulers ? 'Hide rulers' : 'Show rulers',
+            icon: icon('ruler', 16),
+            run: (): void =>
+              void setMeasurePrefs({ rulers: !measurePrefs().rulers }),
+            keywords: 'ruler guides scale measure view',
+          },
+          // Measure (as the floating toolbar's Measure button)
+          ...(['distance', 'perimeter', 'area'] as const).map((kind) => ({
+            label: `Measure ${kind}`,
+            icon: icon(
+              kind === 'distance'
+                ? 'distance'
+                : kind === 'area'
+                  ? 'area'
+                  : 'polyline',
+              16
+            ),
+            run: (): void => startMeasuring(doc, kind),
+            keywords: 'ruler length scale dimension measurement',
+          })),
+          {
+            label: 'Measure settings',
+            icon: icon('ruler', 16),
+            run: (): void => openMeasurePanel(doc),
+            keywords: 'scale calibrate snap units precision measurement',
+          },
+          {
+            label: 'Export measurements to CSV',
+            icon: icon('download', 16),
+            run: (): void => exportMeasurementsOf(doc),
+            keywords: 'excel spreadsheet measure measurement',
+          },
+          {
+            label: 'Find a location on the map',
+            icon: icon('crosshair', 16),
+            run: (): void => askLocation(doc),
+            keywords: 'latitude longitude coordinates geo map gps place',
+          },
+        ]
+      : []),
     ...(desktop?.scan
       ? [
           {
@@ -9313,7 +10086,7 @@ function openPalette(anchor?: HTMLElement) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Keyboard shortcuts (Acrobat-compatible, see keymap.ts)              */
+/* Keyboard shortcuts (see keymap.ts)                                  */
 /* ------------------------------------------------------------------ */
 
 // Shift+D and Shift+U step through these (quick toolbar tool ids)
@@ -9619,7 +10392,21 @@ window.addEventListener(
       )
         viewer.deselect(doc.id);
     }
-    if (document.querySelector('.dlg-backdrop')) return;
+    if (document.querySelector('.dlg-backdrop')) {
+      // Undo and Redo wait too: let through, the viewer took them as its
+      // own (its undo, behind the dialog, past the app's steps). Typing in
+      // the dialog's fields keeps its own undo
+      const t = deepTarget(e);
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        /^[zy]$/i.test(e.key) &&
+        !(isEditable(t) && !noOwnUndo(t))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (presenting?.key(e)) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -9831,6 +10618,10 @@ declare const __PAPERWING_REPO__: string;
         }
       : null;
   },
+  /** A form field's widgets being filled in, by pdf.js's ids (tests click
+   *  them on the page) */
+  fieldIds: (name: string) =>
+    activeTab()?.formSession?.objects?.[name]?.map((o) => o.id) ?? [],
   /** A page's box on the screen (tests measure against it) */
   pageBox: (tabId: string, index: number) => {
     const root = viewer.shadow();
@@ -9870,4 +10661,9 @@ void desktop?.ready();
 void restoreSession().then(recoverUnsaved);
 // Start the PDF engine straight away (it compiles in a worker), so the first
 // document doesn't wait for it
-void viewer.warmUp();
+void viewer.warmUp().then(() =>
+  installMeasuring(viewer, $('#doc-stage'), () => {
+    const t = activeTab();
+    return t && !t.blank && !t.loading && activeId === t.id ? t.id : null;
+  })
+);
