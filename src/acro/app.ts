@@ -9075,6 +9075,27 @@ window.addEventListener(
   true
 );
 
+// Delete or Backspace takes away the markup selected (comment, drawing,
+// measurement…), one Undo step, as the More menu's Delete selected (whose
+// Del it shows): it did nothing. Not while typing in a field, a form field
+// or a text box, nor with a menu or dialog open.
+window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.isComposing) return;
+  if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (
+    isEditable(deepTarget(e)) ||
+    isEditable(deepFocus(document.activeElement))
+  )
+    return;
+  if (document.querySelector('.popover, .dlg-backdrop, dialog[open]')) return;
+  const tab = activeDoc();
+  if (!tab || tab.fullTool || !viewer.isShowing(tab.id)) return;
+  if (!viewer.hasSelection(tab.id) || !viewer.canAnnotate(tab.id)) return;
+  e.preventDefault();
+  viewer.command(tab.id, 'annotation:delete-selected');
+});
+
 viewer.passwordPrompt = (tabId, wrong) =>
   passwordDialog(
     tabs.find((t) => t.id === tabId)?.name ?? 'This document',

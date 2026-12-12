@@ -20,7 +20,6 @@
 import type { Viewer } from '../viewer';
 import { applyAids } from './aids';
 import { measureBridge } from './bridge';
-import { kindOf } from './collect';
 import { angleLock, installAngleLock } from './constrain';
 import { readGeoViewports } from './geo-read';
 import { forgetMaps, installGeoHook, setMaps } from './geo-store';
@@ -75,7 +74,6 @@ export function installMeasuring(
     /* (no annotations: nothing to measure either) */
   }
   viewer.onActiveTool(() => angleLock.reset());
-  installDeleteKey(viewer, shownTab);
   const dm = viewer.cap('document-manager');
   dm.onDocumentOpened?.((doc: { id: string; name?: string }) => {
     applyAids(doc.id);
@@ -104,28 +102,5 @@ export function installMeasuring(
       ];
       return () => offs.forEach((off) => off());
     },
-  });
-}
-
-/** Delete or Backspace takes away the measurement selected (as its
- *  menu's Delete does): it did nothing */
-function installDeleteKey(viewer: Viewer, shownTab: () => string | null) {
-  window.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.isComposing) return;
-    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
-    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-    const t = e.composedPath()[0];
-    if (
-      t instanceof HTMLElement &&
-      (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-    )
-      return;
-    if (document.querySelector('.popover, .dlg-backdrop, dialog[open]')) return;
-    const tabId = shownTab();
-    if (!tabId || !viewer.isShowing(tabId)) return;
-    if (!kindOf(viewer.selectedAnnot(tabId)) || !viewer.canAnnotate(tabId))
-      return;
-    e.preventDefault();
-    viewer.command(tabId, 'annotation:delete-selected');
   });
 }
