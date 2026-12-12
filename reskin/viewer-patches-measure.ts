@@ -84,6 +84,10 @@ const BRIDGE =
 /** The hook src/acro/measure/constrain.ts sets */
 const HOOK = 'globalThis.__pwMeasureConstrain';
 
+/** A drawing tool's state kept by a key, past the tool being made anew */
+const KEEP_JS =
+  'pwKeep=(k,d)=>{const m=globalThis.__pwDrafts??=new Map;m.has(k)||m.set(k,d);return[()=>m.get(k),v=>{m.set(k,v)}]}';
+
 export const MEASURE_PATCHES: CodePatch[] = [
   {
     // Paperwing's own measuring panel, info card and export work with the
@@ -581,6 +585,36 @@ export const MEASURE_PATCHES: CodePatch[] = [
       [
         'onPointerCancel:e=>{s([]),c(null),n(null)}}}},qu=',
         'onPointerCancel:e=>{s([]),c(null),n(null)},onHandlerActiveEnd:()=>{s([]),c(null),n(null)}}}},qu=',
+        1,
+      ],
+    ],
+  },
+  {
+    // Zooming while a perimeter or area was being drawn (Ctrl+wheel, the
+    // zoom buttons) dropped the corners placed so far: the tool is made
+    // anew for each zoom, empty. Its corners are now kept by the page and
+    // tool (globalThis.__pwDrafts) and the new one carries on with them.
+    name: 'perimeters and areas kept through a zoom',
+    edits: [
+      [
+        'const c={pageIndex:t,pageSize:a.size,pageRotation:l,scale:n,',
+        'const c={pwDocId:e,pageIndex:t,pageSize:a.size,pageRotation:l,scale:n,',
+        1,
+      ],
+      [
+        'create(e){const{onCommit:t,onPreview:n,getTool:o,pageSize:i}=e,[r,a]=Id([]),[s,l]=Id(null),',
+        'create(e){const{onCommit:t,onPreview:n,getTool:o,pageSize:i}=e,KEEP,pwK=e.pwDocId+":"+e.pageIndex+":"+(o()?.id??"polyline"),[r,a]=pwKeep(pwK+":v",[]),[s,l]=pwKeep(pwK+":c",null),'.replace(
+          'KEEP',
+          KEEP_JS
+        ),
+        1,
+      ],
+      [
+        'create(e){const{onCommit:t,onPreview:n,getTool:o,scale:i,pageSize:r}=e,[a,s]=Id([]),[l,c]=Id(null),',
+        'create(e){const{onCommit:t,onPreview:n,getTool:o,scale:i,pageSize:r}=e,KEEP,pwK=e.pwDocId+":"+e.pageIndex+":"+(o()?.id??"polygon"),[a,s]=pwKeep(pwK+":v",[]),[l,c]=pwKeep(pwK+":c",null),'.replace(
+          'KEEP',
+          KEEP_JS
+        ),
         1,
       ],
     ],
