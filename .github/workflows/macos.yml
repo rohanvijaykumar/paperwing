@@ -253,6 +253,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-measure.mjs
 
+      - name: Measuring with the mouse and keys (unfinished shapes, zoom, Lock angles, the panel's keys, Delete, locked files)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-measure-use.mjs
+
       - name: The viewer's own pop-ups look like Paperwing's (Calibrate, scale dialogs, hints; both themes, 360x280)
         if: ${{ !cancelled() }}
         working-directory: desktop
