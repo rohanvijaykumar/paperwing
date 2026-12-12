@@ -26,7 +26,7 @@ jobs:
   linux:
     name: Tests, benches and packages
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       HUSKY: 0
       BENCH_TMP: ${{ github.workspace }}/../bench-tmp
