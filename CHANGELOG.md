@@ -131,8 +131,19 @@ All notable changes to Paperwing are documented here. Paperwing follows
   off, or export. Scales in the file (page viewports with their own /Measure) are used where they
   apply, in feet and inches with fractions when the file says so. On maps (a geographic /Measure,
   WGS 84), the card shows the pointer's latitude and longitude (decimal or degrees, minutes and
-  seconds) and distances and areas along the earth. Dragging a measurement's ends updates its value
-  as it moves; Delete takes away the one selected. Measurements are saved as standard measurement annotations (/IT LineDimension,
+  seconds) and distances and areas along the earth; a measurement's value there, on the page, in
+  its text and in the CSV, is its distance or area along the earth. Dragging a measurement's ends
+  updates its value as it moves. The page scale is saved with the file (a viewport the size of the
+  page with its /Measure on each page, which other PDF apps measure with) and read back when it's
+  opened again. Another app's dimension line with no scale of its own keeps the value it shows (in
+  the info card, the CSV and when its ends are dragged), and one whose value sits above the line
+  (/CP /Top) keeps it there when edited. An area whose sides cross adds up its loops. On a turned
+  page, ΔX, ΔY and the angle are as the page is seen. Calibrated scales read in the page's unit to
+  4 figures (1 in = 2.835 in), small values never read 0, feet and inches keep their 0 inches (3 ft
+  0 1/64 in), and changing a scale's unit converts its number (0.5 m becomes 1.64 ft). In a small
+  window the info card goes beside the floating panel (or over its foot when there's no room), and
+  the snapping magnifier stays inside the page area. A measurement's menu has no Add link.
+  Measurements are saved as standard measurement annotations (/IT LineDimension,
   PolyLineDimension, PolygonDimension with /Measure) that other PDF apps read, on turned pages and
   on pages whose box doesn't start at 0 0 too. The panel also has: **Keep measurements on the
   page** (off: a measurement is only read out in the info card, titled "(not kept)", with nothing
@@ -164,6 +175,11 @@ All notable changes to Paperwing are documented here. Paperwing follows
   there's something to reset; a dropdown's long choice shows in full on hover. Side panels shown
   as a sheet in a narrow window, the Use a certificate bar on a narrow page, and the keyboard focus
   ring on the page now match Paperwing's look; the right rail shows where it scrolls.
+- **Delete** (or Backspace) takes away any markup selected, as its menu shows, in one Undo step
+  (not while typing in a field). **Ctrl+Y** redoes on Windows and Linux, as Ctrl+Shift+Z does;
+  Zoom to moves to Ctrl+Shift+Y there (⌘Y on a Mac, as before).
+- **Toasts** go under menus and pop-ups, and to the top of the window while a menu would cover
+  them (the first-run Welcome toast sat over the toolbar's menus in a small window).
 - **Calibrate** and the measuring pop-ups look like the rest of Paperwing in both themes: a short
   Calibrate box (Line, Real length, Set scale) that fits a small window, its line dashed in the
   accent so it stands apart from measurements, short labels in Set scale and the scale area
@@ -215,6 +231,12 @@ All notable changes to Paperwing are documented here. Paperwing follows
   would have left the first signature out). The signed document is now what they use.
 - **Importing form data** ticks only the checkbox whose export value matches ("No", "0" and
   "false" leave it clear).
+- **Encrypted documents' permissions:** a form whose document's security allows no filling in
+  (and no comments) could still be filled in; its permission bits are now checked, as they are for
+  measuring and redaction marks.
+- **The tour's Show me for Measure** rings the floating toolbar's Measure button in a small
+  window too (closing the panel floating over it), and its measuring tools while the Measure panel
+  is open, instead of asking to open a PDF.
 - **Markups from other PDF apps on drawings** ([#82](https://github.com/rohanvijaykumar/paperwing/issues/82)):
   on a page whose box doesn't start at the corner (common in drawings and scans), drawings,
   comments and measurements showed out of place for a moment after opening, then disappeared.
@@ -255,7 +277,12 @@ All notable changes to Paperwing are documented here. Paperwing follows
   formats, the CSV, 45° steps, the map maths (Vincenty distances, areas on the ellipsoid, map
   fitting, a place found by latitude and longitude, latitude and longitude as typed), measuring
   preferences, captions, read-outs, ruler steps and page points on the screen. `check-shell`
-  checks the tour's Measure card and its Show me.
+  checks the tour's Measure card and its Show me. `check-measure-use` measures with the mouse and
+  keys: unfinished shapes, zooming mid-shape, Lock angles, the panel's keyboard, Delete, Ctrl+Y,
+  other apps' dimension lines (no scale, /CP /Top), the page scale saved and read back, a turned
+  page, a map's values along the earth after reopening, and 548×284 and 360×280 windows (toasts and
+  menus, the info card, the magnifier, the tour's Show me). Unit tests for permissions, the redo
+  and Zoom to keys, scales in points, unit conversion and crossing outlines.
 
 ## [2.1.0] — 2026-12-09
 
