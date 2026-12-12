@@ -286,6 +286,8 @@ check(
   show(s)
 );
 count = s.count;
+// (a moment for the document to settle, as between two real drags)
+await sleep(1000);
 await drop(dropped.slice(1));
 s = await front(dropped[2]);
 check(

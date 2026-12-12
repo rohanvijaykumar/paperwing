@@ -950,13 +950,19 @@ for (const layout of ['single', 'two']) {
   // Fit page: all of it, in the middle; Fit width: the page (or spread)
   // across the window
   await key('0', [MOD]);
+  // (the zoom eases in: on a slow machine it takes a moment to settle)
+  const fits = (b) =>
+    b.page.t >= b.area.y - 1 &&
+    b.page.b <= b.area.bottom + 1 &&
+    Math.abs(b.page.t + b.page.h / 2 - (b.area.y + b.area.h / 2)) <= 2;
   await sleep(600);
   b = await boxes(2);
+  for (let i = 0; i < 12 && !fits(b); i++) {
+    await sleep(300);
+    b = await boxes(2);
+  }
   check(
-    b.page.t >= b.area.y - 1 &&
-      b.page.b <= b.area.bottom + 1 &&
-      Math.abs(b.page.t + b.page.h / 2 - (b.area.y + b.area.h / 2)) <= 2 &&
-      same(await seen(), alone),
+    fits(b) && same(await seen(), alone),
     `${name}: Fit page (Ctrl+0) shows the whole page, in the middle`,
     JSON.stringify(b)
   );
