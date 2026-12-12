@@ -112,9 +112,28 @@ export function exportMeasurements(
 export const NO_MEASURING =
   "This document doesn't allow markups to be added, measurements included.";
 
+/** What says which control `e` is among a box's controls, to find it
+ *  again once the box is drawn anew */
+function controlKey(e: Element): string {
+  const label = e.closest('label')?.querySelector('.tp-label')?.textContent;
+  return [
+    e.tagName,
+    e.id,
+    e.getAttribute('aria-label') ?? '',
+    label ?? '',
+    e.tagName === 'BUTTON' ? (e.textContent ?? '').trim() : '',
+  ].join('|');
+}
+
+const CONTROLS = 'input, select, textarea, button, [tabindex]';
+
 class MeasurePanel {
   readonly el: HTMLElement;
   private offs: (() => void)[] = [];
+  /** A button held down in the panel: boxes are drawn anew only once
+   *  it's let go (else the click is lost with the button it began on) */
+  private pressing = false;
+  private held = new Map<HTMLElement, () => void>();
   private scaleBox = el('div', { class: 'ms-scale' });
   private areasBox = el('div', { class: 'ms-areas' });
   private mapsBox = el('div', { class: 'tp-group ms-maps' });
@@ -127,6 +146,24 @@ class MeasurePanel {
 
   constructor(private host: CustomToolHost) {
     this.el = this.render();
+    this.el.addEventListener('pointerdown', () => (this.pressing = true), true);
+    const letGo = () => {
+      if (!this.pressing) return;
+      this.pressing = false;
+      // (after the click the press makes)
+      setTimeout(() => {
+        if (this.pressing) return;
+        const held = [...this.held.values()];
+        this.held.clear();
+        for (const draw of held) draw();
+      }, 0);
+    };
+    window.addEventListener('pointerup', letGo, true);
+    window.addEventListener('pointercancel', letGo, true);
+    this.offs.push(() => {
+      window.removeEventListener('pointerup', letGo, true);
+      window.removeEventListener('pointercancel', letGo, true);
+    });
     const v = host.viewer;
     const b = measureBridge();
     const doc = () => v.docIdOf(host.tabId);
@@ -192,6 +229,39 @@ class MeasurePanel {
   }
 
   private docOffs: (() => void)[] = [];
+
+  /**
+   * A box's contents drawn anew. The control that has the keyboard keeps
+   * it (Tab, the arrow keys in a list, Space on a box ticked: the next
+   * control, the list or the box used to be replaced under it, and the
+   * keyboard went back to the start of the window), and with a button
+   * held down in the panel it waits till the button is let go.
+   */
+  private fill(box: HTMLElement, ...children: (Node | string)[]) {
+    if (this.pressing) {
+      this.held.set(box, () => this.fill(box, ...children));
+      return;
+    }
+    this.held.delete(box);
+    const focused = document.activeElement;
+    const had = focused && box.contains(focused) ? focused : null;
+    const key = had ? controlKey(had) : '';
+    const index = had ? [...box.querySelectorAll(CONTROLS)].indexOf(had) : -1;
+    const text =
+      had instanceof HTMLInputElement && had.type === 'text'
+        ? { start: had.selectionStart, end: had.selectionEnd }
+        : null;
+    box.replaceChildren(...children);
+    if (!had) return;
+    const now = [...box.querySelectorAll<HTMLElement>(CONTROLS)];
+    const again =
+      now.find((c) => controlKey(c) === key) ??
+      (now[index] && now[index].tagName === had.tagName ? now[index] : null);
+    if (!again) return;
+    again.focus({ preventScroll: true });
+    if (text && again instanceof HTMLInputElement)
+      again.setSelectionRange(text.start, text.end);
+  }
 
   private docId(): string | undefined {
     return this.host.viewer.docIdOf(this.host.tabId);
@@ -350,9 +420,10 @@ class MeasurePanel {
     i.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') commit();
     });
+    // (once the keyboard is where it's going: Tab's next control keeps it)
     i.addEventListener('blur', () => {
       this.typing = false;
-      this.drawScale();
+      setTimeout(() => this.drawScale(), 0);
     });
     return i;
   }
@@ -362,14 +433,15 @@ class MeasurePanel {
     const b = measureBridge();
     const d = this.docId();
     if (!b || !d) {
-      this.scaleBox.replaceChildren(
+      this.fill(
+        this.scaleBox,
         el(
           'p',
           { class: 'tp-hint' },
           'Measurements use the scale set in the file, or 1 in = 1 in.'
         )
       );
-      this.areasBox.replaceChildren();
+      this.fill(this.areasBox);
       return;
     }
     const preset = b.scale.active(d);
@@ -551,7 +623,7 @@ class MeasurePanel {
         )
       )
     );
-    this.scaleBox.replaceChildren(...parts);
+    this.fill(this.scaleBox, ...parts);
     this.drawAreas(d);
     this.drawMaps(d);
   }
@@ -606,7 +678,8 @@ class MeasurePanel {
     draw.addEventListener('click', () =>
       this.host.viewer.command(this.host.tabId, 'measurement:scale-area')
     );
-    this.areasBox.replaceChildren(
+    this.fill(
+      this.areasBox,
       el(
         'p',
         { class: 'tp-hint' },
@@ -631,7 +704,8 @@ class MeasurePanel {
     signed.checked = signedPref();
     signed.addEventListener('change', () => setSignedPref(signed.checked));
     const system = maps.find((m) => m.vp.system)?.vp.system;
-    this.mapsBox.replaceChildren(
+    this.fill(
+      this.mapsBox,
       el('h3', { class: 'tp-group-title' }, 'Map'),
       el(
         'p',
@@ -711,7 +785,7 @@ class MeasurePanel {
     if (this.labelling) return;
     const a = this.selectedMeasure();
     this.selBox.hidden = !a;
-    if (!a) return this.selBox.replaceChildren();
+    if (!a) return this.fill(this.selBox);
     const v = this.host.viewer;
     const tabId = this.host.tabId;
     const label = el('input', {
@@ -739,7 +813,7 @@ class MeasurePanel {
     });
     label.addEventListener('blur', () => {
       this.labelling = false;
-      this.drawSelected();
+      setTimeout(() => this.drawSelected(), 0);
     });
     const replies = v.replies(tabId, a.id).length;
     const comment = el(
@@ -749,7 +823,8 @@ class MeasurePanel {
       replies ? `Comments (${replies})…` : 'Add a comment…'
     );
     comment.addEventListener('click', () => v.onCommentAnnotation?.(tabId));
-    this.selBox.replaceChildren(
+    this.fill(
+      this.selBox,
       el('h3', { class: 'tp-group-title' }, 'Selected measurement'),
       el(
         'label',
@@ -800,7 +875,7 @@ class MeasurePanel {
     });
     i.addEventListener('blur', () => {
       this.styling = false;
-      this.drawStyle();
+      setTimeout(() => this.drawStyle(), 0);
     });
     return i;
   }
@@ -851,7 +926,8 @@ class MeasurePanel {
     caption.addEventListener('change', () =>
       apply({ caption: caption.value === 'top' ? 'top' : 'inline' })
     );
-    this.styleBox.replaceChildren(
+    this.fill(
+      this.styleBox,
       el(
         'p',
         { class: 'tp-hint' },
@@ -1046,7 +1122,7 @@ class MeasurePanel {
         ortho
       )
     );
-    this.aidsBox.replaceChildren(...items);
+    this.fill(this.aidsBox, ...items);
   }
 
   private render(): HTMLElement {
