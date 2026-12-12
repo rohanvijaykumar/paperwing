@@ -949,6 +949,14 @@ for (const layout of ['single', 'two']) {
   );
   // Fit page: all of it, in the middle; Fit width: the page (or spread)
   // across the window
+  // (the zoom buttons' easing ends first: on a slow Mac runner, Fit page
+  // pressed while it still ran could end a little off the middle)
+  for (let i = 0, last = null; i < 20; i++) {
+    const z = (await info()).zoom;
+    if (z === last) break;
+    last = z;
+    await sleep(300);
+  }
   await key('0', [MOD]);
   // (the zoom eases in: on a slow machine it takes a moment to settle)
   const fits = (b) =>
