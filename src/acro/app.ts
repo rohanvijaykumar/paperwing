@@ -623,8 +623,59 @@ function toast(
       )
   );
   $('#toasts').append(el);
+  watchToasts();
   setTimeout(() => el.classList.add('is-leaving'), showFor);
   setTimeout(() => el.remove(), showFor + 400);
+}
+
+/**
+ * Toasts keep clear of open menus: under them (app.css), and at the top of
+ * the window while a menu would cover them at the bottom (a small window:
+ * the Welcome toast sat over the menus it opens near).
+ */
+let toastWatch = 0;
+function watchToasts() {
+  if (toastWatch) return;
+  const tick = () => {
+    const box = document.getElementById('toasts');
+    if (!box?.childElementCount) {
+      toastWatch = 0;
+      box?.classList.remove('is-top');
+      return;
+    }
+    box.classList.toggle('is-top', menuOverToasts(box));
+    toastWatch = window.setTimeout(tick, 150);
+  };
+  tick();
+}
+
+/** Whether an open menu (Paperwing's, or the viewer's) covers where the
+ *  toasts go, at the bottom of the window */
+function menuOverToasts(box: HTMLElement): boolean {
+  const viewerRoot = document.querySelector(
+    '#viewer-host embedpdf-container'
+  )?.shadowRoot;
+  const menus = [
+    ...document.querySelectorAll('#popover-layer .popover, [role="menu"]'),
+    ...(viewerRoot?.querySelectorAll('[role="menu"], [role="listbox"]') ?? []),
+  ];
+  if (!menus.length) return false;
+  const r = box.getBoundingClientRect();
+  const bottom =
+    window.innerHeight -
+    (document.body.classList.contains('is-reading-aloud') ? 84 : 24);
+  const top = bottom - r.height;
+  return menus.some((m) => {
+    const b = m.getBoundingClientRect();
+    return (
+      b.width > 0 &&
+      b.height > 0 &&
+      b.left < r.right &&
+      b.right > r.left &&
+      b.top < bottom &&
+      b.bottom > top
+    );
+  });
 }
 
 /** Something failed: a toast with a Report button. The report gets
@@ -664,6 +715,7 @@ function updateReadyToast(version: string) {
     h('button', { type: 'button', onClick: () => el.remove() }, 'Later')
   );
   $('#toasts').append(el);
+  watchToasts();
 }
 
 /** Once: this Linux system keeps the AppImage from using Chromium's
@@ -719,6 +771,7 @@ function updateAvailableToast(update: AvailableUpdate) {
     )
   );
   $('#toasts').append(el);
+  watchToasts();
 }
 
 /** The user agreed to update: the self-updating build downloads it (with
@@ -784,6 +837,7 @@ function statusToast(message: string) {
   const text = h('span', {}, message);
   const el = h('div', { class: 'toast', role: 'status' }, text);
   $('#toasts').append(el);
+  watchToasts();
   return {
     update: (m: string) => (text.textContent = m),
     close: () => {

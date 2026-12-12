@@ -1862,11 +1862,13 @@ kbd {
   font: 12px var(--font);
 }
 
+/* (under menus and popovers, #popover-layer's 100: a toast never covers
+   a menu; app.ts moves them to the top while a menu would cover them) */
 #toasts {
   position: fixed;
   left: 50%;
   bottom: 24px;
-  z-index: 150;
+  z-index: 90;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1875,6 +1877,10 @@ kbd {
   width: max-content;
   max-width: min(600px, calc(100vw - 32px));
   transform: translateX(-50%);
+}
+#toasts.is-top {
+  top: 16px;
+  bottom: auto;
 }
 .toast {
   display: flex;
@@ -1927,6 +1933,9 @@ kbd {
 }
 body.is-reading-aloud #toasts {
   bottom: 84px;
+}
+body.is-reading-aloud #toasts.is-top {
+  bottom: auto;
 }
 .ra-btn {
   display: grid;
