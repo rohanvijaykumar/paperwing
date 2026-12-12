@@ -89,8 +89,10 @@ export function readNumber(text: string): number {
 
 /** "1 in = 10 ft" (and the vertical scale, if it has one) */
 export function scaleText(p: ScalePreset): string {
+  // (to 6 figures: a scale worked out from a file's factors, kept there
+  // as single-precision numbers, read "1 in = 4.000003 ft")
   const side = (v: { value: number; unit: Unit }) =>
-    `${plainNumber(v.value)} ${v.unit}`;
+    `${plainNumber(Number(v.value.toPrecision(6)))} ${v.unit}`;
   const across = `${side(p.page)} = ${side(p.world)}`;
   if (!p.vertical) return across;
   return `${across} across, ${side(p.vertical.page)} = ${side(p.vertical.world)} up and down`;

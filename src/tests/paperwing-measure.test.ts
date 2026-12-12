@@ -119,6 +119,21 @@ describe('numbers and scales', () => {
         })
       )
     ).toBe('1 in = 10 ft across, 1 in = 5 ft up and down');
+    // a file's single-precision factors don't show as 4.000003
+    expect(scaleText(preset({ world: { value: 4.0000031, unit: 'ft' } }))).toBe(
+      '1 in = 4 ft'
+    );
+    expect(
+      scaleText(
+        preset({
+          page: { value: 1, unit: 'cm' },
+          world: { value: 1.0000012, unit: 'm' },
+        })
+      )
+    ).toBe('1 cm = 1 m');
+    expect(scaleText(preset({ world: { value: 0.0254, unit: 'm' } }))).toBe(
+      '1 in = 0.0254 m'
+    );
   });
 
   it('knows feet and inches', () => {
