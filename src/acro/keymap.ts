@@ -55,14 +55,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'quit', group: 'File', label: 'Quit', keys: ['Ctrl+Q'] },
   // Edit
   { id: 'undo', group: 'Edit', label: 'Undo', keys: ['Ctrl+Z'] },
-  {
-    id: 'redo',
-    group: 'Edit',
-    label: 'Redo',
-    // (Ctrl+Y as well on Windows and Linux; on a Mac, ⌘Y isn't redo)
-    keys: ['Shift+Ctrl+Z', 'Ctrl+Y'],
-    macKeys: ['Shift+Ctrl+Z'],
-  },
+  { id: 'redo', group: 'Edit', label: 'Redo', keys: ['Shift+Ctrl+Z'] },
   // Find
   { id: 'find', group: 'Find', label: 'Find text', keys: ['Ctrl+F'] },
   {
@@ -130,14 +123,7 @@ export const SHORTCUTS: Shortcut[] = [
   // View
   { id: 'zoomIn', group: 'View', label: 'Zoom in', keys: ['Ctrl+Plus'] },
   { id: 'zoomOut', group: 'View', label: 'Zoom out', keys: ['Ctrl+Minus'] },
-  {
-    id: 'zoomTo',
-    group: 'View',
-    label: 'Zoom to…',
-    // (Ctrl+Y is Redo on Windows and Linux; ⌘Y on a Mac)
-    keys: ['Shift+Ctrl+Y'],
-    macKeys: ['Ctrl+Y'],
-  },
+  { id: 'zoomTo', group: 'View', label: 'Zoom to…', keys: ['Ctrl+Y'] },
   { id: 'actualSize', group: 'View', label: 'Actual size', keys: ['Ctrl+1'] },
   { id: 'fitPage', group: 'View', label: 'Fit page', keys: ['Ctrl+0'] },
   { id: 'fitWidth', group: 'View', label: 'Fit width', keys: ['Ctrl+2'] },

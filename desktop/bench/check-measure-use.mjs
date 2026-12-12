@@ -21,7 +21,7 @@
  * - another app's dimension line with no scale of its own is valued as it
  *   shows (info card, CSV, after its end is dragged), never at the page
  *   scale; one with /CP /Top keeps its caption above the line, edited
- * - Delete takes away any markup selected (one Undo step), Ctrl+Y redoes
+ * - Delete takes away any markup selected (one Undo step), Redo brings it back
  *   (Windows, Linux); a measurement's menu has no Add link
  * - feet and inches keep their 0 inches ("3 ft 0 1/64 in"); a tiny value
  *   never reads 0; a scale in points reads per inch; an outline whose
@@ -986,7 +986,7 @@ if (part(3)) {
     v.deselect(v.current);
   });
 
-  // Delete takes away any markup selected; Undo, then Ctrl+Y redoes
+  // Delete takes away any markup selected; Undo, then Redo
   const count = async () => (await annots()).length;
   const n0 = await count();
   await page.evaluate(() => document.activeElement?.blur());
@@ -1003,13 +1003,15 @@ if (part(3)) {
   await page.keyboard.up(MOD);
   await sleep(900);
   check((await count()) === n0, 'one Undo brings it back');
-  if (process.platform !== 'darwin') {
-    // Two steps undone (the rectangle, then the bare line deleted): Ctrl+Y
-    // redoes one
-    const ctrl = async (k) => {
-      await page.keyboard.down('Control');
+  {
+    // Two steps undone (the rectangle, then the bare line deleted): Redo
+    // (Shift+Ctrl+Z) redoes one
+    const ctrl = async (k, shift = false) => {
+      if (shift) await page.keyboard.down('Shift');
+      await page.keyboard.down(MOD);
       await page.keyboard.press(k);
-      await page.keyboard.up('Control');
+      await page.keyboard.up(MOD);
+      if (shift) await page.keyboard.up('Shift');
       await sleep(900);
     };
     const redoList = () =>
@@ -1025,14 +1027,14 @@ if (part(3)) {
     await ctrl('z');
     await ctrl('z');
     const before = { n: await count(), redo: await redoList() };
-    await ctrl('y');
+    await ctrl('z', true);
     const after = { n: await count(), redo: await redoList() };
     check(
       before.n === n0 &&
         before.redo === 2 &&
         after.n === n0 - 1 &&
         after.redo === 1,
-      'Ctrl+Y redoes one step (of two undone)',
+      'Redo redoes one step (of two undone)',
       `${JSON.stringify(before)} > ${JSON.stringify(after)}`
     );
     await ctrl('z');

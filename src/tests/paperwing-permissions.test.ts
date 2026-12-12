@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { allows, PERMISSION } from '../acro/permissions';
-import { findShortcut } from '../acro/keymap';
 
 /** /P as a file has it: the reserved high bits set (a negative number) */
 const P = (bits: number) => 0xfffff0c0 | bits | 0;
@@ -50,39 +49,5 @@ describe('permissions', () => {
     expect(allows({ isEncrypted: true }, 0x20)).toBe(true);
     expect(allows(null, 0x20)).toBe(true);
     expect(allows({ isEncrypted: true, permissions: -1 }, 0x100)).toBe(true);
-  });
-});
-
-describe('redo keys', () => {
-  const key = (k: string, o: Partial<KeyboardEvent> = {}) =>
-    ({
-      key: k,
-      ctrlKey: false,
-      metaKey: false,
-      shiftKey: false,
-      altKey: false,
-      ...o,
-    }) as KeyboardEvent;
-  it('takes Ctrl+Y as Redo on Windows and Linux, not on a Mac', () => {
-    expect(findShortcut(key('y', { ctrlKey: true }), false, true)?.id).toBe(
-      'redo'
-    );
-    expect(
-      findShortcut(key('Z', { ctrlKey: true, shiftKey: true }), false, true)?.id
-    ).toBe('redo');
-    expect(findShortcut(key('y', { metaKey: true }), true, true)?.id).not.toBe(
-      'redo'
-    );
-    expect(
-      findShortcut(key('Z', { metaKey: true, shiftKey: true }), true, true)?.id
-    ).toBe('redo');
-  });
-  it('moves Zoom to off Ctrl+Y on Windows and Linux (⌘Y on a Mac)', () => {
-    expect(
-      findShortcut(key('Y', { ctrlKey: true, shiftKey: true }), false, true)?.id
-    ).toBe('zoomTo');
-    expect(findShortcut(key('y', { metaKey: true }), true, true)?.id).toBe(
-      'zoomTo'
-    );
   });
 });

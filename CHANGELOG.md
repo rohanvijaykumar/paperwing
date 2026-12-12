@@ -176,8 +176,7 @@ All notable changes to Paperwing are documented here. Paperwing follows
   as a sheet in a narrow window, the Use a certificate bar on a narrow page, and the keyboard focus
   ring on the page now match Paperwing's look; the right rail shows where it scrolls.
 - **Delete** (or Backspace) takes away any markup selected, as its menu shows, in one Undo step
-  (not while typing in a field). **Ctrl+Y** redoes on Windows and Linux, as Ctrl+Shift+Z does;
-  Zoom to moves to Ctrl+Shift+Y there (⌘Y on a Mac, as before).
+  (not while typing in a field).
 - **Toasts** go under menus and pop-ups, and to the top of the window while a menu would cover
   them (the first-run Welcome toast sat over the toolbar's menus in a small window).
 - **Calibrate** and the measuring pop-ups look like the rest of Paperwing in both themes: a short
@@ -278,11 +277,11 @@ All notable changes to Paperwing are documented here. Paperwing follows
   fitting, a place found by latitude and longitude, latitude and longitude as typed), measuring
   preferences, captions, read-outs, ruler steps and page points on the screen. `check-shell`
   checks the tour's Measure card and its Show me. `check-measure-use` measures with the mouse and
-  keys: unfinished shapes, zooming mid-shape, Lock angles, the panel's keyboard, Delete, Ctrl+Y,
+  keys: unfinished shapes, zooming mid-shape, Lock angles, the panel's keyboard, Delete, Redo,
   other apps' dimension lines (no scale, /CP /Top), the page scale saved and read back, a turned
   page, a map's values along the earth after reopening, and 548×284 and 360×280 windows (toasts and
-  menus, the info card, the magnifier, the tour's Show me). Unit tests for permissions, the redo
-  and Zoom to keys, scales in points, unit conversion and crossing outlines.
+  menus, the info card, the magnifier, the tour's Show me). Unit tests for permissions,
+  scales in points, unit conversion and crossing outlines.
 
 ## [2.1.0] — 2026-12-09
 
