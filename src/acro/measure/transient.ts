@@ -11,6 +11,7 @@ import {
   type MeasureKind,
   type MeasureSnapshot,
 } from './bridge';
+import { angleLock } from './constrain';
 import { measurePrefs } from './prefs';
 
 type Pos = { x: number; y: number };
@@ -86,7 +87,10 @@ export function installTransient(): void {
     }
   ).__pwMeasureCommit = (doc, page, a) => {
     try {
-      return takeMeasurement(doc, page, a);
+      const taken = takeMeasurement(doc, page, a);
+      // (no markup is made: the next measurement starts afresh all the same)
+      if (taken) angleLock.reset();
+      return taken;
     } catch {
       return false;
     }

@@ -250,6 +250,28 @@ describe('45° steps', () => {
     expect(third).toEqual({ x: 100, y: 60 });
   });
 
+  it('takes a double-click to finish as the last corner, not a new side', () => {
+    const lock = new AngleLock();
+    lock.always = true;
+    lock.handle('click', { x: 100, y: 300 }, false, 'polyline');
+    const second = { x: 170, y: 303 };
+    lock.handle('click', second, false, 'polyline');
+    expect(second).toEqual({ x: 170, y: 300 });
+    // the double-click: its first click is the last corner, locked...
+    const last = { x: 180, y: 230 };
+    lock.handle('click', last, false, 'polyline');
+    expect(last).toEqual({ x: 170, y: 230 });
+    // ...and its second, at the same place, is that corner again (the
+    // viewer drops a point on the last one) rather than a side from it
+    const again = { x: 180, y: 230 };
+    expect(lock.handle('click', again, false, 'polyline')).toBe(true);
+    expect(again).toEqual({ x: 170, y: 230 });
+    // a click somewhere else is a new side as before
+    const next = { x: 240, y: 236 };
+    lock.handle('click', next, false, 'polyline');
+    expect(next).toEqual({ x: 240, y: 230 });
+  });
+
   it('locks every line when angles are locked', () => {
     const lock = new AngleLock();
     lock.always = true;

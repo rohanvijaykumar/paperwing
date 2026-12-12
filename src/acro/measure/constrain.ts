@@ -31,6 +31,9 @@ export function constrainAngle(from: Pt, p: Pt, stepDeg = 45): Pt {
 
 type Phase = 'down' | 'move' | 'up' | 'click';
 
+/** Two clicks this close (page units) are the same corner clicked twice */
+const SAME_CLICK = 3;
+
 /**
  * The hook's state: one gesture at a time. A distance starts where the
  * pointer goes down and ends where it comes up; a perimeter or area's
@@ -38,6 +41,8 @@ type Phase = 'down' | 'move' | 'up' | 'click';
  */
 export class AngleLock {
   private anchor: Pt | null = null;
+  /** Where the last corner's click really was (before it was moved) */
+  private lastClick: Pt | null = null;
   private kind: string | null = null;
   /** "Lock angles": every line keeps to the steps, Shift or not */
   always = false;
@@ -47,6 +52,7 @@ export class AngleLock {
   /** A measurement was made or abandoned: the next starts afresh */
   reset(): void {
     this.anchor = null;
+    this.lastClick = null;
     this.kind = null;
   }
 
@@ -78,8 +84,24 @@ export class AngleLock {
       }
       return false;
     }
-    // A perimeter or area: corners are clicks
+    // A perimeter or area: corners are clicks. A click where the last
+    // one was (the second click of the double-click that finishes it) is
+    // that corner again, not a new side from it: the viewer then doesn't
+    // add it.
     if (phase === 'click') {
+      const raw = { x: p.x, y: p.y };
+      const again =
+        !!this.anchor &&
+        !!this.lastClick &&
+        Math.hypot(raw.x - this.lastClick.x, raw.y - this.lastClick.y) <
+          SAME_CLICK;
+      this.lastClick = raw;
+      if (again && this.anchor) {
+        const moved = p.x !== this.anchor.x || p.y !== this.anchor.y;
+        p.x = this.anchor.x;
+        p.y = this.anchor.y;
+        return moved;
+      }
       const moved = move();
       this.anchor = { x: p.x, y: p.y };
       return moved;
