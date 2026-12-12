@@ -72,6 +72,19 @@ const part = (n) =>
   !process.env.PART || process.env.PART.split(',').includes(String(n));
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+/** Remove a temporary folder; a closed app can still be writing its cache */
+const tidy = (p) => {
+  try {
+    rmSync(p, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 300,
+    });
+  } catch (e) {
+    console.log(`(left ${p}: ${e.code})`);
+  }
+};
 
 /* Fixtures ------------------------------------------------------------ */
 
@@ -632,9 +645,8 @@ if (part(1)) {
 
   // A scale typed, then Calibrate with one click
   await H.press('.ms-panel [aria-label="Real length"]');
-  await page.keyboard.down(MOD);
-  await page.keyboard.press('a');
-  await page.keyboard.up(MOD);
+  // (select the field's text: a scripted ⌘A doesn't select on a Mac)
+  await page.$eval('.ms-panel [aria-label="Real length"]', (el) => el.select());
   await page.keyboard.type('20');
   await H.press('.ms-panel .ms-calibrate');
   const cal = await H.state();
@@ -649,7 +661,13 @@ if (part(1)) {
       const b = globalThis.__pwMeasure;
       return b.scale.active(v.docIdOf(v.current)).world.value === 20;
     }),
-    'the scale typed is kept'
+    'the scale typed is kept',
+    await page.evaluate(() => {
+      const v = window.__acro.viewer;
+      return JSON.stringify(
+        globalThis.__pwMeasure.scale.active(v.docIdOf(v.current)).world
+      );
+    })
   );
   await H.key('Escape');
   await page.evaluate(() => {
@@ -1585,14 +1603,9 @@ for (const [w, h] of part(5)
   await H.shot(`use-small-${w}-tour-panel`);
   await app.close();
   // (the closed app can hold its profile for a moment on Windows)
-  rmSync(prof, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 300,
-  });
+  tidy(prof);
 }
 
-rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+tidy(dir);
 console.log(failures ? `\n${failures} failed` : '\nall ok');
 process.exit(failures ? 1 : 0);
