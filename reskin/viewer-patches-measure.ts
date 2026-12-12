@@ -658,4 +658,18 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // An area whose sides cross (a bow tie) read 0, or less than it
+    // encloses: the shoelace formula takes one loop from the other. It's
+    // now split where the sides cross and the loops' areas added
+    // (src/acro/measure/polygon-area.ts).
+    name: 'areas whose sides cross',
+    edits: [
+      [
+        'function AS(e,t){if(e.length<3)return 0;',
+        'function AS(e,t){if(e.length<3)return 0;if(globalThis.__pwEnclosedArea){var pwU=t.userUnit;return globalThis.__pwEnclosedArea(e)*pwU*pwU*Hx(t.preset)}',
+        1,
+      ],
+    ],
+  },
 ];

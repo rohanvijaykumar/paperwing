@@ -21,6 +21,7 @@ import {
   scaleText,
   type MeasurementRow,
 } from '../acro/measure/format';
+import { enclosedArea, simpleLoops } from '../acro/measure/polygon-area';
 import { AngleLock, constrainAngle } from '../acro/measure/constrain';
 import {
   areaSquareMetres,
@@ -786,5 +787,32 @@ describe('fix round: scales, units, areas, captions', () => {
     expect(convertLength(10, 'ft', 'm', 0.1)).toBe(3.048);
     expect(convertLength(3, 'ft', 'in', 1)).toBe(36);
     expect(convertLength(2, 'ft', 'ft', 0.01)).toBe(2);
+  });
+
+  it('adds the loops of an outline whose sides cross', () => {
+    const square = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    expect(enclosedArea(square)).toBeCloseTo(10000, 6);
+    // A bow tie: two triangles of 2500 each (the shoelace says 0)
+    const bowTie = [
+      { x: 0, y: 0 },
+      { x: 100, y: 100 },
+      { x: 100, y: 0 },
+      { x: 0, y: 100 },
+    ];
+    expect(simpleLoops(bowTie)).toHaveLength(2);
+    expect(enclosedArea(bowTie)).toBeCloseTo(5000, 6);
+    // A figure eight with a lopsided waist
+    const eight = [
+      { x: 0, y: 0 },
+      { x: 300, y: 100 },
+      { x: 300, y: 0 },
+      { x: 0, y: 100 },
+    ];
+    expect(enclosedArea(eight)).toBeCloseTo(15000, 6);
   });
 });

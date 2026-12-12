@@ -25,6 +25,7 @@ import { readGeoViewports } from './geo-read';
 import { forgetMaps, installGeoHook, setMaps } from './geo-store';
 import { installCaptions } from './caption';
 import { installMeasureInfo } from './info';
+import { installEnclosedArea } from './polygon-area';
 import { installMeasurePrefs } from './prefs';
 import { installRulers } from './rulers';
 import { installTransient } from './transient';
@@ -61,6 +62,7 @@ export function installMeasuring(
   shownTab: () => string | null
 ): void {
   installAngleLock();
+  installEnclosedArea();
   installGeoHook();
   installMeasurePrefs();
   installCaptions();

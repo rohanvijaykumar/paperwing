@@ -150,6 +150,9 @@ export function installMeasureInfo(
     const chain =
       s.toolId === 'area' ? fmt.area(s.preset) : fmt.distance(s.preset);
     const out = [row(KIND_NAMES[s.toolId], fmt.value(s.rawPdfUnits, chain))];
+    // (an outline whose sides cross: each loop counts)
+    if (s.toolId === 'area')
+      out[0].title = 'Where sides cross, each loop counts';
     if (s.toolId === 'distance') {
       const d = fmt.distance(s.preset);
       // (a side next to nothing beside the length is 0: small values get
