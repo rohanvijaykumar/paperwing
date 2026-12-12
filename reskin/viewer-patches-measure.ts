@@ -698,4 +698,36 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // On a map, a measurement's caption and text were worked out at the
+    // map's scale in its middle (one scale for the whole map), the info
+    // card's geodesic value along the earth: they differed. A map's scale
+    // now carries where it is (pwGeo, src/acro/measure/geo-store.ts), and
+    // lengths and areas measured with it are along the earth, the same
+    // as the info card's; a measurement read back from the file, on a map
+    // and at its scale, too.
+    name: 'measurements on a map along the earth',
+    edits: [
+      [
+        'function kS(e,t){for(var n=Hx(t.preset)',
+        'function kS(e,t){if(t.preset&&t.preset.pwGeo&&globalThis.__pwGeoRaw){var pwG=globalThis.__pwGeoRaw(e,t,!1);if(null!=pwG)return pwG}for(var n=Hx(t.preset)',
+        1,
+      ],
+      [
+        'function AS(e,t){if(e.length<3)return 0;',
+        'function AS(e,t){if(e.length<3)return 0;if(t.preset&&t.preset.pwGeo&&globalThis.__pwGeoRaw){var pwG=globalThis.__pwGeoRaw(e,t,!0);if(null!=pwG)return pwG}',
+        1,
+      ],
+      [
+        'rawPdfUnits:Math.sqrt(a.dx*a.dx+a.dy*a.dy)',
+        'rawPdfUnits:n.preset&&n.preset.pwGeo?kS([i,r],n):Math.sqrt(a.dx*a.dx+a.dy*a.dy)',
+        1,
+      ],
+      [
+        'a=CS(t,i);return a?{preset:a',
+        'a=CS(t,i);a&&!a.pwGeo&&globalThis.__pwGeoOwn&&(a=globalThis.__pwGeoOwn(e,t,a));return a?{preset:a',
+        1,
+      ],
+    ],
+  },
 ];
