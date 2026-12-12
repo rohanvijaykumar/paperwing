@@ -43,7 +43,7 @@ import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
 import { SplitView } from './split-view';
 import { hasTour, launchNotice, updatedFrom } from './tour-deck';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
-import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
+import { desktop, isLinux, isMac, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
@@ -6702,7 +6702,7 @@ function renderRightRail(tab: Tab) {
     {
       type: 'button',
       class: 'rr-zoom',
-      title: `Zoom level (${key('Ctrl+Y')})`,
+      title: `Zoom level (${shortcutLabel('zoomTo')})`,
       'aria-label': 'Zoom level',
       onClick: (e: MouseEvent) =>
         showZoomMenu(tab, e.currentTarget as HTMLElement),
@@ -9389,7 +9389,7 @@ document.addEventListener('fullscreenchange', () => {
   }
 });
 
-/* Zoom to (Ctrl+Y) --------------------------------------------------- */
+/* Zoom to (Shift+Ctrl+Y; ⌘Y on a Mac) ------------------------------- */
 
 /** Zoom in or out: the tool view's own zoom while it shows, or the viewer's */
 function zoomStep(tab: Tab, dir: 1 | -1) {

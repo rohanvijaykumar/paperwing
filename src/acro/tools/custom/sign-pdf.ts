@@ -19,6 +19,7 @@
 import '../panel.css';
 import './sign-pdf.css';
 import type { CustomTool, CustomToolHost, MountedTool } from '../custom';
+import { isMac } from '../../desktop';
 import { el } from '../dom';
 import { PageOverlay, type OverlayPage } from '../page-overlay';
 import {
@@ -1545,6 +1546,11 @@ class FillSign {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
       if (e.shiftKey ? this.redo() : this.undo()) handled();
+      return;
+    }
+    // (Ctrl+Y redoes too, but not on a Mac)
+    if (mod && !e.altKey && !isMac && e.key.toLowerCase() === 'y') {
+      if (this.redo()) handled();
       return;
     }
     if (mod || e.altKey) return;

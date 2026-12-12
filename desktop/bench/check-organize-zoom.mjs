@@ -10,7 +10,8 @@
  * - Zoom in goes on to large pages (two a row and fewer on a 1080p
  *   window), the level shows on the rail
  * - the thumbnails are drawn as sharp as they're shown, also after zooming in
- * - Ctrl+Y offers the grid's levels; 100% is the page's actual size
+ * - Zoom to (Shift+Ctrl+Y, ⌘Y on a Mac) offers the grid's levels; 100% is
+ *   the page's actual size
  * - the zoom shortcuts and Ctrl + wheel work the grid
  * - zooming is calm: the page at the top of the view stays there (from the
  *   top of the document the first row stays fully in view), wheel or pinch
@@ -411,10 +412,14 @@ check(
   JSON.stringify(s.img)
 );
 
-/* Ctrl+Y: the grid's levels; 100% = actual size -------------------------- */
+/* Zoom to (Shift+Ctrl+Y; ⌘Y on a Mac): the grid's levels; 100% = actual size */
+// (Ctrl+Y is Redo on Windows and Linux)
+const ZOOM_TO_SHIFT = process.platform !== 'darwin';
+if (ZOOM_TO_SHIFT) await page.keyboard.down('Shift');
 await page.keyboard.down(MOD);
 await page.keyboard.press('y');
 await page.keyboard.up(MOD);
+if (ZOOM_TO_SHIFT) await page.keyboard.up('Shift');
 await sleep(400);
 const menu = await page.evaluate(() =>
   [...document.querySelectorAll('.menu [role="menuitem"], .menu button')].map(
@@ -423,7 +428,7 @@ const menu = await page.evaluate(() =>
 );
 check(
   menu.includes('100% (actual size)') && !menu.includes('Fit width'),
-  'Ctrl+Y offers the grid’s levels',
+  'Zoom to (Shift+Ctrl+Y, ⌘Y) offers the grid’s levels',
   menu.join(', ')
 );
 await page.evaluate(() =>
