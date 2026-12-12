@@ -132,7 +132,7 @@ All notable changes to Paperwing are documented here. Paperwing follows
   apply, in feet and inches with fractions when the file says so. On maps (a geographic /Measure,
   WGS 84), the card shows the pointer's latitude and longitude (decimal or degrees, minutes and
   seconds) and distances and areas along the earth. Dragging a measurement's ends updates its value
-  as it moves. Measurements are saved as standard measurement annotations (/IT LineDimension,
+  as it moves; Delete takes away the one selected. Measurements are saved as standard measurement annotations (/IT LineDimension,
   PolyLineDimension, PolygonDimension with /Measure) that other PDF apps read, on turned pages and
   on pages whose box doesn't start at 0 0 too. The panel also has: **Keep measurements on the
   page** (off: a measurement is only read out in the info card, titled "(not kept)", with nothing
