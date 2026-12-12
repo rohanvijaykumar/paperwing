@@ -14,6 +14,21 @@ import {
 } from './coords';
 import { latLonPlain, parseLatLon } from './geo';
 
+/** A page's quarter turns clockwise as shown (its own and the view's) */
+export function pageTurns(viewer: Viewer, tabId: string, page: number): number {
+  let turn = 0;
+  try {
+    const docId = viewer.docIdOf(tabId);
+    turn = Number(
+      viewer.cap('document-manager').getDocumentState?.(docId)?.rotation ?? 0
+    );
+  } catch {
+    /* (no view rotation) */
+  }
+  const rot = ((viewer.pageRotations(tabId)[page] ?? 0) + turn) % 4;
+  return Number.isFinite(rot) ? (rot + 4) % 4 : 0;
+}
+
 /** A page's box on the screen now, its unrotated size and its quarter
  *  turns (the page's own and the view's); null if it isn't shown */
 export function pageFrame(
@@ -29,16 +44,7 @@ export function pageFrame(
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return null;
-  let turn = 0;
-  try {
-    const docId = viewer.docIdOf(tabId);
-    turn = Number(
-      viewer.cap('document-manager').getDocumentState?.(docId)?.rotation ?? 0
-    );
-  } catch {
-    /* (no view rotation) */
-  }
-  const rot = ((viewer.pageRotations(tabId)[page] ?? 0) + turn) % 4;
+  const rot = pageTurns(viewer, tabId, page);
   return {
     left: r.left,
     top: r.top,

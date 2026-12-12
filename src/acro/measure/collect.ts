@@ -22,6 +22,26 @@ export interface MeasureAnnot extends Annot {
   linePoints?: { start: Pos; end: Pos };
   vertices?: Pos[];
   measure?: unknown;
+  measureJson?: string;
+  embeddedPreset?: unknown;
+}
+
+/**
+ * Whether a measurement carries its own scale (a /Measure: Paperwing's
+ * all do). Another app's dimension line without one isn't measured: it's
+ * valued as its text shows, never at the page's scale.
+ */
+export function hasOwnScale(a: Annot | null | undefined): boolean {
+  const m = a as MeasureAnnot | null | undefined;
+  return !!(m && (m.embeddedPreset || m.measureJson || m.measure));
+}
+
+/** The unit written after a value shown ("4.00 in" → "in", "12 ft 6 in"
+ *  → "ft"), else "" */
+export function shownUnit(text: string): string {
+  return (
+    /^\s*[-+]?[\d.,]+\s*([^\d]*?)\s*(?:\d|$)/.exec(text)?.[1] ?? ''
+  ).trim();
 }
 
 export function kindOf(a: Annot | null | undefined): MeasureKind | null {
@@ -46,7 +66,7 @@ export function valueOf(
   ctx: ScaleContext;
 } | null {
   const b = measureBridge();
-  if (!b) return null;
+  if (!b || !hasOwnScale(a)) return null;
   const pts = pointsOf(a);
   const ctx = b.annotationScale(docId, a);
   const raw = kind === 'area' ? b.areaOf(pts, ctx) : b.length(pts, ctx);
@@ -123,7 +143,7 @@ export function measurementRows(
         kind,
         value: v?.value ?? a.contents ?? '',
         number: v?.number ?? Number.parseFloat(a.contents ?? ''),
-        unit: v?.unit ?? '',
+        unit: v?.unit ?? shownUnit(a.contents ?? ''),
         scale: v ? scaleText(v.ctx.preset) : '',
         scaleArea: v?.ctx.area?.name ?? '',
         geodesic: geo?.text ?? '',
@@ -131,7 +151,7 @@ export function measurementRows(
         // written on it: another app's)
         label:
           labelOf(a) ||
-          ((a.contents ?? '').trim() === (v?.value ?? '')
+          (!v || (a.contents ?? '').trim() === v.value
             ? ''
             : (a.contents ?? '')),
         author: a.author ?? '',

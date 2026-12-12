@@ -21,12 +21,13 @@ import {
   type ScalePreset,
 } from './bridge';
 import { labelOf } from './caption';
-import { geodesicOf, kindOf, type MeasureAnnot } from './collect';
+import { geodesicOf, hasOwnScale, kindOf, type MeasureAnnot } from './collect';
 import { pointerXYText } from './coords';
 import { KIND_NAMES, precisionLabel, scaleText } from './format';
 import { latLonAt, latLonText } from './geo';
 import { mapAt } from './geo-store';
 import { measurePrefs, onMeasurePrefs } from './prefs';
+import { pageTurns } from './view';
 import { clearReadout, lastReadout, onReadout } from './transient';
 
 const DMS_PREF = 'paperwing:measure-dms';
@@ -145,7 +146,9 @@ export function installMeasureInfo(
     ];
   }
 
-  function valueRows(s: MeasureSnapshot) {
+  /** `turns`: the page's quarter turns as shown (ΔX, ΔY and the angle
+   *  are as the page is seen) */
+  function valueRows(s: MeasureSnapshot, turns = 0) {
     const fmt = b!.format;
     const chain =
       s.toolId === 'area' ? fmt.area(s.preset) : fmt.distance(s.preset);
@@ -159,7 +162,8 @@ export function installMeasureInfo(
       // decimals until they show, and the drawing's rounding isn't one)
       const side = (v: number) =>
         Math.abs(v) < Math.abs(s.rawPdfUnits) * 1e-6 ? 0 : v;
-      const [dx, dy] = [s.deltaX, s.deltaY];
+      // (a page turned a quarter: across is the page's up and down)
+      const [dx, dy] = turns % 2 ? [s.deltaY, s.deltaX] : [s.deltaX, s.deltaY];
       if (dx !== undefined && dy !== undefined)
         out.push(
           row('ΔX', fmt.value(side(dx), d)),
@@ -167,8 +171,8 @@ export function installMeasureInfo(
         );
       if (s.angleDeg !== undefined) {
         // (counterclockwise from the right, as on paper: the page's y
-        // runs down)
-        let a = -s.angleDeg;
+        // runs down; each quarter turn clockwise adds 90° that way)
+        let a = -(s.angleDeg + 90 * turns) % 360;
         if (a < 0) a += 360;
         if (a >= 359.95) a = 0;
         out.push(row('Angle', `${a.toFixed(1)}°`));
@@ -207,12 +211,32 @@ export function installMeasureInfo(
     title.textContent = readout
       ? `${KIND_NAMES[kind]} (not kept)`
       : KIND_NAMES[kind];
+    const picked = isSelected
+      ? (viewer.selectedAnnot(tabId) as MeasureAnnot | null)
+      : null;
+    // (another app's line with no scale of its own: as its text shows)
+    const asShown = !!picked && !!kindOf(picked) && !hasOwnScale(picked);
     if (snap) {
-      rows.push(...valueRows(snap));
+      if (asShown)
+        rows.push(
+          row(KIND_NAMES[kind], picked!.contents?.trim() || '—'),
+          row('Scale from', 'Its text (no scale saved)', true)
+        );
+      else {
+        const page = preview
+          ? b!.pointer.get()?.pageIndex
+          : (picked?.pageIndex ?? readout?.pageIndex);
+        rows.push(
+          ...valueRows(
+            snap,
+            page === undefined ? 0 : pageTurns(viewer, tabId, page)
+          )
+        );
+      }
       // Along the earth, for a measurement selected on a map; its label
       // and comment
       if (isSelected) {
-        const a = viewer.selectedAnnot(tabId) as MeasureAnnot | null;
+        const a = picked;
         const k = kindOf(a);
         const geo = a && k ? geodesicOf(docId, a, k) : null;
         if (geo)
@@ -236,7 +260,7 @@ export function installMeasureInfo(
             )
           );
       }
-      rows.push(...scaleRows(snap.preset, snap.areaName));
+      if (!asShown) rows.push(...scaleRows(snap.preset, snap.areaName));
     } else {
       // Picked, not drawing yet: how to, and the scale under the pointer
       const hint = document.createElement('div');

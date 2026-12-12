@@ -22,6 +22,7 @@ import {
   type MeasurementRow,
 } from '../acro/measure/format';
 import { enclosedArea, simpleLoops } from '../acro/measure/polygon-area';
+import { hasOwnScale, shownUnit } from '../acro/measure/collect';
 import { AngleLock, constrainAngle } from '../acro/measure/constrain';
 import {
   areaSquareMetres,
@@ -832,5 +833,15 @@ describe('fix round: scales, units, areas, captions', () => {
       anchor: { x: 0, y: -8 },
       off: true,
     });
+  });
+
+  it("values another app's line without a scale as it shows", () => {
+    expect(hasOwnScale({ id: 'a' } as never)).toBe(false);
+    expect(hasOwnScale({ id: 'a', measureJson: '{}' } as never)).toBe(true);
+    expect(hasOwnScale({ id: 'a', embeddedPreset: {} } as never)).toBe(true);
+    expect(shownUnit('4.00 in')).toBe('in');
+    expect(shownUnit('12 ft 6 in')).toBe('ft');
+    expect(shownUnit('1,234.5 sq ft')).toBe('sq ft');
+    expect(shownUnit('Check this')).toBe('');
   });
 });

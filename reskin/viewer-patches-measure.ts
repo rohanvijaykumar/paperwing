@@ -675,4 +675,27 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // Another app's dimension line with no scale of its own (no /Measure)
+    // got its text rewritten at the page's scale when its ends were
+    // dragged. It keeps the text it shows: it isn't measured.
+    name: 'lines without a scale keep their text',
+    edits: [
+      [
+        'var w=function(e,t,n){var o=XM(',
+        'var w=function(e,t,n){if(!e.embeddedPreset&&!e.measureJson&&!e.measure)return null!=e.contents?e.contents:"";var o=XM(',
+        1,
+      ],
+      [
+        'if(t.length<2)return"";var n=XM(',
+        'if(t.length<2)return"";if(!e.embeddedPreset&&!e.measureJson&&!e.measure)return null!=e.contents?e.contents:"";var n=XM(',
+        1,
+      ],
+      [
+        'if(t.length<3)return"";var n=XM(',
+        'if(t.length<3)return"";if(!e.embeddedPreset&&!e.measureJson&&!e.measure)return null!=e.contents?e.contents:"";var n=XM(',
+        1,
+      ],
+    ],
+  },
 ];
