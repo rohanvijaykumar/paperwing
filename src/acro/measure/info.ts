@@ -298,7 +298,37 @@ export function installMeasureInfo(
     card.replaceChildren(title, ...rows);
     card.dataset.kind = kind;
     card.hidden = false;
+    place();
   }
+
+  /**
+   * In a small window the tools panel floats over the page, where the
+   * card is: the card goes beside the panel, over the page, if there's
+   * room for it there; else over the panel's foot (there's no page to
+   * speak of beside the panel then).
+   */
+  function place() {
+    const panel = document.getElementById('left-panel');
+    const body = stage.parentElement;
+    const floats =
+      !!panel &&
+      !!body &&
+      panel.offsetWidth > 0 &&
+      getComputedStyle(panel).position === 'absolute';
+    const s = stage.getBoundingClientRect();
+    const p = floats ? panel!.getBoundingClientRect() : null;
+    const free = p ? s.right - p.right - 16 : 0;
+    const over = !!p && p.right > s.left && free < 170;
+    if (over && card.parentElement !== body) body!.append(card);
+    if (!over && card.parentElement !== stage) stage.append(card);
+    card.classList.toggle('is-over-panel', over);
+    const beside = !!p && p.right > s.left && !over;
+    card.style.left = beside ? `${Math.round(p!.right - s.left + 8)}px` : '';
+    card.style.maxWidth = beside ? `${Math.round(Math.min(300, free))}px` : '';
+  }
+  window.addEventListener('resize', () => {
+    if (!card.hidden) place();
+  });
 
   b.preview.sub(schedule);
   b.selected.sub(schedule);

@@ -730,4 +730,18 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // The snapping magnifier kept inside the window only: near the top of
+    // the page area it was drawn over Paperwing's top bar. It's kept
+    // inside the page area (globalThis.__pwLoupeBounds, src/acro/measure/
+    // index.ts), beside the pointer.
+    name: 'magnifier inside the page area',
+    edits: [
+      [
+        'C=window.innerWidth,I=window.innerHeight,k=y+mD+hD>C?y-mD-hD:y+mD,A=x+mD+hD>I?x-mD-hD:x+mD;',
+        'pwB=globalThis.__pwLoupeBounds&&globalThis.__pwLoupeBounds()||{left:0,top:0,right:window.innerWidth,bottom:window.innerHeight},pwW=o.offsetWidth||hD,pwH=o.offsetHeight||hD,C=pwB.right,I=pwB.bottom,k=y+mD+pwW>C?y-mD-pwW:y+mD,A=x+mD+pwH>I?x-mD-pwH:x+mD;k=Math.max(pwB.left,Math.min(k,C-pwW)),A=Math.max(pwB.top,Math.min(A,I-pwH));',
+        1,
+      ],
+    ],
+  },
 ];

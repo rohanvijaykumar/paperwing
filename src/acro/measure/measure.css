@@ -23,6 +23,13 @@
 .measure-info[hidden] {
   display: none;
 }
+/* (a small window: the tools panel floats over the page with no room
+   beside it; the card goes over the panel's foot, info.ts) */
+.measure-info.is-over-panel {
+  z-index: 3;
+  left: 8px;
+  bottom: 8px;
+}
 .mic-title {
   margin-bottom: 4px;
   color: var(--text-2);

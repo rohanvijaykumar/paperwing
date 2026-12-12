@@ -67,6 +67,9 @@ export function installMeasuring(
   installMeasurePrefs();
   installCaptions();
   installTransient();
+  // (the snapping magnifier stays inside the page area, off the top bar)
+  (globalThis as { __pwLoupeBounds?: () => DOMRect | null }).__pwLoupeBounds =
+    () => viewer.scrollArea()?.getBoundingClientRect() ?? null;
   // A measurement made, or another tool: the next one starts afresh
   try {
     viewer.cap('annotation').onAnnotationEvent?.((e: { type?: string }) => {
