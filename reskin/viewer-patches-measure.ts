@@ -391,7 +391,8 @@ export const MEASURE_PATCHES: CodePatch[] = [
   {
     // The engine wrote a measurement's leader length (/LL) and caption
     // offset (/CO) only: leader extension and offset (/LLE, /LLO) are
-    // written and read back too, and a measurement's label goes in its
+    // written and read back too, a caption above the line (/CP /Top,
+    // another app's) is read, and a measurement's label goes in its
     // /Subj, where other PDF apps list it. (Worker source: written
     // without single quotes or backslashes, as part of that string.)
     name: 'measurement leaders in the file',
@@ -424,6 +425,8 @@ export const MEASURE_PATCHES: CodePatch[] = [
           '        this.memoryManager.free(ptr);\\n' +
           '      }\\n' +
           '    }\\n' +
+          '    const pwCP = this.getAnnotString(annotationPtr, "CP");\\n' +
+          '    if (pwCP && /^top$/i.test(pwCP)) out.captionTop = true;\\n' +
           '    return out;\\n' +
           '  }\\n' +
           '  readLeaderLength(annotationPtr) {\\n',
@@ -442,7 +445,7 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ],
       [
         '...o&&{captionOffset:o}}}readLeaderLength(e){',
-        '...o&&{captionOffset:o},...this.pwLeaderParts(e)}}pwLeaderParts(e){const t={};for(const[n,r]of[["LLE","leaderExtension"],["LLO","leaderOffset"]]){const o=this.memoryManager.malloc(4);try{if(this.pdfiumModule.FPDFAnnot_GetNumberValue(e,n,o)){const v=this.pdfiumModule.pdfium.getValue(o,"float");Number.isFinite(v)&&(t[r]=v)}}finally{this.memoryManager.free(o)}}return t}readLeaderLength(e){',
+        '...o&&{captionOffset:o},...this.pwLeaderParts(e)}}pwLeaderParts(e){const t={};for(const[n,r]of[["LLE","leaderExtension"],["LLO","leaderOffset"]]){const o=this.memoryManager.malloc(4);try{if(this.pdfiumModule.FPDFAnnot_GetNumberValue(e,n,o)){const v=this.pdfiumModule.pdfium.getValue(o,"float");Number.isFinite(v)&&(t[r]=v)}}finally{this.memoryManager.free(o)}}const pwCP=this.getAnnotString(e,"CP");pwCP&&/^top$/i.test(pwCP)&&(t.captionTop=!0);return t}readLeaderLength(e){',
         1,
       ],
     ],

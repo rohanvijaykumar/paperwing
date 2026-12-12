@@ -6,6 +6,7 @@
  * the ones it draws with through globals ("snap sensitivity and colour",
  * "measurement leaders and captions", reskin/viewer-patches-measure.ts).
  */
+import { captionAbove } from './caption';
 
 export type CaptionPosition = 'inline' | 'top';
 
@@ -163,6 +164,7 @@ export interface LeaderFields {
   leaderOffset?: number;
   captionOffset?: { dx: number; dy: number } | null;
   custom?: Record<string, unknown> | null;
+  captionTop?: boolean;
 }
 
 /** A distance's leader lines and caption, as the panel shows them */
@@ -173,7 +175,7 @@ export function leaderOf(a: LeaderFields): LeaderStyle {
     ll: n(a.leaderLength),
     lle: n(a.leaderExtension),
     llo: n(a.leaderOffset),
-    caption: a.custom?.captionPosition === 'top' ? 'top' : 'inline',
+    caption: captionAbove(a) ? 'top' : 'inline',
     co: { dx: n(a.captionOffset?.dx), dy: n(a.captionOffset?.dy) },
   };
 }

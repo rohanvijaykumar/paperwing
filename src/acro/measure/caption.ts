@@ -19,6 +19,15 @@ interface Captioned {
   /** (MeasureCustom, among the rest of its own data) */
   custom?: Record<string, unknown> | null;
   captionOffset?: { dx: number; dy: number } | null;
+  /** Above the line in the file (/CP /Top: another app's choice) */
+  captionTop?: boolean;
+}
+
+/** Whether a distance's caption goes above its line: Paperwing's choice
+ *  if it made one, else the file's (/CP) */
+export function captionAbove(a: Captioned): boolean {
+  const own = a.custom?.captionPosition;
+  return own === 'top' || own === 'inline' ? own === 'top' : !!a.captionTop;
 }
 
 export function labelOf(a: Captioned): string {
@@ -46,7 +55,7 @@ export function captionPlace(
   mid: Pt,
   deg: number
 ): { anchor: Pt; off: true } | null {
-  const top = a.custom?.captionPosition === 'top';
+  const top = captionAbove(a);
   const dx = Number(a.captionOffset?.dx) || 0;
   const dy = Number(a.captionOffset?.dy) || 0;
   if (!top && !dx && !dy) return null;

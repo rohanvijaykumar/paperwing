@@ -51,7 +51,12 @@ import {
   measurePrefs,
   setMeasurePrefs,
 } from '../acro/measure/prefs';
-import { captionPlace, captionText, labelOf } from '../acro/measure/caption';
+import {
+  captionAbove,
+  captionPlace,
+  captionText,
+  labelOf,
+} from '../acro/measure/caption';
 import {
   clearReadout,
   lastReadout,
@@ -814,5 +819,18 @@ describe('fix round: scales, units, areas, captions', () => {
       { x: 0, y: 100 },
     ];
     expect(enclosedArea(eight)).toBeCloseTo(15000, 6);
+  });
+
+  it("keeps another app's caption above the line unless Paperwing chose", () => {
+    expect(captionAbove({})).toBe(false);
+    expect(captionAbove({ captionTop: true })).toBe(true);
+    expect(
+      captionAbove({ captionTop: true, custom: { captionPosition: 'inline' } })
+    ).toBe(false);
+    expect(captionAbove({ custom: { captionPosition: 'top' } })).toBe(true);
+    expect(captionPlace({ captionTop: true }, { x: 0, y: 0 }, 0)).toEqual({
+      anchor: { x: 0, y: -8 },
+      off: true,
+    });
   });
 });
