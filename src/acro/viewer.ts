@@ -485,6 +485,7 @@ export class Viewer {
       this.addCopyText();
       this.addReadAloud();
       this.addComments();
+      this.noLinksOnMeasurements();
       installWheelZoom(
         this.host,
         () => this.scrollArea(),
@@ -1520,6 +1521,23 @@ export class Viewer {
         ),
       };
     ui.mergeSchema({ selectionMenus: menus });
+  }
+
+  /** A measurement's menu had Add link (a measurement is not a link's
+   *  place): the button stays for other markups only */
+  private noLinksOnMeasurements() {
+    const plugin = (this.registry as any)?.getPlugin?.('commands');
+    const orig = plugin?.commands?.get?.('annotation:toggle-link');
+    if (!orig || !plugin?.registerCommand) return;
+    plugin.registerCommand({
+      ...orig,
+      visible: (ctx: { documentId: string }) => {
+        const tabId = this.tabFor(ctx.documentId);
+        const a = tabId ? this.selectedAnnot(tabId) : null;
+        if (/Dimension$/.test(String((a as any)?.intent ?? ''))) return false;
+        return typeof orig.visible === 'function' ? orig.visible(ctx) : true;
+      },
+    });
   }
 
   private hookFormDrawing() {
