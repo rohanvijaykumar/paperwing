@@ -11,6 +11,7 @@
  *   the map's area (geo*.ts),
  * - the snapping and magnifier settings for every document (aids.ts),
  * - the CSV export (collect.ts, format.ts),
+ * - the page scale kept in the file (page-scale.ts),
  * - preferences (prefs.ts): measurements kept on the page or only read
  *   out (transient.ts), leader lines and captions for new distances
  *   (caption.ts), snap distance and colour, the pointer's position,
@@ -25,6 +26,7 @@ import { readGeoViewports } from './geo-read';
 import { forgetMaps, installGeoHook, setMaps } from './geo-store';
 import { installCaptions } from './caption';
 import { installMeasureInfo } from './info';
+import { forgetPageScale, watchPageScale } from './page-scale';
 import { installEnclosedArea } from './polygon-area';
 import { installMeasurePrefs } from './prefs';
 import { installRulers } from './rulers';
@@ -84,10 +86,14 @@ export function installMeasuring(
     applyAids(doc.id);
     const tabId = doc.name ?? '';
     setTimeout(() => void readMaps(viewer, tabId, doc.id), 400);
+    watchPageScale(viewer, tabId, doc.id);
   });
   dm.onDocumentClosed?.((id: string | { id?: string }) => {
     const docId = typeof id === 'string' ? id : id?.id;
-    if (docId) forgetMaps(docId);
+    if (docId) {
+      forgetMaps(docId);
+      forgetPageScale(docId);
+    }
   });
   installMeasureInfo(viewer, stage, shownTab);
   installRulers({

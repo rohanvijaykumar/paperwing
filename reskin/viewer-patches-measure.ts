@@ -61,6 +61,10 @@ const BRIDGE_NAMES: string[] = [
   'function fS(e,t){var n;return null!==(n=pS.get(gS(e,t)))',
   'function oA(e){var t,n=null===(t=Gk.get(e))',
   'var bM=null,wM={kind:"path"',
+  'function dA(e,t,n,o,i,r){return uA.apply(this,arguments)}',
+  'function hA(e,t,n){return mA.apply(this,arguments)}',
+  'function pA(e,t,n,o){return gA.apply(this,arguments)}',
+  'function $x(e,t){if(e.world.unit!==t.world.unit)return!1;',
 ];
 
 /** What src/acro/measure/bridge.ts reads (MeasureBridge there) */
@@ -79,6 +83,7 @@ const BRIDGE =
   'pointer:{get:ND,sub:OD},loupe:{sub:GM},' +
   'snap:{get:$M,set:function(d,p){var o=Object.assign({},HM(d),p);OM.set(d,o),NM(d,o),FM(d)},sub:UM,' +
   'lines:function(){return bM&&{documentId:bM.documentId,pageIndex:bM.pageIndex,count:bM.segs.count,enabled:bM.settings.enabled}}},' +
+  'vp:{set:dA,remove:hA,move:pA,same:$x},' +
   'pageMeta:fS};';
 
 /** The hook src/acro/measure/constrain.ts sets */
@@ -740,6 +745,20 @@ export const MEASURE_PATCHES: CodePatch[] = [
       [
         'C=window.innerWidth,I=window.innerHeight,k=y+mD+hD>C?y-mD-hD:y+mD,A=x+mD+hD>I?x-mD-hD:x+mD;',
         'pwB=globalThis.__pwLoupeBounds&&globalThis.__pwLoupeBounds()||{left:0,top:0,right:window.innerWidth,bottom:window.innerHeight},pwW=o.offsetWidth||hD,pwH=o.offsetHeight||hD,C=pwB.right,I=pwB.bottom,k=y+mD+pwW>C?y-mD-pwW:y+mD,A=x+mD+pwH>I?x-mD-pwH:x+mD;k=Math.max(pwB.left,Math.min(k,C-pwW)),A=Math.max(pwB.top,Math.min(A,I-pwH));',
+        1,
+      ],
+    ],
+  },
+  {
+    // The page scale, kept in the file as a viewport the size of the page
+    // (src/acro/measure/page-scale.ts), isn't a scale area: the viewer
+    // leaves it out of its scale areas and measures with the page scale,
+    // which Calibrate and Set scale change, as before.
+    name: 'the page scale in the file',
+    edits: [
+      [
+        'var g=m.value,f=null==g?void 0:g.BBox;',
+        'var g=m.value,f=null==g?void 0:g.BBox;if(g&&globalThis.__pwPageScaleVp&&globalThis.__pwPageScaleVp(pwDoc,c,g))continue;',
         1,
       ],
     ],

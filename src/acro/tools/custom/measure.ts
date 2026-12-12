@@ -532,7 +532,7 @@ class MeasurePanel {
         el(
           'span',
           { class: 'tp-hint' },
-          `${scaleText(preset)}${ratio ? ` (${ratio})` : ''}. Used where no scale area applies.`
+          `${scaleText(preset)}${ratio ? ` (${ratio})` : ''}. Used where no scale area applies; saved with the file.`
         )
       )
     );

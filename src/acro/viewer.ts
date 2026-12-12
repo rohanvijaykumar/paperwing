@@ -886,6 +886,12 @@ export class Viewer {
     return () => this.changeListeners.delete(fn);
   }
 
+  /** A change written straight into a document, with no Undo step of
+   *  its own (the page scale, measure/page-scale.ts): it's unsaved */
+  markChanged(tabId: string) {
+    this.changeListeners.forEach((fn) => fn(tabId, true));
+  }
+
   /** The Comments panel, open, with the selected note's field focused */
   private openNoteComment(tabId: string) {
     const id = this.docIds.get(tabId);

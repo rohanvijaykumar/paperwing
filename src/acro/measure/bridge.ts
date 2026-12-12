@@ -202,6 +202,22 @@ export interface MeasureBridge {
       enabled: boolean;
     } | null;
   };
+  /** A page's viewports (/VP) in the file, written straight in (no Undo
+   *  step): `index` -1 adds one (its index back, null if it failed) */
+  vp?: {
+    set(
+      doc: string,
+      page: number,
+      index: number,
+      box: { left: number; bottom: number; right: number; top: number },
+      name: string,
+      preset: ScalePreset | null
+    ): Promise<number | null>;
+    remove(doc: string, page: number, index: number): Promise<boolean>;
+    move(doc: string, page: number, from: number, to: number): Promise<boolean>;
+    /** Whether two scales measure the same */
+    same(a: ScalePreset, b: ScalePreset): boolean;
+  };
   pageMeta(
     doc: string,
     page: number
