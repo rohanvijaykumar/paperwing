@@ -566,4 +566,23 @@ export const MEASURE_PATCHES: CodePatch[] = [
       ['"Pick pages other than this one."', '"Pick other pages"', 1],
     ],
   },
+  {
+    // A perimeter or area left unfinished (Escape, another tool, Cancel
+    // measurement) kept its points in the tool: the next one of that kind
+    // started from them. The tool now forgets them when it's put down, as
+    // it does when the pointer is cancelled.
+    name: 'unfinished perimeters and areas forgotten',
+    edits: [
+      [
+        'onPointerCancel:()=>{a([]),l(null),n(null)}}}},Wu=',
+        'onPointerCancel:()=>{a([]),l(null),n(null)},onHandlerActiveEnd:()=>{a([]),l(null),n(null)}}}},Wu=',
+        1,
+      ],
+      [
+        'onPointerCancel:e=>{s([]),c(null),n(null)}}}},qu=',
+        'onPointerCancel:e=>{s([]),c(null),n(null)},onHandlerActiveEnd:()=>{s([]),c(null),n(null)}}}},qu=',
+        1,
+      ],
+    ],
+  },
 ];
