@@ -431,6 +431,21 @@ await page.evaluate(() => {
   };
 });
 await sleep(1500);
+// (the page may still be zooming to fit after opening on a slow computer:
+// wait until page 1 stays put, so the highlight is measured where it ends)
+{
+  let last = '';
+  for (let i = 0; i < 30; i++) {
+    const now = await page.evaluate(() => {
+      const v = window.__acro.viewer;
+      const r = window.__acro.pageBox(v.current, 0)?.getBoundingClientRect();
+      return r ? [r.x, r.y, r.width, r.height].map(Math.round).join(',') : '';
+    });
+    if (now && now === last) break;
+    last = now;
+    await sleep(300);
+  }
+}
 let started = null;
 for (let attempt = 1; attempt <= 3 && !started; attempt++) {
   if (attempt > 1) {
@@ -520,11 +535,21 @@ check(
     : 'the bar: every voice on this computer, speeds, pause, stop, colour',
   JSON.stringify(bar)
 );
-const firstWord = await expected(0, 0, 'Paperwing'.length);
+// (the highlight and PDFium's box measured together, while it's still on
+// the first word: the page can't have moved in between)
+let firstWord = await expected(0, 0, 'Paperwing'.length);
+let firstSeen = started.word;
+if (!near(firstSeen, firstWord)) {
+  const s = await state();
+  if (s.at === 0 && s.word) {
+    firstSeen = s.word;
+    firstWord = await expected(0, 0, 'Paperwing'.length);
+  }
+}
 check(
-  near(started.word, firstWord),
+  near(firstSeen, firstWord),
   'the first word is highlighted where it is on the page',
-  `${JSON.stringify(started.word)} vs ${JSON.stringify(firstWord)}`
+  `${JSON.stringify(firstSeen)} vs ${JSON.stringify(firstWord)}`
 );
 const pixels = await underHighlight();
 check(
