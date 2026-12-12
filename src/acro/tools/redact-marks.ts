@@ -10,6 +10,7 @@
  * with its "Sanitize and remove hidden information" option.
  */
 import type { Viewer } from '../viewer';
+import { allows, PERMISSION } from '../permissions';
 import { el } from './dom';
 import { showModal } from '../modal';
 import { compileSpec, coveredBy, type Rect } from '../redact-find';
@@ -104,11 +105,12 @@ export function canMark(tabId: string): boolean {
   if (!id) return false;
   try {
     const doc = viewer!.cap('document-manager').getDocument(id);
-    // (PdfPermissionFlag.ModifyContents and ModifyAnnotations; no
-    // permissions read means none are restricted)
-    const p = doc?.permissions;
-    if (typeof p !== 'number') return true;
-    return (p & 8) !== 0 && (p & 32) !== 0;
+    // (modify contents and modify annotations, both)
+    return allows(
+      doc,
+      PERMISSION.modifyContents | PERMISSION.modifyAnnotations,
+      true
+    );
   } catch {
     return true;
   }
