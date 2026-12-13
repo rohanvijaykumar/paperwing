@@ -183,6 +183,20 @@ function noteEngineUsed(href: string, name: string): void {
   }
 }
 
+/** A page's progress message, as a node's step shows it: its words and
+ *  percent while it works; empty words once its loader is gone */
+export function nodeProgress(d: Record<string, unknown>): Progress | undefined {
+  if (d.type !== 'acro:progress') return undefined;
+  if (d.done) return { text: '' };
+  return {
+    text: String(d.text ?? ''),
+    percent:
+      typeof d.percent === 'number' && Number.isFinite(d.percent)
+        ? d.percent
+        : undefined,
+  };
+}
+
 /** What the tool page itself said went wrong ("No tables were detected
  *  in this PDF."): its verdict on this document, not a fault in the app */
 export class ToolSaid extends Error {
@@ -603,12 +617,15 @@ export class ToolEngine {
   /**
    * Runs one of the Workflow Builder's nodes on these files (the page is
    * the Workflow Builder's: see src/reskin/engine-nodes.ts), from a fresh
-   * page: the PDFs it returns and anything it downloads.
+   * page: the PDFs it returns and anything it downloads. What the page
+   * says of its progress goes to `onProgress` (empty words once its loader
+   * is gone: the step's own words again).
    */
   node(
     type: string,
     controls: Record<string, unknown>,
-    files: File[]
+    files: File[],
+    options: { onProgress?: (p: Progress) => void } = {}
   ): Promise<EngineFile[]> {
     const run = this.exclusive(async () => {
       if (this.used) await this.reload();
@@ -618,6 +635,8 @@ export class ToolEngine {
       const fn = (d: Record<string, unknown>) => {
         if (d.type === 'acro:download' && d.blob instanceof Blob)
           made.push({ blob: d.blob, name: String(d.name || 'download') });
+        const p = nodeProgress(d);
+        if (p) options.onProgress?.(p);
       };
       this.listeners.add(fn);
       try {

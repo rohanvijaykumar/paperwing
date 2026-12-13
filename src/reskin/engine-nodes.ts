@@ -20,12 +20,14 @@ export interface NodeFile {
  * Runs `type` on the files with these control values (each checked by the
  * node's own control spec, as a saved workflow's are); gives back the PDFs
  * it returns. What an output node downloads goes to the shell as any
- * download does (acro:download).
+ * download does (acro:download). What the node says of its progress goes
+ * to `onProgress`.
  */
 export async function runNode(
   type: string,
   controls: Record<string, unknown>,
-  files: File[]
+  files: File[],
+  onProgress?: (text: string, percent?: number) => void
 ): Promise<NodeFile[]> {
   if (!NODES.has(type)) throw new Error(`No step called ${type}`);
   const [{ nodeRegistry }, { loadPdfDocument }] = await Promise.all([
@@ -36,6 +38,7 @@ export async function runNode(
     throw new Error(`No step called ${type}`);
   const node = nodeRegistry[type].factory();
   node.nodeType = type;
+  node.onProgress = onProgress;
   for (const [key, value] of Object.entries(controls)) {
     const control = node.controls[key] as
       | { value?: unknown; setValue?: (v: unknown) => void }

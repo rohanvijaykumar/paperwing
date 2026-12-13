@@ -49,7 +49,8 @@
  *   page  -> shell { type: 'acro:node', id, files?: { name, blob }[],
  *                    error?: string }
  *       (a Workflow Builder node run on the files: engine-nodes.ts; what
- *       it downloads comes as acro:download first)
+ *       it downloads comes as acro:download first, what it says of its
+ *       progress as acro:progress notes)
  *   page  -> shell { type: 'acro:clipboard', text: string }
  *       (what the page copies: the shell puts it on the clipboard)
  *
@@ -982,7 +983,11 @@ export function initEngine(shell: string): void {
       const controls =
         d.controls && typeof d.controls === 'object' ? d.controls : {};
       void import('./engine-nodes')
-        .then((m) => m.runNode(d.node, controls, files))
+        .then((m) =>
+          m.runNode(d.node, controls, files, (text, percent) =>
+            toShell({ type: 'acro:progress', text, percent, note: true })
+          )
+        )
         .then(
           (made) => toShell({ type: 'acro:node', id: d.id, files: made }),
           (err: unknown) =>

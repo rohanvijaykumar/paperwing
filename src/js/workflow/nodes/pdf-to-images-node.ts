@@ -7,6 +7,7 @@ import { downloadFile } from '../../utils/helpers.js';
 import * as pdfjsLib from 'pdfjs-dist';
 import type JSZip from 'jszip';
 import { loadPyMuPDF } from '../../utils/pymupdf-loader.js';
+import { trText } from '../../i18n/i18n';
 
 export class PdfToImagesNode extends BaseWorkflowNode {
   readonly category = 'Output' as const;
@@ -37,10 +38,12 @@ export class PdfToImagesNode extends BaseWorkflowNode {
     mimeType: string,
     quality: number,
     scale: number,
-    prefix: string
+    prefix: string,
+    onPage?: (n: number, pageCount: number) => void
   ): Promise<void> {
     const pdfjsDoc = await pdfjsLib.getDocument({ data: pdf.bytes }).promise;
     for (let i = 1; i <= pdfjsDoc.numPages; i++) {
+      onPage?.(i, pdfjsDoc.numPages);
       const page = await pdfjsDoc.getPage(i);
       const viewport = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
@@ -129,10 +132,11 @@ export class PdfToImagesNode extends BaseWorkflowNode {
         mimeType,
         quality,
         scale,
-        ''
+        '',
+        (n, pageCount) => this.reportPage(0, 1, n, pageCount)
       );
     } else {
-      for (const pdf of allPdfs) {
+      for (const [index, pdf] of allPdfs.entries()) {
         const prefix = pdf.filename.replace(/\.pdf$/i, '') + '/';
         await this.addPdfPages(
           pdf,
@@ -141,7 +145,8 @@ export class PdfToImagesNode extends BaseWorkflowNode {
           mimeType,
           quality,
           scale,
-          prefix
+          prefix,
+          (n, pageCount) => this.reportPage(index, allPdfs.length, n, pageCount)
         );
       }
     }
@@ -150,5 +155,27 @@ export class PdfToImagesNode extends BaseWorkflowNode {
     downloadFile(zipBlob, 'images.zip');
 
     return {};
+  }
+
+  private reportPage(
+    index: number,
+    length: number,
+    n: number,
+    pageCount: number
+  ): void {
+    this.onProgress?.(
+      length > 1
+        ? trText('File {{n}}/{{length}}: Page {{n2}}/{{pageCount}}', {
+            n: index + 1,
+            length,
+            n2: n,
+            pageCount,
+          })
+        : trText('Converting page {{n}} of {{pageCount}}...', {
+            n,
+            pageCount,
+          }),
+      ((index + (n - 1) / pageCount) / length) * 100
+    );
   }
 }

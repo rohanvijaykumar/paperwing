@@ -11,6 +11,7 @@ export abstract class BaseWorkflowNode extends ClassicPreset.Node {
   height = 140;
   execStatus: 'idle' | 'running' | 'completed' | 'error' = 'idle';
   nodeType: string = '';
+  onProgress?: (text: string, percent?: number) => void;
 
   constructor(label: string) {
     super(label);

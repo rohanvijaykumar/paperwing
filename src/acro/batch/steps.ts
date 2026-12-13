@@ -677,7 +677,10 @@ function nodeStep(
       const engine = await ctx.engine(hrefOf('pdf-workflow'));
       ctx.progress(`${def.label}…`);
       const v = { ...(def.spec ? defaults(def.spec) : {}), ...values };
-      const made = await engine.node(node, toControls(v), files);
+      const made = await engine.node(node, toControls(v), files, {
+        // (the page's words while it says any, the step's own between)
+        onProgress: (p) => ctx.progress(p.text || `${def.label}…`, p.percent),
+      });
       const { pdfs, others } = await toolOutputs(made);
       if (def.finish === 'export') {
         const base = files[0].name.replace(/\.pdf$/i, '');
