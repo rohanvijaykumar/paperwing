@@ -82,20 +82,31 @@ const NO_LIMIT = 0;
 /** Quiet time after the work seems done before the run counts as over
  *  (a tool may hide its loader, then download, then say so) */
 const SETTLE_MS = 700;
+/** Quiet time once the page has given its files and said it's done (any
+ *  more files it gives come together with them) */
+const DONE_MS = 100;
 /** Quiet time when the loader went away but nothing came of it yet (no
  *  file, no verdict): many pages hide it to check for passwords between
  *  loading their engine and the work (PDF to Word: load PyMuPDF, hide,
  *  check each file, show again), and that check can take seconds */
 const GAP_MS = 5000;
-/** A tool that only shows something may never say it's done: how long
- *  without a sign of work before its run counts as over */
+/** A tool that only shows something may never say it's done: the longest
+ *  it waits without a sign of work before its run counts as over (sooner
+ *  once the page is quiet) */
 const QUIET_MS = 1500;
-/** Pause after a value that makes the page draw more of its options */
+/** Pause after files given to a control (read before anything depends on
+ *  them) */
 const STEP_MS = 250;
 /** Quiet time the page needs after a slow step (spec.perPage's page box) */
 const SLOW_QUIET_MS = 1200;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Values that give files to a control */
+const givesFiles = (values: Record<string, unknown>) =>
+  Object.values(values).some(
+    (v) => Array.isArray(v) && v.some((x) => x instanceof File)
+  );
 
 /** Copies in memory of files picked from disk, by the file */
 const copies = new WeakMap<File, Promise<File>>();
@@ -456,11 +467,14 @@ export class ToolEngine {
     }
     const optional = new Set(options.optional ?? []);
     for (const values of steps) {
-      const missing = (await this.set(values)).filter((k) => !optional.has(k));
+      const set = await this.set(values);
+      const missing = set.missing.filter((k) => !optional.has(k));
       if (missing.length)
         throw new Error(`The tool has no ${missing.join(', ')} any more`);
+      // (values the page already had: nothing happened, nothing to wait for)
+      if (!set.changed) continue;
       // Files given here are read before anything depends on them
-      await sleep(STEP_MS);
+      if (givesFiles(values)) await sleep(STEP_MS);
       const slow = Object.keys(values).some((k) => options.slow?.includes(k));
       await this.settle(slow ? SLOW_QUIET_MS : undefined);
     }
@@ -563,8 +577,8 @@ export class ToolEngine {
               )
             );
         if (!Object.keys(set).length) continue;
-        await this.set(set);
-        await sleep(STEP_MS);
+        if (!(await this.set(set)).changed) continue;
+        if (givesFiles(set)) await sleep(STEP_MS);
         await this.settle();
       }
       this.mirrored = { files: all };
@@ -716,12 +730,19 @@ export class ToolEngine {
     return this.ask<EngineControl[]>({ type: 'acro:controls' }, 'controls');
   }
 
-  /** Sets controls by key ('#id' or 'name=value'); returns those missing */
-  async set(values: Record<string, unknown>): Promise<string[]> {
-    return this.ask<string[]>(
+  /** Sets controls by key ('#id' or 'name=value'): those missing, and
+   *  whether anything changed */
+  async set(
+    values: Record<string, unknown>
+  ): Promise<{ missing: string[]; changed: boolean }> {
+    const d = await this.ask<{ missing?: unknown; changed?: unknown }>(
       { type: 'acro:set', values: await valuesInMemory(values) },
-      'missing'
+      ''
     );
+    return {
+      missing: Array.isArray(d.missing) ? d.missing.map(String) : [],
+      changed: d.changed !== false,
+    };
   }
 
   /**
@@ -746,7 +767,25 @@ export class ToolEngine {
     /** It showed its loader, and it's gone again */
     let worked = false;
     let settle = 0;
+    /** Bumped by everything the page says: a quiet check that comes back
+     *  after something else happened counts for nothing */
+    let seen = 0;
     return new Promise<EngineResult>((resolve, reject) => {
+      /** Over once the page is quiet: no loader, nothing changing (a tool
+       *  that only shows something, a step before the real one), or after
+       *  `longest` regardless (a page that never stops changing) */
+      const whenQuiet = (longest: number) => {
+        const at = seen;
+        settle = window.setTimeout(() => finish(), longest);
+        void this.ask({ type: 'acro:settle' }, 'id', NO_LIMIT).then(
+          async () => {
+            // (a tool that shows something: once it shows)
+            if (options.info && !(await this.read(options.info))) return;
+            if (at === seen && !busy && !prompting) finish();
+          },
+          () => {}
+        );
+      };
       const finish = (err?: Error) => {
         clearTimeout(settle);
         this.listeners.delete(fn);
@@ -755,6 +794,7 @@ export class ToolEngine {
       };
       const maybeDone = (): void => {
         clearTimeout(settle);
+        seen++;
         if (busy || prompting) return;
         const failed = result.messages.find((m) => m.kind === 'error');
         if (failed && !result.files.length) {
@@ -768,10 +808,19 @@ export class ToolEngine {
         // (only a verdict counts: a remark ("Reading files…") doesn't end it
         // at once)
         const verdict = result.messages.some((m) => m.kind !== 'info');
-        if (result.files.length || verdict || result.clipboard)
+        // Files, and the page saying it's done: over
+        const said = result.messages.some((m) => m.kind === 'success');
+        if (result.files.length && said)
+          settle = window.setTimeout(() => finish(), DONE_MS);
+        else if (result.files.length || verdict || result.clipboard)
           settle = window.setTimeout(() => finish(), SETTLE_MS);
+        // (a step before the real one, its work done: over once the page is
+        // quiet. Other work may hide the loader between its parts: OCR
+        // loads its engine, then its language, then reads)
+        else if (worked && options.quiet) whenQuiet(GAP_MS);
         else if (worked) settle = window.setTimeout(() => finish(), GAP_MS);
-        else if (options.info || options.quiet || result.messages.length)
+        else if (options.info || options.quiet) whenQuiet(QUIET_MS);
+        else if (result.messages.length)
           settle = window.setTimeout(() => finish(), QUIET_MS);
       };
       const fn = (d: Record<string, unknown>) => {
@@ -814,6 +863,7 @@ export class ToolEngine {
         } else if (d.type === 'acro:password') {
           // (waiting for the password isn't the tool being slow, or done)
           clearTimeout(settle);
+          seen++;
           prompting = true;
         } else if (d.type === 'acro:password-done') {
           prompting = false;
@@ -824,6 +874,7 @@ export class ToolEngine {
         } else if (d.type === 'acro:confirm') {
           // (waiting for the answer isn't the tool being slow)
           clearTimeout(settle);
+          seen++;
           const ask =
             options.onConfirm?.(String(d.title ?? ''), String(d.text ?? '')) ??
             Promise.resolve(true);

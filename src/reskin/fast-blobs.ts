@@ -21,7 +21,7 @@ export function fastCanvasBlobs(
   ): void {
     let url: string;
     try {
-      url = this.toDataURL(type, quality);
+      url = this.toDataURL(type, quality as number | undefined);
     } catch {
       // (a canvas showing another site's image: the real one says so)
       original.call(this, callback, type, quality);
@@ -48,4 +48,23 @@ export function blobFromDataUrl(url: string): Blob | null {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type });
+}
+
+/**
+ * Animation frames at full speed in the hidden engine page of a native
+ * tool. Chromium gives a frame no one sees about one animation frame every
+ * 0.8 s (the app's window: one every 14 ms), and PDF.js draws each page in
+ * parts, one per animation frame: every page a tool drew took about a
+ * second (PDF to JPG: 14 s for 12 pages, 0.8 s on its own page). Timers
+ * aren't slowed, so a frame here is a timer. Only for the engine page:
+ * nothing there is ever seen, so nothing needs drawing in step with the
+ * screen.
+ */
+export function timerFrames(win: Window = window): void {
+  const w = win as Window & { pwTimerFrames?: boolean };
+  if (w.pwTimerFrames) return;
+  w.pwTimerFrames = true;
+  w.requestAnimationFrame = (callback: FrameRequestCallback) =>
+    w.setTimeout(() => callback(w.performance.now()), 0);
+  w.cancelAnimationFrame = (id: number) => w.clearTimeout(id);
 }
