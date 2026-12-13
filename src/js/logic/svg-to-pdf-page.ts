@@ -225,7 +225,14 @@ async function convertToPdf() {
   try {
     const pdfDoc = await PDFLibDocument.create();
 
-    for (const file of files) {
+    for (const [i, file] of files.entries()) {
+      if (files.length > 1)
+        showLoader(
+          trText('Adding image {{n}} of {{length}}...', {
+            n: i + 1,
+            length: files.length,
+          })
+        );
       try {
         // Read SVG as text (not binary)
         const svgText = await file.text();

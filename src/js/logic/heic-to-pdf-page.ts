@@ -82,7 +82,14 @@ async function convert() {
   showLoader('Converting HEIC to PDF...');
   try {
     const pdfDoc = await PDFLibDocument.create();
-    for (const file of files) {
+    for (const [i, file] of files.entries()) {
+      if (files.length > 1)
+        showLoader(
+          trText('Adding image {{n}} of {{length}}...', {
+            n: i + 1,
+            length: files.length,
+          })
+        );
       const conversionResult = await heic2any({
         blob: file,
         toType: 'image/png',
