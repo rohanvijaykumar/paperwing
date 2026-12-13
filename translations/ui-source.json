@@ -482,6 +482,14 @@
     ],
     "fileCount": 1
   },
+  "Adding image {{n}} of {{length}}...": {
+    "files": [
+      "logic/bmp-to-pdf-page.ts",
+      "logic/heic-to-pdf-page.ts",
+      "logic/png-to-pdf-page.ts"
+    ],
+    "fileCount": 6
+  },
   "Adding page numbers...": {
     "files": [
       "logic/page-numbers-page.ts"
@@ -1916,9 +1924,11 @@
   },
   "Converting page {{n}} of {{pageCount}}...": {
     "files": [
-      "logic/pdf-to-svg-page.ts"
+      "logic/pdf-to-bmp-page.ts",
+      "logic/pdf-to-cbz-page.ts",
+      "logic/pdf-to-greyscale-page.ts"
     ],
-    "fileCount": 1
+    "fileCount": 9
   },
   "Converting to Markdown...": {
     "files": [
@@ -2313,6 +2323,12 @@
   "Creating ZIP...": {
     "files": [
       "logic/compress-pdf-page.ts"
+    ],
+    "fileCount": 1
+  },
+  "Creating file {{n}} of {{length}}...": {
+    "files": [
+      "logic/split-pdf-page.ts"
     ],
     "fileCount": 1
   },
@@ -3728,9 +3744,11 @@
   },
   "File {{n}}/{{length}}: Page {{n2}}/{{pageCount}}": {
     "files": [
-      "logic/pdf-to-svg-page.ts"
+      "logic/extract-images-page.ts",
+      "logic/pdf-to-svg-page.ts",
+      "workflow/nodes/pdf-to-images-node.ts"
     ],
-    "fileCount": 1
+    "fileCount": 3
   },
   "File {{n}}/{{length}}: {{message}}": {
     "files": [
@@ -7093,9 +7111,10 @@
   },
   "Processing file {{n}} of {{length}}...": {
     "files": [
+      "logic/bates-numbering-page.ts",
       "logic/pdf-to-svg-page.ts"
     ],
-    "fileCount": 1
+    "fileCount": 2
   },
   "Processing images...": {
     "files": [
@@ -7154,7 +7173,7 @@
     ],
     "fileCount": 1
   },
-  "Processing sheet {{n}}...": {
+  "Processing sheet {{n}} of {{length}}...": {
     "files": [
       "logic/n-up-pdf-page.ts"
     ],
@@ -7963,11 +7982,11 @@
   },
   "Scanning page {{n}} of {{pageCount}}...": {
     "files": [
+      "logic/extract-images-page.ts",
       "logic/extract-tables-page.ts",
-      "logic/pdf-to-csv-page.ts",
-      "logic/pdf-to-excel-page.ts"
+      "logic/pdf-to-csv-page.ts"
     ],
-    "fileCount": 3
+    "fileCount": 4
   },
   "Search Text": {
     "files": [
