@@ -148,6 +148,16 @@ function drawOcrTextLayer(
   return { droppedWords, droppedSpaces };
 }
 
+/** The OCR engine's own status words ("loading language traineddata"),
+ *  said plainly */
+function engineStatus(status: string): string {
+  if (/language traineddata/.test(status))
+    return trText('Loading language data...');
+  if (/tesseract core/.test(status)) return trText('Loading OCR engine...');
+  if (/^initiali[sz]/.test(status)) return trText('Starting OCR engine...');
+  return status;
+}
+
 const DEFAULT_PER_PAGE_TIMEOUT_MS = 5 * 60 * 1000;
 const PDF_CLEANUP_INTERVAL_PAGES = 25;
 
@@ -211,7 +221,7 @@ export async function performOcr(
           }),
           (pageNow - 1 + (m.progress || 0)) / pageCount
         );
-      else progress(m.status, m.progress || 0);
+      else progress(engineStatus(m.status), m.progress || 0);
     }
   );
 

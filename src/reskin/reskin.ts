@@ -36,6 +36,7 @@ import { initTooltips } from './tooltip';
 import { initScrollbars } from './scrollbars';
 import { initLabels } from './labels';
 import { initEngine } from './engine';
+import { fastCanvasBlobs } from './fast-blobs';
 import { initEditTextBridge } from './edit-text-bridge';
 
 /** Page id for page-specific styling, e.g. <html data-page="sign-pdf"> */
@@ -98,6 +99,9 @@ const SITE_PAGES = new Set([
 if (shell) {
   const toShell = (message: unknown) =>
     window.parent.postMessage(message, shell);
+
+  // Page images made at full speed inside the app (see fast-blobs.ts)
+  fastCanvasBlobs();
 
   // The engine of a native tool: never seen, driven by the shell's own
   // panel (see engine.ts)
