@@ -527,6 +527,7 @@ function watchMessages(toShell: (m: unknown) => void) {
     return !!el && !el.classList.contains('hidden');
   };
   let lastProgress = '';
+  let lastStep = '';
   let alertShown = false;
   let confirmShown = false;
   const check = () => {
@@ -545,6 +546,25 @@ function watchMessages(toShell: (m: unknown) => void) {
       lastProgress = '';
       toShell({ type: 'acro:progress', text: '', done: true });
     }
+    // A page's own progress line and bar, shown while it works with its
+    // loader hidden (OCR: page 3 of 50): words for the button, which
+    // don't decide when the run is over
+    const step = document.getElementById('progress-status');
+    if (step && !step.closest('.hidden')) {
+      const t = text('progress-status');
+      const bar = document.getElementById('progress-bar');
+      const percent = bar ? parseFloat(bar.style.width) : NaN;
+      const key = `${t}|${Math.floor(percent)}`;
+      if (t && key !== lastStep) {
+        lastStep = key;
+        toShell({
+          type: 'acro:progress',
+          text: t,
+          percent: Number.isFinite(percent) ? percent : undefined,
+          note: true,
+        });
+      }
+    } else lastStep = '';
     const alertOn = shown('alert-modal');
     if (alertOn && !alertShown) {
       // (showAlert's type isn't drawn: its words say which it is)
@@ -641,14 +661,14 @@ function settle(
 ) {
   // (rows still to come: given up on after a minute with no change, as a
   // file the page skipped never gets one; many large files take longer
-  // than that in all, so the minute starts again with each change)
+  // than that in all, so the minute starts again with each change, with
+  // no limit on the whole)
   const max = loaded ? 60000 : 20000;
   const short = () =>
     !!loaded &&
     document.querySelectorAll(loaded.selector).length < loaded.count;
   let timer = window.setTimeout(maybe, quiet);
   let cap = window.setTimeout(done, max);
-  const longest = window.setTimeout(done, loaded ? 600000 : max);
   const obs = new MutationObserver(() => {
     clearTimeout(timer);
     timer = window.setTimeout(maybe, quiet);
@@ -670,7 +690,6 @@ function settle(
   function done() {
     clearTimeout(timer);
     clearTimeout(cap);
-    clearTimeout(longest);
     obs.disconnect();
     reply();
   }
