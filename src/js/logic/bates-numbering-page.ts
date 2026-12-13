@@ -482,7 +482,14 @@ async function applyBatesNumbers() {
     let batesCounter = batesStart;
     let fileCounter = fileStart;
 
-    for (const entry of files) {
+    for (const [index, entry] of files.entries()) {
+      if (files.length > 1)
+        showLoader(
+          trText('Processing file {{n}} of {{length}}...', {
+            n: index + 1,
+            length: files.length,
+          })
+        );
       const arrayBuffer = await entry.file.arrayBuffer();
       const pdfDoc = await loadPdfDocument(arrayBuffer);
       const font = await pdfDoc.embedFont(StandardFonts[fontName]);

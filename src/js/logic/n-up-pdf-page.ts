@@ -160,7 +160,10 @@ async function nUpTool() {
 
     for (let i = 0; i < sourcePages.length; i += n) {
       showLoader(
-        trText('Processing sheet {{n}}...', { n: Math.floor(i / n) + 1 })
+        trText('Processing sheet {{n}} of {{length}}...', {
+          n: Math.floor(i / n) + 1,
+          length: Math.ceil(sourcePages.length / n),
+        })
       );
       const chunk = sourcePages.slice(i, i + n);
       const outputPage = newDoc.addPage([pageWidth, pageHeight]);

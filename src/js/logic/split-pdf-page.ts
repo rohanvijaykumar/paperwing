@@ -425,6 +425,12 @@ onPageReady(() => {
           const bookmarkGroups = bookmarkSplitGroups(splitPages, totalPages);
 
           for (let i = 0; i < bookmarkGroups.length; i++) {
+            showLoader(
+              trText('Creating file {{n}} of {{length}}...', {
+                n: i + 1,
+                length: bookmarkGroups.length,
+              })
+            );
             const pdfBytes2 = await extractPages(bookmarkGroups[i]);
             zip.file(`split-${i + 1}.pdf`, pdfBytes2);
           }
@@ -449,6 +455,12 @@ onPageReady(() => {
           const chunks = nTimesGroups(nValue, totalPages);
 
           for (let i = 0; i < chunks.length; i++) {
+            showLoader(
+              trText('Creating file {{n}} of {{length}}...', {
+                n: i + 1,
+                length: chunks.length,
+              })
+            );
             const pdfBytes3 = await extractPages(chunks[i]);
             zip2.file(`split-${i + 1}.pdf`, pdfBytes3);
           }
@@ -480,13 +492,19 @@ onPageReady(() => {
             groupFilename(outputGroups[0])
           );
         } else {
-          showLoader('Creating ZIP file...');
           const zip = new JSZip();
           const usedNames = new Map<string, number>();
-          for (const group of outputGroups) {
+          for (const [i, group] of outputGroups.entries()) {
+            showLoader(
+              trText('Creating file {{n}} of {{length}}...', {
+                n: i + 1,
+                length: outputGroups.length,
+              })
+            );
             const pdfBytes = await extractPages(group);
             zip.file(uniqueZipName(groupFilename(group), usedNames), pdfBytes);
           }
+          showLoader('Creating ZIP file...');
           const zipBlob = await zip.generateAsync({ type: 'blob' });
           downloadFile(zipBlob, 'split-pages.zip');
         }
