@@ -1,5 +1,5 @@
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, yieldToBrowser } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import { loadPyMuPDF } from '../utils/pymupdf-loader.js';
 import { loadPdfWithPasswordPrompt } from '../utils/password-prompt.js';
@@ -94,6 +94,7 @@ async function convert() {
           pageCount,
         })
       );
+      await yieldToBrowser();
       const page = doc.getPage(i);
       const tables = page.findTables();
 

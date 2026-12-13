@@ -1,5 +1,5 @@
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, yieldToBrowser } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import JSZip from 'jszip';
 import { loadPyMuPDF, isPyMuPDFAvailable } from '../utils/pymupdf-loader.js';
@@ -122,6 +122,7 @@ async function convert() {
               pageCount,
             })
           );
+          await yieldToBrowser();
           const page = doc.getPage(i);
           const svgContent = page.toSvg();
           zip.file(`page_${i + 1}.svg`, svgContent);
@@ -161,6 +162,7 @@ async function convert() {
               pageCount,
             })
           );
+          await yieldToBrowser();
           const page = doc.getPage(i);
           const svgContent = page.toSvg();
           const fileName =

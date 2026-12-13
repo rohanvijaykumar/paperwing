@@ -1,5 +1,5 @@
 import { showLoader, hideLoader, showAlert } from '../ui.js';
-import { downloadFile, formatBytes } from '../utils/helpers.js';
+import { downloadFile, formatBytes, yieldToBrowser } from '../utils/helpers.js';
 import { createIcons, icons } from 'lucide';
 import JSZip from 'jszip';
 import { loadPyMuPDF } from '../utils/pymupdf-loader.js';
@@ -125,6 +125,7 @@ async function extract() {
           pageCount,
         })
       );
+      await yieldToBrowser();
       const page = doc.getPage(i);
       const tables = page.findTables();
 

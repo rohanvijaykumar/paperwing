@@ -5,6 +5,7 @@ import {
   readFileAsArrayBuffer,
   formatBytes,
   getPDFDocument,
+  yieldToBrowser,
 } from '../utils/helpers.js';
 import { state } from '../state.js';
 import { createIcons, icons } from 'lucide';
@@ -184,6 +185,20 @@ onPageReady(() => {
         const pageCount = doc.pageCount;
 
         for (let pageIdx = 0; pageIdx < pageCount; pageIdx++) {
+          showLoader(
+            state.files.length > 1
+              ? trText('File {{n}}/{{length}}: Page {{n2}}/{{pageCount}}', {
+                  n: i + 1,
+                  length: state.files.length,
+                  n2: pageIdx + 1,
+                  pageCount,
+                })
+              : trText('Scanning page {{n}} of {{pageCount}}...', {
+                  n: pageIdx + 1,
+                  pageCount,
+                })
+          );
+          await yieldToBrowser();
           const page = doc.getPage(pageIdx);
           const images = page.getImages();
 
