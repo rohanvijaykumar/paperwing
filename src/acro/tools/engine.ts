@@ -72,10 +72,13 @@ export interface Progress {
 }
 
 const ORIGIN = toolsOrigin();
-/** Longest a page takes to load and take its document */
+/** Longest a page takes to start, and to answer a quick question. The
+ *  work itself (taking the files, a run) has no limit: OCR of a long scan
+ *  or a big Office file takes as long as it takes, and closing the tool
+ *  stops it. */
 const LOAD_TIMEOUT_MS = 30000;
-/** Longest a run may take (OCR and Office conversions are slow) */
-const RUN_TIMEOUT_MS = 15 * 60 * 1000;
+/** No time limit */
+const NO_LIMIT = 0;
 /** Quiet time after the work seems done before the run counts as over
  *  (a tool may hide its loader, then download, then say so) */
 const SETTLE_MS = 700;
@@ -390,7 +393,7 @@ export class ToolEngine {
       type: 'acro:load-files',
       files: await Promise.all(files.map(inMemory)),
     });
-    await this.waitFor((d) => d.type === 'acro:files-loaded', LOAD_TIMEOUT_MS);
+    await this.waitFor((d) => d.type === 'acro:files-loaded', NO_LIMIT);
   }
 
   /**
@@ -579,8 +582,8 @@ export class ToolEngine {
       { type: 'acro:settle', quiet, loaded },
       'id',
       // (a prompt waits for the person: its time isn't the page's; rows
-      // for many large files may take the page up to 10 minutes)
-      loaded ? 11 * 60000 : LOAD_TIMEOUT_MS * 4
+      // for many large files take as long as they take)
+      loaded ? NO_LIMIT : LOAD_TIMEOUT_MS * 4
     );
     while (this.prompting) await this.prompting;
     return r;
@@ -626,7 +629,7 @@ export class ToolEngine {
             files: await Promise.all(files.map(inMemory)),
           },
           '',
-          RUN_TIMEOUT_MS
+          NO_LIMIT
         );
         if (typeof reply.error === 'string') throw new ToolSaid(reply.error);
         for (const f of Array.isArray(reply.files) ? reply.files : [])
@@ -655,10 +658,14 @@ export class ToolEngine {
     timeout: number
   ): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.listeners.delete(fn);
-        reject(new Error('The tool took too long to respond'));
-      }, timeout);
+      // (NO_LIMIT: until the answer comes, or the tool is closed)
+      const timer =
+        timeout === NO_LIMIT
+          ? undefined
+          : setTimeout(() => {
+              this.listeners.delete(fn);
+              reject(new Error('The tool took too long to respond'));
+            }, timeout);
       const fn = (d: Record<string, unknown>) => {
         if (!test(d)) return;
         clearTimeout(timer);
@@ -723,7 +730,6 @@ export class ToolEngine {
     return new Promise<EngineResult>((resolve, reject) => {
       const finish = (err?: Error) => {
         clearTimeout(settle);
-        clearTimeout(timer);
         this.listeners.delete(fn);
         if (err) reject(err);
         else resolve(result);
@@ -752,7 +758,10 @@ export class ToolEngine {
       const fn = (d: Record<string, unknown>) => {
         if (d.type === 'acro:progress' && d.note) {
           // A status line saying what's going on: only words for the button
-          onProgress?.({ text: String(d.text ?? '') });
+          onProgress?.({
+            text: String(d.text ?? ''),
+            percent: typeof d.percent === 'number' ? d.percent : undefined,
+          });
         } else if (d.type === 'acro:progress') {
           if (busy && d.done) worked = true;
           busy = !d.done;
@@ -810,17 +819,14 @@ export class ToolEngine {
           maybeDone();
         }
       };
-      const timer = setTimeout(
-        () => finish(new Error('The tool took too long')),
-        RUN_TIMEOUT_MS
-      );
+      // (no time limit: the work takes as long as it takes)
       this.listeners.add(fn);
       this.post({ type: 'acro:run', id: nextId++, button });
       if (options.until)
         void this.ask(
           { type: 'acro:await', key: options.until },
           'id',
-          RUN_TIMEOUT_MS
+          NO_LIMIT
         )
           .then(() => finish())
           .catch((err) => finish(err as Error));

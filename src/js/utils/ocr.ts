@@ -195,11 +195,23 @@ export async function performOcr(
   const pageTimeoutMs = perPageTimeoutMs ?? DEFAULT_PER_PAGE_TIMEOUT_MS;
   const warnings: OcrWarning[] = [];
 
+  // The page being read, and how many: a page's recognition reports as
+  // the page of the whole, so the progress goes once from 0 to 100%
+  let pageNow = 0;
+  let pageCount = 0;
   const worker = await createConfiguredTesseractWorker(
     language,
     1,
     function (m: { status: string; progress: number }) {
-      progress(m.status, m.progress || 0);
+      if (m.status === 'recognizing text' && pageCount > 0)
+        progress(
+          trText('Processing page {{i}} of {{numPages}}', {
+            i: pageNow,
+            numPages: pageCount,
+          }),
+          (pageNow - 1 + (m.progress || 0)) / pageCount
+        );
+      else progress(m.status, m.progress || 0);
     }
   );
 
@@ -287,7 +299,9 @@ export async function performOcr(
       latinFont = primaryFont;
     }
 
+    pageCount = pdf.numPages;
     for (let i = 1; i <= pdf.numPages; i++) {
+      pageNow = i;
       progress(
         trText('Processing page {{i}} of {{numPages}}', {
           i,
