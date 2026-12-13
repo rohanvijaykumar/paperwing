@@ -25,6 +25,7 @@ import {
 } from './steps';
 import type { Values } from '../tools/spec';
 import { numbered, splitName } from './naming';
+import { withPercent } from '../tools/progress-label';
 
 /** A file to process, read only when its turn comes */
 export interface RunInput {
@@ -509,12 +510,7 @@ export class BatchRun {
       engine: (href) => this.hooks.engine(href),
       progress: (text, percent) => {
         const words = text?.replace(/\.\.\.$/, '…').trim();
-        row.doing =
-          words && percent !== undefined && Number.isFinite(percent)
-            ? `${label}: ${words} ${Math.round(percent)}%`
-            : words
-              ? `${label}: ${words}`
-              : label;
+        row.doing = words ? `${label}: ${withPercent(words, percent)}` : label;
         this.update();
       },
       password: () => this.current,

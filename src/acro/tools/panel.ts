@@ -9,6 +9,7 @@ import './panel.css';
 import { colorPicker, normalizeHex } from '../color-picker';
 import { tipIfCut } from '../dropdowns';
 import { icon } from '../icons';
+import { withPercent } from './progress-label';
 import {
   actionLabel,
   defaults,
@@ -1128,10 +1129,7 @@ export function toolPanel(
       text = text?.replace(/\.\.\.$/, '…');
       run.classList.add('is-busy');
       run.setAttribute('aria-busy', 'true');
-      label.textContent =
-        percent === undefined || !Number.isFinite(percent)
-          ? text || spec.action.busy
-          : `${text || spec.action.busy} ${Math.round(percent)}%`;
+      label.textContent = withPercent(text || spec.action.busy, percent);
       bar.style.width = percent === undefined ? '' : `${percent}%`;
       bar.classList.toggle('is-indeterminate', percent === undefined);
     },
