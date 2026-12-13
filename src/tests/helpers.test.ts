@@ -5,6 +5,7 @@ import {
   hexToRgb,
   formatBytes,
   parsePageRanges,
+  yieldToBrowser,
 } from '../js/utils/helpers';
 
 describe('helpers', () => {
@@ -209,6 +210,17 @@ describe('helpers', () => {
     it('should skip non-numeric values', () => {
       const result = parsePageRanges('1,abc,5', totalPages);
       expect(result).toEqual([0, 4]);
+    });
+  });
+
+  describe('yieldToBrowser', () => {
+    it('lets a synchronous loop go on, one step at a time', async () => {
+      let steps = 0;
+      for (let i = 0; i < 3; i++) {
+        await yieldToBrowser();
+        steps++;
+      }
+      expect(steps).toBe(3);
     });
   });
 });

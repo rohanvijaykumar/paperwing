@@ -93,6 +93,21 @@ export const readFileAsArrayBuffer = (
   });
 };
 
+/**
+ * Lets the page show the progress a synchronous loop (PyMuPDF, page by
+ * page) has written so far. A task, not a timer: a hidden or minimised
+ * window slows timers down, not this.
+ */
+export const yieldToBrowser = (): Promise<void> =>
+  new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(null);
+  });
+
 export function parsePageRanges(
   rangeString: string,
   totalPages: number
