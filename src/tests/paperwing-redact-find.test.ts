@@ -620,7 +620,12 @@ describe('the user’s own expression', () => {
   });
 
   it('compileSpec ignores pattern names it does not know, inherited ones too', () => {
-    const odd = ['constructor', 'toString', '__proto__', 'nope'] as PatternId[];
+    const odd = [
+      'constructor',
+      'toString',
+      '__proto__',
+      'nope',
+    ] as string[] as PatternId[];
     expect(compileSpec({ patterns: odd }).ok).toBe(false);
     const c = compileSpec({ patterns: [...odd, 'email'] });
     expect(c.ok && c.compiled.patterns).toEqual(['email']);
