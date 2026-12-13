@@ -137,26 +137,29 @@ const server = createServer((req, res) => {
     res.writeHead(502, { 'Content-Type': 'application/json' });
     return res.end('{}');
   }
-  const issues = {};
+  const issues = new Map();
   const gone = [];
   const withReplies =
     relay.mode !== 'old' && url.searchParams.get('replies') === '1';
   for (const n of (url.searchParams.get('issues') ?? '').split(',')) {
-    const i = relay.issues[n];
+    const i = Object.hasOwn(relay.issues, n) ? relay.issues[n] : undefined;
     if (relay.gone.includes(Number(n))) gone.push(Number(n));
     if (!i || relay.gone.includes(Number(n))) continue;
-    issues[n] = {
+    issues.set(n, {
       state: 'open',
       reason: null,
       milestone: null,
       url: `${REPO}/${n}`,
       closedAt: null,
       ...(withReplies ? i : {}),
-    };
+    });
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(
-    JSON.stringify({ issues, ...(withReplies && gone.length ? { gone } : {}) })
+    JSON.stringify({
+      issues: Object.fromEntries(issues),
+      ...(withReplies && gone.length ? { gone } : {}),
+    })
   );
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
