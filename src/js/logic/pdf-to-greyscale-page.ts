@@ -106,6 +106,12 @@ async function convert() {
     const newPdfDoc = await PDFDocument.create();
 
     for (let i = 1; i <= pdfjsDoc.numPages; i++) {
+      showLoader(
+        trText('Converting page {{n}} of {{pageCount}}...', {
+          n: i,
+          pageCount: pdfjsDoc.numPages,
+        })
+      );
       const page = await pdfjsDoc.getPage(i);
       const viewport = page.getViewport({ scale: 2.0 });
       const canvas = document.createElement('canvas');

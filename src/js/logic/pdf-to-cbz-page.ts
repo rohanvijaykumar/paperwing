@@ -248,6 +248,12 @@ async function convert() {
     const padLength = String(pdf.numPages).length;
 
     for (let i = 1; i <= pdf.numPages; i++) {
+      showLoader(
+        trText('Converting page {{n}} of {{pageCount}}...', {
+          n: i,
+          pageCount: pdf.numPages,
+        })
+      );
       const page = await pdf.getPage(i);
       const blob = await renderPage(page, options);
       if (blob) {
