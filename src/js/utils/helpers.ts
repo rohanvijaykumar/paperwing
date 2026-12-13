@@ -170,6 +170,19 @@ let qpdfInstance: QpdfInstanceExtended | null = null;
 export async function initializeQpdf(): Promise<QpdfInstanceExtended> {
   if (qpdfInstance) return qpdfInstance;
 
+  // A tool's own loader, shown when the engine is needed half way through
+  // its work ("Flattening..."): put back as it was once the engine is up,
+  // not hidden, so its progress goes on showing
+  const modal = document.getElementById('loader-modal');
+  const textEl = document.getElementById('loader-text');
+  const bar = modal?.querySelector<HTMLElement>('.loader-progress-container');
+  const before =
+    modal && !modal.classList.contains('hidden')
+      ? {
+          text: textEl?.textContent ?? '',
+          barHidden: !bar || bar.classList.contains('hidden'),
+        }
+      : null;
   showLoader('Initializing PDF engine...');
   try {
     qpdfInstance = (await createModule({
@@ -183,7 +196,10 @@ export async function initializeQpdf(): Promise<QpdfInstanceExtended> {
     );
     throw error;
   } finally {
-    hideLoader();
+    if (before) {
+      if (textEl) textEl.textContent = before.text;
+      bar?.classList.toggle('hidden', before.barHidden);
+    } else hideLoader();
   }
 
   return qpdfInstance;

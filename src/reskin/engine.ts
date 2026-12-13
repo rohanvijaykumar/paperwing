@@ -484,6 +484,17 @@ export function statusKind(
   return messageKind('', text);
 }
 
+/** How far along words like "Processing page 3 of 10" or "3/10" say the
+ *  work is, as a percent (undefined when they don't say) */
+export function percentInText(text: string): number | undefined {
+  const m = /(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(text);
+  if (!m) return undefined;
+  const [n, all] = [Number(m[1]), Number(m[2])];
+  if (!(all > 0) || n > all) return undefined;
+  // (page 3 of 10 is being worked on: 2 are done)
+  return (Math.max(0, n - 1) / all) * 100;
+}
+
 /** A status line the tool writes to instead of alerting (its errors):
  *  each new text is a message. Only its successes and errors are: a line
  *  saying what's going on ("Converting…") is words for the button, and
@@ -504,7 +515,12 @@ function watchStatus(selector: string, toShell: (m: unknown) => void) {
     if (!t) return;
     // ("Converting…" is the work going on, not its end)
     if (kind === 'info')
-      toShell({ type: 'acro:progress', text: t, note: true });
+      toShell({
+        type: 'acro:progress',
+        text: t,
+        percent: percentInText(t),
+        note: true,
+      });
     else toShell({ type: 'acro:message', title: '', text: t, kind });
   };
   new MutationObserver(check).observe(document.documentElement, {
@@ -533,10 +549,18 @@ function watchMessages(toShell: (m: unknown) => void) {
   const check = () => {
     if (shown('loader-modal')) {
       const t = text('loader-text');
-      const bar = document.querySelector<HTMLElement>(
-        '#loader-modal .loader-progress-bar'
+      // (the bar's width only while it's shown: a step without a percent
+      // hides it and leaves the last step's width behind)
+      const box = document.querySelector<HTMLElement>(
+        '#loader-modal .loader-progress-container'
       );
-      const percent = bar ? parseFloat(bar.style.width) : undefined;
+      const bar = box?.classList.contains('hidden')
+        ? null
+        : document.querySelector<HTMLElement>(
+            '#loader-modal .loader-progress-bar'
+          );
+      const width = bar ? parseFloat(bar.style.width) : NaN;
+      const percent = Number.isFinite(width) ? width : percentInText(t);
       const key = `${t}|${percent}`;
       if (key !== lastProgress) {
         lastProgress = key;
@@ -560,7 +584,7 @@ function watchMessages(toShell: (m: unknown) => void) {
         toShell({
           type: 'acro:progress',
           text: t,
-          percent: Number.isFinite(percent) ? percent : undefined,
+          percent: Number.isFinite(percent) ? percent : percentInText(t),
           note: true,
         });
       }
