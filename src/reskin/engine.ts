@@ -9,7 +9,7 @@
  *   shell -> page  { type: 'acro:controls', id }
  *   page  -> shell { type: 'acro:controls', id, controls: EngineControl[] }
  *   shell -> page  { type: 'acro:set', id, values: Record<string, unknown> }
- *   page  -> shell { type: 'acro:set', id, missing: string[] }
+ *   page  -> shell { type: 'acro:set', id, missing: string[], changed }
  *   shell -> page  { type: 'acro:run', id, button: string }
  *   page  -> shell { type: 'acro:run', id, ok: boolean }
  *   page  -> shell { type: 'acro:progress', text: string, percent?: number }
@@ -172,37 +172,48 @@ function find(key: string): HTMLElement | null {
   );
 }
 
-/** Sets one control as a person would */
-function setOne(el: HTMLElement, value: unknown) {
+/** Sets one control as a person would; false when it already had the
+ *  value (as a person choosing what's chosen, nothing happens: no events,
+ *  and nothing to wait for) */
+function setOne(el: HTMLElement, value: unknown): boolean {
   const input = el as HTMLInputElement;
   // A button that acts as a choice (Left / Right): pressed for true; a
   // number presses it that many times (Add rule, for each rule)
   if (el.tagName === 'BUTTON' || input.type === 'button') {
     const times = typeof value === 'number' ? value : value ? 1 : 0;
     for (let i = 0; i < times; i++) el.click();
-    return;
+    return times > 0;
   }
   if (input.type === 'file') {
     const dt = new DataTransfer();
     for (const f of (value as File[]) ?? []) dt.items.add(f);
     input.files = dt.files;
   } else if (input.type === 'checkbox' || input.type === 'radio') {
+    if (input.checked === !!value) return false;
     input.checked = !!value;
   } else if ('value' in input) {
-    input.value = String(value ?? '');
+    const text = String(value ?? '');
+    if (input.value === text) return false;
+    input.value = text;
   }
   el.dispatchEvent(new Event('input', { bubbles: true }));
   el.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
 }
 
 /** Sets the page's controls as a person would, so its own code reacts:
- *  values for fields, true/false for boxes and radios, File[] for files */
-export function setControls(values: Record<string, unknown>): string[] {
+ *  values for fields, true/false for boxes and radios, File[] for files.
+ *  The keys that reach nothing, and whether anything changed. */
+export function applyControls(values: Record<string, unknown>): {
+  missing: string[];
+  changed: boolean;
+} {
   const missing: string[] = [];
+  let changed = false;
   for (const [key, value] of Object.entries(values)) {
     // (every match, found before any is pressed: removing rows one by one)
     if (key.startsWith('@@')) {
-      for (const el of findAll(key)) setOne(el, value);
+      for (const el of findAll(key)) changed = setOne(el, value) || changed;
       continue;
     }
     const el = find(key);
@@ -210,10 +221,17 @@ export function setControls(values: Record<string, unknown>): string[] {
       missing.push(key);
       continue;
     }
-    if (key.startsWith('drag:')) dragTo(el, value as DragTarget);
-    else setOne(el, value);
+    if (key.startsWith('drag:')) {
+      dragTo(el, value as DragTarget);
+      changed = true;
+    } else changed = setOne(el, value) || changed;
   }
-  return missing;
+  return { missing, changed };
+}
+
+/** As applyControls: the keys that reach nothing */
+export function setControls(values: Record<string, unknown>): string[] {
+  return applyControls(values).missing;
 }
 
 /** Where 'drag:' moves a box: its centre, as fractions of `within` (by
@@ -911,7 +929,7 @@ export function initEngine(shell: string): void {
         controls: describeControls(),
       });
     } else if (d?.type === 'acro:set' && d.values) {
-      toShell({ type: 'acro:set', id: d.id, missing: setControls(d.values) });
+      toShell({ type: 'acro:set', id: d.id, ...applyControls(d.values) });
     } else if (d?.type === 'acro:run' && typeof d.button === 'string') {
       const b = find(d.button);
       b?.click();

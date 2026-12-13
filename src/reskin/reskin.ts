@@ -36,7 +36,7 @@ import { initTooltips } from './tooltip';
 import { initScrollbars } from './scrollbars';
 import { initLabels } from './labels';
 import { initEngine } from './engine';
-import { fastCanvasBlobs } from './fast-blobs';
+import { fastCanvasBlobs, timerFrames } from './fast-blobs';
 import { initEditTextBridge } from './edit-text-bridge';
 
 /** Page id for page-specific styling, e.g. <html data-page="sign-pdf"> */
@@ -104,8 +104,11 @@ if (shell) {
   fastCanvasBlobs();
 
   // The engine of a native tool: never seen, driven by the shell's own
-  // panel (see engine.ts)
-  if (params.get('embed') === 'engine') initEngine(shell);
+  // panel (see engine.ts); its pages drawn at full speed (see fast-blobs.ts)
+  if (params.get('embed') === 'engine') {
+    timerFrames();
+    initEngine(shell);
+  }
 
   // A tool left for one of them: it's done, so the shell closes it, and
   // the page never shows
