@@ -229,7 +229,14 @@ async function convertToPdf() {
     const pdfDoc = await PDFLibDocument.create();
     const quality = getSelectedQuality();
 
-    for (const file of files) {
+    for (const [i, file] of files.entries()) {
+      if (files.length > 1)
+        showLoader(
+          trText('Adding image {{n}} of {{length}}...', {
+            n: i + 1,
+            length: files.length,
+          })
+        );
       const originalBytes = await readFileAsArrayBuffer(file);
       const compressed = await compressImageBytes(
         new Uint8Array(originalBytes as ArrayBuffer),

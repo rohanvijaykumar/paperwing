@@ -115,7 +115,14 @@ async function convert() {
   showLoader('Converting BMP to PDF...');
   try {
     const pdfDoc = await PDFLibDocument.create();
-    for (const file of files) {
+    for (const [i, file] of files.entries()) {
+      if (files.length > 1)
+        showLoader(
+          trText('Adding image {{n}} of {{length}}...', {
+            n: i + 1,
+            length: files.length,
+          })
+        );
       const pngBytes = await convertImageToPngBytes(file);
       const pngImage = await pdfDoc.embedPng(pngBytes);
       const page = pdfDoc.addPage([pngImage.width, pngImage.height]);
