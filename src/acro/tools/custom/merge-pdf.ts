@@ -698,6 +698,11 @@ class MergeSession {
       if (!jobs.length) throw new Error('no files or pages to combine');
       const files: MergeMessage['files'] = [];
       for (const [id, key] of keys) {
+        if (keys.size > 1)
+          this.panel.busy(
+            `Reading file ${files.length + 1} of ${keys.size}…`,
+            (files.length / keys.size) * 100
+          );
         const row = this.rows.find((r) => r.id === id)!;
         // The open document as it is now (unsaved changes included)
         const bytes = row.file ? row.bytes : await this.host.exportDoc();
