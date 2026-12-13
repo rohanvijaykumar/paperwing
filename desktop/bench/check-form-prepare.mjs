@@ -21,9 +21,9 @@
  *
  *   node bench/check-form-prepare.mjs
  *
- * Pass/fail; screenshots go to $BENCH_TMP/form-prepare/.
+ * Pass/fail; screenshots go to a new $BENCH_TMP/form-prepare-… folder.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -43,10 +43,9 @@ const {
 } = require('pdf-lib');
 
 const TMP = process.env.BENCH_TMP || tmpdir();
-const root = join(TMP, 'form-prepare');
+const root = mkdtempSync(join(TMP, 'form-prepare-'));
 const saves = join(root, 'saves');
 const shots = join(root, 'shots');
-rmSync(root, { recursive: true, force: true });
 for (const d of [saves, shots]) mkdirSync(d, { recursive: true });
 
 let failures = 0;

@@ -559,7 +559,7 @@ describe('buildForm writes Format, Validate, Calculate, /CO and /Tabs', () => {
     });
     const doc = await PDFDocument.load(await buildForm(blank, [f]));
     expect(aaOf(doc, 'tricky')).toEqual({
-      V: script.replace(/\r\n/g, '\r\n'),
+      V: script,
       C: 'event.value = "日本";',
     });
     expect(scriptString('a(b)').toString()).toBe('(a\\(b\\))');

@@ -45,6 +45,7 @@ export const SECTION_INFO = {
 
 const cell = (s) =>
   String(s ?? '')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
     .replace(/\n/g, ' ');
 

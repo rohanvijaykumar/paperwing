@@ -618,6 +618,13 @@ describe('the user’s own expression', () => {
     expect(c.ok).toBe(false);
     expect(compileSpec({ regex: '(' }).ok).toBe(false);
   });
+
+  it('compileSpec ignores pattern names it does not know, inherited ones too', () => {
+    const odd = ['constructor', 'toString', '__proto__', 'nope'] as PatternId[];
+    expect(compileSpec({ patterns: odd }).ok).toBe(false);
+    const c = compileSpec({ patterns: [...odd, 'email'] });
+    expect(c.ok && c.compiled.patterns).toEqual(['email']);
+  });
 });
 
 describe('partOf (marking part of each find)', () => {

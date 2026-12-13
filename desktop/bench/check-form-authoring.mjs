@@ -25,9 +25,15 @@
  *
  *   node bench/check-form-authoring.mjs
  *
- * Pass/fail; screenshots go to $BENCH_TMP/form-authoring/.
+ * Pass/fail; screenshots go to a new $BENCH_TMP/form-authoring-… folder.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -46,10 +52,9 @@ const {
 } = require('pdf-lib');
 
 const TMP = process.env.BENCH_TMP || tmpdir();
-const root = join(TMP, 'form-authoring');
+const root = mkdtempSync(join(TMP, 'form-authoring-'));
 const saves = join(root, 'saves');
 const shots = join(root, 'shots');
-rmSync(root, { recursive: true, force: true });
 for (const d of [saves, shots]) mkdirSync(d, { recursive: true });
 
 let failures = 0;

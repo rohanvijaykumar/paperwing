@@ -781,8 +781,8 @@ export function compileSpec(spec: FindSpec): CompileResult {
     if (!c.ok) return { ok: false, message: c.message };
     regex = c.re;
   }
-  const patterns = [...new Set(spec.patterns ?? [])].filter(
-    (p) => p in FINDERS
+  const patterns = [...new Set(spec.patterns ?? [])].filter((p) =>
+    Object.hasOwn(FINDERS, p)
   );
   if (!terms.length && !patterns.length && !regex)
     return { ok: false, message: 'Nothing to look for.' };
@@ -821,7 +821,7 @@ export function fromSource(s: CompiledSource): Compiled {
       by: t.by,
       re: new RegExp(t.source, t.flags),
     })),
-    patterns: s.patterns,
+    patterns: s.patterns.filter((p) => Object.hasOwn(FINDERS, p)),
     regex: s.regex ? new RegExp(s.regex.source, s.regex.flags) : null,
     wholeWords: s.wholeWords,
     ignoreAccents: s.ignoreAccents,
