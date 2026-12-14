@@ -3,8 +3,8 @@ import { downloadFile, formatBytes } from '../utils/helpers.js';
 import { state } from '../state.js';
 import { createIcons, icons } from 'lucide';
 import {
+  checkLibreOfficeInput,
   getLibreOfficeConverter,
-  type LoadProgress,
 } from '../utils/libreoffice-loader.js';
 import { deduplicateFileName } from '../utils/deduplicate-filename.js';
 
@@ -101,11 +101,9 @@ onPageReady(() => {
 
     try {
       const converter = getLibreOfficeConverter();
-
-      showLoader('Loading engine...');
-      await converter.initialize((progress: LoadProgress) => {
-        showLoader(progress.message, progress.percent);
-      });
+      // Paperwing: Pages files convert from the PDF stored inside them; the
+      // engine has no Pages reader, so it is not loaded here
+      for (const file of state.files) await checkLibreOfficeInput(file);
 
       if (state.files.length === 1) {
         const file = state.files[0];

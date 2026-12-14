@@ -3,6 +3,7 @@ import { downloadFile, formatBytes } from '../utils/helpers.js';
 import { state } from '../state.js';
 import { createIcons, icons } from 'lucide';
 import {
+  checkLibreOfficeInput,
   getLibreOfficeConverter,
   type LoadProgress,
 } from '../utils/libreoffice-loader.js';
@@ -101,6 +102,8 @@ onPageReady(() => {
 
     try {
       const converter = getLibreOfficeConverter();
+      // Paperwing: files the engine has no reader for stop here, before it loads
+      for (const file of state.files) await checkLibreOfficeInput(file);
 
       showLoader('Loading engine...');
       await converter.initialize((progress: LoadProgress) => {
