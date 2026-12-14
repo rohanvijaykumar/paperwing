@@ -8,6 +8,7 @@ import { escapeHtml } from '../utils/helpers.js';
 import '../utils/setup-pdf-worker.js';
 
 import { trText, trHtml, onPageReady } from '../i18n/i18n.js';
+import { carryLabels } from '../../acro/page-labels.js';
 
 // State
 const pageState: {
@@ -316,6 +317,11 @@ async function processRemoveBlankPages() {
       }
     }
 
+    carryLabels(
+      newPdf,
+      pageState.pdfDoc,
+      pages.flatMap((_, i) => (selectedPages.includes(i) ? [] : [{ keep: i }]))
+    );
     const newPdfBytes = await newPdf.save();
     downloadFile(
       new Blob([new Uint8Array(newPdfBytes)], { type: 'application/pdf' }),

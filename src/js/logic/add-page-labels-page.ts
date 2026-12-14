@@ -20,6 +20,8 @@ import {
   resolvePageLabelStyle,
 } from '../utils/page-labels.js';
 import { loadPdfDocument } from '../utils/load-pdf-document.js';
+import { PDFDocument } from 'pdf-lib';
+import { changeLabels } from '../../acro/page-labels.js';
 
 let labelRuleCounter = 0;
 
@@ -360,7 +362,7 @@ function renderRules() {
     );
     const startInput = document.createElement('input');
     startInput.type = 'number';
-    startInput.min = '0';
+    startInput.min = '1';
     startInput.step = '1';
     startInput.value = String(rule.startValue);
     startInput.className =
@@ -399,7 +401,7 @@ function renderRules() {
     note.className = 'text-xs text-gray-500';
     note.textContent = translate(
       'tools:addPageLabels.examplesNote',
-      'Examples: 1-4 for Roman front matter, 15-20 with prefix A- and start value 0, or odd with progress enabled.'
+      'Examples: 1-4 for Roman front matter, 15-20 with prefix A-, or odd with progress enabled.'
     );
 
     card.append(header, rangeGroup, styleGrid, startGrid, note);
@@ -451,6 +453,11 @@ async function addPageLabels() {
       cpdf.removePageLabels(pdf);
     }
 
+    // Pages whose last rule is Prefix only (0-based): coherentpdf has no
+    // such style, so those rules go in as 1, 2, 3 and lose the number after
+    const prefixOnly = new Map<number, string>();
+    const pageCount = pageState.pageCount;
+
     for (let index = 0; index < pageState.rules.length; index += 1) {
       const rule = pageState.rules[index];
       const trimmedRange = rule.pageRange.trim();
@@ -476,17 +483,43 @@ async function addPageLabels() {
         );
       }
 
+      const bare =
+        rule.style === 'NoLabelPrefixOnly' &&
+        cpdf.noLabelPrefixOnly === undefined;
       cpdf.addPageLabels(
         pdf,
-        resolvePageLabelStyle(cpdf, rule.style),
+        bare ? cpdf.decimalArabic : resolvePageLabelStyle(cpdf, rule.style),
         rule.prefix.trim(),
         normalizePageLabelStartValue(rule.startValue),
         range,
         rule.progress
       );
+      const pages = Array.isArray(range)
+        ? (range as number[])
+        : [...Array(pageCount).keys()].map((i) => i + 1);
+      for (const p of pages)
+        if (bare) prefixOnly.set(p - 1, rule.prefix.trim());
+        else prefixOnly.delete(p - 1);
     }
 
-    const outputBytes = new Uint8Array(cpdf.toMemory(pdf, false, false));
+    let outputBytes: Uint8Array<ArrayBuffer> = new Uint8Array(
+      cpdf.toMemory(pdf, false, false)
+    );
+    if (outputBytes.length && prefixOnly.size) {
+      const doc = await PDFDocument.load(outputBytes, {
+        updateMetadata: false,
+      });
+      changeLabels(
+        doc,
+        new Map(
+          [...prefixOnly].map(([i, prefix]) => [
+            i,
+            { style: '', prefix, num: 1 },
+          ])
+        )
+      );
+      outputBytes = new Uint8Array(await doc.save());
+    }
     if (!outputBytes || outputBytes.length === 0) {
       throw new Error(
         translate(

@@ -18,6 +18,7 @@ import {
   type PDFDocument,
   type PDFObject,
 } from 'pdf-lib';
+import type { Slot } from './page-structure';
 
 const N = PDFName.of;
 
@@ -122,6 +123,60 @@ export function setLabels(doc: PDFDocument, labels: PageLabel[]): void {
     nums.push(ctx.obj(i), d);
   });
   doc.catalog.set(N('PageLabels'), ctx.obj({ Nums: nums }));
+}
+
+/** Gives these pages (0-based) these labels; every other page keeps the
+ *  label it has (Organize's Page labels, Add page labels' Prefix only) */
+export function changeLabels(
+  doc: PDFDocument,
+  changes: Map<number, PageLabel>
+): void {
+  const all = doc.getPageIndices();
+  const labels =
+    labelsOf(doc, all) ??
+    all.map((i): PageLabel => ({ style: 'D', prefix: '', num: i + 1 }));
+  for (const [i, l] of changes) if (i >= 0 && i < labels.length) labels[i] = l;
+  setLabels(doc, labels);
+}
+
+/**
+ * A document made of `src`'s pages (BentoPDF's Delete pages, Add blank
+ * page, Remove blank pages…) gets the labels the change would give them
+ * in `src` itself (page-structure.ts's relabel): each range stays with its
+ * pages and is numbered on from its start; new pages carry on the range
+ * before them (at the very start, the first range). `slots`: where each
+ * page of `doc` comes from.
+ */
+export function carryLabels(
+  doc: PDFDocument,
+  src: PDFDocument,
+  slots: Slot[]
+): void {
+  const ranges = labelRanges(src);
+  if (!ranges) return;
+  const rangeOf = (i: number) => {
+    let r = -1;
+    while (r + 1 < ranges.length && ranges[r + 1].at <= i) r++;
+    return r;
+  };
+  const range = slots.map((s) =>
+    s === 'new' ? NaN : rangeOf('keep' in s ? s.keep : s.like)
+  );
+  for (let i = 1; i < range.length; i++)
+    if (Number.isNaN(range[i])) range[i] = range[i - 1];
+  const first = ranges[0].at === 0 ? 0 : -1;
+  for (let i = range.length - 1; i >= 0; i--)
+    if (Number.isNaN(range[i]))
+      range[i] = i + 1 < range.length ? range[i + 1] : first;
+  let num = 0;
+  const labels = range.map((r, i): PageLabel => {
+    const fresh = i === 0 || r !== range[i - 1];
+    const g = r < 0 ? null : ranges[r];
+    // (pages before the first range: 1, 2, 3)
+    num = !fresh ? num + 1 : g ? g.start : 1;
+    return { style: g?.style ?? 'D', prefix: g?.prefix ?? '', num };
+  });
+  setLabels(doc, labels);
 }
 
 /** Pages copied from `src` (0-based, in the order they're in `doc`) keep

@@ -7,6 +7,7 @@ import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 import { loadPdfDocument } from '../../utils/load-pdf-document.js';
 import { wfError } from '../errors';
+import { carryLabels } from '../../../acro/page-labels.js';
 
 export class RemoveBlankPagesNode extends BaseWorkflowNode {
   readonly category = 'Edit & Annotate' as const;
@@ -83,6 +84,11 @@ export class RemoveBlankPagesNode extends BaseWorkflowNode {
         const newDoc = await PDFDocument.create();
         const copiedPages = await newDoc.copyPages(srcDoc, nonBlankIndices);
         copiedPages.forEach((page) => newDoc.addPage(page));
+        carryLabels(
+          newDoc,
+          srcDoc,
+          nonBlankIndices.map((keep) => ({ keep }))
+        );
 
         const pdfBytes = await newDoc.save();
         return {

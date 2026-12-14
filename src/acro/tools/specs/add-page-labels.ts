@@ -80,7 +80,7 @@ export default defineTool({
               key: 'start',
               label: 'Start at',
               default: 1,
-              min: 0,
+              min: 1,
               step: 1,
             },
             {
@@ -116,7 +116,7 @@ export default defineTool({
           kind: 'note',
           key: 'examples',
           label:
-            'Examples: 1-4 as i, ii, iii for front matter; 15-20 with prefix A- from 0.',
+            'Examples: 1-4 as i, ii, iii for front matter; 15-20 as A-1, A-2… with prefix A-.',
           default: '',
         },
         {

@@ -8,6 +8,7 @@ import { batchDecryptIfNeeded } from '../utils/password-prompt.js';
 import { loadPdfDocument } from '../utils/load-pdf-document.js';
 
 import { trText, onPageReady } from '../i18n/i18n.js';
+import { keepLabels } from '../../acro/page-labels.js';
 
 interface ReverseState {
   files: File[];
@@ -94,6 +95,8 @@ async function reverseSingleFile(file: File): Promise<Uint8Array> {
   copiedPages.forEach(function (page) {
     newPdf.addPage(page);
   });
+  // (labels by place, as Organize's Reverse)
+  keepLabels(newPdf, pdfDoc, pdfDoc.getPageIndices());
 
   return newPdf.save();
 }

@@ -147,12 +147,8 @@ describe('page labels follow the pages', () => {
       '2',
       '3',
     ]);
-    // A whole range: gone
-    expect(await labels(await deletePages(src, [0, 1, 2]))).toEqual([
-      '1',
-      '2',
-      '3',
-    ]);
+    // A whole range: gone (what's left is 1, 2, 3: no labels needed)
+    expect(await labels(await deletePages(src, [0, 1, 2]))).toBeNull();
     expect(await labels(await deletePages(src, [3, 4, 5]))).toEqual([
       'i',
       'ii',

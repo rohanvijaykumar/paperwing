@@ -5,6 +5,7 @@ import type { SocketData } from '../types';
 import { requirePdfInput, processBatch } from '../types';
 import { PDFDocument } from 'pdf-lib';
 import { loadPdfDocument } from '../../utils/load-pdf-document.js';
+import { keepLabels } from '../../../acro/page-labels.js';
 
 export class ReversePagesNode extends BaseWorkflowNode {
   readonly category = 'Organize & Manage' as const;
@@ -33,6 +34,8 @@ export class ReversePagesNode extends BaseWorkflowNode {
         );
         const copiedPages = await newDoc.copyPages(srcDoc, reversedIndices);
         copiedPages.forEach((page) => newDoc.addPage(page));
+        // (labels by place, as Organize's Reverse)
+        keepLabels(newDoc, srcDoc, srcDoc.getPageIndices());
         const pdfBytes = await newDoc.save();
         return {
           type: 'pdf',
