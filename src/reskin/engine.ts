@@ -879,6 +879,20 @@ function routeClipboard(toShell: (m: unknown) => void) {
   }
 }
 
+/** Loading an engine ahead of a run: what it says of itself then isn't
+ *  the tool using it (it says so as each load starts) */
+let warming = false;
+
+/** Starts loading an engine without it counting as used */
+function warmOne(start: () => Promise<unknown>): Promise<unknown> {
+  warming = true;
+  try {
+    return start();
+  } finally {
+    warming = false;
+  }
+}
+
 /** The engines a tool used last time, loaded before it's asked to run:
  *  PyMuPDF and LibreOffice take seconds to start, and the page is fresh
  *  for every run */
@@ -890,7 +904,7 @@ async function warmEngines(names: unknown[]): Promise<void> {
   if (names.includes('pymupdf')) {
     try {
       const { loadPyMuPDF } = await import('../js/utils/pymupdf-loader');
-      await loadPyMuPDF();
+      await warmOne(loadPyMuPDF);
     } catch {
       /* the run's */
     }
@@ -899,7 +913,7 @@ async function warmEngines(names: unknown[]): Promise<void> {
     try {
       const { getLibreOfficeConverter } =
         await import('../js/utils/libreoffice-loader');
-      await getLibreOfficeConverter().initialize();
+      await warmOne(() => getLibreOfficeConverter().initialize());
     } catch {
       /* the run's */
     }
@@ -909,12 +923,15 @@ async function warmEngines(names: unknown[]): Promise<void> {
 /** Starts answering the shell, for a page loaded as an engine */
 export function initEngine(shell: string): void {
   const toShell = (m: unknown) => window.parent.postMessage(m, shell);
-  window.addEventListener('pw-engine-used', (e) =>
+  window.addEventListener('pw-engine-used', (e) => {
+    // (loaded ahead of the run, not used by it: a tool loaded for nothing
+    // would be loaded again every time)
+    if (warming) return;
     toShell({
       type: 'acro:engine-used',
       name: String((e as CustomEvent).detail ?? ''),
-    })
-  );
+    });
+  });
   trackObservers();
   watchMessages(toShell);
   routeClipboard(toShell);

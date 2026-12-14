@@ -78,6 +78,24 @@ describe('timerFrames (animation frames in the engine page)', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(never).not.toHaveBeenCalled();
   });
+
+  it('runs idle callbacks on a timer too, with time to spare', async () => {
+    const win = {
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      clearTimeout: (id: number) => clearTimeout(id),
+      performance: { now: () => 42 },
+    } as unknown as Window;
+    timerFrames(win);
+    const deadline = await new Promise<IdleDeadline>((r) =>
+      win.requestIdleCallback(r)
+    );
+    expect(deadline.didTimeout).toBe(false);
+    expect(deadline.timeRemaining()).toBe(50);
+    const never = vi.fn();
+    win.cancelIdleCallback(win.requestIdleCallback(never));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(never).not.toHaveBeenCalled();
+  });
 });
 
 describe('applyControls (values the page already has)', () => {
