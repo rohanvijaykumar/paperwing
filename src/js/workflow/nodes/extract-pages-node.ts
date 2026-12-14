@@ -6,6 +6,7 @@ import { requirePdfInput, extractAllPdfs } from '../types';
 import { PDFDocument } from 'pdf-lib';
 import { parsePageRange } from '../../utils/pdf-operations';
 import { loadPdfDocument } from '../../utils/load-pdf-document.js';
+import { keepLabels } from '../../../acro/page-labels.js';
 
 export class ExtractPagesNode extends BaseWorkflowNode {
   readonly category = 'Organize & Manage' as const;
@@ -46,6 +47,7 @@ export class ExtractPagesNode extends BaseWorkflowNode {
         const newPdf = await PDFDocument.create();
         const [copiedPage] = await newPdf.copyPages(srcDoc, [idx]);
         newPdf.addPage(copiedPage);
+        keepLabels(newPdf, srcDoc, [idx]);
         const pdfBytes = await newPdf.save();
         allItems.push({
           type: 'pdf' as const,

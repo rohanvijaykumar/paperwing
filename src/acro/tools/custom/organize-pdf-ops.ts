@@ -6,14 +6,14 @@
  * page mutations), with the same results:
  * - duplicate: copies of the pages go after the last of them, made within
  *   the document (organize-pdf-duplicate.ts), page labels carrying on;
- * - reverse: last page first; page labels are cleared;
+ * - reverse: last page first; page labels stay by place (as Page order);
  * - replace: the first page of another PDF takes a page's place;
  * - interleave: one page of another PDF after (or before) each page, the
  *   rest at the end;
  * - page size: each page's content scaled to fit the new size, centred
  *   (PDFium's resizePageInPlace), its comments moved with it;
- * - page labels: one rule from the first to the last chosen page, decimal
- *   labels around it (setPageLabels);
+ * - page labels: one rule from the first to the last chosen page; the
+ *   other pages keep theirs (setPageLabels);
  * - split: BentoPDF's six modes and its file names.
  * Page numbers are 0-based unless they say otherwise.
  */
@@ -22,10 +22,8 @@ import {
   PDFContentStream,
   PDFDict,
   PDFDocument,
-  PDFHexString,
   PDFName,
   PDFNumber,
-  PDFString,
   clip,
   concatTransformationMatrix,
   endPath,
@@ -44,6 +42,7 @@ import {
   retargetPages,
   type Slot,
 } from '../../page-structure';
+import { changeLabels, labelsOf, type PageLabel } from '../../page-labels';
 import { copyPageInDoc } from './organize-pdf-duplicate';
 import { parsePageRange } from '../page-select';
 
@@ -96,7 +95,8 @@ export function readOrder(
 
 /** The pages in this order: an index used again becomes a copy of that
  *  page. Pages left out are removed. The document keeps its outline,
- *  form and metadata (it's changed in place). */
+ *  form and metadata (it's changed in place), and its page labels by
+ *  place: page 1 is still "i" (the document is numbered as it was). */
 export async function reorderPages(
   bytes: ArrayBuffer,
   order: number[]
@@ -164,8 +164,8 @@ export function shiftPageLabels(doc: PDFDocument, at: number, by: number) {
   relabel(doc, insertSlots(doc.getPageCount() - by, at, by));
 }
 
-/** Last page first. Page labels no longer fit and are cleared, as in
- *  BentoPDF */
+/** Last page first. The page labels stay by place, as with Page order:
+ *  the document is numbered as it was (i, ii, 1, 2… from the first page) */
 export async function reversePages(bytes: ArrayBuffer): Promise<ArrayBuffer> {
   const doc = await load(bytes);
   const count = doc.getPageCount();
@@ -173,7 +173,6 @@ export async function reversePages(bytes: ArrayBuffer): Promise<ArrayBuffer> {
     doc,
     [...Array(count).keys()].map((i) => count - 1 - i)
   );
-  doc.catalog.delete(PDFName.of('PageLabels'));
   return save(doc);
 }
 
@@ -501,54 +500,13 @@ export function formatLabel(style: LabelStyle, prefix: string, n: number) {
   return prefix + num;
 }
 
-const textOf = (o: PDFObject | undefined) =>
-  o instanceof PDFString || o instanceof PDFHexString ? o.decodeText() : '';
-
 /** Every page's label (null when the document has none) */
 export function readPageLabels(doc: PDFDocument): string[] | null {
-  const root = doc.catalog.lookup(PDFName.of('PageLabels'));
-  if (!(root instanceof PDFDict)) return null;
-  const rules: { at: number; d: PDFDict }[] = [];
-  const seen = new Set<PDFDict>();
-  const walk = (node: PDFDict) => {
-    if (seen.has(node)) return;
-    seen.add(node);
-    const pairs = node.lookup(PDFName.of('Nums'));
-    if (pairs instanceof PDFArray)
-      for (let i = 0; i + 1 < pairs.size(); i += 2) {
-        const k = pairs.lookup(i);
-        const d = pairs.lookup(i + 1);
-        if (k instanceof PDFNumber && d instanceof PDFDict)
-          rules.push({ at: k.asNumber(), d });
-      }
-    const kids = node.lookup(PDFName.of('Kids'));
-    if (kids instanceof PDFArray)
-      for (let i = 0; i < kids.size(); i++) {
-        const kid = kids.lookup(i);
-        if (kid instanceof PDFDict) walk(kid);
-      }
-  };
-  walk(root);
-  if (!rules.length) return null;
-  rules.sort((a, b) => a.at - b.at);
-  const out: string[] = [];
-  let r = -1;
-  for (let i = 0; i < doc.getPageCount(); i++) {
-    while (r + 1 < rules.length && rules[r + 1].at <= i) r++;
-    if (r < 0) {
-      out.push(String(i + 1));
-      continue;
-    }
-    const { at, d } = rules[r];
-    const s = d.lookup(PDFName.of('S'));
-    const style = (s instanceof PDFName ? s.decodeText() : '') as LabelStyle;
-    const st = d.lookup(PDFName.of('St'));
-    const start = st instanceof PDFNumber ? st.asNumber() : 1;
-    out.push(
-      formatLabel(style, textOf(d.lookup(PDFName.of('P'))), start + i - at)
-    );
-  }
-  return out;
+  return (
+    labelsOf(doc, doc.getPageIndices())?.map((l) =>
+      formatLabel(l.style as LabelStyle, l.prefix, l.num)
+    ) ?? null
+  );
 }
 
 export interface LabelRule {
@@ -560,32 +518,27 @@ export interface LabelRule {
   rangeEnd: number;
 }
 
-/** BentoPDF's setPageLabels: the rule over its span, plain 1, 2, 3 before
- *  it, and 1, 2, 3 carrying on after it (other labels are replaced) */
+/** The rule over its span (`start` on its first page); every other page
+ *  keeps the label it had. A document whose labels end up just 1, 2, 3…
+ *  is left without page labels. */
 export async function setPageLabels(
   bytes: ArrayBuffer,
   rule: LabelRule
 ): Promise<ArrayBuffer> {
   const doc = await load(bytes);
   const n = doc.getPageCount();
+  if (!n) return bytes;
   const a = Math.max(0, Math.min(rule.rangeStart, n - 1));
   const b = Math.max(a, Math.min(rule.rangeEnd, n - 1));
-  const ctx = doc.context;
-  const nums: PDFObject[] = [];
-  if (a > 0) nums.push(ctx.obj(0), ctx.obj({ S: PDFName.of('D'), St: 1 }));
-  const main = ctx.obj({}) as PDFDict;
-  if (rule.style) main.set(PDFName.of('S'), PDFName.of(rule.style));
-  if (rule.prefix)
-    main.set(PDFName.of('P'), PDFHexString.fromText(rule.prefix));
-  if (rule.style)
-    main.set(
-      PDFName.of('St'),
-      ctx.obj(Math.max(1, Math.floor(rule.start || 1)))
-    );
-  nums.push(ctx.obj(a), main);
-  if (b < n - 1)
-    nums.push(ctx.obj(b + 1), ctx.obj({ S: PDFName.of('D'), St: b + 2 }));
-  doc.catalog.set(PDFName.of('PageLabels'), ctx.obj({ Nums: nums }));
+  const start = Math.max(1, Math.floor(rule.start || 1));
+  const changes = new Map<number, PageLabel>();
+  for (let i = a; i <= b; i++)
+    changes.set(i, {
+      style: rule.style,
+      prefix: rule.prefix,
+      num: rule.style ? start + i - a : 1,
+    });
+  changeLabels(doc, changes);
   return save(doc);
 }
 

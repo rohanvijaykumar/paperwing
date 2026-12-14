@@ -50,5 +50,7 @@ export function normalizePageLabelStartValue(value: number): number {
     return 1;
   }
 
-  return Math.max(0, Math.floor(value));
+  // (a label's number starts at 1 or more: a file with 0 is one PDF
+  // readers can't read the labels of)
+  return Math.max(1, Math.floor(value));
 }

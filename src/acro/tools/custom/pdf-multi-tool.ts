@@ -1095,12 +1095,17 @@ export class MultiToolSession implements MountedTool {
       startRow.hidden = style === '';
       run.setDisabled(!pages?.length, 'Choose the pages first');
       const first = pages?.[0] ?? 0;
+      // (the rule covers the first to the last chosen page)
+      const span = pages?.length ? pages[pages.length - 1] - first + 1 : 1;
       const s = Math.max(1, Math.floor(start || 1));
       const label = (k: number) =>
-        style ? formatLabel(style, prefix, s + k) : prefix;
-      startHint.textContent = `Page ${first + 1} will be labelled “${label(0) || '(blank)'}”, page ${first + 2} “${label(1) || '(blank)'}”, and so on.`;
-      const shownLabels = [0, 1, 2, 3].map((k) => label(k) || '(blank)');
-      sample.textContent = `${shownLabels.join(', ')}, …`;
+        (style ? formatLabel(style, prefix, s + k) : prefix) || '(blank)';
+      startHint.textContent =
+        span > 1
+          ? `Page ${first + 1} will be labelled “${label(0)}”, page ${first + 2} “${label(1)}”, and so on.`
+          : `Page ${first + 1} will be labelled “${label(0)}”.`;
+      const shown = [...Array(Math.min(span, 4)).keys()].map(label);
+      sample.textContent = shown.join(', ') + (span > 4 ? ', …' : '');
     };
     const styleSel = select<LabelStyle>(LABEL_STYLES, style, (v) => {
       style = v;
@@ -1120,7 +1125,7 @@ export class MultiToolSession implements MountedTool {
       this.sel,
       total,
       update,
-      'From the first to the last chosen page. Blank for all pages.'
+      'From the first to the last chosen page. Blank for all pages. Other pages keep their labels.'
     );
     const run: RunButton = new RunButton('Apply', () => void go());
     const go = async () => {

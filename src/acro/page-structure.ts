@@ -144,7 +144,20 @@ export function relabel(doc: PDFDocument, slots: Slot[]): void {
     if (i === 0 ? r === -1 : r === range[i - 1]) return;
     nums.push(ctx.obj(i), r >= 0 ? rules[r].d : ctx.obj({ S: N('D') }));
   });
-  if (nums.length) doc.catalog.set(N('PageLabels'), ctx.obj({ Nums: nums }));
+  // (one range of plain 1, 2, 3 from the first page: no labels needed)
+  const from = nums[0];
+  const only =
+    nums.length === 2 && from instanceof PDFNumber && from.asNumber() === 0
+      ? ctx.lookup(nums[1])
+      : undefined;
+  const st = only instanceof PDFDict ? only.lookup(N('St')) : undefined;
+  const plain =
+    only instanceof PDFDict &&
+    nameOf(only.lookup(N('S'))) === 'D' &&
+    !textOf(only.lookup(N('P'))) &&
+    (st === undefined || (st instanceof PDFNumber && st.asNumber() === 1));
+  if (nums.length && !plain)
+    doc.catalog.set(N('PageLabels'), ctx.obj({ Nums: nums }));
   else doc.catalog.delete(N('PageLabels'));
 }
 

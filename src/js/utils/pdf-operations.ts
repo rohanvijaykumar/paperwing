@@ -2,6 +2,7 @@ import { PDFDocument, degrees, rgb, StandardFonts, PageSizes } from 'pdf-lib';
 import { loadPdfDocument } from './load-pdf-document.js';
 
 import { trText } from '../i18n/i18n.js';
+import { carryLabels, keepLabels } from '../../acro/page-labels.js';
 
 export async function mergePdfs(
   pdfBytesList: Uint8Array[]
@@ -26,6 +27,7 @@ export async function splitPdf(
   const newPdf = await PDFDocument.create();
   const copiedPages = await newPdf.copyPages(srcDoc, pageIndices);
   copiedPages.forEach((page) => newPdf.addPage(page));
+  keepLabels(newPdf, srcDoc, pageIndices);
   return new Uint8Array(await newPdf.save());
 }
 
@@ -140,6 +142,12 @@ export async function deletePdfPages(
   const newPdf = await PDFDocument.create();
   const copiedPages = await newPdf.copyPages(srcDoc, pagesToKeep);
   copiedPages.forEach((page) => newPdf.addPage(page));
+  // (the page labels go on as they would in the document itself)
+  carryLabels(
+    newPdf,
+    srcDoc,
+    pagesToKeep.map((keep) => ({ keep }))
+  );
   return new Uint8Array(await newPdf.save());
 }
 

@@ -45,7 +45,9 @@ describe('page label helpers', () => {
 
   it('normalizes invalid and decimal start values', () => {
     expect(normalizePageLabelStartValue(Number.NaN)).toBe(1);
-    expect(normalizePageLabelStartValue(-4)).toBe(0);
+    expect(normalizePageLabelStartValue(-4)).toBe(1);
+    // (a label number of 0 makes labels PDF readers can't read)
+    expect(normalizePageLabelStartValue(0)).toBe(1);
     expect(normalizePageLabelStartValue(7.9)).toBe(7);
   });
 });

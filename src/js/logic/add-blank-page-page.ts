@@ -7,6 +7,7 @@ import { AddBlankPageState } from '@/types';
 import { loadPdfDocument } from '../utils/load-pdf-document.js';
 
 import { trText, onPageReady } from '../i18n/i18n.js';
+import { carryLabels } from '../../acro/page-labels.js';
 
 const pageState: AddBlankPageState = {
   file: null,
@@ -191,6 +192,12 @@ async function addBlankPages() {
       });
     }
 
+    // (the blank pages carry on the page labels before them)
+    carryLabels(newPdf, pageState.pdfDoc, [
+      ...indicesBefore.map((keep) => ({ keep })),
+      ...Array.from({ length: insertCount }, () => 'new' as const),
+      ...indicesAfter.map((keep) => ({ keep })),
+    ]);
     const newPdfBytes = await newPdf.save();
     downloadFile(
       new Blob([new Uint8Array(newPdfBytes)], { type: 'application/pdf' }),
