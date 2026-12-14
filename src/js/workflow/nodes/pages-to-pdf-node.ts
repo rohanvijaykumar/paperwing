@@ -2,7 +2,10 @@ import { ClassicPreset } from 'rete';
 import { BaseWorkflowNode } from './base-node';
 import { pdfSocket } from '../sockets';
 import type { PDFData, SocketData, MultiPDFData } from '../types';
-import { getLibreOfficeConverter } from '../../utils/libreoffice-loader.js';
+import {
+  checkLibreOfficeInput,
+  getLibreOfficeConverter,
+} from '../../utils/libreoffice-loader.js';
 import { loadPdfDocument } from '../../utils/load-pdf-document.js';
 import { wfError } from '../errors';
 
@@ -49,6 +52,8 @@ export class PagesToPdfNode extends BaseWorkflowNode {
   ): Promise<Record<string, SocketData>> {
     if (this.files.length === 0) throw new Error(wfError('noPagesUploaded'));
 
+    // Paperwing: files the engine has no reader for stop before it loads
+    for (const file of this.files) await checkLibreOfficeInput(file);
     const converter = getLibreOfficeConverter();
     await converter.initialize();
 

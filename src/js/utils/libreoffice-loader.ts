@@ -23,6 +23,53 @@ export type ProgressCallback = (progress: LoadProgress) => void;
 // Singleton for converter instance
 let converterInstance: LibreOfficeConverter | null = null;
 
+/**
+ * Paperwing: file types this LibreOffice build cannot read. Its import
+ * filters for them (libvisio, libwpd, libwps for text documents, libmspub,
+ * libetonyek) were left out of the WebAssembly build: the filter list names
+ * them but the readers themselves are missing. Given such a file, LibreOffice
+ * either waits forever on a prompt nobody can answer or reads it as plain
+ * text and makes a PDF of garbage, so these files never reach it. Pages '09
+ * files are still converted from the PDF Pages stores inside them.
+ * Update this list together with the engine files in public/libreoffice-wasm.
+ */
+const MISSING_READERS: Record<string, string> = {
+  vsd: 'Visio',
+  vsdx: 'Visio',
+  vdx: 'Visio',
+  vsdm: 'Visio',
+  wpd: 'WordPerfect',
+  wps: 'Microsoft Works',
+  pub: 'Publisher',
+  pages: 'Pages',
+};
+
+const extensionOf = (name: string): string =>
+  name.includes('.') ? (name.split('.').pop() ?? '').toLowerCase() : '';
+
+/** Throws a clear error for a file the engine has no reader for. */
+export async function checkLibreOfficeInput(file: File): Promise<void> {
+  const ext = extensionOf(file.name);
+  const kind = MISSING_READERS[ext];
+  if (!kind) return;
+  if (ext === 'pages') {
+    const { hasPagesPreview } = await import('./pages-preview.js');
+    if (await hasPagesPreview(file)) return;
+    throw new Error(
+      trText(
+        '{{name}} was saved by Pages 5 or later, which this converter cannot read yet. In Pages, choose File > Export To > PDF instead.',
+        { name: file.name }
+      )
+    );
+  }
+  throw new Error(
+    trText(
+      '{{name}} cannot be converted: this converter has no {{kind}} reader yet.',
+      { name: file.name, kind }
+    )
+  );
+}
+
 const GZIP_MAGIC_FIRST = 0x1f;
 const GZIP_MAGIC_SECOND = 0x8b;
 
@@ -151,6 +198,13 @@ export class LibreOfficeConverter {
   }
 
   async convertToPdf(file: File): Promise<Blob> {
+    if (extensionOf(file.name) === 'pages') {
+      const { pagesPreviewPdf } = await import('./pages-preview.js');
+      const preview = await pagesPreviewPdf(file);
+      if (preview) return preview;
+    }
+    await checkLibreOfficeInput(file);
+
     if (!this.converter) {
       throw new Error(trText('Converter not initialized'));
     }
