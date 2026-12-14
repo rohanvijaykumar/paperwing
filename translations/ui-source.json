@@ -5066,7 +5066,7 @@
       "logic/fb2-to-pdf-page.ts",
       "logic/image-to-pdf-page.ts"
     ],
-    "fileCount": 20
+    "fileCount": 19
   },
   "Loading fonts...": {
     "files": [
@@ -10115,6 +10115,12 @@
     ],
     "fileCount": 1
   },
+  "{{name}} cannot be converted: this converter has no {{kind}} reader yet.": {
+    "files": [
+      "utils/libreoffice-loader.ts"
+    ],
+    "fileCount": 1
+  },
   "{{name}} is digitally signed, so it was left as it is. Compressing it would break the signature. To compress it anyway, turn on Override content protection under Custom Settings; its signatures will be removed.": {
     "files": [
       "logic/compress-pdf-page.ts"
@@ -10130,6 +10136,12 @@
   "{{name}} is password protected. Enter its password on the file card, then compress again.": {
     "files": [
       "logic/compress-pdf-page.ts"
+    ],
+    "fileCount": 1
+  },
+  "{{name}} was saved by Pages 5 or later, which this converter cannot read yet. In Pages, choose File > Export To > PDF instead.": {
+    "files": [
+      "utils/libreoffice-loader.ts"
     ],
     "fileCount": 1
   },
