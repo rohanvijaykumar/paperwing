@@ -217,6 +217,14 @@ export class ToolSaid extends Error {
   override name = 'ToolSaid';
 }
 
+/** The work was stopped (ToolEngine.stop): nothing came of it */
+export class ToolStopped extends Error {
+  override name = 'ToolStopped';
+  constructor() {
+    super('Stopped');
+  }
+}
+
 export function inMemory(file: File): Promise<File> {
   let copy = copies.get(file);
   if (!copy) {
@@ -280,7 +288,8 @@ function engineHost(): HTMLElement {
 let nextId = 1;
 
 export class ToolEngine {
-  readonly frame: HTMLIFrameElement;
+  /** The page (a new one after stop()) */
+  frame: HTMLIFrameElement;
   /** The page's address (to load it afresh) */
   private readonly href: string;
   /** Run once already: the next run starts from a fresh page (tools keep
@@ -299,6 +308,11 @@ export class ToolEngine {
   private prompting: Promise<void> | null = null;
   /** One thing at a time on the page (a run, a read, a live mirror) */
   private chain: Promise<unknown> = Promise.resolve();
+  /** Stopped (stop()): what's going on on the page ends, and anything it
+   *  waits for next fails at once, until the next thing starts */
+  private halted = false;
+  /** How each wait going on fails (stop()) */
+  private waits = new Set<(err: Error) => void>();
   /** What the page has for live notes (spec `live`): its files, by
    *  identity; null once anything else used the page */
   private mirrored: { files: File[] } | null = null;
@@ -334,7 +348,11 @@ export class ToolEngine {
 
   /** Runs on the page once whatever else is using it is done */
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(fn, fn);
+    const start = () => {
+      this.halted = false;
+      return fn();
+    };
+    const next = this.chain.then(start, start);
     this.chain = next.catch(() => {});
     return next;
   }
@@ -348,20 +366,46 @@ export class ToolEngine {
     src.searchParams.set('theme', getThemePref());
     src.searchParams.set('doc', '1');
     this.href = src.href;
-    this.frame = document.createElement('iframe');
-    this.frame.className = 'tool-engine';
-    this.frame.src = src.href;
-    this.frame.tabIndex = -1;
+    this.frame = ToolEngine.makeFrame(src.href);
+    window.addEventListener('message', this.onMessage);
+    engineHost().append(this.frame);
+  }
+
+  private static makeFrame(src: string): HTMLIFrameElement {
+    const frame = document.createElement('iframe');
+    frame.className = 'tool-engine';
+    frame.src = src;
+    frame.tabIndex = -1;
     // As the visible tool frames have (see createFrameTool)
-    this.frame.allow =
+    frame.allow =
       'cross-origin-isolated; clipboard-read; clipboard-write; local-fonts';
-    Object.assign(this.frame.style, {
+    Object.assign(frame.style, {
       width: '100%',
       height: '100%',
       border: '0',
     });
-    window.addEventListener('message', this.onMessage);
-    engineHost().append(this.frame);
+    return frame;
+  }
+
+  /**
+   * Stops what the page is doing (a run that shows no sign of finishing:
+   * Stop): it fails with ToolStopped, and the page goes, with its workers
+   * and whatever they were stuck on. A new page loads for the next run.
+   */
+  stop(): void {
+    if (this.disposed) return;
+    this.halted = true;
+    // (a blank page in its place, loaded with the tool once nothing else
+    // is going on: freshen)
+    const old = this.frame;
+    this.frame = ToolEngine.makeFrame('about:blank');
+    old.replaceWith(this.frame);
+    this.used = true;
+    this.mirrored = null;
+    const err = new ToolStopped();
+    for (const fail of [...this.waits]) fail(err);
+    this.waits.clear();
+    this.freshen();
   }
 
   /** Loads a tool page and gives it its files (the document first) */
@@ -693,22 +737,32 @@ export class ToolEngine {
     test: (d: Record<string, unknown>) => boolean,
     timeout: number
   ): Promise<Record<string, unknown>> {
+    if (this.halted) return Promise.reject(new ToolStopped());
     return new Promise((resolve, reject) => {
-      // (NO_LIMIT: until the answer comes, or the tool is closed)
+      const end = () => {
+        clearTimeout(timer);
+        this.listeners.delete(fn);
+        this.waits.delete(fail);
+      };
+      // (NO_LIMIT: until the answer comes, Stop, or the tool is closed)
       const timer =
         timeout === NO_LIMIT
           ? undefined
           : setTimeout(() => {
-              this.listeners.delete(fn);
+              end();
               reject(new Error('The tool took too long to respond'));
             }, timeout);
       const fn = (d: Record<string, unknown>) => {
         if (!test(d)) return;
-        clearTimeout(timer);
-        this.listeners.delete(fn);
+        end();
         resolve(d);
       };
+      const fail = (err: Error) => {
+        end();
+        reject(err);
+      };
       this.listeners.add(fn);
+      this.waits.add(fail);
     });
   }
 
@@ -792,6 +846,7 @@ export class ToolEngine {
       const finish = (err?: Error) => {
         clearTimeout(settle);
         this.listeners.delete(fn);
+        this.waits.delete(finish);
         if (err) reject(err);
         else resolve(result);
       };
@@ -892,8 +947,10 @@ export class ToolEngine {
           maybeDone();
         }
       };
-      // (no time limit: the work takes as long as it takes)
+      // (no time limit: the work takes as long as it takes, or until Stop)
+      if (this.halted) return finish(new ToolStopped());
       this.listeners.add(fn);
+      this.waits.add(finish);
       this.post({ type: 'acro:run', id: nextId++, button });
       if (options.until)
         void this.ask(
@@ -910,6 +967,7 @@ export class ToolEngine {
     this.disposed = true;
     window.removeEventListener('message', this.onMessage);
     this.listeners.clear();
+    this.waits.clear();
     this.frame.remove();
   }
 }

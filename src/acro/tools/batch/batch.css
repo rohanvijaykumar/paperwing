@@ -306,6 +306,19 @@
   margin-top: 1px;
 }
 
+/* A step that shows no change for a long while, with its own Stop */
+.ba-slow {
+  align-items: center;
+  color: var(--text-2);
+}
+.ba-slow[hidden] {
+  display: none;
+}
+.ba-slow > span {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Steps */
 .ba-steps {
   display: flex;

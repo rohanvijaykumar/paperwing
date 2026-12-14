@@ -117,9 +117,12 @@ import {
   inMemory,
   ToolEngine,
   ToolSaid,
+  ToolStopped,
   type EngineFile,
   type EngineResult,
 } from './tools/engine';
+import { watchStall } from './tools/stall';
+import { withPercent } from './tools/progress-label';
 import {
   customTool,
   type CustomTool,
@@ -3921,6 +3924,28 @@ async function runNativeTool(
   const pageSettings = extra ? null : nt.panel.pageSettings();
   nt.running = true;
   nt.panel.busy(busy);
+  // A run that shows no change for a long while (an office file the
+  // converter stalls on): said quietly, with Stop. Never stopped for you.
+  let stopped = false;
+  const watch = watchStall(
+    () => {
+      if (tab.panelTool === nt) nt.panel.slow(stop);
+    },
+    () => {
+      if (tab.panelTool === nt) nt.panel.slow(null);
+    }
+  );
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    watch.end();
+    // (its page goes, and the work with it: a fresh one for the next run)
+    void nt
+      .engine()
+      .then((e) => e.stop())
+      .catch(() => {});
+  };
+  watch.see(withPercent(busy));
   const work = async (bytes: ArrayBuffer | null) => {
     // (the app's own part first: a timestamp server's login)
     if (!extra && spec.prepare) {
@@ -3928,16 +3953,23 @@ async function runNativeTool(
       if (ready.error) throw new ToolSaid(ready.error);
       if (ready.note) toast(ready.note);
     }
+    if (stopped) throw new ToolStopped();
     const explained = async () =>
       !extra && spec.explain ? await spec.explain(values) : null;
     let made: Awaited<ReturnType<typeof runPage>>;
     try {
       made = await runPage(bytes);
     } catch (err) {
+      if (stopped) throw new ToolStopped();
       const better = await explained();
       if (better) throw new ToolSaid(better);
       throw err;
     }
+    // (Stop pressed as it finished: nothing comes of it)
+    if (stopped) throw new ToolStopped();
+    // (done: the rest is quick, and can't be stopped)
+    watch.end();
+    nt.panel.slow(null);
     // (the page said what went wrong instead of making something)
     if (!made.files.length && made.messages.some((m) => m.kind === 'error')) {
       const better = await explained();
@@ -4003,6 +4035,7 @@ async function runNativeTool(
             false
           ),
         onProgress: (p) => {
+          watch.see(withPercent(p.text || busy, p.percent));
           if (tab.panelTool === nt) nt.panel.busy(p.text || busy, p.percent);
         },
       }
@@ -4180,6 +4213,8 @@ async function runNativeTool(
       await deliver(pdfs, others);
     }
   } catch (err) {
+    // (stopped: said once the panel is back, below)
+    if (stopped || err instanceof ToolStopped) return;
     // (answered Cancel to the tool's question: nothing to report)
     if (err instanceof ToolSaid)
       err.message = err.message.replace(/^Worker Error:\s*/i, '');
@@ -4198,8 +4233,10 @@ async function runNativeTool(
       );
     }
   } finally {
+    watch.end();
     nt.running = false;
     nt.panel.idle();
+    if (stopped) toast(`Stopped “${tool.name}”`);
     // Passwords given to the hidden page don't stay there
     if (fieldsOf(spec).some((f) => f.kind === 'password'))
       void nt
@@ -5526,6 +5563,8 @@ async function changePages(
       });
     return true;
   } catch (err) {
+    // (Stop pressed: the document stays as it was, and that's all)
+    if (err instanceof ToolStopped) return false;
     console.error(err);
     toast(
       // (a tool's own words are said as they are: "unencrypted" isn't a
