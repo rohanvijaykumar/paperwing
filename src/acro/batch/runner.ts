@@ -146,6 +146,10 @@ class Skip extends Error {
   override name = 'Skip';
 }
 
+/** The step going on was stopped (stopStep): its file fails, the run goes
+ *  on */
+export const STEP_STOPPED = 'Stopped: it was taking longer than usual.';
+
 interface Item {
   file: File;
   from: MadeFrom;
@@ -219,6 +223,8 @@ export class BatchRun {
     doing: '',
   };
   private stopFns = new Set<() => void>();
+  /** How what's being waited for fails when the step going on stops */
+  private stepFns = new Set<() => void>();
   private stopping = false;
   /** Passwords that opened a file in this run, tried on the next ones */
   private passwords: string[] = [];
@@ -291,13 +297,28 @@ export class BatchRun {
     this.update();
   }
 
-  /** Waits for `work`, or for Stop */
+  /**
+   * Stops only the step going on (one that shows no change for a long
+   * while): its file fails as stopped, and the run goes on with the next.
+   * Its hidden page is the caller's to drop.
+   */
+  stopStep(): void {
+    if (this.stopping || !this.state.running) return;
+    for (const fn of [...this.stepFns]) fn();
+  }
+
+  /** Waits for `work`, or for Stop (or the step being stopped) */
   private guard<T>(work: Promise<T>): Promise<T> {
     if (this.stopping) return Promise.reject(new Stopped());
     return new Promise<T>((resolve, reject) => {
       const onStop = () => reject(new Stopped());
+      const onStepStop = () => reject(new Error(STEP_STOPPED));
       this.stopFns.add(onStop);
-      work.then(resolve, reject).finally(() => this.stopFns.delete(onStop));
+      this.stepFns.add(onStepStop);
+      work.then(resolve, reject).finally(() => {
+        this.stopFns.delete(onStop);
+        this.stepFns.delete(onStepStop);
+      });
     });
   }
 

@@ -509,6 +509,31 @@ select.pref-select.tp-control {
   accent-color: var(--accent);
 }
 
+/* A run that shows no change for a long while: said quietly above the
+   button, with Stop */
+.tp-slow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.tp-slow[hidden] {
+  display: none;
+}
+.tp-slow-text {
+  flex: 1;
+  min-width: 0;
+}
+.tp-slow-stop {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Other things the tool does (spec.extra), above its main button */
 .tp-extras {
   display: flex;

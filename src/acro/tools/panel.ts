@@ -10,6 +10,7 @@ import { colorPicker, normalizeHex } from '../color-picker';
 import { tipIfCut } from '../dropdowns';
 import { icon } from '../icons';
 import { withPercent } from './progress-label';
+import { STALL_TEXT } from './stall';
 import {
   actionLabel,
   defaults,
@@ -51,6 +52,9 @@ export interface ToolPanel {
   /** The button shows the work going on ("Adding page numbers… 40%") */
   busy(text: string, percent?: number): void;
   idle(): void;
+  /** A run that shows no change for a long while: a quiet note with Stop
+   *  above the button (null hides it; so does idle) */
+  slow(onStop: (() => void) | null): void;
   /** Shows what the tool gave back (its `info`), or clears it */
   info(content: HTMLElement | null): void;
   /** Sets values from outside (what the document says: fromPage) */
@@ -1105,6 +1109,27 @@ export function toolPanel(
   run.addEventListener('click', () => {
     if (!run.classList.contains('is-busy')) onRun({ ...values });
   });
+  // A run that seems stuck: said quietly, with Stop (never stopped for you)
+  let stopSlow: (() => void) | null = null;
+  const slowStop = el(
+    'button',
+    { type: 'button', class: 'pill-btn tp-slow-stop' },
+    icon('stop', 14),
+    'Stop'
+  );
+  slowStop.addEventListener('click', () => {
+    const fn = stopSlow;
+    slowNote.hidden = true;
+    stopSlow = null;
+    fn?.();
+  });
+  const slowNote = el(
+    'div',
+    { class: 'tp-slow', role: 'status' },
+    el('span', { class: 'tp-slow-text' }, STALL_TEXT),
+    slowStop
+  );
+  slowNote.hidden = true;
   const root = el(
     'div',
     { class: 'tp' },
@@ -1113,6 +1138,7 @@ export function toolPanel(
       el(
         'div',
         { class: 'tp-foot' },
+        slowNote,
         extraBtns.length
           ? el('div', { class: 'tp-extras' }, ...extraBtns)
           : null,
@@ -1143,12 +1169,17 @@ export function toolPanel(
       if (shown) infoBox.scrollIntoView({ block: 'nearest' });
     },
     idle() {
+      methods.slow(null);
       run.classList.remove('is-busy');
       run.removeAttribute('aria-busy');
       label.textContent = actionLabel(spec, values, ctx());
       bar.style.width = '';
       bar.classList.remove('is-indeterminate');
       for (const b of extraBtns) b.disabled = run.disabled;
+    },
+    slow(onStop) {
+      stopSlow = onStop;
+      slowNote.hidden = !onStop;
     },
     setValues(v) {
       // Drawn again from these values, in place

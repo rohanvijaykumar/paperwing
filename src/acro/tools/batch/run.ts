@@ -20,6 +20,7 @@ import {
 } from '../../batch/naming';
 import { ZipWriter } from '../../batch/zip';
 import type { MadeFrom, Row, RunState, SavedFile } from '../../batch/runner';
+import { STALL_TEXT, watchStall, type StallWatch } from '../stall';
 
 const isPdf = (f: File) =>
   f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
@@ -268,6 +269,10 @@ export class RunView {
   private stopBtn: HTMLButtonElement;
   private foot: HTMLElement;
   private notes: HTMLElement;
+  /** A step that shows no change for a long while: said, with a Stop for
+   *  that step alone */
+  private slow: HTMLElement;
+  private watch: StallWatch | null = null;
   private drawn = new Map<number, HTMLElement>();
 
   constructor(
@@ -276,6 +281,8 @@ export class RunView {
     private actions: {
       again: () => void;
       done: () => void;
+      /** Stops the step going on (its file fails; the run goes on) */
+      stopStep: () => void;
     }
   ) {
     this.title = el('h2', { class: 'ba-run-title' }, actionName);
@@ -303,6 +310,26 @@ export class RunView {
       'Stop'
     );
     this.notes = el('div', { class: 'ba-run-notes' });
+    this.slow = el(
+      'p',
+      { class: 'ba-note ba-slow', role: 'status' },
+      icon('clock', 16),
+      el('span', {}, STALL_TEXT),
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'pill-btn ba-stop',
+          onClick: () => {
+            this.slow.hidden = true;
+            this.actions.stopStep();
+          },
+        },
+        icon('stop', 14),
+        'Stop this step'
+      )
+    );
+    this.slow.hidden = true;
     this.list = el('ol', { class: 'ba-run-list', 'aria-label': 'Files' });
     this.foot = el('div', { class: 'ba-run-foot' });
     this.foot.hidden = true;
@@ -319,6 +346,7 @@ export class RunView {
           this.stopBtn
         ),
         this.barWrap,
+        this.slow,
         this.notes,
         this.foot,
         this.list
@@ -352,12 +380,29 @@ export class RunView {
     }
     this.stopBtn.disabled = !state.running || state.stopped;
     this.stopBtn.hidden = !state.running;
+    this.watchStall(state);
     for (const r of rows.slice(0, MAX_ROWS)) this.drawRow(r);
     if (n > MAX_ROWS && !this.list.querySelector('.ba-more'))
       this.list.append(
         el('li', { class: 'ba-more' }, `And ${n - MAX_ROWS} more files`)
       );
     if (!state.running) this.summary(state);
+  }
+
+  /** What the run shows, watched for a long while without change (each
+   *  update is a change only if what it shows changed) */
+  private watchStall(state: RunState): void {
+    if (!state.running || state.stopped) {
+      this.watch?.end();
+      this.watch = null;
+      this.slow.hidden = true;
+      return;
+    }
+    this.watch ??= watchStall(
+      () => (this.slow.hidden = false),
+      () => (this.slow.hidden = true)
+    );
+    this.watch.see(`${this.status.textContent} ${state.percent}`);
   }
 
   private drawRow(r: Row): void {

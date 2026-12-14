@@ -55,6 +55,7 @@ import {
   BatchRun,
   NO_LIMITS,
   NO_PASSWORD,
+  STEP_STOPPED,
   endsProtected,
   matchNames,
   uniqueNames,
@@ -876,6 +877,31 @@ describe('running an action', () => {
       /a\.pdf-1\.pdf was saved before it stopped/
     );
     expect(st.rows[1].detail).toBe('Not processed: the action was stopped.');
+  });
+
+  it('Stop on a stuck step: that file fails as stopped, the run goes on', async () => {
+    fake('t-stuck-a', async (_c, [f]) => {
+      // (the first file never finishes, as a converter that stalls)
+      if (f.name.startsWith('a')) await new Promise(() => {});
+      return { pdfs: [f], files: [], messages: [] };
+    });
+    const { h, saved } = hooks();
+    const run = new BatchRun(
+      action([toolStep('t-stuck-a')]),
+      inputs('a.pdf', 'b.pdf'),
+      new Map(),
+      h
+    );
+    const done = run.run();
+    while (run.state.rows[0].status !== 'running' || !run.state.rows[0].doing)
+      await new Promise((r) => setTimeout(r, 1));
+    await new Promise((r) => setTimeout(r, 5));
+    run.stopStep();
+    const st = await done;
+    expect(st.rows.map((r) => r.status)).toEqual(['failed', 'done']);
+    expect(st.rows[0].detail).toBe(STEP_STOPPED);
+    expect(st.stopped).toBe(false);
+    expect(saved.map((s) => s.from.original)).toEqual(['b.pdf']);
   });
 
   it('says a question a tool asked, instead of answering it silently', () => {

@@ -1155,6 +1155,7 @@ class BatchTool implements MountedTool {
         this.view = null;
         this.showOverview();
       },
+      stopStep: () => this.stopStep(),
     });
     this.view = view;
     this.show(view.el);
@@ -1219,6 +1220,15 @@ class BatchTool implements MountedTool {
     // dialog of the run goes too)
     this.dropEngines();
     closeDialogs();
+  }
+
+  /** Stops the step going on (it showed no change for a long while): its
+   *  page goes, with whatever it was stuck on, and the next file gets a
+   *  fresh one */
+  private stopStep(): void {
+    if (!this.run?.state.running) return;
+    this.run.stopStep();
+    this.dropEngines();
   }
 
   private async instruction(
