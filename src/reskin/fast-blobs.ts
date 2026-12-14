@@ -67,4 +67,16 @@ export function timerFrames(win: Window = window): void {
   w.requestAnimationFrame = (callback: FrameRequestCallback) =>
     w.setTimeout(() => callback(w.performance.now()), 0);
   w.cancelAnimationFrame = (id: number) => w.clearTimeout(id);
+  // Idle time too: the hidden page gets about one idle callback a second,
+  // and page thumbnails are drawn in idle time, 8 at a time (Rotate waited
+  // 2.5 s for its 12 before its button). Here every callback has 50 ms.
+  w.requestIdleCallback = (callback: IdleRequestCallback) =>
+    w.setTimeout(() => {
+      const start = w.performance.now();
+      callback({
+        didTimeout: false,
+        timeRemaining: () => Math.max(0, 50 - (w.performance.now() - start)),
+      });
+    }, 0);
+  w.cancelIdleCallback = (id: number) => w.clearTimeout(id);
 }

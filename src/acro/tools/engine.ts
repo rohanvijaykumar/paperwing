@@ -118,12 +118,15 @@ const copies = new WeakMap<File, Promise<File>>();
  * finishes. So every file goes to the page as a copy in memory (made once
  * per file).
  */
-const USED_KEY = 'paperwing:tool-engines';
+// (-2: the first list also counted engines loaded ahead of a run, so a
+// tool once loaded for nothing stayed so; it's learned again from use)
+const USED_KEY = 'paperwing:tool-engines-2';
 
 /** Tools that always start PyMuPDF (so even their first run has it
- *  ready); others are learned as they use it (noteEngineUsed) */
+ *  ready); others are learned as they use it (noteEngineUsed). (Not CBZ
+ *  to PDF: only its .cbr files need it, and starting it for nothing held
+ *  up every .cbz by 2 s.) */
 const ALWAYS_PYMUPDF = [
-  'cbz-to-pdf',
   'deskew-pdf',
   'email-to-pdf',
   'epub-to-pdf',
