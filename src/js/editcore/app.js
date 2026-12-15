@@ -8693,34 +8693,308 @@ function clearTextSelection(drop = true) {
   if (drop) state.textSel = null;
 }
 
+/* Duplicate, copy and paste (Paperwing, #96) ---------------------------
+   Text blocks, shapes and images, one or several: Duplicate (Ctrl+D) puts
+   the copy beside the original; Copy (Ctrl+C) carries them on the system
+   clipboard, so Paste (Ctrl+V) puts them on any page, of this document or
+   of another one open in Paperwing. A shape stays a shape; what can't be
+   made again exactly (a clip that cuts it, a group, a gradient) goes as a
+   picture of it (PdfEngine.copyObject). Each Duplicate or Paste is one
+   Undo step, and what it made is selected. */
+
+const OBJ_MIME = 'application/x-paperwing-objects+json';
+/** Each step of Duplicate, or of pasting again on one page */
+const PASTE_STEP = 12;
+/** This editor (a copy pasted where it came from is moved off it) */
+const FRAME_KEY = Math.random().toString(36).slice(2);
+/** Pastes of a copy so far, by its id and page */
+const pasteSteps = new Map();
+
+/** What copying the selection takes: { items, src }, or null */
+function copySelection(forDuplicate) {
+  const items = [];
+  let pictures = 0;
+  for (const it of currentItems()) {
+    if (it.t === 'para') {
+      const p = it.para;
+      if (forDuplicate) {
+        items.push({ t: 'para', id: p.id, box: paraEnvelope(p) });
+        continue;
+      }
+      items.push({
+        t: 'para',
+        runs: p.runs.map((r) => ({ ...r })),
+        format: { ...p.format },
+        w: p.box.w,
+        x: p.box.x,
+        top: p.box.top,
+        box: paraEnvelope(p),
+        fonts: collectBlockFonts(p),
+      });
+    } else {
+      const recipe = P().copyObject(it.handle);
+      if (!recipe) continue;
+      if (recipe.kind === 'picture') pictures++;
+      items.push({ t: 'obj', recipe, box: recipe.box });
+    }
+  }
+  if (!items.length) return null;
+  return {
+    id: Math.random().toString(36).slice(2),
+    src: { frame: FRAME_KEY, page: P().pageIndex },
+    items,
+    pictures,
+  };
+}
+
+/** The box around a copy's items (model space) */
+function itemsBox(items) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const { box: b } of items) {
+    if (!b) continue;
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.w);
+    y1 = Math.max(y1, b.y + b.h);
+  }
+  return x0 < x1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/** A move by `n` steps, kept on the page */
+function stepsOnPage(items, n) {
+  let dx = n * PASTE_STEP,
+    dy = -n * PASTE_STEP;
+  const b = itemsBox(items);
+  if (b) {
+    const W = P().pageWidth,
+      H = P().pageHeight;
+    if (b.x + dx + b.w > W) dx = W - b.w - b.x;
+    if (b.x + dx < 0) dx = -b.x;
+    if (b.y + dy < 0) dy = -b.y;
+    if (b.y + dy + b.h > H) dy = H - b.h - b.y;
+  }
+  return { dx, dy };
+}
+
+/** Puts a copy's items on this page, moved by (dx, dy): one Undo step, the
+ *  new items selected. How many went in */
+function placeItems(copy, dx, dy, label) {
+  endEdit(true);
+  snapshotEdit(label);
+  const placed = [];
+  for (const it of copy.items) {
+    if (it.t === 'obj') {
+      const handle = P().placeObject(it.recipe, dx, dy);
+      if (!handle) continue;
+      noteInsert(handle);
+      if (it.recipe.kind !== 'path' && P().pageIsTagged())
+        P().tagObject(handle, 'Figure');
+      placed.push({
+        t: 'obj',
+        handle,
+        type: it.recipe.kind === 'path' ? OBJ.PATH : OBJ.IMAGE,
+        bounds: P().objectBounds(handle),
+      });
+    } else if (it.id !== undefined) {
+      const created = P().duplicateParagraph(it.id, dx, dy);
+      if (!created) continue;
+      state.paragraphs.push(created);
+      placed.push({ t: 'para', para: created });
+    } else {
+      adoptBlockFonts(it.fonts);
+      const runs = (it.runs || []).map((r) => ({
+        ...r,
+        rgba: r.rgba >>> 0 || 255,
+        sourceIndex: -1,
+      }));
+      if (!runs.length) continue;
+      const created = P().addParagraph(
+        (it.x ?? 60) + dx,
+        (it.top ?? P().pageHeight - 60) + dy,
+        Math.max(40, it.w || 200),
+        runs,
+        it.format || {}
+      );
+      if (!created) continue;
+      state.paragraphs.push(created);
+      placed.push({ t: 'para', para: created });
+    }
+  }
+  if (!placed.length) {
+    if (state.undo.length) state.undo.pop();
+    return 0;
+  }
+  state.dirty = true;
+  setMultiSelection(placed);
+  refreshAfterMutation();
+  return placed.length;
+}
+
+function duplicateSelection() {
+  if (!state.selection) return;
+  const copy = copySelection(true);
+  if (!copy) {
+    toast("This can't be duplicated.");
+    return;
+  }
+  if (!placeItems(copy, PASTE_STEP, -PASTE_STEP, 'duplicate')) {
+    toast("This can't be duplicated.");
+    return;
+  }
+  if (copy.pictures) toast('Duplicated as a picture.');
+}
+
+/** An image's pixels as a PNG data URL, and back */
+function rgbaToPng(rgba, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  c.getContext('2d').putImageData(
+    new ImageData(
+      new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length),
+      w,
+      h
+    ),
+    0,
+    0
+  );
+  return c.toDataURL('image/png');
+}
+async function pngToRgba(url, w, h) {
+  const blob = await (await fetch(url)).blob();
+  const bmp = await createImageBitmap(blob, {
+    premultiplyAlpha: 'none',
+    colorSpaceConversion: 'none',
+  });
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const cx = c.getContext('2d');
+  cx.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  return new Uint8Array(cx.getImageData(0, 0, w, h).data.buffer);
+}
+
+/** A copy as the clipboard carries it (JSON), and back */
+function copyToJson(copy) {
+  return JSON.stringify({
+    v: 1,
+    id: copy.id,
+    src: copy.src,
+    items: copy.items.map((it) =>
+      it.t === 'obj' && it.recipe.rgba
+        ? {
+            ...it,
+            recipe: {
+              ...it.recipe,
+              rgba: undefined,
+              png: rgbaToPng(it.recipe.rgba, it.recipe.w, it.recipe.h),
+            },
+          }
+        : it
+    ),
+  });
+}
+async function copyFromJson(json) {
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (data?.v !== 1 || !Array.isArray(data.items)) return null;
+  for (const it of data.items) {
+    const r = it.t === 'obj' ? it.recipe : null;
+    if (r?.png) {
+      r.rgba = await pngToRgba(r.png, r.w, r.h);
+      delete r.png;
+    }
+  }
+  return data;
+}
+
 function wireBlockClipboard() {
-  document.addEventListener('copy', (e) => {
+  const copyOut = (e) => {
     if (!state.editing && state.textSel?.text) {
       e.clipboardData.setData('text/plain', state.textSel.text);
       e.preventDefault();
       toast('Selected text copied.');
+      return false;
+    }
+    if (state.editing || !state.selection) return false;
+    const sel = window.getSelection();
+    if (sel && String(sel).length) return false;
+    e.preventDefault();
+    const copy = copySelection(false);
+    if (!copy) {
+      toast("This can't be copied.");
+      return false;
+    }
+    const dt = e.clipboardData;
+    dt.setData(OBJ_MIME, copyToJson(copy));
+    const paras = copy.items.filter((it) => it.t === 'para');
+    // (text for other apps; one block also as BentoPDF's own block)
+    if (paras.length === 1 && copy.items.length === 1) {
+      const p = paras[0];
+      dt.setData(
+        ECPARA_MIME,
+        JSON.stringify({
+          v: 1,
+          runs: p.runs,
+          format: p.format,
+          w: p.w,
+          fonts: p.fonts,
+        })
+      );
+      dt.setData('text/html', runsToHtml(p.runs));
+    }
+    if (paras.length)
+      dt.setData(
+        'text/plain',
+        paras.map((p) => p.runs.map((r) => r.text).join('')).join('\n')
+      );
+    toast(copy.pictures ? 'Copied as a picture.' : 'Copied.');
+    return true;
+  };
+  document.addEventListener('copy', copyOut);
+  document.addEventListener('cut', (e) => {
+    if (copyOut(e) && state.selection) $('del').click();
+  });
+  document.addEventListener('paste', async (e) => {
+    if (state.editing || !P()?.doc) return;
+    const dt = e.clipboardData;
+    const ours = dt.getData(OBJ_MIME);
+    if (ours) {
+      e.preventDefault();
+      const copy = await copyFromJson(ours);
+      if (!copy || !P()?.doc) return;
+      // Where it came from: a step off it each time; on another page or
+      // in another document, where it was (then a step off each time)
+      const here =
+        copy.src?.frame === FRAME_KEY && copy.src?.page === P().pageIndex;
+      const key = `${copy.id}|${FRAME_KEY}|${P().pageIndex}`;
+      const n = (pasteSteps.get(key) ?? (here ? 0 : -1)) + 1;
+      pasteSteps.set(key, n);
+      const { dx, dy } = stepsOnPage(copy.items, n);
+      if (placeItems(copy, dx, dy, 'paste')) toast('Pasted.');
+      else toast("Couldn't paste.");
       return;
     }
-    if (state.editing || state.selection?.kind !== 'para') return;
-    const sel = window.getSelection();
-    if (sel && String(sel).length) return;
-    const p = state.selection.para;
-    const payload = {
-      v: 1,
-      runs: p.runs.map((r) => ({ ...r })),
-      format: { ...p.format },
-      w: p.box.w,
-      fonts: collectBlockFonts(p),
-    };
-    e.clipboardData.setData(ECPARA_MIME, JSON.stringify(payload));
-    e.clipboardData.setData('text/html', runsToHtml(p.runs));
-    e.clipboardData.setData('text/plain', p.runs.map((r) => r.text).join(''));
-    e.preventDefault();
-    toast('Block copied — paste to duplicate with styles.');
-  });
-  document.addEventListener('paste', (e) => {
-    if (state.editing || !P()?.doc) return;
-    const raw = e.clipboardData.getData(ECPARA_MIME);
+    // A picture from another app (a screenshot, an image copied)
+    const file = [...(dt.files || [])].find((f) => /^image\//.test(f.type));
+    if (file) {
+      e.preventDefault();
+      try {
+        await addImageFromFile(file);
+      } catch {
+        toast("Couldn't paste the picture.");
+      }
+      return;
+    }
+    const raw = dt.getData(ECPARA_MIME);
     let data = null;
     if (raw) {
       try {
@@ -8730,36 +9004,31 @@ function wireBlockClipboard() {
       }
       if (!data || data.v !== 1 || !Array.isArray(data.runs)) return;
     } else {
-      const html = e.clipboardData.getData('text/html');
+      const html = dt.getData('text/html');
       const runs = html ? htmlToRuns(html) : null;
       if (!runs || !runs.length) return;
       data = { runs, format: {}, w: 300 };
     }
     e.preventDefault();
-    adoptBlockFonts(data.fonts);
-    const H = P().pageHeight;
-    const x = 60,
-      yTop = H - 60;
-    snapshotEdit('add text');
-    const runs = data.runs.map((r) => ({
-      ...r,
-      rgba: r.rgba >>> 0 || 255,
-      sourceIndex: -1,
-    }));
-    const created = P().addParagraph(
-      x,
-      yTop,
-      Math.max(40, data.w || 200),
-      runs,
-      data.format || {}
-    );
-    if (created) {
-      state.paragraphs.push(created);
-      state.selection = { kind: 'para', para: created };
-      state.dirty = true;
-      refreshAfterMutation();
-      toast('Block pasted.');
-    } else if (state.undo.length) state.undo.pop();
+    if (
+      placeItems(
+        {
+          items: [
+            {
+              t: 'para',
+              runs: data.runs,
+              format: data.format,
+              w: data.w,
+              fonts: data.fonts,
+            },
+          ],
+        },
+        0,
+        0,
+        'add text'
+      )
+    )
+      toast('Pasted.');
   });
 }
 
@@ -9115,7 +9384,7 @@ function updateChrome() {
     $('pStrokeW').value = (st.stroke ? st.strokeWidth : 0).toFixed(1);
     $('pStrokeColor').value = rgbaToHex(st.strokeRgba >>> 0 || 255);
   }
-  for (const id of ['dupe']) $(id).hidden = !(objSel || paraSel);
+  $('dupe').hidden = !(objSel || paraSel || multiSel);
   $('del').hidden = !(objSel || paraSel || multiSel);
   const seps = document.querySelectorAll('#contextbar .objsep');
   if (seps[0]) seps[0].hidden = !(objSel && state.selection.type === OBJ.IMAGE);
@@ -9972,6 +10241,17 @@ function wireUI() {
       $('findbar').hidden = false;
       $('findText').focus();
     } else if (
+      meta &&
+      !e.shiftKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === 'd' &&
+      !['INPUT', 'SELECT'].includes(document.activeElement?.tagName) &&
+      state.selection
+    ) {
+      // (typing in a block too: the block is duplicated)
+      e.preventDefault();
+      $('dupe').click();
+    } else if (
       (e.key === 'Backspace' || e.key === 'Delete') &&
       !typing &&
       state.selection
@@ -10207,41 +10487,6 @@ async function arrangeSel(op) {
       state.dirty = true;
       renderPage();
       updateChrome();
-    }
-  }
-}
-
-function duplicateSelection() {
-  if (state.selection?.kind === 'object') {
-    if (state.selection.type !== OBJ.IMAGE) {
-      toast('Duplicate currently supports images and text boxes.');
-      return;
-    }
-    snapshotEdit('duplicate');
-    const clone = P().duplicateImage(state.selection.handle, 12, -12);
-    if (clone) {
-      noteInsert(clone);
-      state.selection = {
-        kind: 'object',
-        handle: clone,
-        type: OBJ.IMAGE,
-        bounds: P().objectBounds(clone),
-      };
-      state.dirty = true;
-      refreshAfterMutation();
-    } else if (state.undo.length) state.undo.pop();
-  } else if (state.selection?.kind === 'para') {
-    const p = state.selection.para;
-    snapshotEdit('duplicate text');
-    const created = P().duplicateParagraph(p.id, 12, -12);
-    if (created) {
-      state.paragraphs.push(created);
-      state.selection = { kind: 'para', para: created };
-      state.dirty = true;
-      refreshAfterMutation();
-    } else {
-      if (state.undo.length) state.undo.pop();
-      toast("This text block can't be duplicated.");
     }
   }
 }

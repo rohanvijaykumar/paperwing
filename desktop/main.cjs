@@ -41,6 +41,7 @@ const { createSharing, sharePath } = require('./share.cjs');
 const { readPolicies } = require('./policy.cjs');
 const { registerBatch } = require('./batch.cjs');
 const { createTsaLogins } = require('./tsa-logins.cjs');
+const { writeAtomic } = require('./save-file.cjs');
 const { execFile } = require('node:child_process');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
@@ -1155,41 +1156,6 @@ function frameMayLoad(url, initiator) {
  */
 function senderIsApp(e) {
   return !!e.senderFrame && isWorkspaceFrame(e.senderFrame);
-}
-
-/** Write via a temporary file, so a crash can't leave a half-written PDF */
-/** Writes to the same file one after another (two saves in a row) */
-const writing = new Map();
-
-/** Writes a file whole or not at all: to a temporary file of its own,
- *  flushed to disk, then renamed over the old one */
-function writeAtomic(filePath, data) {
-  const key = pathKey(filePath);
-  const run = async () => {
-    const tmp = `${filePath}.paperwing-${process.pid}-${crypto
-      .randomBytes(4)
-      .toString('hex')}.tmp`;
-    try {
-      const handle = await fsp.open(tmp, 'w');
-      try {
-        await handle.writeFile(Buffer.from(data));
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      await fsp.rename(tmp, filePath);
-    } catch (err) {
-      await fsp.rm(tmp, { force: true });
-      throw err;
-    }
-  };
-  const next = (writing.get(key) ?? Promise.resolve()).then(run, run);
-  const settled = next.catch(() => {});
-  writing.set(key, settled);
-  void settled.then(() => {
-    if (writing.get(key) === settled) writing.delete(key);
-  });
-  return next;
 }
 
 ipcMain.handle('paperwing:ready', (e) => {
