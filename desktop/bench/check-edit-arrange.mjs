@@ -9,7 +9,13 @@
  * and that file opened again (pass/fail).
  *   node bench/check-edit-arrange.mjs [scenario …]
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -26,9 +32,8 @@ const {
 const { PNG } = require('pngjs');
 
 const TMP = process.env.BENCH_TMP || tmpdir();
-const root = join(TMP, 'edit-arrange');
+const root = mkdtempSync(join(TMP, 'edit-arrange-'));
 const out = join(root, 'out');
-rmSync(root, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
 let failed = 0;
