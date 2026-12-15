@@ -300,7 +300,8 @@ catch that:
   once, and the patched code still parses.
 - `desktop/bench/check-viewer.mjs`: every viewer plugin, method and element Paperwing uses is
   still there (read from `src/acro`, so new uses are covered), and what each patch fixes still
-  works: the store's state snapshot, PDFs whose spaces are tabs, fallback fonts chosen by name.
+  works: the store's state snapshot, PDFs whose spaces are tabs, fallback fonts chosen by name,
+  no tooltip error when a document closes under it.
 - `desktop/bench/check-zoom.mjs`: Ctrl/⌘ + wheel and pinch zoom, which use the viewer's own
   wheel handler and zoom preview, and the centred pages and zoom preview patches (where the
   page is painted, frame by frame).

@@ -708,6 +708,27 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // A tooltip of the viewer's is placed once its position is worked out,
+    // a moment after it's asked for (and again as the page moves). If the
+    // tooltip has gone by then (its document closed, as when a file that
+    // couldn't be opened closes its tab), placing it threw "Cannot read
+    // properties of null (reading 'style')", over and over (issue #94).
+    // A tooltip that's gone is left alone now.
+    name: 'tooltip gone',
+    edits: [
+      [
+        '.then(function(e){var t,n=e.x,o=e.y,i=e.placement,r=e.middlewareData;Object.assign(g.current.style,',
+        '.then(function(e){if(!g.current)return;var t,n=e.x,o=e.y,i=e.placement,r=e.middlewareData;Object.assign(g.current.style,',
+        1,
+      ],
+      [
+        'Object.assign(f.current.style,s({left:null!=l',
+        'f.current&&Object.assign(f.current.style,s({left:null!=l',
+        1,
+      ],
+    ],
+  },
   ...MEASURE_PATCHES,
 ];
 

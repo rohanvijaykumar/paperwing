@@ -17,6 +17,8 @@
  *       end it takes the line to its end, below all the text to the end;
  *       back where it started it selects nothing; once let go, moving the
  *       pointer changes nothing
+ *     tooltip gone: a file that can't be opened (its tab closes) leaves
+ *       no errors behind from the viewer's tooltips
  * Zoom has its own check (check-zoom.mjs). docs/BUILDING.md, "Updating
  * BentoPDF".
  *   node bench/check-viewer.mjs
@@ -617,6 +619,33 @@ const tmp = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-viewer-'));
     JSON.stringify(after) === JSON.stringify([s0.i, e0.i]),
     'text selection: moving the pointer after letting go changes nothing',
     JSON.stringify(after)
+  );
+  await app.close();
+}
+
+// --- tooltip gone: a file that can't be opened, beside an open one ---
+{
+  const good = fileURLToPath(
+    new URL('../../src/tests/fixtures/sample.pdf', import.meta.url)
+  );
+  const broken = join(tmp, 'not-a-pdf.pdf');
+  writeFileSync(broken, '%PDF-1.7\nthis is not really a pdf\n');
+  const app = await launch({ args: [good] });
+  const p = app.page;
+  p.on('dialog', (d) => d.dismiss().catch(() => {}));
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e.message || e)));
+  await opened(p);
+  await app.openFile(broken);
+  await sleep(5000);
+  const tabs = await p.evaluate(
+    () => document.querySelectorAll('#tabs .tab').length
+  );
+  const style = errors.filter((e) => /reading 'style'/.test(e));
+  check(
+    tabs === 1 && style.length === 0,
+    "tooltip gone: a file that can't be opened leaves no tooltip errors",
+    `${tabs} tab(s); ${style.length} error(s)${style[0] ? `: ${style[0]}` : ''}`
   );
   await app.close();
 }

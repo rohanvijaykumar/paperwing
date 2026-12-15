@@ -4,7 +4,10 @@ export const EC_BUILD = ENGINE_BUILD;
 const createEditCore = createEngineModule;
 const devBust = '';
 
-import { applyType3LeftoverSurgery } from './type3surgery.js';
+import {
+  applyType3LeftoverSurgery,
+  joinContentStreams,
+} from './type3surgery.js';
 import { probePdfBytes } from './shadingsurgery.js';
 import { needsFontEmbedding } from '../utils/freetext-script';
 
@@ -430,6 +433,9 @@ export function scriptFallbackFamilies(cps) {
 }
 
 const PAGE_CACHE_MAX = 6;
+/** The mark an object being arranged carries across a rewrite
+ *  (joinStreamsFor) */
+const ARRANGE_MARK = 'PWArrange';
 
 export class PdfEngine {
   static localFonts = new Map();
@@ -1814,11 +1820,11 @@ export class PdfEngine {
     return -1;
   }
 
-  arrangeObject(handle, op) {
-    this._pageDirty = true;
-    const M = this.M;
+  /** Where arrangeObject(handle, op) puts the object: its index now and
+   *  after (null: not on the page) */
+  arrangeTarget(handle, op) {
     const idx = this.currentIndexOf(handle);
-    if (idx < 0) return false;
+    if (idx < 0) return null;
     const last = this.objectCount() - 1;
     const target =
       op === 'front'
@@ -1828,11 +1834,127 @@ export class PdfEngine {
           : op === 'forward'
             ? Math.min(last, idx + 1)
             : Math.max(0, idx - 1);
+    return { idx, target };
+  }
+
+  arrangeObject(handle, op) {
+    this._pageDirty = true;
+    const M = this.M;
+    const at = this.arrangeTarget(handle, op);
+    if (!at) return false;
+    const { idx, target } = at;
     if (target === idx) return false;
     if (!M._FPDFPage_RemoveObject(this.page, handle)) return false;
     if (!M._FPDFPage_InsertObjectAtIndex(this.page, handle, target))
       M._FPDFPage_InsertObject(this.page, handle);
     return true;
+  }
+
+  // Paperwing: arrangeObject only reorders the page's objects in memory.
+  // Writing the page, the engine puts each object back into the content
+  // stream it was read from, and new objects into a new stream after the
+  // others, so an object never really went behind or in front of another
+  // stream's objects: Send to back and Bring to front looked right in the
+  // editor, and the page saved as before (issue #94). Before such a move,
+  // joinStreamsFor(handle) makes the page one stream: the document written
+  // out with the page's streams joined (joinContentStreams) and read in
+  // again. The object is found again by a mark it carries across (taken
+  // off after). Resolves to { handle, reopened }: the object's handle now
+  // (0: it's gone), and whether the document was read in again (then every
+  // other handle, and the engine's own undo steps, are gone); null when
+  // the page's streams can't be joined (an encrypted document, or streams
+  // that can't be read on a page that can't be written out whole).
+  async joinStreamsFor(handle) {
+    let regenerate = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (!this.page || this.currentIndexOf(handle) < 0)
+        return { handle: 0, reopened: false };
+      const page = this.pageIndex;
+      if (regenerate) {
+        // Streams that couldn't be read: every object is written out
+        // again (into plain streams), as an edit to a one-stream page
+        // does anyway. Not on pages that can't be written out whole.
+        if (this.pageRegenHostile() || this._t3seg?.[page]) return null;
+        for (let i = 0; i < this.objectCount(); i++) {
+          const h = this.objectAt(i)?.handle;
+          if (h && this._addMark(h, ARRANGE_MARK))
+            this._removeMark(h, ARRANGE_MARK);
+        }
+      }
+      if (!this._addMark(handle, ARRANGE_MARK)) return null;
+      this._pageDirty = true;
+      let bytes = null;
+      try {
+        bytes = this.save();
+      } finally {
+        this._removeMark(handle, ARRANGE_MARK);
+        this._pageDirty = true;
+      }
+      if (!bytes) return null;
+      const epoch = this._objEpoch;
+      const joined = await joinContentStreams(bytes, [page]);
+      // (changed meanwhile, as by an edit or a save: once more)
+      if (this._objEpoch !== epoch || this.pageIndex !== page) continue;
+      if (!joined) return { handle, reopened: false };
+      if (!joined.joined.includes(page)) {
+        if (regenerate) return null;
+        regenerate = true;
+        continue;
+      }
+      this.reopen(joined.bytes, page);
+      let found = 0;
+      for (let i = 0; i < this.objectCount() && !found; i++) {
+        const h = this.objectAt(i)?.handle;
+        if (h && this._markOf(h, ARRANGE_MARK)) found = h;
+      }
+      if (found) {
+        this._removeMark(found, ARRANGE_MARK);
+        this._pageDirty = true;
+      }
+      return { handle: found, reopened: true };
+    }
+    return null;
+  }
+
+  /** An object's content mark of that name (0: none) */
+  _markOf(handle, name) {
+    const M = this.M;
+    const n = M._FPDFPageObj_CountMarks(handle);
+    const cap = 2 * (name.length + 2);
+    const nb = M._malloc(cap),
+      need = M._malloc(4);
+    let hit = 0;
+    try {
+      for (let k = 0; k < n && !hit; k++) {
+        const mk = M._FPDFPageObj_GetMark(handle, k);
+        if (!mk || !M._FPDFPageObjMark_GetName(mk, nb, cap, need)) continue;
+        const len = M.HEAPU32[need >> 2];
+        let got = '';
+        for (let q = 0; q + 2 <= Math.min(len, cap); q += 2) {
+          const c = M.HEAPU8[nb + q] | (M.HEAPU8[nb + q + 1] << 8);
+          if (c) got += String.fromCharCode(c);
+        }
+        if (got === name) hit = mk;
+      }
+    } finally {
+      M._free(nb);
+      M._free(need);
+    }
+    return hit;
+  }
+
+  _addMark(handle, name) {
+    const M = this.M;
+    const nb = M._malloc(name.length + 1);
+    M.stringToUTF8(name, nb, name.length + 1);
+    const mk = M._FPDFPageObj_AddMark(handle, nb);
+    M._free(nb);
+    return !!mk;
+  }
+
+  _removeMark(handle, name) {
+    const mk = this._markOf(handle, name);
+    return !!mk && !!this.M._FPDFPageObj_RemoveMark(handle, mk);
   }
 
   insertImage(rgba, pxW, pxH, x, y, w, h) {
