@@ -21,6 +21,9 @@
  *   shell -> page { type: 'pw-edit:alt-get', id } / { 'pw-edit:alt-set', text }
  *   shell -> page { type: 'pw-edit:find', open }
  *   shell -> page { type: 'pw-edit:dirty' }               a flush didn't go in
+ *   shell -> page { type: 'pw-edit:clip', op }            copy or cut (pressed
+ *                                                          in the shell)
+ *   shell -> page { type: 'pw-edit:paste', data, files }  pasted in the shell
  *   page -> shell { type: 'pw-edit:state', state }        what it shows
  *   page -> shell { type: 'pw-edit:flushed', id, ok }     (after acro:download)
  *   page -> shell { type: 'pw-edit:alt', id, text }
@@ -133,6 +136,14 @@ export function initEditTextBridge(shell: string): void {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod || e.altKey) return;
       const k = e.key.toLowerCase();
+      // Duplicate (the editor's own, typing in a block too; with nothing
+      // selected, Ctrl+D is the workspace's Document properties)
+      if (k === 'd' && !e.shiftKey && shown('dupe')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        $('dupe')?.click();
+        return;
+      }
       let action = '';
       if (k === 's') action = 'save';
       else if (k === 'f') action = 'find';
@@ -643,6 +654,33 @@ export function initEditTextBridge(shell: string): void {
         altReply = null;
         // (the editor marks itself changed without redrawing its button)
         $('save')?.classList.add('dirty');
+        break;
+      }
+      case 'pw-edit:clip': {
+        // Ctrl+C or Ctrl+X pressed while the workspace had the focus: the
+        // editor's own copy or cut (editcore app.js)
+        const op = String(d.op);
+        if (op !== 'copy' && op !== 'cut') return;
+        window.focus();
+        document.execCommand(op);
+        break;
+      }
+      case 'pw-edit:paste': {
+        // Pasted while the workspace had the focus: the editor's paste,
+        // with what the clipboard had for it
+        const dt = new DataTransfer();
+        for (const [type, value] of Object.entries(d.data ?? {}))
+          if (typeof value === 'string') dt.setData(type, value);
+        for (const f of Array.isArray(d.files) ? d.files : [])
+          if (f instanceof File) dt.items.add(f);
+        window.focus();
+        document.dispatchEvent(
+          new ClipboardEvent('paste', {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
         break;
       }
       case 'pw-edit:dirty':

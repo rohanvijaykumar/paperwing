@@ -501,6 +501,9 @@ export interface DesktopBridge {
     read(id: string): Promise<Uint8Array | null>;
     delete(id: string): Promise<void>;
   };
+  /** Save back to a file the user opened (false: not one). Whole or not at
+   *  all; a failure's message starts with why, "[save:in-use]",
+   *  "[save:read-only]"… (desktop/save-file.cjs), as Save As's does */
   writeFile(path: string, data: Uint8Array): Promise<boolean>;
   /** Save As, starting in the folder of `near` (the document's own file)
    *  or else the last folder used */

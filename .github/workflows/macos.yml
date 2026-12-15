@@ -98,6 +98,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: node --test desktop/tests/batch.test.mjs
 
+      - name: Saving files (a file in use or read-only)
+        if: ${{ !cancelled() }}
+        run: node --test desktop/tests/save-file.test.mjs
+
       - name: Test IDs in a keychain
         if: ${{ !cancelled() }}
         run: bash desktop/native/mac-certs/test-keychain.sh create "$RUNNER_TEMP/certs.json"

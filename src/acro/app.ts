@@ -33,7 +33,9 @@ import {
 } from './catalog';
 import {
   OpenCancelled,
+  PASTE_STEP,
   Viewer,
+  type AnnotClip,
   type DocView,
   type PageInfo,
   type ViewMode,
@@ -1010,6 +1012,8 @@ interface Tab {
   /** A signed document that isn't on disk (Add a timestamp's result), as it
    *  came: saved and checked byte for byte while it's unchanged (`version`) */
   asOpened?: { version: number; file: File };
+  /** Why the last save to disk failed (in use, read-only…), until the next */
+  saveFailed?: SaveFailure;
 }
 
 const isDirty = (t: Tab) => t.version !== t.savedVersion;
@@ -1301,7 +1305,7 @@ async function requestCloseTab(id: string): Promise<boolean> {
     activate(id);
     const choice = await confirmUnsaved([tab]);
     if (choice === 'cancel') return false;
-    if (choice === 'save' && !(await saveDoc(tab))) return false;
+    if (choice === 'save' && !(await saveToClose(tab))) return false;
   }
   closeTab(id);
   return true;
@@ -7113,8 +7117,35 @@ async function mayDropSignatures(
   return choice === 'copy' ? 'copy' : true;
 }
 
-/** Save a document; resolves true only when a file write has completed */
-async function saveDoc(tab: Tab, saveAs = false): Promise<boolean> {
+/** Why a save to disk failed (desktop/save-file.cjs), from its error */
+type SaveFailure =
+  | 'in-use'
+  | 'read-only'
+  | 'no-access'
+  | 'disk-full'
+  | 'missing'
+  | 'failed';
+const SAVE_FAILURES: Record<Exclude<SaveFailure, 'failed'>, string> = {
+  'in-use': 'another app is using it',
+  'read-only': "it's read-only",
+  'no-access': "its folder can't be written to",
+  'disk-full': 'the disk is full',
+  missing: "its folder isn't there anymore",
+};
+function saveFailure(e: unknown): SaveFailure {
+  const m = /\[save:([a-z-]+)\]/.exec(String((e as Error)?.message ?? e));
+  return m && m[1] in SAVE_FAILURES ? (m[1] as SaveFailure) : 'failed';
+}
+
+/** Save a document; resolves true only when a file write has completed.
+ *  `quiet`: a file that can't be written (in use, read-only…) isn't
+ *  toasted (the caller asks what to do) */
+async function saveDoc(
+  tab: Tab,
+  saveAs = false,
+  quiet = false
+): Promise<boolean> {
+  tab.saveFailed = undefined;
   await settleForms([tab]);
   const signed = await mayDropSignatures(tab, saveAs ? 'save-as' : 'save');
   if (!signed) return false;
@@ -7189,10 +7220,27 @@ async function saveDoc(tab: Tab, saveAs = false): Promise<boolean> {
       return done(saved.name);
     } catch (e) {
       console.error(e);
-      errorToast(
-        `Couldn't save ${tab.name}`,
-        `Couldn't save a document: ${(e as Error)?.message ?? e}`
-      );
+      // (the reason only: the error's message never names the file)
+      const why = (tab.saveFailed = saveFailure(e));
+      if (why === 'failed')
+        errorToast(
+          `Couldn't save ${tab.name}`,
+          `Couldn't save a document: ${(e as Error)?.message ?? e}`
+        );
+      else if (!quiet) {
+        noteError(`Couldn't save a document: ${why}`);
+        // The changes stay open, unsaved; they can go into a copy
+        toast(
+          `Couldn't save ${tab.name}: ${SAVE_FAILURES[why]}.`,
+          {
+            label: 'Save a copy…',
+            onClick: () => {
+              if (tabs.includes(tab)) void saveDoc(tab, true);
+            },
+          },
+          10000
+        );
+      }
       return false;
     }
   }
@@ -9150,6 +9198,123 @@ function showLinkPopover(
   area?.addEventListener('scroll', onScroll, { passive: true });
 }
 
+/* Copy, paste and duplicate comments, shapes, stamps, drawings (#96) --- */
+
+// Ctrl+C copies the selected ones to the clipboard (Ctrl+V pastes them on
+// the page shown, in this document or another); Ctrl+D, or Duplicate in
+// their menu, copies them a step off on their page. Each is one Undo step.
+// (Ctrl+D is Document properties with nothing of the kind selected.)
+const ANNOT_MIME = 'application/x-paperwing-annotations+json';
+/** Pastes made of each copy, by where (the next lands a step further) */
+const annotPastes = new Map<string, number>();
+
+/** The tab whose viewer the keys act on now: its pages show, no field,
+ *  menu or dialog has the keys, and it may be annotated */
+function annotKeysTab(e: Event): Tab | null {
+  if (
+    isEditable(deepTarget(e)) ||
+    isEditable(deepFocus(document.activeElement))
+  )
+    return null;
+  if (document.querySelector('.popover, .dlg-backdrop, dialog[open]'))
+    return null;
+  const tab = activeDoc();
+  if (!tab || tab.fullTool || !viewer.isShowing(tab.id)) return null;
+  const area = document.querySelector(
+    `.tool-doc-area[data-owner="${CSS.escape(tab.id)}"]`
+  );
+  if (area && !area.classList.contains('og-area-off')) return null;
+  return viewer.canAnnotate(tab.id) ? tab : null;
+}
+
+async function pasteAnnots(tab: Tab, clip: AnnotClip, page?: number) {
+  const at = page ?? (viewer.pageInfo(tab.id)?.current ?? 1) - 1;
+  const where = `${clip.key}|${tab.id}|${at}`;
+  const n =
+    annotPastes.get(where) ?? (clip.tab === tab.id && clip.page === at ? 1 : 0);
+  annotPastes.set(where, n + 1);
+  const placed = await viewer.pasteAnnots(tab.id, clip, n * PASTE_STEP, at);
+  if (!placed) toast("Couldn't paste.");
+}
+
+/** The selected annotations, copied; says so if some of them can't be
+ *  (markups of text, links…) */
+async function copySelectedAnnots(tab: Tab): Promise<AnnotClip | null> {
+  const all = viewer.selectedCount(tab.id);
+  const clip = await viewer.copyAnnots(tab.id);
+  if (clip && clip.items.length < all)
+    toast("Some of the selection can't be copied.");
+  return clip;
+}
+
+async function duplicateAnnots(tab: Tab) {
+  const clip = await copySelectedAnnots(tab);
+  if (clip) await pasteAnnots(tab, clip, clip.page);
+  else toast("This can't be duplicated.");
+}
+viewer.onDuplicate = (tabId) => {
+  const tab = tabs.find((t) => t.id === tabId);
+  if (tab) void duplicateAnnots(tab);
+};
+
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.isComposing || e.repeat || e.defaultPrevented) return;
+    const copy = matchesCombo(e, 'Ctrl+C', isMac);
+    if (!copy && !matchesCombo(e, 'Ctrl+D', isMac)) return;
+    const tab = annotKeysTab(e);
+    if (!tab || !viewer.canCopyAnnots(tab.id)) return;
+    if (copy && viewer.textSelection(tab.id)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!copy) return void duplicateAnnots(tab);
+    void copySelectedAnnots(tab).then((clip) => {
+      if (!clip) return toast("This can't be copied.");
+      // (the system clipboard: other windows' pastes, the Edit text
+      // tool's frame, see it too)
+      const json = JSON.stringify(clip);
+      const notes = clip.items
+        .map((it) => it.a.contents)
+        .filter((t) => typeof t === 'string' && t.trim())
+        .join('\n');
+      const put = (ev: ClipboardEvent) => {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        ev.clipboardData?.setData(ANNOT_MIME, json);
+        if (notes) ev.clipboardData?.setData('text/plain', notes);
+      };
+      document.addEventListener('copy', put, { capture: true, once: true });
+      const ok = document.execCommand('copy');
+      document.removeEventListener('copy', put, { capture: true });
+      toast(ok ? 'Copied' : "Couldn't copy.");
+    });
+  },
+  true
+);
+
+window.addEventListener(
+  'paste',
+  (e) => {
+    if (e.defaultPrevented) return;
+    const json = e.clipboardData?.getData(ANNOT_MIME);
+    if (!json) return;
+    const tab = annotKeysTab(e);
+    if (!tab) return;
+    let clip: AnnotClip;
+    try {
+      clip = JSON.parse(json);
+      if (!Array.isArray(clip?.items)) return;
+    } catch {
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    void pasteAnnots(tab, clip);
+  },
+  true
+);
+
 // Ctrl+C with a highlight (underline, strikethrough, squiggly) selected and
 // no text selected copies the text it marks (#38); a text selection is the
 // viewer's to copy. (Capture: the viewer takes Ctrl+C for itself, copying
@@ -9213,6 +9378,28 @@ function confirmUnsaved(docs: Tab[]): Promise<UnsavedChoice> {
   );
 }
 
+/** Saving a document to close it: when its file can't be written (another
+ *  app is using it, it's read-only…), the changes can go into a copy, or be
+ *  left. false: it stays open */
+async function saveToClose(tab: Tab): Promise<boolean> {
+  if (await saveDoc(tab, false, true)) return true;
+  const why = tab.saveFailed;
+  if (!why || why === 'failed') return false;
+  const reason = SAVE_FAILURES[why];
+  const choice = await askDialog<'copy' | 'discard' | 'cancel'>(
+    `Couldn't save “${tab.name}”`,
+    `${reason[0].toUpperCase()}${reason.slice(1)}. Save your changes as a copy, or close without saving.`,
+    [
+      { label: "Don't save", value: 'discard', kind: 'quiet' },
+      { label: 'Cancel', value: 'cancel', kind: 'secondary' },
+      { label: 'Save a copy…', value: 'copy', kind: 'primary' },
+    ],
+    'cancel'
+  );
+  if (choice === 'discard') return true;
+  return choice === 'copy' && (await saveDoc(tab, true));
+}
+
 /** Ask about unsaved documents (saving them if wanted); false = cancelled */
 /** Unsaved work in `list` (all tabs by default): ask once, and save if asked */
 async function settleUnsaved(list: Tab[] = tabs): Promise<boolean> {
@@ -9231,7 +9418,7 @@ async function settleUnsaved(list: Tab[] = tabs): Promise<boolean> {
   if (choice === 'save') {
     for (const d of dirty) {
       activate(d.id);
-      if (!(await saveDoc(d))) return false;
+      if (!(await saveToClose(d))) return false;
     }
   }
   return true;

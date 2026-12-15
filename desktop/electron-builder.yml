@@ -22,6 +22,7 @@ files:
   - batch.cjs
   - tsa-logins.cjs
   - policy.cjs
+  - save-file.cjs
   - engines.json
   - package.json
 

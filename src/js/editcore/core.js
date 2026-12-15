@@ -437,6 +437,27 @@ const PAGE_CACHE_MAX = 6;
  *  (joinStreamsFor) */
 const ARRANGE_MARK = 'PWArrange';
 
+/** Copying objects: what a copy is drawn over to compare it with the
+ *  original (a colour, so transparency and blending show) */
+const BACKDROP = 0xff6a8ca0;
+const BLEND_MODES = [
+  'Multiply',
+  'Screen',
+  'Darken',
+  'Lighten',
+  'Overlay',
+  'ColorDodge',
+  'ColorBurn',
+  'HardLight',
+  'SoftLight',
+  'Difference',
+  'Exclusion',
+  'Hue',
+  'Saturation',
+  'Color',
+  'Luminosity',
+];
+
 export class PdfEngine {
   static localFonts = new Map();
   static fallbackFonts = new Map();
@@ -2052,6 +2073,508 @@ export class PdfEngine {
     return this.insertImage(rgba, w, h, b.x + dx, b.y + dy, b.w, b.h);
   }
 
+  /* Copying objects (Paperwing) ----------------------------------------
+     An object made again, here or in another document: a shape's outline
+     and style (a path the Format panel still edits), an image's pixels, or,
+     when neither looks the same as the original (a clip that cuts it, a
+     blend mode, a soft mask, a pattern or shading fill, a group or a
+     shading), a picture of it as it shows. Each copy is drawn beside the
+     original before it's offered, so a copy that wouldn't look the same
+     becomes the picture. Positions are in the page's model space (as shown),
+     so a copy lands where it was on a page rotated or cropped otherwise. */
+
+  /** The object's matrix in its page's user space */
+  _objMatrix(handle) {
+    const M = this.M;
+    const p = M._malloc(24);
+    const ok = M._FPDFPageObj_GetMatrix(handle, p);
+    const m = ok
+      ? [0, 1, 2, 3, 4, 5].map((i) => M.HEAPF32[(p >> 2) + i])
+      : null;
+    M._free(p);
+    return m;
+  }
+
+  _setObjMatrix(handle, m) {
+    const M = this.M;
+    const p = M._malloc(24);
+    M.HEAPF32.set(m, p >> 2);
+    const ok = !!M._FPDFPageObj_SetMatrix(handle, p);
+    M._free(p);
+    return ok;
+  }
+
+  /** User-space matrix -> model space (as shown) and back */
+  _toModelMatrix(m) {
+    const t = this.pageT || [1, 0, 0, 1, 0, 0];
+    return [
+      m[0] * t[0] + m[1] * t[2],
+      m[0] * t[1] + m[1] * t[3],
+      m[2] * t[0] + m[3] * t[2],
+      m[2] * t[1] + m[3] * t[3],
+      m[4] * t[0] + m[5] * t[2] + t[4],
+      m[4] * t[1] + m[5] * t[3] + t[5],
+    ];
+  }
+
+  _toUserMatrix(m) {
+    const t = this.pageT || [1, 0, 0, 1, 0, 0];
+    const det = t[0] * t[3] - t[1] * t[2] || 1;
+    const inv = [
+      t[3] / det,
+      -t[1] / det,
+      -t[2] / det,
+      t[0] / det,
+      (t[2] * t[5] - t[3] * t[4]) / det,
+      (t[1] * t[4] - t[0] * t[5]) / det,
+    ];
+    return [
+      m[0] * inv[0] + m[1] * inv[2],
+      m[0] * inv[1] + m[1] * inv[3],
+      m[2] * inv[0] + m[3] * inv[2],
+      m[2] * inv[1] + m[3] * inv[3],
+      m[4] * inv[0] + m[5] * inv[2] + inv[4],
+      m[4] * inv[1] + m[5] * inv[3] + inv[5],
+    ];
+  }
+
+  /** A path's outline and style */
+  _pathRecipe(handle) {
+    const M = this.M;
+    const n = M._FPDFPath_CountSegments(handle);
+    if (n <= 0) return null;
+    const p = M._malloc(32);
+    const segs = [];
+    for (let i = 0; i < n; i++) {
+      const seg = M._FPDFPath_GetPathSegment(handle, i);
+      if (!seg || !M._FPDFPathSegment_GetPoint(seg, p, p + 4)) {
+        M._free(p);
+        return null;
+      }
+      const type = M._FPDFPathSegment_GetType(seg);
+      if (type < 0 || type > 2) {
+        M._free(p);
+        return null;
+      }
+      segs.push([
+        type,
+        M.HEAPF32[p >> 2],
+        M.HEAPF32[(p + 4) >> 2],
+        M._FPDFPathSegment_GetClose(seg) ? 1 : 0,
+      ]);
+    }
+    const color = (get) => {
+      if (!get(handle, p, p + 4, p + 8, p + 12)) return null;
+      return [0, 4, 8, 12].map((o) => M.HEAPU32[(p + o) >> 2] & 0xff);
+    };
+    let fillMode = 0,
+      stroke = 0;
+    if (M._FPDFPath_GetDrawMode(handle, p, p + 4)) {
+      fillMode = M.HEAP32[p >> 2];
+      stroke = M.HEAP32[(p + 4) >> 2] ? 1 : 0;
+    }
+    const fill = color(M._FPDFPageObj_GetFillColor);
+    const strokeColor = color(M._FPDFPageObj_GetStrokeColor);
+    const width = M._FPDFPageObj_GetStrokeWidth(handle, p)
+      ? M.HEAPF32[p >> 2]
+      : 1;
+    const dashCount = Math.max(0, M._FPDFPageObj_GetDashCount(handle));
+    let dash = null;
+    if (dashCount > 0) {
+      const arr = M._malloc(dashCount * 4);
+      if (M._FPDFPageObj_GetDashArray(handle, arr, dashCount)) {
+        const phase = M._FPDFPageObj_GetDashPhase(handle, p)
+          ? M.HEAPF32[p >> 2]
+          : 0;
+        dash = {
+          array: Array.from(
+            { length: dashCount },
+            (_, i) => M.HEAPF32[(arr >> 2) + i]
+          ),
+          phase,
+        };
+      }
+      M._free(arr);
+    }
+    M._free(p);
+    const matrix = this._objMatrix(handle);
+    if (!matrix) return null;
+    return {
+      kind: 'path',
+      segs,
+      fillMode,
+      stroke,
+      fill,
+      strokeColor,
+      width,
+      cap: M._FPDFPageObj_GetLineCap(handle),
+      join: M._FPDFPageObj_GetLineJoin(handle),
+      dash,
+      matrix: this._toModelMatrix(matrix),
+    };
+  }
+
+  _buildPath(r) {
+    const M = this.M;
+    const segs = r.segs;
+    if (!segs?.length) return 0;
+    const start = segs[0][0] === 2 ? segs[0] : [2, 0, 0, 0];
+    const h = M._FPDFPageObj_CreateNewPath(start[1], start[2]);
+    if (!h) return 0;
+    if (segs[0][0] === 2 && segs[0][3]) M._FPDFPath_Close(h);
+    for (let i = segs[0][0] === 2 ? 1 : 0; i < segs.length; i++) {
+      const [type, x, y, close] = segs[i];
+      if (type === 2) M._FPDFPath_MoveTo(h, x, y);
+      else if (type === 0) M._FPDFPath_LineTo(h, x, y);
+      else {
+        const b = segs.slice(i, i + 3);
+        if (b.length < 3 || b.some((s) => s[0] !== 1)) {
+          M._FPDFPageObj_Destroy(h);
+          return 0;
+        }
+        M._FPDFPath_BezierTo(
+          h,
+          b[0][1],
+          b[0][2],
+          b[1][1],
+          b[1][2],
+          b[2][1],
+          b[2][2]
+        );
+        i += 2;
+        if (b[2][3]) M._FPDFPath_Close(h);
+        continue;
+      }
+      if (close) M._FPDFPath_Close(h);
+    }
+    M._FPDFPath_SetDrawMode(h, r.fillMode | 0, r.stroke ? 1 : 0);
+    if (r.fill) M._FPDFPageObj_SetFillColor(h, ...r.fill);
+    if (r.strokeColor) M._FPDFPageObj_SetStrokeColor(h, ...r.strokeColor);
+    M._FPDFPageObj_SetStrokeWidth(h, r.width > 0 ? r.width : 0);
+    if (r.cap >= 0) M._FPDFPageObj_SetLineCap(h, r.cap);
+    if (r.join >= 0) M._FPDFPageObj_SetLineJoin(h, r.join);
+    if (r.dash?.array?.length) {
+      const arr = M._malloc(r.dash.array.length * 4);
+      M.HEAPF32.set(r.dash.array, arr >> 2);
+      M._FPDFPageObj_SetDashArray(
+        h,
+        arr,
+        r.dash.array.length,
+        r.dash.phase || 0
+      );
+      M._free(arr);
+    }
+    return h;
+  }
+
+  /** An image's own pixels (its mask applied), RGBA, at most 4096 a side */
+  _imagePixels(handle) {
+    const M = this.M;
+    const sz = M._malloc(8);
+    let iw = 0,
+      ih = 0;
+    if (M._FPDFImageObj_GetImagePixelSize(handle, sz, sz + 4)) {
+      iw = M.HEAPU32[sz >> 2];
+      ih = M.HEAPU32[(sz + 4) >> 2];
+    }
+    M._free(sz);
+    const saved = this._objMatrix(handle);
+    if (!(iw > 0 && ih > 0) || !saved) return null;
+    const s = Math.min(1, 4096 / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * s)),
+      h = Math.max(1, Math.round(ih * s));
+    // (drawn at its pixel size, upright: one bitmap pixel an image pixel)
+    this._setObjMatrix(handle, [w, 0, 0, h, saved[4], saved[5]]);
+    const bmp = M._FPDFImageObj_GetRenderedBitmap(this.doc, this.page, handle);
+    this._setObjMatrix(handle, saved);
+    if (!bmp) return null;
+    const out = this._bitmapRgba(bmp);
+    M._FPDFBitmap_Destroy(bmp);
+    return out;
+  }
+
+  /** A BGRA bitmap's pixels as RGBA */
+  _bitmapRgba(bmp) {
+    const M = this.M;
+    const w = M._FPDFBitmap_GetWidth(bmp),
+      h = M._FPDFBitmap_GetHeight(bmp);
+    const stride = M._FPDFBitmap_GetStride(bmp),
+      buf = M._FPDFBitmap_GetBuffer(bmp);
+    const rgba = new Uint8Array(w * h * 4);
+    for (let row = 0; row < h; row++) {
+      let src = buf + row * stride,
+        dst = row * w * 4;
+      for (let col = 0; col < w; col++) {
+        rgba[dst] = M.HEAPU8[src + 2];
+        rgba[dst + 1] = M.HEAPU8[src + 1];
+        rgba[dst + 2] = M.HEAPU8[src];
+        rgba[dst + 3] = M.HEAPU8[src + 3];
+        src += 4;
+        dst += 4;
+      }
+    }
+    return { rgba, w, h };
+  }
+
+  /** A new image object, its pixels RGBA, placed by a model-space matrix */
+  _buildImage(rgba, w, h, modelMatrix) {
+    const M = this.M;
+    const handle = M._FPDFPageObj_NewImageObj(this.doc);
+    if (!handle) return 0;
+    const bmp = M._FPDFBitmap_Create(w, h, 1);
+    if (!bmp) {
+      M._FPDFPageObj_Destroy(handle);
+      return 0;
+    }
+    const buf = M._FPDFBitmap_GetBuffer(bmp);
+    const stride = M._FPDFBitmap_GetStride(bmp);
+    for (let row = 0; row < h; row++) {
+      let src = row * w * 4,
+        dst = buf + row * stride;
+      for (let col = 0; col < w; col++) {
+        M.HEAPU8[dst] = rgba[src + 2];
+        M.HEAPU8[dst + 1] = rgba[src + 1];
+        M.HEAPU8[dst + 2] = rgba[src];
+        M.HEAPU8[dst + 3] = rgba[src + 3];
+        src += 4;
+        dst += 4;
+      }
+    }
+    const pagesPtr = M._malloc(4);
+    M.HEAPU32[pagesPtr >> 2] = this.page;
+    const ok = M._FPDFImageObj_SetBitmap(pagesPtr, 1, handle, bmp);
+    M._free(pagesPtr);
+    M._FPDFBitmap_Destroy(bmp);
+    if (!ok) {
+      M._FPDFPageObj_Destroy(handle);
+      return 0;
+    }
+    this._setObjMatrix(handle, this._toUserMatrix(modelMatrix));
+    return handle;
+  }
+
+  /**
+   * The page drawn with only `keep` showing, over `backdrop` (0xAARRGGBB;
+   * transparent by default), for a model-space box at `scale`: RGBA. (The
+   * other objects are made inactive while it's drawn, so the page itself
+   * doesn't change.)
+   */
+  _renderAlone(keep, box, scale, backdrop = 0) {
+    const M = this.M;
+    const keepSet = new Set(keep);
+    const off = [];
+    const p = M._malloc(4);
+    const n = this.objectCount();
+    for (let i = 0; i < n; i++) {
+      const h = M._FPDFPage_GetObject(this.page, i);
+      if (!h || keepSet.has(h)) continue;
+      M.HEAP32[p >> 2] = 1;
+      if (M._FPDFPageObj_GetIsActive && !M._FPDFPageObj_GetIsActive(h, p))
+        continue;
+      if (!M.HEAP32[p >> 2]) continue;
+      M._FPDFPageObj_SetIsActive(h, 0);
+      off.push(h);
+    }
+    M._free(p);
+    const x0 = Math.floor(box.x * scale);
+    const y0 = Math.floor((this.pageHeight - box.y - box.h) * scale);
+    const w = Math.max(1, Math.ceil((box.x + box.w) * scale) - x0);
+    const h = Math.max(1, Math.ceil((this.pageHeight - box.y) * scale) - y0);
+    let out = null;
+    const bmp = M._FPDFBitmap_CreateEx(w, h, 4, 0, 0);
+    try {
+      if (bmp) {
+        M._FPDFBitmap_FillRect(bmp, 0, 0, w, h, backdrop);
+        M._FPDF_RenderPageBitmap(
+          bmp,
+          this.page,
+          -x0,
+          -y0,
+          Math.max(1, Math.round(this.pageWidth * scale)),
+          Math.max(1, Math.round(this.pageHeight * scale)),
+          0,
+          0
+        );
+        out = this._bitmapRgba(bmp);
+        out.box = {
+          x: x0 / scale,
+          y: this.pageHeight - (y0 + h) / scale,
+          w: w / scale,
+          h: h / scale,
+        };
+      }
+    } finally {
+      if (bmp) M._FPDFBitmap_Destroy(bmp);
+      for (const h2 of off) M._FPDFPageObj_SetIsActive(h2, 1);
+    }
+    return out;
+  }
+
+  /** Do two renderings over `backdrop` look the same (small differences
+   *  at edges aside) */
+  static _sameLook(a, b, backdrop) {
+    if (!a || !b || a.rgba.length !== b.rgba.length) return false;
+    const x = a.rgba,
+      y = b.rgba;
+    const bg = [
+      (backdrop >>> 16) & 0xff,
+      (backdrop >>> 8) & 0xff,
+      backdrop & 0xff,
+      backdrop >>> 24,
+    ];
+    const bare = (z, i) =>
+      Math.abs(z[i] - bg[0]) <= 8 &&
+      Math.abs(z[i + 1] - bg[1]) <= 8 &&
+      Math.abs(z[i + 2] - bg[2]) <= 8 &&
+      Math.abs(z[i + 3] - bg[3]) <= 8;
+    let ink = 0,
+      diff = 0;
+    for (let i = 0; i < x.length; i += 4) {
+      if (bare(x, i) && bare(y, i)) continue;
+      ink++;
+      const d = Math.max(
+        Math.abs(x[i] - y[i]),
+        Math.abs(x[i + 1] - y[i + 1]),
+        Math.abs(x[i + 2] - y[i + 2]),
+        Math.abs(x[i + 3] - y[i + 3])
+      );
+      if (d > 48) diff++;
+    }
+    return diff <= Math.max(3, ink * 0.01);
+  }
+
+  /** The object's box on the page (model space), with room for its stroke */
+  _copyBox(handle) {
+    const b = this.objectBounds(handle);
+    if (!b) return null;
+    const x0 = Math.max(0, b.x - 2),
+      y0 = Math.max(0, b.y - 2);
+    const x1 = Math.min(this.pageWidth, b.x + b.w + 2),
+      y1 = Math.min(this.pageHeight, b.y + b.h + 2);
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  /** A picture of the object as it shows (at most 4096 pixels a side) */
+  _pictureRecipe(handle, box) {
+    const scale = Math.min(
+      4,
+      4096 / Math.max(box.w, box.h),
+      Math.sqrt(16e6 / Math.max(1, box.w * box.h))
+    );
+    const r = this._renderAlone([handle], box, scale);
+    if (!r) return null;
+    let any = false;
+    for (let i = 3; i < r.rgba.length; i += 4)
+      if (r.rgba[i]) {
+        any = true;
+        break;
+      }
+    if (!any) return null;
+    return {
+      kind: 'picture',
+      rgba: r.rgba,
+      w: r.w,
+      h: r.h,
+      matrix: [r.box.w, 0, 0, r.box.h, r.box.x, r.box.y],
+    };
+  }
+
+  /** Make a recipe's object (not on the page yet) */
+  _buildRecipe(r) {
+    let h = 0;
+    if (r.kind === 'path') {
+      h = this._buildPath(r);
+      if (h && !this._setObjMatrix(h, this._toUserMatrix(r.matrix))) {
+        this.M._FPDFPageObj_Destroy(h);
+        return 0;
+      }
+    } else if (r.kind === 'image' || r.kind === 'picture')
+      h = this._buildImage(r.rgba, r.w, r.h, r.matrix);
+    if (h && r.blend && BLEND_MODES.includes(r.blend)) {
+      const s = this._allocStr(r.blend);
+      this.M._FPDFPageObj_SetBlendMode(h, s);
+      this.M._free(s);
+    }
+    return h;
+  }
+
+  /**
+   * What copying the object takes: { kind: 'path' | 'image' | 'picture',
+   * box (model space), … }, or null when there's nothing to copy (an
+   * object that shows nothing). A path or image that wouldn't look the same
+   * made again is copied as a picture of it.
+   */
+  copyObject(handle) {
+    const M = this.M;
+    const box = this._copyBox(handle);
+    if (!box) return null;
+    const type = M._FPDFPageObj_GetType(handle);
+    let recipe = null;
+    if (type === 2) recipe = this._pathRecipe(handle);
+    else if (type === 3) {
+      const px = this._imagePixels(handle);
+      const m = this._objMatrix(handle);
+      if (px && m)
+        recipe = {
+          kind: 'image',
+          rgba: px.rgba,
+          w: px.w,
+          h: px.h,
+          matrix: this._toModelMatrix(m),
+        };
+    }
+    if (recipe) {
+      // Drawn beside the original (then taken away again), over a coloured
+      // backdrop (so transparency and blending show): it must look the
+      // same. A blend mode can't be read: with transparency, the usual
+      // ones are tried
+      const scale = Math.min(4, 320 / Math.max(box.w, box.h, 1));
+      const original = this._renderAlone([handle], box, scale, BACKDROP);
+      const looksSame = (r) => {
+        const test = this._buildRecipe(r);
+        if (!test) return false;
+        M._FPDFPage_InsertObject(this.page, test);
+        try {
+          return PdfEngine._sameLook(
+            original,
+            this._renderAlone([test], box, scale, BACKDROP),
+            BACKDROP
+          );
+        } finally {
+          if (M._FPDFPage_RemoveObject(this.page, test))
+            M._FPDFPageObj_Destroy(test);
+        }
+      };
+      if (!looksSame(recipe)) {
+        const blend =
+          M._FPDFPageObj_HasTransparency(handle) &&
+          BLEND_MODES.find((mode) => looksSame({ ...recipe, blend: mode }));
+        recipe = blend ? { ...recipe, blend } : null;
+      }
+    }
+    recipe ??= this._pictureRecipe(handle, box);
+    if (!recipe) return null;
+    recipe.box = box;
+    return recipe;
+  }
+
+  /** Puts a copied object on this page, moved by (dx, dy) in model space;
+   *  its handle (on top of the page's objects), or 0 */
+  placeObject(recipe, dx = 0, dy = 0) {
+    const m = recipe?.matrix;
+    if (!m) return 0;
+    const moved = {
+      ...recipe,
+      matrix: [...m.slice(0, 4), m[4] + dx, m[5] + dy],
+    };
+    const h = this._buildRecipe(moved);
+    if (!h) return 0;
+    this._pageDirty = true;
+    this.M._FPDFPage_InsertObject(this.page, h);
+    return h;
+  }
+
   objectFill(handle) {
     const M = this.M;
     const p = M._malloc(16);
@@ -2250,6 +2773,7 @@ const OBJECT_MUTATORS = [
   'replaceImage',
   'insertImage',
   'duplicateImage',
+  'placeObject',
   'setPathStroke',
   'setObjectFill',
   'tagObject',

@@ -233,6 +233,53 @@ const TEXT_MARKUP = new Set([9, 10, 11, 12]);
  *  boxes, shapes, lines, markups, stamps, carets, drawings (PDFium's
  *  subtypes; replies and a group's members are part of another's) */
 const COMMENTED = new Set([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+/** What Copy, Paste and Duplicate take: notes, text boxes, lines, shapes,
+ *  stamps and drawings (PDFium's subtypes). Not markups of text (they mark
+ *  the text where they are; Ctrl+C copies that text), carets, links,
+ *  redaction marks or form fields. */
+const COPYABLE = new Set([1, 3, 4, 5, 6, 7, 8, 13, 15]);
+const STAMP = 13;
+/** How far each paste of the same copy lands from the last (points) */
+export const PASTE_STEP = 12;
+
+/** Annotations copied (Ctrl+C), as they go on the clipboard: what each is
+ *  made of, without its id, page, author or dates, and a stamp's picture */
+export interface AnnotClip {
+  /** This copy (pastes of it step away from each other) */
+  key: string;
+  /** Where it came from: the document's tab and the page (0-based) */
+  tab: string;
+  page: number;
+  items: { a: Record<string, any>; image?: string }[];
+}
+
+/** The PNG data URL of a picture (Blob) */
+function blobUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(typeof r.result === 'string' ? r.result : null);
+    r.onerror = () => resolve(null);
+    r.readAsDataURL(blob);
+  });
+}
+
+/** A picture's pixels from its data URL */
+async function urlPixels(url: string): Promise<ImageData | null> {
+  try {
+    const bmp = await createImageBitmap(await (await fetch(url)).blob());
+    const c = document.createElement('canvas');
+    c.width = bmp.width;
+    c.height = bmp.height;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.drawImage(bmp, 0, 0);
+    bmp.close();
+    return g.getImageData(0, 0, c.width, c.height);
+  } catch {
+    return null;
+  }
+}
+
 /** What "Add comment" marks selected text with (the comment lilac) */
 export const COMMENT_COLOR = '#CBA6FF';
 
@@ -487,6 +534,7 @@ export class Viewer {
       this.addCopyText();
       this.addReadAloud();
       this.addComments();
+      this.addDuplicate();
       this.noLinksOnMeasurements();
       installWheelZoom(
         this.host,
@@ -2264,6 +2312,278 @@ export class Viewer {
     d?.deleteAnnotation?.(a.pageIndex, a.id);
   }
 
+  /* Copy, Paste and Duplicate (#96) -------------------------------------- */
+
+  /** The annotations selected that Copy takes (see COPYABLE; not replies or
+   *  a group's members) */
+  private copyable(docId: string): any[] {
+    try {
+      const d = this.cap('annotation').forDocument(docId);
+      const sel: any[] = d?.getSelectedAnnotations?.() ?? [];
+      return sel
+        .map((t) => t?.object)
+        .filter((a) => a && COPYABLE.has(a.type) && !a.inReplyToId);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Is something selected that Copy and Duplicate take */
+  canCopyAnnots(tabId: string): boolean {
+    const docId = this.docIds.get(tabId);
+    return !!docId && !!this.registry && this.copyable(docId).length > 0;
+  }
+
+  /** How many annotations are selected (of any kind) */
+  selectedCount(tabId: string): number {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return 0;
+    try {
+      return (
+        this.cap('annotation').forDocument(docId)?.getSelectedAnnotations?.()
+          ?.length ?? 0
+      );
+    } catch {
+      return 0;
+    }
+  }
+
+  /** A stamp's picture as it shows (its own appearance: it's made again
+   *  from this), sharp at up to 4 pixels a point */
+  private async stampPicture(docId: string, a: any): Promise<string | null> {
+    const { width, height } = a.rect.size;
+    const scaleFactor = Math.max(
+      1,
+      Math.min(4, 2048 / Math.max(1, width, height))
+    );
+    const blob = await new Promise<Blob | null>((resolve) => {
+      try {
+        this.cap('annotation')
+          .forDocument(docId)
+          .renderAnnotation({
+            pageIndex: a.pageIndex,
+            annotation: a,
+            options: { scaleFactor, dpr: 1 },
+          })
+          .wait(
+            (b: Blob) => resolve(b ?? null),
+            () => resolve(null)
+          );
+      } catch {
+        resolve(null);
+      }
+    });
+    return blob ? blobUrl(blob) : null;
+  }
+
+  /** The selected annotations Copy takes, ready for the clipboard; null if
+   *  there are none */
+  async copyAnnots(tabId: string): Promise<AnnotClip | null> {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry) return null;
+    const list = this.copyable(docId);
+    const items: AnnotClip['items'] = [];
+    for (const a of list) {
+      // (made new: its own id, page, author and dates; the appearance is
+      // made again from what it is)
+      const {
+        id,
+        pageIndex,
+        author,
+        created,
+        modified,
+        inReplyToId,
+        replyType,
+        appearanceModes,
+        ...rest
+      } = a;
+      void [id, pageIndex, author, created, modified, inReplyToId, replyType];
+      void appearanceModes;
+      const item: AnnotClip['items'][number] = {
+        a: JSON.parse(JSON.stringify(rest)),
+      };
+      if (a.type === STAMP) {
+        const image = await this.stampPicture(docId, a);
+        if (!image) continue;
+        item.image = image;
+      }
+      items.push(item);
+    }
+    if (!items.length) return null;
+    return {
+      key: crypto.randomUUID(),
+      tab: tabId,
+      page: list[0].pageIndex,
+      items,
+    };
+  }
+
+  /**
+   * Puts copied annotations on a page of the tab (the page shown if none
+   * is given), `step` points right of and below where they were (kept on
+   * the page), as one Undo step, and selects them. How many were placed.
+   */
+  async pasteAnnots(
+    tabId: string,
+    clip: AnnotClip,
+    step: number,
+    pageIndex = (this.pageInfo(tabId)?.current ?? 1) - 1
+  ): Promise<number> {
+    const docId = this.docIds.get(tabId);
+    if (!docId || !this.registry || !clip.items.length) return 0;
+    const size = this.pageSizes(tabId)[pageIndex];
+    if (!size) return 0;
+    const cap = this.cap('annotation');
+    const d = cap.forDocument(docId);
+    // All of it moves alike, and stays on the page
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const { a } of clip.items) {
+      x0 = Math.min(x0, a.rect.origin.x);
+      y0 = Math.min(y0, a.rect.origin.y);
+      x1 = Math.max(x1, a.rect.origin.x + a.rect.size.width);
+      y1 = Math.max(y1, a.rect.origin.y + a.rect.size.height);
+    }
+    const keep = (v: number, lo: number, hi: number) =>
+      hi < lo ? lo : Math.min(Math.max(v, lo), hi);
+    const dx = keep(step, -x0, size.width - x1);
+    const dy = keep(step, -y0, size.height - y1);
+    const author = this.commentAuthor();
+    const history = this.cap('history')?.forDocument?.(docId);
+    history?.beginTransaction?.();
+    const placed: string[] = [];
+    try {
+      for (const { a, image } of clip.items) {
+        const rect = {
+          origin: { x: a.rect.origin.x + dx, y: a.rect.origin.y + dy },
+          size: { ...a.rect.size },
+        };
+        const now = new Date();
+        if (a.type === STAMP) {
+          const pixels = image ? await urlPixels(image) : null;
+          if (!pixels) continue;
+          // (the picture is it as it showed, turned or not)
+          const { rect: was, rotation, unrotatedRect, ...props } = a;
+          void [was, rotation, unrotatedRect];
+          const id = await this.placeStamp(
+            docId,
+            pageIndex,
+            pixels,
+            {
+              x: rect.origin.x,
+              y: rect.origin.y,
+              width: rect.size.width,
+              height: rect.size.height,
+            },
+            { ...props, author, modified: now }
+          );
+          if (id) placed.push(id);
+          continue;
+        }
+        // Its points move with it, as the viewer moves it
+        let moved: Record<string, any> = { ...a, rect };
+        try {
+          moved = {
+            ...a,
+            ...cap.transformAnnotation(
+              { ...a, pageIndex },
+              { type: 'move', changes: { rect } }
+            ),
+          };
+        } catch {
+          /* only its rect */
+        }
+        if (a.unrotatedRect && moved.unrotatedRect === a.unrotatedRect)
+          moved.unrotatedRect = {
+            origin: {
+              x: a.unrotatedRect.origin.x + dx,
+              y: a.unrotatedRect.origin.y + dy,
+            },
+            size: { ...a.unrotatedRect.size },
+          };
+        const id = crypto.randomUUID();
+        d.createAnnotation(pageIndex, {
+          ...moved,
+          id,
+          pageIndex,
+          author,
+          created: now,
+          modified: now,
+        });
+        placed.push(id);
+      }
+    } finally {
+      history?.endTransaction?.();
+    }
+    if (placed.length && this.docIds.get(tabId) === docId) {
+      d.selectAnnotation?.(pageIndex, placed[0]);
+      for (const id of placed.slice(1)) d.addToSelection?.(pageIndex, id);
+    }
+    return placed.length;
+  }
+
+  /** Ctrl+D or Duplicate on the selection (the app's onDuplicate) */
+  onDuplicate?: (tabId: string) => void;
+
+  /** Duplicate in the menu over a selected shape, note, stamp or drawing */
+  private addDuplicate() {
+    const commands = this.cap('commands');
+    const ui = this.cap('ui');
+    if (!commands?.registerCommand || !ui?.mergeSchema) return;
+    // (Lucide's copy-plus, as the app's own icons)
+    (this.container as any)?.registerIcon?.('paperwing-duplicate', {
+      paths: [
+        {
+          d: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z',
+          stroke: 'primary',
+          fill: 'none',
+        },
+        {
+          d: 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+          stroke: 'primary',
+          fill: 'none',
+        },
+        { d: 'M15 12v6', stroke: 'primary', fill: 'none' },
+        { d: 'M12 15h6', stroke: 'primary', fill: 'none' },
+      ],
+    });
+    commands.registerCommand({
+      id: 'paperwing:duplicate-annotation',
+      label: 'Duplicate',
+      icon: 'paperwing-duplicate',
+      categories: ['annotation', 'annotation-duplicate'],
+      visible: ({ documentId }: { documentId: string }) =>
+        this.copyable(documentId).length > 0,
+      action: ({ documentId }: { documentId: string }) => {
+        const tabId = this.tabFor(documentId);
+        if (tabId) this.onDuplicate?.(tabId);
+      },
+    });
+    const schema = ui.getSchema();
+    const menu = schema?.selectionMenus?.annotation;
+    if (!menu) return;
+    const items = [...menu.items];
+    // (before Delete, at the end)
+    const del = items.findIndex((it: any) =>
+      /delete/i.test(`${it.id} ${it.commandId ?? ''}`)
+    );
+    items.splice(del < 0 ? items.length : del, 0, {
+      type: 'command-button',
+      id: 'duplicate-annotation',
+      commandId: 'paperwing:duplicate-annotation',
+      variant: 'icon',
+      categories: ['annotation', 'annotation-duplicate'],
+    });
+    ui.mergeSchema({
+      selectionMenus: {
+        ...schema.selectionMenus,
+        annotation: { ...menu, items },
+      },
+    });
+  }
+
   /**
    * "Add comment" on selected text: a highlight on exactly that text (one
    * a page), selected. Its comment is written next.
@@ -2830,6 +3150,18 @@ export class Viewer {
   ): Promise<boolean> {
     const docId = this.docIds.get(tabId);
     if (!docId || !this.registry) return false;
+    return !!(await this.placeStamp(docId, pageIndex, image, rect));
+  }
+
+  /** addStamp, with other properties of its own (a copy's); its id once
+   *  it's in place */
+  private async placeStamp(
+    docId: string,
+    pageIndex: number,
+    image: ImageData,
+    rect: { x: number; y: number; width: number; height: number },
+    props: Record<string, unknown> = {}
+  ): Promise<string | null> {
     const annotations = this.cap('annotation');
     const doc = annotations.forDocument(docId);
     const id = crypto.randomUUID();
@@ -2858,6 +3190,7 @@ export class Viewer {
         flags: ['print'],
         subject: 'Stamp',
         ...defaults,
+        ...props,
         type: 13, // PdfAnnotationSubtype.STAMP
         rect: {
           origin: {
@@ -2872,7 +3205,10 @@ export class Viewer {
       },
       ctx
     );
-    if (!(await committed) || this.docIds.get(tabId) !== docId) return false;
+    // (in a paste's Undo step, nothing goes into the document until the
+    // step is over: this must now)
+    doc.commit?.();
+    if (!(await committed) || !this.tabFor(docId)) return null;
     // Redo makes it from this (the engine reads it again then, and draws it
     // at its pixel size: it must be the rect's size)
     if (redoImage) ctx.imageData = redoImage;
@@ -2887,7 +3223,7 @@ export class Viewer {
       },
       { amendPrevious: true }
     );
-    return true;
+    return id;
   }
 
   /** How the mouse acts on the page: selecting (or an annotation tool),

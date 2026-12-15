@@ -101,11 +101,6 @@ function toastFor(text: string): { text: string; error?: boolean } | null {
       /^Exported\. Edit/i,
       'Saved as PNG. Edit it in any app; changes come back automatically.',
     ],
-    [
-      /^Duplicate currently supports/i,
-      'Only images and text boxes can be duplicated.',
-    ],
-    [/can't be duplicated/i, 'Only images and text boxes can be duplicated.'],
     [/^(\d+) system font families/i, 'Showing $1 system fonts.'],
     [/^Font access denied/i, 'Font access was denied.'],
     [/^System font access needs/i, 'Needs Local Font Access.'],
@@ -743,6 +738,7 @@ class TextEditor {
             'Click into a paragraph to type; the text reflows as you edit.',
             'Drag a selected item to move it; its handles resize it.',
             'The menu beside a selected item rotates, arranges, duplicates or deletes it.',
+            'Ctrl+C and Ctrl+V copy and paste it, into another document too; Ctrl+D duplicates it.',
             'Format and Find and replace are in the panel on the right.',
             'Each edit goes into the document when you finish it; Ctrl+Z undoes it.',
           ].map((t) => el('li', {}, t))
@@ -924,6 +920,18 @@ class TextEditor {
       return;
     }
     if (typing || document.querySelector('.popover, .dlg-backdrop')) return;
+    // Duplicate, copy and cut: the editor's (the workspace had the focus:
+    // its selection menu, the toolbar). With nothing selected, Ctrl+D is
+    // Document properties. (Paste: onPaste)
+    if (mod && !e.altKey && !e.shiftKey && /^[dcx]$/.test(k)) {
+      if (!this.state?.actions.dupe) return;
+      if (k !== 'd' && String(window.getSelection() ?? '')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (k === 'd') this.panelHost.click('#dupe');
+      else this.post({ type: 'pw-edit:clip', op: k === 'c' ? 'copy' : 'cut' });
+      return;
+    }
     if (e.key === 'Escape' && this.state?.tool === 'addText') {
       this.post({ type: 'pw-edit:tool', tool: 'edit' });
     } else if (
@@ -936,6 +944,34 @@ class TextEditor {
       e.stopImmediatePropagation();
       this.panelHost.click('#del');
     }
+  }
+
+  /** Paste with the workspace focused: what the clipboard has for the
+   *  editor goes to it (shapes, images and text blocks copied there, a
+   *  picture, formatted text) */
+  onPaste(e: ClipboardEvent) {
+    if (e.defaultPrevented || !this.opened || !e.clipboardData) return;
+    const t = e.composedPath()[0] as HTMLElement | undefined;
+    if (
+      t &&
+      (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? ''))
+    )
+      return;
+    if (document.querySelector('.popover, .dlg-backdrop')) return;
+    const dt = e.clipboardData;
+    const data: Record<string, string> = {};
+    for (const type of [
+      'application/x-paperwing-objects+json',
+      'application/x-ecpara+json',
+      'text/html',
+    ]) {
+      const v = dt.getData(type);
+      if (v) data[type] = v;
+    }
+    const files = [...dt.files].filter((f) => f.type.startsWith('image/'));
+    if (!Object.keys(data).length && !files.length) return;
+    e.preventDefault();
+    this.post({ type: 'pw-edit:paste', data, files });
   }
 
   async canClose(): Promise<boolean> {
@@ -1031,6 +1067,13 @@ window.addEventListener(
   'keydown',
   (e) => {
     for (const inst of instances.values()) if (inst.isFront()) inst.onKey(e);
+  },
+  true
+);
+window.addEventListener(
+  'paste',
+  (e) => {
+    for (const inst of instances.values()) if (inst.isFront()) inst.onPaste(e);
   },
   true
 );

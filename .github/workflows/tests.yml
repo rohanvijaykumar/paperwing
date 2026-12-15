@@ -397,6 +397,10 @@ jobs:
       - name: Batch actions' files
         run: node --test desktop/tests/batch.test.mjs
 
+      # Saving: a file another app has open or that is read-only
+      - name: Saving files
+        run: node --test desktop/tests/save-file.test.mjs
+
       # Found on the real multicast group, as on a home or office network
       - name: Network scanner found over multicast DNS
         env:
