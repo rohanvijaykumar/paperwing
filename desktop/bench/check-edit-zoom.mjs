@@ -12,7 +12,7 @@
  *   node bench/check-edit-zoom.mjs
  *   DSF=1 MODES=fit-width node bench/check-edit-zoom.mjs
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -22,9 +22,7 @@ const require = createRequire(new URL('../../package.json', import.meta.url));
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 
 const TMP = process.env.BENCH_TMP || tmpdir();
-const root = join(TMP, 'edit-zoom');
-rmSync(root, { recursive: true, force: true });
-mkdirSync(root, { recursive: true });
+const root = mkdtempSync(join(TMP, 'edit-zoom-'));
 const DSF = process.env.DSF || '1.25';
 const MODES = (process.env.MODES || 'fit-page,fit-width,1.25').split(',');
 
@@ -229,7 +227,10 @@ try {
   await frame.evaluate(() => {
     window.__sent = [];
     window.__widths = new Set();
+    // (only the workspace's messages: the frame's parent)
+    const shell = window.location.ancestorOrigins?.[0];
     window.addEventListener('message', (e) => {
+      if (e.origin !== shell || e.source !== window.parent) return;
       if (e.data?.type === 'pw-edit:zoom') window.__sent.push(e.data.zoom);
     });
     const cv = document.getElementById('page');
