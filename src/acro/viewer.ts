@@ -384,6 +384,8 @@ export class Viewer {
   private pendingView = new Map<string, DocView | null>();
   /** The view each document being opened should start at */
   private startViews = new Map<string, DocView>();
+  /** Waiting for a tab's document to show at its view (viewShown) */
+  private viewWaits = new Map<string, Set<() => void>>();
   /** Each tab's page display (page-display.ts) */
   private displays = new Map<string, PageDisplay>();
   private displayListeners = new Set<(tabId: string) => void>();
@@ -686,6 +688,7 @@ export class Viewer {
           else this.applyDefaultZoom(tabId);
         }
         this.emitPage(tabId);
+        this.viewIsShown(tabId);
       });
       this.cap('scroll').onLayoutChange?.((e: any) => {
         if (this.tabFor(e?.documentId) === this.current) this.layoutMoved();
@@ -1732,6 +1735,51 @@ export class Viewer {
   /** The viewer's shadow root (its pages live in it) */
   shadow(): ShadowRoot | null {
     return (this.container as any)?.shadowRoot ?? null;
+  }
+
+  /**
+   * Resolves once the document being opened in the tab (a new version of
+   * it too: replace) shows at its view, the zoom it was given or the
+   * preferred one; at once if none is on its way. On the way it opens at
+   * the viewer's own zoom first, so whatever follows the zoom sees a zoom
+   * change or two that are only that (a tool that put a new version in
+   * waits for this before following the zoom again: issue #95).
+   */
+  viewShown(tabId: string, timeoutMs = 3000): Promise<void> {
+    if (!this.viewPending(tabId)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const waits = this.viewWaits.get(tabId) ?? new Set<() => void>();
+      this.viewWaits.set(tabId, waits);
+      const done = () => {
+        clearTimeout(timer);
+        waits.delete(done);
+        resolve();
+      };
+      // (a document that never lays out, closed or failed: not for ever)
+      const timer = setTimeout(done, timeoutMs);
+      waits.add(done);
+    });
+  }
+
+  /** A document (or a new version of one: Undo, Redo, an edit) is on its
+   *  way into the tab, not yet shown at its view: zoom changes meanwhile
+   *  are its opening's (see viewShown) */
+  viewPending(tabId: string): boolean {
+    return (
+      this.opening.has(tabId) ||
+      this.startViews.has(tabId) ||
+      this.pendingView.has(tabId)
+    );
+  }
+
+  private viewIsShown(tabId: string) {
+    if (this.opening.has(tabId) || this.pendingView.has(tabId)) return;
+    const waits = this.viewWaits.get(tabId);
+    if (!waits) return;
+    this.viewWaits.delete(tabId);
+    // (the zoom it was given is applied by now: requestZoom lays out in the
+    // same turn; a frame later, so is anything that answers it)
+    requestAnimationFrame(() => waits.forEach((fn) => fn()));
   }
 
   /** Fires when the pages move: scrolling, zooming, rotating, relayout */

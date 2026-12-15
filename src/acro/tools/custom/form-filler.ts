@@ -101,6 +101,10 @@ class XfaView {
   private queue: Promise<void> = Promise.resolve();
   /** The document is being replaced by this view (not by Undo) */
   private applying = false;
+  /** Our own versions going in, each until the viewer shows it at the
+   *  zoom kept: the viewer's zoom meanwhile is its reopening's (it opens at
+   *  its own zoom first), not to follow (issue #95) */
+  private zoomHolds = 0;
   /** A wheel zoom under way: its level, ahead of the viewer's */
   private wheelZoom: number | null = null;
   private wheelTimer?: ReturnType<typeof setTimeout>;
@@ -153,7 +157,7 @@ class XfaView {
     // underneath, whose zoom and page this view follows
     this.unsubs.push(
       host.viewer.onZoom((tabId) => {
-        if (tabId === host.tabId && this.wheelZoom === null) this.followZoom();
+        if (tabId === host.tabId) this.zoomChanged();
       }),
       host.onPage((page) => this.followPage(page)),
       // Undo, Redo, the document reopened: show it as it is now
@@ -232,6 +236,21 @@ class XfaView {
     }
   }
 
+  /** The viewer's zoom changed: followed, unless it's a new version's
+   *  opening (ours or Undo's), then once that shows at its zoom */
+  private zoomChanged() {
+    if (this.disposed || this.zoomHolds > 0 || this.wheelZoom !== null) return;
+    if (this.host.viewer.viewPending(this.host.tabId)) {
+      this.zoomHolds++;
+      void this.host.viewer.viewShown(this.host.tabId).then(() => {
+        this.zoomHolds--;
+        this.zoomChanged();
+      });
+      return;
+    }
+    this.followZoom();
+  }
+
   private followZoom() {
     const z = this.host.viewer.zoom(this.host.tabId);
     if (!this.viewer || !z || !this.viewer.pagesCount) return;
@@ -301,12 +320,17 @@ class XfaView {
       data.byteOffset + data.byteLength
     ) as ArrayBuffer;
     this.applying = true;
+    this.zoomHolds++;
     try {
       // (no toast: it happens as the form is filled in; Ctrl+Z undoes it)
       const ok = await this.host.apply(async () => bytes, '', FAILED);
       if (!ok) this.dirty = true;
     } finally {
       this.applying = false;
+      void this.host.viewer.viewShown(this.host.tabId).then(() => {
+        this.zoomHolds--;
+        this.zoomChanged();
+      });
     }
   }
 

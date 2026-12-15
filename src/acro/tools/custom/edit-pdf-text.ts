@@ -163,6 +163,12 @@ class TextEditor {
   private applying = false;
   /** Until then, the viewer's page moves are its reopening (ignored) */
   private settleUntil = 0;
+  /** Our own edits going in, each until the viewer shows the new version
+   *  at the zoom kept: its zoom changes meanwhile are the reopening's (it
+   *  opens at its own zoom first), not to follow (issue #95) */
+  private zoomHolds = 0;
+  /** The zoom last sent to the editor (0: none since it opened) */
+  private sentZoom = 0;
   private flushTimer = 0;
   private flushing: Promise<boolean> | null = null;
   private flushSeq = 0;
@@ -354,6 +360,7 @@ class TextEditor {
       const bytes = await blob.arrayBuffer();
       if (this.disposed) return false;
       this.applying = true;
+      this.zoomHolds++;
       let ok: boolean;
       try {
         ok = await this.host.apply(
@@ -365,6 +372,12 @@ class TextEditor {
       } finally {
         this.applying = false;
         this.settleUntil = performance.now() + SETTLE_MS;
+        // The zoom follows again once the new version shows at the zoom
+        // kept: where it is then (Ctrl + wheel meanwhile included)
+        void this.host.viewer.viewShown(this.host.tabId).then(() => {
+          this.zoomHolds--;
+          this.syncZoom();
+        });
       }
       if (!ok) {
         this.post({ type: 'pw-edit:dirty' });
@@ -397,12 +410,24 @@ class TextEditor {
   /* Paperwing's view drives the editor ------------------------------- */
 
   private syncZoom() {
-    if (!this.opened) return;
+    if (!this.opened || this.disposed || this.zoomHolds > 0) return;
+    // A new version on its way in (Undo, Redo): once it shows at its zoom
+    if (this.host.viewer.viewPending(this.host.tabId)) {
+      this.zoomHolds++;
+      void this.host.viewer.viewShown(this.host.tabId).then(() => {
+        this.zoomHolds--;
+        this.syncZoom();
+      });
+      return;
+    }
     const z = this.host.viewer.zoom(this.host.tabId);
     if (!z) return;
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
-    if (Math.abs(zoom - (this.state?.zoom ?? 0)) > 0.001)
-      this.post({ type: 'pw-edit:zoom', zoom });
+    // (against the zoom sent, not the one the editor last reported: that
+    // one lags behind a zoom on its way)
+    if (Math.abs(zoom - this.sentZoom) <= 0.001) return;
+    this.sentZoom = zoom;
+    this.post({ type: 'pw-edit:zoom', zoom });
   }
 
   private syncPage(page: number) {
@@ -485,6 +510,8 @@ class TextEditor {
     if (s.ready && !this.opened && s.opens >= this.needOpens) {
       this.opened = true;
       this.wrap.classList.remove('is-loading');
+      // (it opened at a zoom of its own)
+      this.sentZoom = 0;
       this.syncZoom();
       const page = this.host.currentPage();
       if (page !== s.page) this.syncPage(page);
@@ -550,8 +577,9 @@ class TextEditor {
       return;
     }
     if (!(await this.flush(action === 'save'))) return;
-    const key = action === 'save' ? 's' : action === 'redo' ? 'y' : 'z';
-    replayKey({ key, shiftKey: false });
+    // (Redo as Shift+Ctrl+Z: Ctrl+Y is Zoom to in the workspace)
+    const key = action === 'save' ? 's' : 'z';
+    replayKey({ key, shiftKey: action === 'redo' });
   }
 
   /** Other app shortcuts pressed in the editor (Ctrl+W, Ctrl+Tab, F-keys,

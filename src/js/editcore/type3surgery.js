@@ -520,40 +520,56 @@ export async function protectFragileText(bytes) {
   };
 }
 
-export async function consolidateContentArrays(bytes) {
-  if (!probePdfBytes(bytes).contentsArray && bytes.length > 4 << 20)
-    return null;
+// Paperwing: a page drawn by several content streams becomes one stream,
+// their contents joined in order (as a reader draws them). The engine
+// writes each object back into the stream it was read from, and new
+// objects into a new stream after the others, so on such a page an object
+// couldn't go behind or in front of another stream's objects for good:
+// Send to back and Bring to front looked right in the editor, and the page
+// saved as before (issue #94). /Contents may be an array in the page or a
+// reference to an array object; each page gets its own new stream (pages
+// that shared an array don't share the result). `pages`: only these
+// (0-based indexes), otherwise all. An encrypted document is left alone
+// (its streams can't be read here). Resolves to { bytes, joined, failed }
+// (the pages joined, and those whose streams couldn't be read), or null
+// when no page needed it.
+export async function joinContentStreams(bytes, pages) {
   const src = latin(bytes);
-  const rawHasArrays = /\/Contents\s*\[/.test(src);
-  if (!rawHasArrays && bytes.length > 4 << 20) return null;
+  if (/\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/.test(src)) return null;
   const op = await withObjStm(bytes, src, parsePdf(src));
   if (!op) return null;
   let next = op.size;
   const newObjs = [],
-    pageRewrites = [];
-  for (let pi = 0; pi < 4096; pi++) {
+    pageRewrites = [],
+    joined = [],
+    failed = [];
+  const want = pages ? [...new Set(pages)].sort((a, b) => a - b) : null;
+  for (let k = 0; want ? k < want.length : k < 8192; k++) {
+    const pi = want ? want[k] : k;
     const pgNum = op.pageNum(pi);
-    if (pgNum < 0) break;
+    if (pgNum < 0) {
+      if (want) continue;
+      break;
+    }
     const pg = op.objBody(pgNum);
     if (!pg) continue;
-    const cArr = pg.body.match(/\/Contents\s*\[([^\]]*)\]/);
-    if (!cArr) continue;
-    const refs = [...cArr[1].matchAll(/(\d+)\s+\d+\s+R/g)].map((r) =>
-      parseInt(r[1], 10)
-    );
-    if (refs.length < 2) continue;
+    const found = contentsArrayOf(op, pg.body);
+    if (!found || found.refs.length < 2) continue;
     let content = '';
     let ok = true;
-    for (const rn of refs) {
+    for (const rn of found.refs) {
       const o = op.objBody(rn);
-      const d = o && (await streamData(bytes, src, o));
+      const d = o && o.start >= 0 && (await contentStreamData(bytes, src, o));
       if (d == null) {
         ok = false;
         break;
       }
       content += d + '\n';
     }
-    if (!ok) continue;
+    if (!ok) {
+      failed.push(pi);
+      continue;
+    }
     const cnum = next++;
     newObjs.push({
       num: cnum,
@@ -561,11 +577,59 @@ export async function consolidateContentArrays(bytes) {
     });
     pageRewrites.push({
       num: pgNum,
-      body: pg.body.replace(cArr[0], `/Contents ${cnum} 0 R`),
+      body: pg.body.replace(found.entry, `/Contents ${cnum} 0 R`),
     });
+    joined.push(pi);
   }
-  if (!pageRewrites.length) return null;
-  return appendRevision(src, op.rootNum, next, pageRewrites, newObjs);
+  if (!pageRewrites.length)
+    return failed.length ? { bytes, joined, failed } : null;
+  return {
+    bytes: appendRevision(src, op.rootNum, next, pageRewrites, newObjs),
+    joined,
+    failed,
+  };
+}
+
+/** A page's /Contents when it's an array (in the page, or an array object
+ *  it refers to): that entry of the page and the streams it lists */
+function contentsArrayOf(op, pageBody) {
+  const inline = pageBody.match(/\/Contents\s*\[([^\]]*)\]/);
+  if (inline)
+    return {
+      entry: inline[0],
+      refs: [...inline[1].matchAll(/(\d+)\s+\d+\s+R/g)].map((r) =>
+        parseInt(r[1], 10)
+      ),
+    };
+  const ref = pageBody.match(/\/Contents\s+(\d+)\s+\d+\s+R/);
+  if (!ref) return null;
+  const arr = op.objBody(parseInt(ref[1], 10));
+  const list = arr && arr.body.match(/^\s*\[([^\]]*)\]\s*$/);
+  if (!list) return null;
+  return {
+    entry: ref[0],
+    refs: [...list[1].matchAll(/(\d+)\s+\d+\s+R/g)].map((r) =>
+      parseInt(r[1], 10)
+    ),
+  };
+}
+
+/** A content stream's data (unfiltered, or Flate, also written as a
+ *  one-filter array); null when it can't be read here */
+async function contentStreamData(bytes, src, o) {
+  if (/\/DecodeParms|\/DP\b/.test(o.body)) return null;
+  const one = o.body.match(/\/Filter\s*\[\s*\/FlateDecode\s*\]/);
+  if (one) o = { ...o, body: o.body.replace(one[0], '/Filter /FlateDecode') };
+  return streamData(bytes, src, o);
+}
+
+/** At open: every page that has an array of content streams gets one
+ *  stream (see joinContentStreams). The new bytes, or null. */
+export async function consolidateContentArrays(bytes) {
+  if (!probePdfBytes(bytes).contentsArray && bytes.length > 4 << 20)
+    return null;
+  const r = await joinContentStreams(bytes);
+  return r && r.joined.length ? r.bytes : null;
 }
 
 export function applyType3LeftoverSurgery(savedBytes, jobs) {

@@ -10141,14 +10141,74 @@ function objectOp(fn, note) {
   if (note) toast(note);
 }
 
-function arrangeSel(op) {
-  if (state.selection?.kind !== 'object') return;
-  snapshotEdit('arrange');
-  noteZOrder(state.selection.handle);
+// Paperwing: Send to back and Bring to front hold once the page is saved
+// (issue #94). On a page drawn by more than one content stream the engine
+// first makes it one stream (PdfEngine.joinStreamsFor), reading the
+// document in again; the step is then undone with a copy of the document
+// from before (the engine's own steps went with the document it had).
+let arranging = false;
+async function arrangeSel(op) {
+  if (state.selection?.kind !== 'object' || arranging) return;
+  const eng = P();
+  const handle = state.selection.handle;
+  const at = eng.arrangeTarget(handle, op);
+  if (!at || at.idx === at.target) return;
+  arranging = true;
+  let joined = null;
+  try {
+    engineStepEnd();
+    joined = await eng.joinStreamsFor(handle);
+  } catch (e) {
+    console.warn('arrange: joining the page failed:', e);
+  } finally {
+    arranging = false;
+  }
+  if (!joined) {
+    toast("This object can't be moved in front of or behind the others here.");
+    return;
+  }
+  if (joined.reopened) {
+    state.docEpoch++;
+    const keep = state.selection;
+    const wasDirty = state.dirty;
+    refreshModel();
+    state.selection =
+      joined.handle && keep?.kind === 'object'
+        ? {
+            ...keep,
+            handle: joined.handle,
+            bounds: P().objectBounds(joined.handle),
+          }
+        : null;
+    state.dirty = wasDirty;
+    if (!state.selection) {
+      state.dirty = true;
+      renderPage();
+      updateChrome();
+      return;
+    }
+    snapshot();
+  } else {
+    if (
+      !joined.handle ||
+      state.selection?.kind !== 'object' ||
+      state.selection.handle !== handle
+    )
+      return;
+    snapshotEdit('arrange');
+    noteZOrder(handle);
+  }
   if (P().arrangeObject(state.selection.handle, op)) {
     state.dirty = true;
     refreshAfterMutation();
-  } else if (state.undo.length) state.undo.pop();
+  } else {
+    if (state.undo.length) state.undo.pop();
+    if (joined.reopened) {
+      state.dirty = true;
+      renderPage();
+      updateChrome();
+    }
+  }
 }
 
 function duplicateSelection() {
