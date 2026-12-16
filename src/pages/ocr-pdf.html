@@ -314,6 +314,19 @@
                   >Embed Full Fonts (Larger file, better compatibility)</span
                 >
               </label>
+              <!-- Paperwing: pages that already have text are skipped unless this is on -->
+              <label
+                class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  id="ocr-redo-text-pages"
+                  class="w-4 h-4 rounded text-indigo-600 bg-gray-700 border-gray-600"
+                />
+                <span data-i18n="tools:ocrPdf.redoTextPagesLabel"
+                  >Redo OCR on pages that already have text</span
+                >
+              </label>
               <!-- Whitelist Presets -->
               <div>
                 <label

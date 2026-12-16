@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "Binarizovať obrázok (Zvýšiť kontrast pre čisté skenovanie)",
     "embedFullFontsLabel": "Vložiť celé písma (Väčší súbor, lepšia kompatibilita)",
+    "redoTextPagesLabel": "Znova spustiť OCR na stranách, ktoré už obsahujú text",
     "whitelistPresetLabel": "Predvoľba povolenej množiny znakov",
     "whitelistNone": "Žiadna (Všetky znaky)",
     "whitelistAlphanumeric": "Alfanumerické + Základná interpunkcia",

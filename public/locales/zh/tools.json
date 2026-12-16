@@ -588,6 +588,7 @@
     "resolutionUltra": "超高（384 DPI）",
     "binarizeLabel": "二值化图像（增强对比度以获得清晰扫描）",
     "embedFullFontsLabel": "嵌入完整字体（文件较大，兼容性更好）",
+    "redoTextPagesLabel": "对已有文本的页面重新进行 OCR",
     "whitelistPresetLabel": "字符白名单预设",
     "whitelistNone": "无（所有字符）",
     "whitelistAlphanumeric": "字母数字 + 基本标点",

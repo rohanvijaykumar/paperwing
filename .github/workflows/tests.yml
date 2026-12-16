@@ -333,6 +333,11 @@ jobs:
         timeout-minutes: 30
         run: node bench/check-background-work.mjs
 
+      - name: OCR keeps the document and skips pages that already have text
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-ocr.mjs
+
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}
         working-directory: desktop

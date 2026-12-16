@@ -588,6 +588,7 @@
     "resolutionUltra": "울트라 (384 DPI)",
     "binarizeLabel": "이미지 이진화 (깨끗한 스캔을 위한 대비 향상)",
     "embedFullFontsLabel": "전체 글꼴 포함 (파일 크기 증가, 호환성 향상)",
+    "redoTextPagesLabel": "이미 텍스트가 있는 페이지에도 OCR 다시 실행",
     "whitelistPresetLabel": "문자 화이트리스트 사전 설정",
     "whitelistNone": "없음 (모든 문자)",
     "whitelistAlphanumeric": "영숫자 + 기본 구두점",

@@ -33,6 +33,11 @@ export class OCRNode extends BaseWorkflowNode {
       'whitelist',
       new ClassicPreset.InputControl('text', { initial: '' })
     );
+    // (off: pages that already have text are left as they are)
+    this.addControl(
+      'redoPagesWithText',
+      new ClassicPreset.InputControl('text', { initial: 'false' })
+    );
   }
 
   async data(
@@ -63,6 +68,11 @@ export class OCRNode extends BaseWorkflowNode {
       | undefined;
     const whitelist = whitelistCtrl?.value || '';
 
+    const redoCtrl = this.controls['redoPagesWithText'] as
+      | ClassicPreset.InputControl<'text'>
+      | undefined;
+    const redoTextPages = (redoCtrl?.value ?? 'false') === 'true';
+
     return {
       pdf: await processBatch(pdfInputs, async (input) => {
         const result = await performOcr(input.bytes, {
@@ -70,6 +80,7 @@ export class OCRNode extends BaseWorkflowNode {
           resolution,
           binarize,
           whitelist,
+          redoTextPages,
         });
 
         return {

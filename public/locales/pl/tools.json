@@ -470,6 +470,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "Binaryzuj obraz (Zwiększ kontrast dla czystych skanów)",
     "embedFullFontsLabel": "Osadź pełne czcionki (Większy plik, lepsza kompatybilność)",
+    "redoTextPagesLabel": "Ponów OCR na stronach, które już zawierają tekst",
     "whitelistPresetLabel": "Zestaw dozwolonych znaków (Whitelist)",
     "whitelistNone": "Brak (Wszystkie znaki)",
     "whitelistAlphanumeric": "Alfanumeryczne + Podstawowa Interpunkcja",

@@ -78,6 +78,15 @@ export default defineTool({
       more: true,
       fields: [
         {
+          // (off: pages with text are left as they are, ocr.ts hasOwnText)
+          kind: 'checkbox',
+          key: 'redoTextPages',
+          label: 'Redo OCR on pages that already have text',
+          hint: 'Their text may then be in the file twice.',
+          default: false,
+          bento: '#ocr-redo-text-pages',
+        },
+        {
           kind: 'select',
           key: 'resolution',
           label: 'Resolution',
@@ -145,7 +154,17 @@ export default defineTool({
     then: '#download-searchable-pdf',
   },
   result: 'apply',
-  done: 'Recognised text',
+  // (the page says how many pages it skipped: they already had text)
+  done: (_v, run) => {
+    const said = run.messages.map((m) => m.text).join(' ');
+    if (/every page already has text/i.test(said))
+      return 'Every page already has text, so no text was added';
+    const n = Number(/skipped (\d+) pages?/i.exec(said)?.[1] ?? 0);
+    if (n === 1) return 'Recognised text. Skipped 1 page that already has text';
+    if (n > 1)
+      return `Recognised text. Skipped ${n} pages that already have text`;
+    return 'Recognised text';
+  },
   // The recognised text, shown in the panel with Copy and Save as…
   info: '#ocr-text-output',
   infoText: { title: 'Recognised text', ext: 'txt', type: 'text/plain' },

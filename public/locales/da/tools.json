@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "Binariser billede (forbedrer kontrast for rene scanninger)",
     "embedFullFontsLabel": "Indlejr fulde skrifttyper (større fil, bedre kompatibilitet)",
+    "redoTextPagesLabel": "Kør OCR igen på sider, der allerede har tekst",
     "whitelistPresetLabel": "Tegn-whitelist forudindstilling",
     "whitelistNone": "Ingen (alle tegn)",
     "whitelistAlphanumeric": "Alfanumerisk + Grundlæggende tegnsætning",

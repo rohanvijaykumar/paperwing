@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "Binerkan Gambar (Tingkatkan Kontras untuk Pindaian Bersih)",
     "embedFullFontsLabel": "Sematkan Font Penuh (File lebih besar, kompatibilitas lebih baik)",
+    "redoTextPagesLabel": "Ulangi OCR pada halaman yang sudah berisi teks",
     "whitelistPresetLabel": "Preset Whitelist Karakter",
     "whitelistNone": "Tidak ada (Semua karakter)",
     "whitelistAlphanumeric": "Alfanumerik + Tanda Baca Dasar",

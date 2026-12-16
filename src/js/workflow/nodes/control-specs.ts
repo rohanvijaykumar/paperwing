@@ -183,6 +183,7 @@ const CONTROL_SPECS: Record<string, Record<string, WorkflowControlSpec>> = {
       ['4.0', 'Ultra (384 DPI)']
     ),
     binarize: BOOLEAN,
+    redoPagesWithText: BOOLEAN,
   },
   PageNumbersNode: {
     position: selectSpec(

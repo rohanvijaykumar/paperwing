@@ -2973,6 +2973,12 @@
     ],
     "fileCount": 1
   },
+  "Every page already has text, so no text was added.": {
+    "files": [
+      "logic/ocr-pdf-page.ts"
+    ],
+    "fileCount": 1
+  },
   "Exactly 11 or 12 digits": {
     "files": [
       "logic/form-creator.ts"
@@ -5119,6 +5125,12 @@
     ],
     "fileCount": 2
   },
+  "Looking for pages that already have text...": {
+    "files": [
+      "utils/ocr.ts"
+    ],
+    "fileCount": 1
+  },
   "Lossless (No Quality Loss)": {
     "files": [
       "workflow/nodes/control-specs.ts"
@@ -5791,9 +5803,9 @@
     ],
     "fileCount": 1
   },
-  "OCR aborted before any page was processed": {
+  "OCR complete": {
     "files": [
-      "utils/ocr.ts"
+      "logic/ocr-pdf-page.ts"
     ],
     "fileCount": 1
   },
@@ -5828,6 +5840,12 @@
     "fileCount": 1
   },
   "Off (default): natural 1–N numbering. On: each file's original page labels are preserved (may produce duplicate labels).": {
+    "files": [
+      "logic/pdf-workflow-page.ts"
+    ],
+    "fileCount": 1
+  },
+  "Off (default): pages that already have text are skipped, so their text is not doubled.": {
     "files": [
       "logic/pdf-workflow-page.ts"
     ],
@@ -7463,6 +7481,12 @@
     ],
     "fileCount": 1
   },
+  "Redo Pages With Text": {
+    "files": [
+      "workflow/nodes/ocr-node.ts"
+    ],
+    "fileCount": 1
+  },
   "Reduce PDF file size": {
     "files": [
       "workflow/nodes/registry.ts"
@@ -8253,6 +8277,18 @@
     ],
     "fileCount": 1
   },
+  "Skipped 1 page that already has text.": {
+    "files": [
+      "logic/ocr-pdf-page.ts"
+    ],
+    "fileCount": 1
+  },
+  "Skipped {{count}} pages that already have text.": {
+    "files": [
+      "logic/ocr-pdf-page.ts"
+    ],
+    "fileCount": 1
+  },
   "Skipped: {{join}}.": {
     "files": [
       "logic/compress-pdf-page.ts"
@@ -8955,6 +8991,12 @@
   "This PDF has no layers (OCG).": {
     "files": [
       "logic/pdf-layers-page.ts"
+    ],
+    "fileCount": 1
+  },
+  "This PDF is encrypted. Remove its password, then try again.": {
+    "files": [
+      "utils/ocr.ts"
     ],
     "fileCount": 1
   },
