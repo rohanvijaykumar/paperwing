@@ -588,6 +588,7 @@
     "resolutionUltra": "فائقة (384 DPI)",
     "binarizeLabel": "تحويل الصورة إلى ثنائية (تحسين التباين للمسح النظيف)",
     "embedFullFontsLabel": "تضمين خطوط كاملة (ملف أكبر، توافق أفضل)",
+    "redoTextPagesLabel": "إعادة التعرف الضوئي على الصفحات التي تحتوي على نص بالفعل",
     "whitelistPresetLabel": "إعداد قائمة الأحرف البيضاء",
     "whitelistNone": "لا شيء (جميع الأحرف)",
     "whitelistAlphanumeric": "حروف وأرقام + علامات ترقيم أساسية",

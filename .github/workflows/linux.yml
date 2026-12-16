@@ -105,7 +105,7 @@ jobs:
                    form-actions batch batch-actions custom-tsa organize-zoom \
                    organize-duplicate page-ops bates-files foreign-markups \
                    measure measure-use viewer-popups edit-arrange edit-zoom \
-                   ui-sweep background-work sign-image; do
+                   ui-sweep background-work sign-image ocr; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }

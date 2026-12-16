@@ -588,6 +588,7 @@
     "resolutionUltra": "Siêu (384 DPI)",
     "binarizeLabel": "Nhị phân hóa Hình ảnh (Tăng cường độ tương phản cho bản quét sạch)",
     "embedFullFontsLabel": "Nhúng phông chữ đầy đủ (Tệp lớn hơn, tương thích tốt hơn)",
+    "redoTextPagesLabel": "Chạy lại OCR trên các trang đã có văn bản",
     "whitelistPresetLabel": "Cài đặt sẵn danh sách trắng ký tự",
     "whitelistNone": "Không có (Tất cả ký tự)",
     "whitelistAlphanumeric": "Chữ và số + Dấu câu cơ bản",

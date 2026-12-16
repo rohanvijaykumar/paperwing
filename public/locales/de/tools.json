@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "In Schwarz-Weiß umwandeln (Kontrast für saubere Scans verbessern)",
     "embedFullFontsLabel": "Vollständige Schriftarten einbetten (größere Datei, bessere Kompatibilität)",
+    "redoTextPagesLabel": "OCR auch auf Seiten ausführen, die bereits Text enthalten",
     "whitelistPresetLabel": "Zeichen-Whitelist-Voreinstellung",
     "whitelistNone": "Keine (alle Zeichen)",
     "whitelistAlphanumeric": "Alphanumerisch + grundlegende Satzzeichen",

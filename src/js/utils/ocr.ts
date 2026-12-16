@@ -1,5 +1,12 @@
 import Tesseract from 'tesseract.js';
-import { PDFDocument, StandardFonts, rgb, PDFFont, degrees } from 'pdf-lib';
+import {
+  PDFDocument,
+  PDFPage,
+  StandardFonts,
+  rgb,
+  PDFFont,
+  degrees,
+} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { getFontForLanguage } from './font-loader.js';
 import { languageToFontFamily } from '../config/font-mappings.js';
@@ -24,6 +31,9 @@ export interface OcrOptions {
   embedFullFonts?: boolean;
   psm?: Tesseract.PSM;
   perPageTimeoutMs?: number;
+  /** Pages that already have text are recognised too (their text is then
+   *  in the file twice). Off (the default), they're left as they are */
+  redoTextPages?: boolean;
   onProgress?: (status: string, progress: number) => void;
 }
 
@@ -38,6 +48,74 @@ export interface OcrResult {
   pdfDoc: PDFDocument;
   fullText: string;
   warnings: OcrWarning[];
+  /** How many pages the document has */
+  pageCount: number;
+  /** The pages (1-based) left as they were: they already have text */
+  skippedPages: number[];
+}
+
+/**
+ * A page already has text when its own text adds up to at least this many
+ * characters other than spaces: more than a page number, a date or a short
+ * stamp on a scan. Invisible text counts too (an earlier OCR's), so OCR run
+ * again doesn't add a second copy.
+ */
+export const MIN_PAGE_TEXT_CHARS = 20;
+
+/** A piece of a page's text as PDF.js reads it (TextItem; TextMarkedContent
+ *  has no str) */
+interface TextPiece {
+  str?: string;
+  hasEOL?: boolean;
+}
+
+/** A page's own text, from PDF.js's getTextContent items, lines kept */
+export function textOfItems(items: readonly TextPiece[]): string {
+  let text = '';
+  for (const item of items) {
+    if (typeof item.str === 'string') text += item.str;
+    if (item.hasEOL) text += '\n';
+  }
+  return text;
+}
+
+/** The text is more than a stray page number or stamp
+ *  (MIN_PAGE_TEXT_CHARS) */
+export function hasOwnText(text: string): boolean {
+  return text.replace(/\s/gu, '').length >= MIN_PAGE_TEXT_CHARS;
+}
+
+/**
+ * Where a point of the page as shown (in points from its bottom left
+ * corner, the page turned as it's shown) is in the page's own coordinates:
+ * the page's view box (PDF.js's `view`, the crop box within the media box,
+ * which needn't start at 0 0) and its turn (/Rotate, clockwise).
+ */
+export function shownToPage(
+  x: number,
+  y: number,
+  view: readonly number[],
+  rotate: number
+): { x: number; y: number } {
+  const [x0, y0, x1, y1] = view;
+  switch ((((rotate % 360) + 360) % 360) as 0 | 90 | 180 | 270) {
+    case 90:
+      return { x: x1 - y, y: y0 + x };
+    case 180:
+      return { x: x1 - x, y: y1 - y };
+    case 270:
+      return { x: x0 + y, y: y1 - x };
+    default:
+      return { x: x0 + x, y: y0 + y };
+  }
+}
+
+/** A page as it's shown: its view box, its turn and its height shown (in
+ *  points), for the text layer to be drawn where the words are seen */
+interface ShownPage {
+  view: readonly number[];
+  rotate: number;
+  height: number;
 }
 
 function binarizeCanvas(ctx: CanvasRenderingContext2D) {
@@ -53,19 +131,26 @@ function binarizeCanvas(ctx: CanvasRenderingContext2D) {
 }
 
 function drawOcrTextLayer(
-  page: ReturnType<typeof PDFDocument.prototype.addPage>,
+  page: PDFPage,
   ocrPage: OcrPage,
-  pageHeight: number,
+  shown: ShownPage,
   primaryFont: PDFFont,
   latinFont: PDFFont
 ): { droppedWords: number; droppedSpaces: number } {
   let droppedWords = 0;
   let droppedSpaces = 0;
+  const pageHeight = shown.height;
+  // (the words are placed on the page as shown, then turned with the page:
+  // a word's corner and its angle together)
+  const at = (x: number, y: number) =>
+    shownToPage(x, y, shown.view, shown.rotate);
   ocrPage.lines.forEach(function (line: OcrLine) {
     const words =
       line.direction === 'rtl' ? [...line.words].reverse() : line.words;
     const lineRotation = degrees(
-      -line.textangle + Math.atan(line.baseline.slope) * (180 / Math.PI)
+      shown.rotate -
+        line.textangle +
+        Math.atan(line.baseline.slope) * (180 / Math.PI)
     );
 
     for (let i = 0; i < words.length; i++) {
@@ -99,8 +184,7 @@ function drawOcrTextLayer(
 
       try {
         page.drawText(text, {
-          x: transform.x,
-          y: transform.y,
+          ...at(transform.x, transform.y),
           font,
           size: transform.fontSize,
           color: rgb(0, 0, 0),
@@ -130,8 +214,7 @@ function drawOcrTextLayer(
         if (spaceTransform && spaceTransform.horizontalScale > 0.1) {
           try {
             page.drawText(' ', {
-              x: spaceTransform.x,
-              y: spaceTransform.y,
+              ...at(spaceTransform.x, spaceTransform.y),
               font,
               size: spaceTransform.fontSize,
               color: rgb(0, 0, 0),
@@ -187,6 +270,88 @@ function recognizeWithTimeout(
   });
 }
 
+/** The fonts the text layer is written in, for these languages, embedded
+ *  in the document (Helvetica if they can't be loaded) */
+async function embedOcrFonts(
+  doc: PDFDocument,
+  language: string,
+  embedFullFonts: boolean | undefined
+): Promise<{ primaryFont: PDFFont; latinFont: PDFFont }> {
+  doc.registerFontkit(fontkit);
+
+  const selectedLangs = language.split('+');
+  const cjkLangs = ['jpn', 'chi_sim', 'chi_tra', 'kor'];
+  const indicLangs = [
+    'hin',
+    'ben',
+    'guj',
+    'kan',
+    'mal',
+    'ori',
+    'pan',
+    'tam',
+    'tel',
+    'sin',
+  ];
+  const priorityLangs = [...cjkLangs, ...indicLangs, 'ara', 'rus', 'ukr'];
+
+  const primaryLang =
+    selectedLangs.find((l) => priorityLangs.includes(l)) ||
+    selectedLangs[0] ||
+    'eng';
+
+  const hasCJK = selectedLangs.some((l) => cjkLangs.includes(l));
+  const hasLatin =
+    selectedLangs.some((l) => !priorityLangs.includes(l)) ||
+    selectedLangs.includes('eng');
+  const primaryFontFamily = languageToFontFamily[primaryLang] ?? 'Noto Sans';
+  const latinFontFamily = languageToFontFamily['eng'] ?? 'Noto Sans';
+  const sharesLatinFamily = primaryFontFamily === latinFontFamily;
+  const needsSeparateLatinFont =
+    priorityLangs.includes(primaryLang) &&
+    hasLatin &&
+    !hasCJK &&
+    !sharesLatinFamily;
+
+  try {
+    if (needsSeparateLatinFont) {
+      const [scriptFontBytes, latinFontBytes] = await Promise.all([
+        getFontForLanguage(primaryLang),
+        getFontForLanguage('eng'),
+      ]);
+      const primaryFont = await doc.embedFont(scriptFontBytes, {
+        subset: !embedFullFonts,
+      });
+      const latinFont = await doc.embedFont(latinFontBytes, {
+        subset: !embedFullFonts,
+      });
+      return { primaryFont, latinFont };
+    }
+    const fontBytes = await getFontForLanguage(primaryLang);
+    const primaryFont = await doc.embedFont(fontBytes, {
+      subset: !embedFullFonts,
+    });
+    return { primaryFont, latinFont: primaryFont };
+  } catch (e) {
+    console.error('Font loading failed, falling back to Helvetica', e);
+    const primaryFont = await doc.embedFont(StandardFonts.Helvetica);
+    return { primaryFont, latinFont: primaryFont };
+  }
+}
+
+/**
+ * Makes a PDF searchable: each page is drawn, read by Tesseract, and its
+ * words are written on the page as invisible text, where they're seen.
+ *
+ * The text goes onto the pages of the document itself, so everything else
+ * in it stays as it was: bookmarks, properties, language, page labels, the
+ * form, links between pages, comments, page turns and page boxes. Pages
+ * that already have text (hasOwnText) are left as they are unless
+ * `redoTextPages` is on; their own text is in `fullText`, so it is the whole
+ * document's text either way. A page that can't be drawn or read stays as
+ * it was, with a warning. When nothing was added, the bytes are returned as
+ * they came.
+ */
 export async function performOcr(
   pdfBytes: Uint8Array | ArrayBuffer,
   options: OcrOptions
@@ -199,126 +364,106 @@ export async function performOcr(
     embedFullFonts,
     psm,
     perPageTimeoutMs,
+    redoTextPages,
     onProgress,
   } = options;
   const progress = onProgress || (() => {});
   const pageTimeoutMs = perPageTimeoutMs ?? DEFAULT_PER_PAGE_TIMEOUT_MS;
   const warnings: OcrWarning[] = [];
+  const input =
+    pdfBytes instanceof Uint8Array ? pdfBytes : new Uint8Array(pdfBytes);
+
+  const doc = await loadPdfDocument(input);
+  // (still encrypted: qpdf couldn't decrypt it. Text added to it would be
+  // unreadable, as it isn't encrypted the way the rest is)
+  if (doc.isEncrypted)
+    throw new Error(
+      trText('This PDF is encrypted. Remove its password, then try again.')
+    );
+  // (PDF.js gets a copy: it may keep the bytes it's given for its worker)
+  const pdf = await getPDFDocument({ data: input.slice() }).promise;
+  const pageCount = pdf.numPages;
 
   // The page being read, and how many: a page's recognition reports as
   // the page of the whole, so the progress goes once from 0 to 100%
   let pageNow = 0;
-  let pageCount = 0;
-  const worker = await createConfiguredTesseractWorker(
-    language,
-    1,
-    function (m: { status: string; progress: number }) {
-      if (m.status === 'recognizing text' && pageCount > 0)
-        progress(
-          trText('Processing page {{i}} of {{numPages}}', {
-            i: pageNow,
-            numPages: pageCount,
-          }),
-          (pageNow - 1 + (m.progress || 0)) / pageCount
-        );
-      else progress(engineStatus(m.status), m.progress || 0);
-    }
-  );
-
+  let worker: Tesseract.Worker | null = null;
   let fullText = '';
-  let newPdfDoc: PDFDocument | undefined;
+  let drawnPages = 0;
+  const skippedPages: number[] = [];
 
   try {
-    await worker.setParameters({
-      tessedit_pageseg_mode: psm ?? Tesseract.PSM.AUTO,
-    });
-
-    if (whitelist) {
-      await worker.setParameters({
-        tessedit_char_whitelist: whitelist,
-      });
-    }
-
-    const sourcePdfDoc = await loadPdfDocument(pdfBytes);
-    const pdf = await getPDFDocument({ data: pdfBytes }).promise;
-    newPdfDoc = await PDFDocument.create();
-
-    newPdfDoc.registerFontkit(fontkit);
-
-    progress(trText('Loading fonts...'), 0);
-
-    const selectedLangs = language.split('+');
-    const cjkLangs = ['jpn', 'chi_sim', 'chi_tra', 'kor'];
-    const indicLangs = [
-      'hin',
-      'ben',
-      'guj',
-      'kan',
-      'mal',
-      'ori',
-      'pan',
-      'tam',
-      'tel',
-      'sin',
-    ];
-    const priorityLangs = [...cjkLangs, ...indicLangs, 'ara', 'rus', 'ukr'];
-
-    const primaryLang =
-      selectedLangs.find((l) => priorityLangs.includes(l)) ||
-      selectedLangs[0] ||
-      'eng';
-
-    const hasCJK = selectedLangs.some((l) => cjkLangs.includes(l));
-    const hasLatin =
-      selectedLangs.some((l) => !priorityLangs.includes(l)) ||
-      selectedLangs.includes('eng');
-    const primaryFontFamily = languageToFontFamily[primaryLang] ?? 'Noto Sans';
-    const latinFontFamily = languageToFontFamily['eng'] ?? 'Noto Sans';
-    const sharesLatinFamily = primaryFontFamily === latinFontFamily;
-    const needsSeparateLatinFont =
-      priorityLangs.includes(primaryLang) &&
-      hasLatin &&
-      !hasCJK &&
-      !sharesLatinFamily;
-
-    let primaryFont: PDFFont;
-    let latinFont: PDFFont;
-
-    try {
-      if (needsSeparateLatinFont) {
-        const [scriptFontBytes, latinFontBytes] = await Promise.all([
-          getFontForLanguage(primaryLang),
-          getFontForLanguage('eng'),
-        ]);
-        primaryFont = await newPdfDoc.embedFont(scriptFontBytes, {
-          subset: !embedFullFonts,
-        });
-        latinFont = await newPdfDoc.embedFont(latinFontBytes, {
-          subset: !embedFullFonts,
-        });
-      } else {
-        const fontBytes = await getFontForLanguage(primaryLang);
-        primaryFont = await newPdfDoc.embedFont(fontBytes, {
-          subset: !embedFullFonts,
-        });
-        latinFont = primaryFont;
+    // The pages that already have text, and what it says
+    const ownText = new Map<number, string>();
+    if (!redoTextPages) {
+      progress(trText('Looking for pages that already have text...'), 0);
+      for (let i = 1; i <= pageCount; i++) {
+        const page = await pdf.getPage(i);
+        try {
+          const text = textOfItems(
+            (await page.getTextContent()).items as TextPiece[]
+          );
+          if (hasOwnText(text)) {
+            ownText.set(i, text);
+            skippedPages.push(i);
+          }
+        } catch {
+          // (its text can't be read: it's recognised)
+        } finally {
+          page.cleanup();
+        }
+        if (i % PDF_CLEANUP_INTERVAL_PAGES === 0) pdf.cleanup();
       }
-    } catch (e) {
-      console.error('Font loading failed, falling back to Helvetica', e);
-      primaryFont = await newPdfDoc.embedFont(StandardFonts.Helvetica);
-      latinFont = primaryFont;
     }
 
-    pageCount = pdf.numPages;
-    for (let i = 1; i <= pdf.numPages; i++) {
+    let fonts: { primaryFont: PDFFont; latinFont: PDFFont } | null = null;
+    if (skippedPages.length < pageCount) {
+      worker = await createConfiguredTesseractWorker(
+        language,
+        1,
+        function (m: { status: string; progress: number }) {
+          if (m.status === 'recognizing text' && pageNow > 0)
+            progress(
+              trText('Processing page {{i}} of {{numPages}}', {
+                i: pageNow,
+                numPages: pageCount,
+              }),
+              (pageNow - 1 + (m.progress || 0)) / pageCount
+            );
+          else progress(engineStatus(m.status), m.progress || 0);
+        }
+      );
+
+      await worker.setParameters({
+        tessedit_pageseg_mode: psm ?? Tesseract.PSM.AUTO,
+      });
+
+      if (whitelist) {
+        await worker.setParameters({
+          tessedit_char_whitelist: whitelist,
+        });
+      }
+
+      progress(trText('Loading fonts...'), 0);
+      fonts = await embedOcrFonts(doc, language, embedFullFonts);
+    }
+
+    for (let i = 1; i <= pageCount; i++) {
       pageNow = i;
       progress(
         trText('Processing page {{i}} of {{numPages}}', {
           i,
-          numPages: pdf.numPages,
+          numPages: pageCount,
         }),
-        (i - 1) / pdf.numPages
+        (i - 1) / pageCount
       );
+
+      const own = ownText.get(i);
+      if (own !== undefined || !worker || !fonts) {
+        // (left as it is: its own text is the page's text)
+        fullText += (own ?? '') + '\n\n';
+        continue;
+      }
 
       const pdfJsPage = await pdf.getPage(i);
       try {
@@ -363,21 +508,24 @@ export async function performOcr(
         canvas.width = 0;
         canvas.height = 0;
 
-        const [copiedPage] = await newPdfDoc.copyPages(sourcePdfDoc, [i - 1]);
-        newPdfDoc.addPage(copiedPage);
-
         if (pageHocr) {
           const ocrPage = parseHocrDocument(pageHocr);
-          const pdfPageWidth = copiedPage.getWidth();
-          const pdfPageHeight = copiedPage.getHeight();
-          scaleOcrPageToPdfPoints(ocrPage, pdfPageWidth, pdfPageHeight);
+          // The page as it was drawn for Tesseract: its view box, turned
+          const shownWidth = viewport.width / resolution;
+          const shownHeight = viewport.height / resolution;
+          scaleOcrPageToPdfPoints(ocrPage, shownWidth, shownHeight);
           const drawStats = drawOcrTextLayer(
-            copiedPage,
+            doc.getPage(i - 1),
             ocrPage,
-            pdfPageHeight,
-            primaryFont,
-            latinFont
+            {
+              view: pdfJsPage.view,
+              rotate: pdfJsPage.rotate,
+              height: shownHeight,
+            },
+            fonts.primaryFont,
+            fonts.latinFont
           );
+          drawnPages++;
           if (drawStats.droppedWords > 0 || drawStats.droppedSpaces > 0) {
             warnings.push({
               page: i,
@@ -389,8 +537,10 @@ export async function performOcr(
 
         fullText += pageText + '\n\n';
       } catch (err) {
+        // (the page stays in the document as it was)
         const message = err instanceof Error ? err.message : String(err);
         warnings.push({ page: i, kind: 'page-error', message });
+        fullText += '\n\n';
       } finally {
         pdfJsPage.cleanup();
       }
@@ -400,19 +550,22 @@ export async function performOcr(
       }
     }
   } finally {
-    await worker.terminate();
+    await worker?.terminate();
+    void Promise.resolve(pdf.destroy?.()).catch(() => {});
   }
 
-  if (!newPdfDoc) {
-    throw new Error(trText('OCR aborted before any page was processed'));
-  }
-
-  const savedBytes = await newPdfDoc.save();
+  // (nothing added: every page already had text, or none could be read)
+  const out =
+    drawnPages > 0
+      ? new Uint8Array(await doc.save({ updateFieldAppearances: false }))
+      : input;
 
   return {
-    pdfBytes: new Uint8Array(savedBytes),
-    pdfDoc: newPdfDoc,
+    pdfBytes: out,
+    pdfDoc: doc,
     fullText,
     warnings,
+    pageCount,
+    skippedPages,
   };
 }

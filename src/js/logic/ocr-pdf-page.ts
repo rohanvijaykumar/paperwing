@@ -11,6 +11,7 @@ import {
   UnsupportedOcrLanguageError,
 } from '../utils/tesseract-language-availability.js';
 import { initI18n, t, onPageReady } from '../i18n/index.js';
+import { trText } from '../i18n/i18n.js';
 
 const pageState: OcrState = {
   file: null,
@@ -115,6 +116,7 @@ function updateLanguageAvailabilityNotice() {
 }
 
 async function runOCR() {
+  if (fileReading) await fileReading.catch(() => {});
   const selectedLangs = Array.from(
     document.querySelectorAll('.lang-checkbox:checked')
   ).map(function (cb) {
@@ -132,6 +134,9 @@ async function runOCR() {
   const whitelist = (
     document.getElementById('ocr-whitelist') as HTMLInputElement
   ).value;
+  const redoTextPages = !!(
+    document.getElementById('ocr-redo-text-pages') as HTMLInputElement | null
+  )?.checked;
 
   if (selectedLangs.length === 0) {
     showAlert(
@@ -163,10 +168,29 @@ async function runOCR() {
       binarize,
       whitelist,
       embedFullFonts,
+      redoTextPages,
       onProgress: updateProgress,
     });
 
     pageState.searchablePdfBytes = result.pdfBytes;
+
+    // Pages that already had text were left as they are: said before the
+    // result shows (the desktop app reads it as the run's message)
+    const skipped = result.skippedPages.length;
+    if (skipped > 0) {
+      showAlert(
+        'OCR complete',
+        skipped === result.pageCount
+          ? 'Every page already has text, so no text was added.'
+          : skipped === 1
+            ? 'Skipped 1 page that already has text.'
+            : trText('Skipped {{count}} pages that already have text.', {
+                count: skipped,
+              }),
+        'success'
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
 
     const ocrResults = document.getElementById('ocr-results');
     if (ocrProgress) ocrProgress.classList.add('hidden');
@@ -236,6 +260,10 @@ async function updateUI() {
   }
 }
 
+/** The file being read: Start OCR pressed meanwhile waits for it (the
+ *  desktop app gives the file and presses at once) */
+let fileReading: Promise<void> | null = null;
+
 async function handleFileSelect(files: FileList | null) {
   if (files && files.length > 0) {
     const file = files[0];
@@ -243,11 +271,19 @@ async function handleFileSelect(files: FileList | null) {
       file.type === 'application/pdf' ||
       file.name.toLowerCase().endsWith('.pdf')
     ) {
-      const result = await loadPdfWithPasswordPrompt(file);
-      if (!result) return;
-      result.pdf.destroy();
-      pageState.file = result.file;
-      updateUI();
+      const reading = (async () => {
+        const result = await loadPdfWithPasswordPrompt(file);
+        if (!result) return;
+        result.pdf.destroy();
+        pageState.file = result.file;
+        updateUI();
+      })();
+      fileReading = reading;
+      try {
+        await reading;
+      } finally {
+        if (fileReading === reading) fileReading = null;
+      }
     }
   }
 }

@@ -588,6 +588,7 @@
     "resolutionUltra": "فوق‌العاده (۳۸۴ DPI)",
     "binarizeLabel": "دوسطحی‌سازی تصویر (افزایش کنتراست برای اسکن‌های تمیز)",
     "embedFullFontsLabel": "تعبیهٔ کامل قلم‌ها (فایل بزرگ‌تر، سازگاری بهتر)",
+    "redoTextPagesLabel": "اجرای دوباره OCR روی صفحه‌هایی که از قبل متن دارند",
     "whitelistPresetLabel": "پیش‌تنظیم فهرست سفید نویسه‌ها",
     "whitelistNone": "هیچ‌کدام (همهٔ نویسه‌ها)",
     "whitelistAlphanumeric": "حروف و ارقام + نشانه‌گذاری پایه",

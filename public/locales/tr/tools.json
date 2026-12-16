@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "Görüntüyü İkiliye Dönüştür (Temiz Taramalar için Kontrastı Artır)",
     "embedFullFontsLabel": "Tam Yazı Tiplerini Göm (Daha büyük dosya, daha iyi uyumluluk)",
+    "redoTextPagesLabel": "Zaten metin içeren sayfalarda OCR'ı yeniden yap",
     "whitelistPresetLabel": "Karakter Beyaz Liste Ön Ayarı",
     "whitelistNone": "Yok (Tüm karakterler)",
     "whitelistAlphanumeric": "Alfanümerik + Temel Noktalama",

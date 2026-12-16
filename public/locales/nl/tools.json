@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "Afbeelding binariseren (contrast verbeteren voor schone scans)",
     "embedFullFontsLabel": "Volledige lettertypen insluiten (groter bestand, betere compatibiliteit)",
+    "redoTextPagesLabel": "OCR opnieuw uitvoeren op pagina's die al tekst hebben",
     "whitelistPresetLabel": "Tekens whitelist preset",
     "whitelistNone": "Geen (alle tekens)",
     "whitelistAlphanumeric": "Alfanumeriek + Basisinterpunctie",

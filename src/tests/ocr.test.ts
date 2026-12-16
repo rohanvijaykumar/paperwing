@@ -1,137 +1,283 @@
+// OCR (src/js/utils/ocr.ts) on real PDFs made with pdf-lib: the text layer
+// goes onto the document's own pages, so everything else in it stays
+// (bookmarks, properties, language, page labels, the form, links between
+// pages, page turns and boxes), and pages that already have text are left
+// as they are unless asked. Tesseract is a stand-in that "reads" a word or
+// two on each page; PDF.js is the real one (its drawing aside), so where
+// the words land is read back as a reader sees them.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFRef,
+  PDFString,
+  StandardFonts,
+  degrees,
+  rgb,
+} from 'pdf-lib';
 
-const {
-  createConfiguredTesseractWorker,
-  getPDFDocument,
-  loadPdfDocument,
-  getFontForLanguage,
-  parseHocrDocument,
-} = vi.hoisted(() => ({
-  createConfiguredTesseractWorker: vi.fn(),
-  getPDFDocument: vi.fn(),
-  loadPdfDocument: vi.fn(),
-  getFontForLanguage: vi.fn(),
-  parseHocrDocument: vi.fn(),
-}));
-
-const mockWorker = {
-  setParameters: vi.fn(),
-  recognize: vi.fn(),
-  terminate: vi.fn(),
-};
-
-const mockPdfPage = {
-  getViewport: vi.fn(() => ({ width: 200, height: 100 })),
-  render: vi.fn(() => ({ promise: Promise.resolve() })),
-  cleanup: vi.fn(),
-};
-
-const mockPdfOutputPage = {
-  drawImage: vi.fn(),
-  drawPage: vi.fn(),
-  drawText: vi.fn(),
-  setRotation: vi.fn(),
-};
-
-const mockPdfDoc = {
-  registerFontkit: vi.fn(),
-  embedFont: vi.fn(async () => ({ widthOfTextAtSize: vi.fn(() => 12) })),
-  addPage: vi.fn(() => mockPdfOutputPage),
-  copyPages: vi.fn(async () => [mockPdfOutputPage]),
-  embedPage: vi.fn(async () => ({ width: 200, height: 100 })),
-  embedPng: vi.fn(async () => ({ id: 'png' })),
-  save: vi.fn(async () => new Uint8Array([1, 2, 3])),
-};
+const { createConfiguredTesseractWorker, getFontForLanguage, failRender } =
+  vi.hoisted(() => ({
+    createConfiguredTesseractWorker: vi.fn(),
+    getFontForLanguage: vi.fn(),
+    /** Pages (1-based) whose drawing fails */
+    failRender: new Set<number>(),
+  }));
 
 vi.mock('../js/utils/tesseract-runtime', () => ({
   createConfiguredTesseractWorker,
-}));
-
-vi.mock('../js/utils/helpers.js', () => ({
-  getPDFDocument,
-}));
-
-vi.mock('../js/utils/load-pdf-document.js', () => ({
-  loadPdfDocument,
 }));
 
 vi.mock('../js/utils/font-loader.js', () => ({
   getFontForLanguage,
 }));
 
-vi.mock('../js/utils/hocr-transform.js', () => ({
-  parseHocrDocument,
-  calculateWordTransform: vi.fn(),
-  calculateSpaceTransform: vi.fn(),
+// (qpdf isn't there in tests: pdf-lib reads the file as loadPdfDocument
+// does once qpdf has gone over it)
+vi.mock('../js/utils/load-pdf-document.js', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+  return {
+    loadPdfDocument: (bytes: Uint8Array) =>
+      PDFDocument.load(bytes, {
+        ignoreEncryption: true,
+        throwOnInvalidObject: false,
+      }),
+  };
+});
+
+// The real PDF.js, but a page is "drawn" without a canvas
+vi.mock('../js/utils/helpers.js', () => ({
+  getPDFDocument: (src: { data: Uint8Array }) => ({
+    promise: (async () => {
+      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const doc = await pdfjs.getDocument({ data: src.data }).promise;
+      const getPage = doc.getPage.bind(doc);
+      doc.getPage = async (n: number) => {
+        const page = await getPage(n);
+        page.render = (() => ({
+          promise: failRender.has(n)
+            ? Promise.reject(new Error('could not draw the page'))
+            : Promise.resolve(),
+        })) as unknown as typeof page.render;
+        return page;
+      };
+      return doc;
+    })(),
+  }),
 }));
 
-vi.mock('pdf-lib', () => ({
-  PDFDocument: {
-    create: vi.fn(async () => mockPdfDoc),
-  },
-  StandardFonts: {
-    Helvetica: 'Helvetica',
-  },
-  rgb: vi.fn(() => ({ r: 0, g: 0, b: 0 })),
-}));
+import {
+  MIN_PAGE_TEXT_CHARS,
+  hasOwnText,
+  performOcr,
+  shownToPage,
+  textOfItems,
+} from '../js/utils/ocr';
 
-vi.mock('@pdf-lib/fontkit', () => ({
-  default: {},
-}));
+const N = PDFName.of;
 
-import { performOcr } from '../js/utils/ocr';
+/** hOCR for a page drawn w × h pixels: the words, each at its box (from the
+ *  top left of the page as shown) */
+function hocr(
+  w: number,
+  h: number,
+  words: { text: string; box: [number, number, number, number] }[]
+): string {
+  const spans = words
+    .map(
+      (word) =>
+        `<span class='ocrx_word' title='bbox ${word.box.join(' ')}; x_wconf 95'>${word.text}</span>`
+    )
+    .join(' ');
+  const x0 = Math.min(...words.map((w) => w.box[0]));
+  const y0 = Math.min(...words.map((w) => w.box[1]));
+  const x1 = Math.max(...words.map((w) => w.box[2]));
+  const y1 = Math.max(...words.map((w) => w.box[3]));
+  return `<div class='ocr_page' title='bbox 0 0 ${w} ${h}'>
+    <p class='ocr_par' dir='ltr' lang='eng' title='bbox ${x0} ${y0} ${x1} ${y1}'>
+      <span class='ocr_line' title='bbox ${x0} ${y0} ${x1} ${y1}; baseline 0 0'>${spans}</span>
+    </p></div>`;
+}
+
+/** What the stand-in Tesseract reads on a page: "Scanned words" near the
+ *  top left of the page as shown (10%-40% across, 10%-15% down) */
+const READ = {
+  text: 'Scanned words',
+  left: 0.1,
+  right: 0.4,
+  top: 0.1,
+  bottom: 0.15,
+};
+
+const mockWorker = {
+  setParameters: vi.fn(),
+  recognize: vi.fn(async (canvas: { width: number; height: number }) => {
+    const { width: w, height: h } = canvas;
+    const top = Math.round(h * READ.top);
+    const bottom = Math.round(h * READ.bottom);
+    const left = Math.round(w * READ.left);
+    const right = Math.round(w * READ.right);
+    const mid = Math.round((left + right) / 2);
+    return {
+      data: {
+        text: READ.text,
+        hocr: hocr(w, h, [
+          { text: 'Scanned', box: [left, top, mid - 4, bottom] },
+          { text: 'words', box: [mid + 4, top, right, bottom] },
+        ]),
+      },
+    };
+  }),
+  terminate: vi.fn(),
+};
+
+const TYPED = 'This page was typed and already has its own text.';
+
+/**
+ * A 4-page document with everything that belongs to the document:
+ * 1. a scan (no text), turned 90°, labelled i
+ * 2. a scan whose crop box doesn't start at 0 0, with a form field and a
+ *    link to page 3, labelled 1
+ * 3. a typed page (its own text), the bookmark's destination, labelled 2
+ * 4. a scan with only a page number on it ("12"), labelled 3
+ * Title, author and language are set.
+ */
+async function makeDocument(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const scan = (p: ReturnType<typeof doc.addPage>) =>
+    p.drawRectangle({
+      x: 40,
+      y: 40,
+      width: 200,
+      height: 120,
+      color: rgb(0.8, 0.8, 0.8),
+    });
+  const p1 = doc.addPage([400, 500]);
+  scan(p1);
+  p1.setRotation(degrees(90));
+  const p2 = doc.addPage([612, 792]);
+  scan(p2);
+  p2.setCropBox(50, 60, 500, 700);
+  const p3 = doc.addPage([612, 792]);
+  p3.drawText(TYPED, { x: 50, y: 700, size: 14, font });
+  const p4 = doc.addPage([612, 792]);
+  scan(p4);
+  p4.drawText('12', { x: 300, y: 30, size: 10, font });
+
+  doc.setTitle('Annual report');
+  doc.setAuthor('Ada Lovelace');
+  doc.setLanguage('en-GB');
+
+  const ctx = doc.context;
+  // Page labels: i, then 1 2 3
+  doc.catalog.set(
+    N('PageLabels'),
+    ctx.obj({
+      Nums: [0, { S: N('r') }, 1, { S: N('D') }],
+    })
+  );
+  // A bookmark to page 3
+  const outlines = ctx.nextRef();
+  const item = ctx.register(
+    ctx.obj({
+      Title: PDFString.of('Chapter one'),
+      Parent: outlines,
+      Dest: [p3.ref, N('Fit')],
+    })
+  );
+  ctx.assign(
+    outlines,
+    ctx.obj({ Type: N('Outlines'), First: item, Last: item, Count: 1 })
+  );
+  doc.catalog.set(N('Outlines'), outlines);
+  // A form field on page 2
+  const field = doc.getForm().createTextField('name');
+  field.setText('Ada');
+  field.addToPage(p2, { x: 100, y: 500, width: 200, height: 24, font });
+  // A link on page 2 to page 3, and a web link
+  const link = ctx.register(
+    ctx.obj({
+      Type: N('Annot'),
+      Subtype: N('Link'),
+      Rect: [100, 400, 300, 420],
+      Border: [0, 0, 0],
+      Dest: [p3.ref, N('XYZ'), null, null, null],
+    })
+  );
+  const web = ctx.register(
+    ctx.obj({
+      Type: N('Annot'),
+      Subtype: N('Link'),
+      Rect: [100, 360, 300, 380],
+      A: { S: N('URI'), URI: PDFString.of('https://example.com/') },
+    })
+  );
+  p2.node.addAnnot(link);
+  p2.node.addAnnot(web);
+  return doc.save();
+}
+
+/** Each page's text items as PDF.js reads them, with where each starts on
+ *  the page as shown (from its top left, in points) and which way it runs */
+async function readBack(pdf: Uint8Array) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({ data: pdf.slice() }).promise;
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const viewport = page.getViewport({ scale: 1 });
+    const items = (await page.getTextContent()).items
+      .filter((it) => 'str' in it && it.str.trim())
+      .map((it) => {
+        const t = (it as { transform: number[] }).transform;
+        const [x, y] = viewport.convertToViewportPoint(t[4], t[5]);
+        // (the text's direction, as shown)
+        const [ax, ay] = viewport.convertToViewportPoint(
+          t[4] + t[0],
+          t[5] + t[1]
+        );
+        return {
+          str: (it as { str: string }).str,
+          x,
+          y,
+          dx: Math.sign(Math.round(ax - x)),
+          dy: Math.sign(Math.round(ay - y)),
+        };
+      });
+    pages.push({ width: viewport.width, height: viewport.height, items });
+  }
+  await doc.destroy();
+  return pages;
+}
+
+const options = {
+  language: 'eng',
+  resolution: 2,
+  binarize: false,
+  whitelist: '',
+};
 
 describe('performOcr', () => {
   const originalCreateElement = document.createElement.bind(document);
-  const originalFileReader = globalThis.FileReader;
 
   beforeEach(() => {
     createConfiguredTesseractWorker.mockReset();
-    getPDFDocument.mockReset();
-    loadPdfDocument.mockReset();
-    getFontForLanguage.mockReset();
-    parseHocrDocument.mockReset();
-
-    mockWorker.setParameters.mockReset();
-    mockWorker.recognize.mockReset();
-    mockWorker.terminate.mockReset();
-    mockPdfPage.getViewport.mockClear();
-    mockPdfPage.render.mockClear();
-    mockPdfOutputPage.drawImage.mockClear();
-    mockPdfOutputPage.drawText.mockClear();
-    mockPdfDoc.registerFontkit.mockClear();
-    mockPdfDoc.embedFont.mockClear();
-    mockPdfDoc.addPage.mockClear();
-    mockPdfDoc.embedPage.mockClear();
-    mockPdfDoc.embedPng.mockClear();
-    mockPdfDoc.save.mockClear();
-
     createConfiguredTesseractWorker.mockResolvedValue(mockWorker);
-    loadPdfDocument.mockResolvedValue({
-      getPage: vi.fn(() => ({
-        width: 200,
-        height: 100,
-      })),
-    });
-    getPDFDocument.mockReturnValue({
-      promise: Promise.resolve({
-        numPages: 1,
-        getPage: vi.fn(async () => mockPdfPage),
-      }),
-    });
-    getFontForLanguage.mockResolvedValue(new Uint8Array([1, 2, 3]));
-    mockWorker.recognize.mockResolvedValue({
-      data: {
-        text: 'Recognized text',
-        hocr: '',
-      },
-    });
+    getFontForLanguage.mockReset();
+    // (Helvetica, as when the language's font can't be loaded)
+    getFontForLanguage.mockRejectedValue(new Error('no font in tests'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockWorker.setParameters.mockClear();
+    mockWorker.recognize.mockClear();
+    mockWorker.terminate.mockClear();
+    failRender.clear();
 
     document.createElement = ((tagName: string) => {
-      if (tagName !== 'canvas') {
-        return originalCreateElement(tagName);
-      }
-
+      if (tagName !== 'canvas') return originalCreateElement(tagName);
       return {
         width: 0,
         height: 0,
@@ -140,37 +286,17 @@ describe('performOcr', () => {
           getImageData: vi.fn(() => ({ data: new Uint8ClampedArray(4) })),
           putImageData: vi.fn(),
         })),
-        toBlob: vi.fn((callback: (blob: Blob) => void) => {
-          callback(
-            new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
-          );
-        }),
       } as unknown as HTMLCanvasElement;
     }) as typeof document.createElement;
-
-    globalThis.FileReader = class {
-      result: ArrayBuffer = new Uint8Array([1, 2, 3]).buffer;
-      onload: null | (() => void) = null;
-      onerror: null | (() => void) = null;
-
-      readAsArrayBuffer() {
-        this.onload?.();
-      }
-    } as unknown as typeof FileReader;
   });
 
   afterEach(() => {
     document.createElement = originalCreateElement;
-    globalThis.FileReader = originalFileReader;
+    vi.restoreAllMocks();
   });
 
   it('uses the configured Tesseract worker and terminates it after OCR completes', async () => {
-    const result = await performOcr(new Uint8Array([1, 2, 3]), {
-      language: 'eng',
-      resolution: 2,
-      binarize: false,
-      whitelist: '',
-    });
+    const result = await performOcr(await makeDocument(), options);
 
     expect(createConfiguredTesseractWorker).toHaveBeenCalledWith(
       'eng',
@@ -180,22 +306,170 @@ describe('performOcr', () => {
     expect(mockWorker.setParameters).toHaveBeenCalledWith({
       tessedit_pageseg_mode: '3',
     });
-    expect(mockWorker.recognize).toHaveBeenCalledTimes(1);
     expect(mockWorker.terminate).toHaveBeenCalledTimes(1);
-    expect(result.fullText).toContain('Recognized text');
+    expect(result.fullText).toContain(READ.text);
     expect(result.pdfBytes).toBeInstanceOf(Uint8Array);
     expect(result.warnings).toEqual([]);
+  });
+
+  it('keeps everything that belongs to the document', async () => {
+    const result = await performOcr(await makeDocument(), options);
+    const out = await PDFDocument.load(result.pdfBytes);
+    const pageRefs = out.getPages().map((p) => p.ref.toString());
+
+    // Pages, their turns and boxes
+    expect(result.pageCount).toBe(4);
+    expect(out.getPageCount()).toBe(4);
+    expect(out.getPage(0).getRotation().angle).toBe(90);
+    expect(out.getPage(1).getCropBox()).toEqual({
+      x: 50,
+      y: 60,
+      width: 500,
+      height: 700,
+    });
+    // Properties and language
+    expect(out.getTitle()).toBe('Annual report');
+    expect(out.getAuthor()).toBe('Ada Lovelace');
+    expect(out.catalog.lookup(N('Lang'))?.toString()).toBe('(en-GB)');
+    // Page labels
+    const nums = out.catalog
+      .lookup(N('PageLabels'), PDFDict)
+      .lookup(N('Nums'), PDFArray);
+    expect(nums.size()).toBe(4);
+    expect((nums.lookup(0) as PDFNumber).asNumber()).toBe(0);
+    expect(nums.lookup(1, PDFDict).get(N('S'))?.toString()).toBe('/r');
+    expect((nums.lookup(2) as PDFNumber).asNumber()).toBe(1);
+    expect(nums.lookup(3, PDFDict).get(N('S'))?.toString()).toBe('/D');
+    // The bookmark goes to page 3, a page of the document
+    const outlines = out.catalog.lookup(N('Outlines'), PDFDict);
+    const item = outlines.lookup(N('First'), PDFDict);
+    expect(item.lookup(N('Title'), PDFString).decodeText()).toBe('Chapter one');
+    const dest = item.lookup(N('Dest'), PDFArray).get(0) as PDFRef;
+    expect(dest.toString()).toBe(pageRefs[2]);
+    // The form: the field is still a field, on page 2, and still fills in
+    const form = out.getForm();
+    const field = form.getTextField('name');
+    expect(field.getText()).toBe('Ada');
+    field.setText('Grace');
+    expect(field.getText()).toBe('Grace');
+    const widget = field.acroField.getWidgets()[0];
+    expect(widget.P()?.toString()).toBe(pageRefs[1]);
+    const annots = out.getPage(1).node.Annots()!;
+    const onPage = annots
+      .asArray()
+      .map((r) => out.context.lookup(r, PDFDict))
+      .find((a) => a.get(N('Subtype'))?.toString() === '/Widget');
+    expect(onPage?.get(N('Parent'))?.toString()).toBe(field.ref.toString());
+    expect(
+      form
+        .getFields()
+        .map((f) => f.getName())
+        .includes('name')
+    ).toBe(true);
+    // The link to page 3 goes to page 3 of the document; the web link stays
+    const links = annots
+      .asArray()
+      .map((r) => out.context.lookup(r, PDFDict))
+      .filter((a) => a.get(N('Subtype'))?.toString() === '/Link');
+    expect(links).toHaveLength(2);
+    const linkDest = links[0].lookup(N('Dest'), PDFArray).get(0) as PDFRef;
+    expect(linkDest.toString()).toBe(pageRefs[2]);
+    expect(
+      links[1].lookup(N('A'), PDFDict).lookup(N('URI'), PDFString).decodeText()
+    ).toBe('https://example.com/');
+  });
+
+  it('writes the words where they are seen, on turned and cropped pages', async () => {
+    const doc = await PDFDocument.create();
+    for (const turn of [0, 90, 180, 270]) {
+      const p = doc.addPage([400, 600]);
+      p.setRotation(degrees(turn));
+      // (a crop box that doesn't start at 0 0)
+      p.setCropBox(30, 50, 300, 500);
+    }
+    const result = await performOcr(await doc.save(), options);
+    const pages = await readBack(result.pdfBytes);
+    expect(pages).toHaveLength(4);
+    for (const page of pages) {
+      const word = page.items.find((it) => it.str === 'Scanned');
+      expect(word, JSON.stringify(page)).toBeTruthy();
+      // Its start: 10% across, at the bottom of its box (15% down), and it
+      // reads left to right on the page as shown
+      expect(word!.x).toBeCloseTo(page.width * READ.left, 0);
+      expect(word!.y).toBeCloseTo(page.height * READ.bottom, 0);
+      expect([word!.dx, word!.dy]).toEqual([1, 0]);
+    }
+  });
+
+  it('leaves pages that already have text as they are', async () => {
+    const source = await makeDocument();
+    const result = await performOcr(source, options);
+
+    // Page 3 is typed; page 4's lone page number doesn't count as text
+    expect(result.skippedPages).toEqual([3]);
+    expect(mockWorker.recognize).toHaveBeenCalledTimes(3);
+    const pages = await readBack(result.pdfBytes);
+    const typed = pages[2].items.map((it) => it.str).join(' ');
+    expect(typed.split(TYPED)).toHaveLength(2);
+    expect(typed).not.toContain('Scanned');
+    expect(pages[3].items.map((it) => it.str)).toContain('Scanned');
+    // The text of every page: page 3's own, in its place
+    const parts = result.fullText.split('\n\n');
+    expect(parts[2].trim()).toBe(TYPED);
+    expect(parts[0]).toBe(READ.text);
+    expect(parts[3]).toBe(READ.text);
+  });
+
+  it('recognises pages that already have text when asked', async () => {
+    const result = await performOcr(await makeDocument(), {
+      ...options,
+      redoTextPages: true,
+    });
+    expect(result.skippedPages).toEqual([]);
+    expect(mockWorker.recognize).toHaveBeenCalledTimes(4);
+    const pages = await readBack(result.pdfBytes);
+    expect(pages[2].items.map((it) => it.str)).toContain('Scanned');
+  });
+
+  it('changes nothing when every page already has text', async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (let i = 0; i < 2; i++)
+      doc.addPage([612, 792]).drawText(`${TYPED} (${i + 1})`, {
+        x: 50,
+        y: 700,
+        size: 12,
+        font,
+      });
+    const source = await doc.save();
+    const result = await performOcr(source, options);
+    expect(result.skippedPages).toEqual([1, 2]);
+    expect(result.pageCount).toBe(2);
+    // (Tesseract isn't even started)
+    expect(createConfiguredTesseractWorker).not.toHaveBeenCalled();
+    expect(Buffer.from(result.pdfBytes).equals(Buffer.from(source))).toBe(true);
+    expect(result.fullText).toContain(`${TYPED} (1)`);
+    expect(result.fullText).toContain(`${TYPED} (2)`);
+  });
+
+  it('keeps a page that could not be drawn, with a warning', async () => {
+    failRender.add(2);
+    const result = await performOcr(await makeDocument(), options);
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ page: 2, kind: 'page-error' }),
+    ]);
+    const out = await PDFDocument.load(result.pdfBytes);
+    expect(out.getPageCount()).toBe(4);
+    expect(out.getForm().getTextField('name').getText()).toBe('Ada');
+    const pages = await readBack(result.pdfBytes);
+    expect(pages[0].items.map((it) => it.str)).toContain('Scanned');
+    expect(pages[1].items.map((it) => it.str)).not.toContain('Scanned');
   });
 
   it('records a warning and still terminates the worker when OCR fails on a page', async () => {
     mockWorker.recognize.mockRejectedValueOnce(new Error('ocr failed'));
 
-    const result = await performOcr(new Uint8Array([1, 2, 3]), {
-      language: 'eng',
-      resolution: 2,
-      binarize: false,
-      whitelist: '',
-    });
+    const result = await performOcr(await makeDocument(), options);
 
     expect(mockWorker.terminate).toHaveBeenCalledTimes(1);
     expect(result.warnings).toHaveLength(1);
@@ -204,5 +478,51 @@ describe('performOcr', () => {
       kind: 'recognize-error',
     });
     expect(result.warnings[0].message).toContain('ocr failed');
+    expect(await PDFDocument.load(result.pdfBytes)).toBeTruthy();
+    expect((await PDFDocument.load(result.pdfBytes)).getPageCount()).toBe(4);
+  });
+});
+
+describe('text a page already has', () => {
+  it('joins PDF.js text items, lines kept', () => {
+    expect(
+      textOfItems([
+        { str: 'Hello', hasEOL: true },
+        { str: 'world' },
+        {} /* marked content */,
+      ])
+    ).toBe('Hello\nworld');
+  });
+
+  it('counts as text from a short line up, not a page number or stamp', () => {
+    expect(MIN_PAGE_TEXT_CHARS).toBe(20);
+    expect(hasOwnText('12')).toBe(false);
+    expect(hasOwnText('Page 3 of 10')).toBe(false);
+    expect(hasOwnText('   \n\t  ')).toBe(false);
+    expect(hasOwnText('a'.repeat(19))).toBe(false);
+    expect(hasOwnText('a b c d e f g h i j k l m n o p q r s t')).toBe(true);
+    expect(hasOwnText(TYPED)).toBe(true);
+  });
+});
+
+describe('shownToPage', () => {
+  const view = [30, 50, 330, 450]; // 300 × 400, from 30 50
+  it.each([
+    // turn, the page as shown (w × h): its bottom left and top right corners
+    [0, { x: 30, y: 50 }, { x: 330, y: 450 }, 300, 400],
+    [90, { x: 330, y: 50 }, { x: 30, y: 450 }, 400, 300],
+    [180, { x: 330, y: 450 }, { x: 30, y: 50 }, 300, 400],
+    [270, { x: 30, y: 450 }, { x: 330, y: 50 }, 400, 300],
+  ])('turned %i°', (turn, bottomLeft, topRight, w, h) => {
+    expect(shownToPage(0, 0, view, turn)).toEqual(bottomLeft);
+    expect(shownToPage(w, h, view, turn)).toEqual(topRight);
+  });
+  it('takes turns past a full turn and below 0', () => {
+    expect(shownToPage(10, 20, view, 450)).toEqual(
+      shownToPage(10, 20, view, 90)
+    );
+    expect(shownToPage(10, 20, view, -90)).toEqual(
+      shownToPage(10, 20, view, 270)
+    );
   });
 });

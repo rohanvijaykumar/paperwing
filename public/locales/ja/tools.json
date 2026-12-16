@@ -588,6 +588,7 @@
     "resolutionUltra": "ウルトラ (384 DPI)",
     "binarizeLabel": "画像を二値化 (クリーンスキャンのコントラストを強化)",
     "embedFullFontsLabel": "完全なフォントを埋め込む (ファイルサイズ大、互換性向上)",
+    "redoTextPagesLabel": "すでにテキストがあるページにもOCRを実行する",
     "whitelistPresetLabel": "文字ホワイトリストプリセット",
     "whitelistNone": "なし (すべての文字)",
     "whitelistAlphanumeric": "英数字 + 基本句読点",

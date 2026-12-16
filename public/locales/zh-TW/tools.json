@@ -588,6 +588,7 @@
     "resolutionUltra": "超高（384 DPI）",
     "binarizeLabel": "將辨識用影像轉為純黑白（提高對比度）",
     "embedFullFontsLabel": "嵌入完整字型（檔案較大，相容性更好）",
+    "redoTextPagesLabel": "對已有文字的頁面重新進行 OCR",
     "whitelistPresetLabel": "字元白名單預設組合",
     "whitelistNone": "無（所有字元）",
     "whitelistAlphanumeric": "英數字元 + 基本標點",

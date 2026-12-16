@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 DPI)",
     "binarizeLabel": "Binariser l'image (améliorer le contraste pour des scans propres)",
     "embedFullFontsLabel": "Intégrer les polices complètes (fichier plus volumineux, meilleure compatibilité)",
+    "redoTextPagesLabel": "Refaire l'OCR sur les pages qui contiennent déjà du texte",
     "whitelistPresetLabel": "Préréglage de liste blanche de caractères",
     "whitelistNone": "Aucune (tous les caractères)",
     "whitelistAlphanumeric": "Alphanumérique + Ponctuation de base",

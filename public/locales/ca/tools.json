@@ -588,6 +588,7 @@
     "resolutionUltra": "Ultra (384 PPP)",
     "binarizeLabel": "Binaritza la imatge (millora el contrast dels escanejos nítids)",
     "embedFullFontsLabel": "Incrusta els tipus de lletra complets (fitxer més gran, més compatibilitat)",
+    "redoTextPagesLabel": "Torna a fer l'OCR a les pàgines que ja tenen text",
     "whitelistPresetLabel": "Llista de caràcters permesos predefinida",
     "whitelistNone": "Cap (tots els caràcters)",
     "whitelistAlphanumeric": "Alfanumèrics + puntuació bàsica",

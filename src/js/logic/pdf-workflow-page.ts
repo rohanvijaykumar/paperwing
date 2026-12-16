@@ -1166,11 +1166,19 @@ function showNodeSettings(node: BaseWorkflowNode) {
     return;
   }
 
-  const advancedControls = new Set(['resolution', 'binarize', 'whitelist']);
+  const advancedControls = new Set([
+    'resolution',
+    'binarize',
+    'whitelist',
+    'redoPagesWithText',
+  ]);
 
   const controlHints: Record<string, string> = {
     pages: 'e.g. 1-3, 5, 7-9',
     whitelist: trText('Limit recognized characters (leave empty for all)'),
+    redoPagesWithText: trText(
+      'Off (default): pages that already have text are skipped, so their text is not doubled.'
+    ),
     afterPage: trText('Insert blank pages after this page number'),
     x0: trText('Left edge in points (1 inch = 72 pts)'),
     y0: trText('Top edge in points'),
