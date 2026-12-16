@@ -78,17 +78,31 @@ export async function launch({
   args = [],
   env = {},
   waitFor = 'main window shown',
+  backgroundFlags = true,
+  mainInspector = false,
+  emulateFocus = true,
 } = {}) {
   const userData = profile ?? mkdtempSync(join(TMP_ROOT, 'pw-bench-'));
   const debugPort = port ? ++port : await freePort();
+  // (mainInspector: Node's inspector in the main process, for main())
+  const inspectPort = mainInspector && !BENCH_APP ? await freePort() : 0;
   // Keep rendering even if the window ends up behind others while measuring
-  const flags = [
-    '--disable-features=CalculateNativeWinOcclusion',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-  ];
+  // (backgroundFlags: false leaves Chromium to treat a hidden window as it
+  // would for a user: benches of the app's own handling of that)
+  const flags = backgroundFlags
+    ? [
+        '--disable-features=CalculateNativeWinOcclusion',
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+      ]
+    : [];
   const child = spawn(
-    ...command([`--remote-debugging-port=${debugPort}`, ...flags, ...args]),
+    ...command([
+      `--remote-debugging-port=${debugPort}`,
+      ...(inspectPort ? [`--inspect=127.0.0.1:${inspectPort}`] : []),
+      ...flags,
+      ...args,
+    ]),
     {
       cwd: DESKTOP,
       env: {
@@ -150,8 +164,10 @@ export async function launch({
   });
   const pages = await browser.pages();
   const page = pages.find((p) => p.url().startsWith('app://paperwing'));
-  // An off-screen window never has the focus: the page acts as if it had
-  if (OFFSCREEN) {
+  // An off-screen window never has the focus: the page acts as if it had.
+  // (This also keeps the page shown to Chromium when the window is hidden
+  // or minimized: emulateFocus: false for benches of a hidden window)
+  if (OFFSCREEN && emulateFocus) {
     const s = await page.createCDPSession();
     await s.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   }
@@ -207,7 +223,61 @@ export async function launch({
     });
     return new Promise((r) => second.once('exit', r));
   }
-  return { marks, page, browser, child, userData, close, openFile };
+  /**
+   * Runs an expression in the main process (launch({ mainInspector: true })
+   * only) and resolves with its JSON-able value; `electron` is in scope:
+   *   await app.main('electron.BrowserWindow.getAllWindows()[0].minimize()')
+   */
+  let inspector = null;
+  let nextId = 1;
+  const replies = new Map();
+  async function main(expression) {
+    if (!inspectPort) throw new Error('launch({ mainInspector: true }) first');
+    if (!inspector) {
+      const list = await (
+        await fetch(`http://127.0.0.1:${inspectPort}/json/list`)
+      ).json();
+      const ws = new WebSocket(list[0].webSocketDebuggerUrl);
+      await new Promise((r, j) => {
+        ws.onopen = r;
+        ws.onerror = () => j(new Error('main process inspector refused'));
+      });
+      ws.onmessage = (m) => {
+        const msg = JSON.parse(m.data);
+        replies.get(msg.id)?.(msg);
+        replies.delete(msg.id);
+      };
+      // (the app quit: nothing more will answer)
+      ws.onclose = () => {
+        for (const r of replies.values()) r({ error: { message: 'app quit' } });
+        replies.clear();
+      };
+      inspector = ws;
+    }
+    const id = nextId++;
+    const reply = new Promise((r) => replies.set(id, r));
+    inspector.send(
+      JSON.stringify({
+        id,
+        method: 'Runtime.evaluate',
+        params: {
+          expression: `(async (electron) => (${expression}))(process.mainModule.require('electron'))`,
+          awaitPromise: true,
+          returnByValue: true,
+        },
+      })
+    );
+    const { result, error } = await reply;
+    if (error) throw new Error(error.message);
+    if (result.exceptionDetails)
+      throw new Error(
+        result.exceptionDetails.exception?.description ??
+          result.exceptionDetails.text
+      );
+    return result.result.value;
+  }
+  child.once('exit', () => inspector?.close());
+  return { marks, page, browser, child, userData, close, openFile, main };
 }
 
 export function stats(values) {
