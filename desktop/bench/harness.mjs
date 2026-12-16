@@ -244,8 +244,11 @@ export async function launch({
       });
       ws.onmessage = (m) => {
         const msg = JSON.parse(m.data);
-        replies.get(msg.id)?.(msg);
+        // (only replies to our own requests: events carry no id)
+        if (!Number.isInteger(msg?.id) || !replies.has(msg.id)) return;
+        const done = replies.get(msg.id);
         replies.delete(msg.id);
+        if (typeof done === 'function') done(msg);
       };
       // (the app quit: nothing more will answer)
       ws.onclose = () => {
