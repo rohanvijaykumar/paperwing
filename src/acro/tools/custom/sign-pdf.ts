@@ -40,7 +40,7 @@ import { DEFAULT_INK, signatureDialog } from './sign-pdf-dialog';
 import {
   importOldSignatures,
   inkBox,
-  inkSvg,
+  inkView,
   MARKS,
   MAX_SAVED,
   removeSig,
@@ -501,7 +501,8 @@ class FillSign {
           s.description || (kind === 'signature' ? 'Signature' : 'Initials');
         const preview = el('span', { class: 'fs-card-preview' });
         void savedInk(s).then((ink) => {
-          if (ink) preview.replaceChildren(inkSvg(ink, s.color ?? DEFAULT_INK));
+          if (ink)
+            preview.replaceChildren(inkView(ink, s.color ?? DEFAULT_INK));
         });
         const use = el(
           'button',
@@ -629,7 +630,7 @@ class FillSign {
           const name = s.description || NAMES[kind];
           const preview = el('span', { class: 'fs-saved-preview' });
           void savedInk(s).then((ink) => {
-            if (ink) preview.append(inkSvg(ink, 'currentColor'));
+            if (ink) preview.append(inkView(ink, 'currentColor'));
           });
           const use = el(
             'button',
@@ -732,7 +733,13 @@ class FillSign {
     }
     if (choice.save) {
       await saveSig(kind, choice.ink, choice.description, choice.color).catch(
-        (err) => console.warn('Fill & Sign: saving the signature', err)
+        (err) => {
+          // (the app's storage is full: a big picture)
+          console.warn('Fill & Sign: saving the signature', err);
+          this.host.toast(
+            `Couldn't save ${kind === 'signature' ? 'this signature' : 'these initials'}. Remove a saved one and try again.`
+          );
+        }
       );
       this.refreshSaved();
     }
@@ -1046,7 +1053,11 @@ class FillSign {
       it.kind,
       it.color,
       // (not the text being typed: the box typed in stays)
-      editing ? '' : isText(it.kind) ? it.text : it.ink?.curves.length,
+      editing
+        ? ''
+        : isText(it.kind)
+          ? it.text
+          : (it.ink?.image?.src.length ?? it.ink?.curves.length),
       selected,
       editing,
     ]);
@@ -1069,7 +1080,7 @@ class FillSign {
       else out.push(el('div', { class: 'fs-text' }, it.text ?? ''));
     } else {
       const ink = it.ink ?? (isMark(it.kind) ? MARKS[it.kind] : null);
-      if (ink) out.push(inkSvg(ink, it.color));
+      if (ink) out.push(inkView(ink, it.color));
     }
     if (selected && !editing) {
       if (!isText(it.kind))
@@ -1447,7 +1458,7 @@ class FillSign {
     if (!this.ghost || this.ghost.parentElement !== layer) {
       this.hideGhost();
       this.ghost = el('div', { class: 'fs-ghost', 'aria-hidden': 'true' });
-      this.ghost.append(inkSvg(ink, color));
+      this.ghost.append(inkView(ink, color));
       layer.append(this.ghost);
     }
     const p = this.toPage(page, e.clientX, e.clientY);
@@ -1662,52 +1673,16 @@ class FillSign {
       return root;
     }
 
-    // Colour
-    const colour = () =>
-      it ? it.color : isText(kind) ? styles.textColor : styles.markColor;
-    const swatch = el('span', { class: 'tp-swatch' });
-    const hex = el('span', { class: 'tp-color-hex' });
-    const id = `fs-colour-${this.host.tabId}`;
-    const btn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'pref-select tp-control tp-color',
-        id,
-        'aria-haspopup': 'dialog',
-      },
-      swatch,
-      hex
-    );
-    const showColour = () => {
-      swatch.style.background = colour();
-      hex.textContent = colour().toUpperCase();
-    };
-    btn.addEventListener('click', () => {
-      let first = true;
-      const picker = colorPicker(colour(), (c) => {
-        const value = normalizeHex(c) ?? c;
-        if (it) {
-          if (first) this.remember();
-          first = false;
-          it.color = value;
-          this.overlay.refreshPage(it.page);
-        } else if (isText(kind)) styles.textColor = value;
-        else styles.markColor = value;
-        showColour();
-      });
-      this.host.popover(btn, picker);
-      picker.querySelector<HTMLElement>('[role="slider"]')?.focus();
-    });
-    showColour();
-    root.append(
-      el(
-        'div',
-        { class: 'tp-field' },
-        el('label', { class: 'tp-label', for: id }, 'Colour'),
-        btn
-      )
-    );
+    // Colour (a picture in more than one colour keeps its own)
+    if (it?.ink?.image && !it.ink.image.tint)
+      root.append(
+        el(
+          'p',
+          { class: 'tp-field tp-note' },
+          'This image has more than one colour, so it keeps its own colours.'
+        )
+      );
+    else this.colourField(root, it, kind);
 
     // Text size
     if (isText(kind)) {
@@ -1807,6 +1782,55 @@ class FillSign {
       );
     }
     return root;
+  }
+
+  /** The style panel's Colour: the selected item's, or the tool's */
+  private colourField(root: HTMLElement, it: Item | undefined, kind: Kind) {
+    const colour = () =>
+      it ? it.color : isText(kind) ? styles.textColor : styles.markColor;
+    const swatch = el('span', { class: 'tp-swatch' });
+    const hex = el('span', { class: 'tp-color-hex' });
+    const id = `fs-colour-${this.host.tabId}`;
+    const btn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'pref-select tp-control tp-color',
+        id,
+        'aria-haspopup': 'dialog',
+      },
+      swatch,
+      hex
+    );
+    const showColour = () => {
+      swatch.style.background = colour();
+      hex.textContent = colour().toUpperCase();
+    };
+    btn.addEventListener('click', () => {
+      let first = true;
+      const picker = colorPicker(colour(), (c) => {
+        const value = normalizeHex(c) ?? c;
+        if (it) {
+          if (first) this.remember();
+          first = false;
+          it.color = value;
+          this.overlay.refreshPage(it.page);
+        } else if (isText(kind)) styles.textColor = value;
+        else styles.markColor = value;
+        showColour();
+      });
+      this.host.popover(btn, picker);
+      picker.querySelector<HTMLElement>('[role="slider"]')?.focus();
+    });
+    showColour();
+    root.append(
+      el(
+        'div',
+        { class: 'tp-field' },
+        el('label', { class: 'tp-label', for: id }, 'Colour'),
+        btn
+      )
+    );
   }
 
   /* Done ------------------------------------------------------------------ */

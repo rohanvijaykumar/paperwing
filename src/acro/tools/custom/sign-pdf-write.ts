@@ -1,18 +1,22 @@
 /**
  * Fill & Sign's placed items written into the document (sign-pdf.ts), as
  * BentoPDF's PDF.js viewer saves them: a signature (or a mark) becomes a
- * Stamp annotation drawn with its outlines or strokes, text a FreeText
- * annotation. Then, if asked, everything is flattened as BentoPDF's
- * "Flatten PDF" does.
+ * Stamp annotation drawn with its outlines or strokes, or with its picture
+ * (an image with its transparency, as Add stamps' stamps are saved), text
+ * a FreeText annotation. Then, if asked, everything is flattened as
+ * BentoPDF's "Flatten PDF" does.
  */
 import {
   PDFDocument,
   PDFHexString,
+  PDFName,
+  PDFRawStream,
+  PDFRef,
   PDFString,
   StandardFonts,
   type PDFFont,
-  type PDFRef,
 } from 'pdf-lib';
+import { dataUrlBytes, type SigImage } from './sign-pdf-image';
 import { inkPdfOps, type Ink } from './sign-pdf-ink';
 
 export interface WriteItem {
@@ -79,6 +83,89 @@ class Fonts {
   }
 }
 
+/** A picture's margin in its annotation's box (points) */
+export const IMAGE_PAD = 1;
+
+/** The signature pictures, each written once however often it's placed
+ *  (and once per colour it's placed in) */
+class Images {
+  private own = new Map<string, Promise<PDFRef>>();
+  private tinted = new Map<string, Promise<PDFRef>>();
+  constructor(private doc: PDFDocument) {}
+
+  /** The picture as an image: in its own colours, or (one that takes a
+   *  colour) in this one */
+  for(img: SigImage, color: [number, number, number]): Promise<PDFRef> {
+    if (!img.tint) {
+      let ref = this.own.get(img.src);
+      if (!ref) {
+        ref = this.embed(img).then((e) => e.ref);
+        this.own.set(img.src, ref);
+      }
+      return ref;
+    }
+    const key = `${color.join(',')} ${img.src}`;
+    let ref = this.tinted.get(key);
+    if (!ref) {
+      ref = this.tint(img, color);
+      this.tinted.set(key, ref);
+    }
+    return ref;
+  }
+
+  /** As pdf-lib embeds a PNG: its colours, its transparency a soft mask
+   *  (/SMask) */
+  private async embed(img: SigImage) {
+    const png = await this.doc.embedPng(dataUrlBytes(img.src));
+    await png.embed();
+    return png;
+  }
+
+  /** Its shape (the PNG's soft mask, shared) over the colour */
+  private shapes = new Map<
+    string,
+    Promise<{ mask?: PDFRef; w: number; h: number }>
+  >();
+  private async tint(
+    img: SigImage,
+    color: [number, number, number]
+  ): Promise<PDFRef> {
+    let shape = this.shapes.get(img.src);
+    if (!shape) {
+      shape = this.embed(img).then((png) => {
+        const stream = this.doc.context.lookup(png.ref);
+        const mask =
+          stream instanceof PDFRawStream
+            ? stream.dict.get(PDFName.of('SMask'))
+            : undefined;
+        // (only its mask is used: its own colours go)
+        this.doc.context.delete(png.ref);
+        return {
+          mask: mask instanceof PDFRef ? mask : undefined,
+          w: png.width,
+          h: png.height,
+        };
+      });
+      this.shapes.set(img.src, shape);
+    }
+    const { mask, w, h } = await shape;
+    const rgb = color.map((c) => Math.round(c * 255));
+    const px = new Uint8Array(w * h * 3);
+    for (let i = 0; i < px.length; i += 3) px.set(rgb, i);
+    return this.doc.context.register(
+      this.doc.context.flateStream(px, {
+        Type: 'XObject',
+        Subtype: 'Image',
+        Width: w,
+        Height: h,
+        ColorSpace: 'DeviceRGB',
+        BitsPerComponent: 8,
+        ...(mask ? { SMask: mask } : {}),
+      })
+    );
+  }
+}
+
 /** Adds the items to the document's pages (sizes: each page's size as the
  *  viewer gave it, in points) */
 export async function writeItems(
@@ -88,6 +175,7 @@ export async function writeItems(
 ): Promise<void> {
   const pages = doc.getPages();
   const fonts = new Fonts(doc);
+  const images = new Images(doc);
   const now = PDFString.fromDate(new Date());
   for (const it of items) {
     const page = pages[it.page];
@@ -98,8 +186,11 @@ export async function writeItems(
     // measured another box)
     const kx = crop.width / (size.width || crop.width);
     const ky = crop.height / (size.height || crop.height);
-    const w = it.w * kx;
-    const h = it.h * ky;
+    // A picture: its box a point bigger all round than the picture (some
+    // readers cut off what's at a box's very edge, such as an underline)
+    const pad = it.ink?.image ? IMAGE_PAD : 0;
+    const w = it.w * kx + 2 * pad;
+    const h = it.h * ky + 2 * pad;
     const cx = crop.x + it.cx * kx;
     const cy = crop.y + crop.height - it.cy * ky;
     // Turned clockwise on the page is counter-clockwise in PDF terms
@@ -137,6 +228,21 @@ export async function writeItems(
       ops.push('ET', 'Q');
       content = ops.join('\n');
       resources = { Font: { F1: font.ref } };
+    } else if (it.ink?.image) {
+      // The picture, as big as fits in the box (inside its margin), in its
+      // middle
+      const img = it.ink.image;
+      const k = Math.min((w - 2 * pad) / img.width, (h - 2 * pad) / img.height);
+      const iw = img.width * k;
+      const ih = img.height * k;
+      const ref = await images.for(img, color);
+      content = [
+        'q',
+        `${num(iw)} 0 0 ${num(ih)} ${num((w - iw) / 2)} ${num((h - ih) / 2)} cm`,
+        '/Im0 Do',
+        'Q',
+      ].join('\n');
+      resources = { XObject: { Im0: ref } };
     } else if (it.ink) {
       content = inkPdfOps(it.ink, w, h, color);
     } else continue;

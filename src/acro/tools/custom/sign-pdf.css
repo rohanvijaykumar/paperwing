@@ -119,6 +119,20 @@
   width: 100%;
   height: 100%;
 }
+/* A picture in its own colours: on paper, as it will look (a dark one
+   would be lost on the dark theme) */
+.fs-image-preview .fs-ink-img.is-own,
+.fs-saved-preview .fs-ink-img.is-own {
+  border-radius: 4px;
+  background-color: #fff;
+}
+.fs-image-note {
+  margin: 8px 0 0;
+}
+.fs-image-note[hidden],
+.fs-panel .fs-row[hidden] {
+  display: none;
+}
 .fs-row {
   display: flex;
   flex-wrap: wrap;

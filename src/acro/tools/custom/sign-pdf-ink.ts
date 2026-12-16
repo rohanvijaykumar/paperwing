@@ -1,16 +1,23 @@
 /**
  * Fill & Sign's signatures (sign-pdf.ts): made as BentoPDF's PDF.js viewer
  * makes them, with PDF.js's own SignatureExtractor. Typed text becomes the
- * outline of its letters in the chosen font, a drawing stays its strokes,
- * and an image becomes the outline of what's drawn on it.
+ * outline of its letters in the chosen font, and a drawing stays its
+ * strokes. A picture stays a picture, its paper made transparent
+ * (sign-pdf-image.ts).
  *
  * Also the saved signatures (and initials): up to 5 of each, kept as PDF.js
- * keeps them (its compressed outlines), in Paperwing's own store. The ones
- * saved by earlier builds (PDF.js's localStorage `pdfjs.signature`) are
- * brought over once.
+ * keeps them (its compressed outlines), or as the picture, in Paperwing's
+ * own store. The ones saved by earlier builds (PDF.js's localStorage
+ * `pdfjs.signature`) are brought over once.
  */
 import { toolsOrigin } from '../../../reskin/origins';
 import { ToolEngine } from '../engine';
+import {
+  imageFromFile,
+  imageView,
+  readSigImage,
+  type SigImage,
+} from './sign-pdf-image';
 
 /** A signature's strokes or outlines, in the units it was made in (the
  *  drawing area's pixels, or the image's or typed text's) */
@@ -25,6 +32,8 @@ export interface Ink {
   thickness: number;
   /** The box it's placed by (else the box around its curves) */
   box?: { x: number; y: number; w: number; h: number };
+  /** A picture, placed as it is (no curves) */
+  image?: SigImage;
 }
 
 export type SigKind = 'signature' | 'initials';
@@ -32,8 +41,11 @@ export type SigKind = 'signature' | 'initials';
 export interface SavedSig {
   id: string;
   description: string;
-  /** PDF.js's compressed outlines (SignatureExtractor.compressSignature) */
+  /** PDF.js's compressed outlines (SignatureExtractor.compressSignature);
+   *  empty for a picture */
   data: string;
+  /** A picture, as it's placed */
+  image?: SigImage;
   /** The colour it was made in */
   color?: string;
 }
@@ -130,28 +142,24 @@ export async function inkFromText(
   );
 }
 
-/** What's drawn on an image, as outlines (PDF.js image signature); null
- *  if nothing could be found on it. Throws if it can't be read. */
+/** A picture as a signature: placed as it is */
+export function inkOfImage(image: SigImage): Ink {
+  return {
+    areContours: true,
+    curves: [],
+    width: image.width,
+    height: image.height,
+    thickness: 0,
+    box: { x: 0, y: 0, w: image.width, h: image.height },
+    image,
+  };
+}
+
+/** A picture file as a signature, its paper made transparent; null if
+ *  there's nothing on it but paper. Throws if it can't be read. */
 export async function inkFromImage(file: File): Promise<Ink | null> {
-  let bitmap: ImageBitmap;
-  if (file.type === 'image/svg+xml') {
-    // (an SVG can't go straight into a bitmap)
-    const url = URL.createObjectURL(file);
-    try {
-      const img = new Image();
-      img.src = url;
-      await img.decode();
-      bitmap = await createImageBitmap(img);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  } else bitmap = await createImageBitmap(file);
-  const SE = await extractor();
-  try {
-    return fromResult(SE.process(bitmap, PAGE_W, PAGE_H, 0, 0));
-  } finally {
-    bitmap.close?.();
-  }
+  const image = await imageFromFile(file);
+  return image ? inkOfImage(image) : null;
 }
 
 /* Saved signatures ----------------------------------------------------- */
@@ -166,7 +174,14 @@ export function savedSigs(kind: SigKind): SavedSig[] {
   try {
     const list = JSON.parse(localStorage.getItem(STORE[kind]) ?? '[]');
     return Array.isArray(list)
-      ? list.filter((s) => s && typeof s.data === 'string').slice(0, MAX_SAVED)
+      ? list
+          .filter(
+            (s) =>
+              s &&
+              typeof s.data === 'string' &&
+              (s.data || readSigImage(s.image))
+          )
+          .slice(0, MAX_SAVED)
       : [];
   } catch {
     return [];
@@ -185,20 +200,29 @@ export async function saveSig(
 ): Promise<SavedSig | null> {
   const list = savedSigs(kind);
   if (list.length >= MAX_SAVED) return null;
-  const SE = await extractor();
-  const data: string = await SE.compressSignature({
-    outlines: ink.curves.map((c) => c.map(Math.round)),
-    areContours: ink.areContours,
-    thickness: ink.thickness,
-    width: Math.round(ink.width),
-    height: Math.round(ink.height),
-  });
-  const saved: SavedSig = {
-    id: crypto.randomUUID(),
-    description,
-    data,
-    color,
-  };
+  let saved: SavedSig;
+  if (ink.image) {
+    // (a picture: as it's placed, so it looks the same every time)
+    const { src, width, height, tint } = ink.image;
+    saved = {
+      id: crypto.randomUUID(),
+      description,
+      data: '',
+      image: { src, width, height, tint },
+      color,
+    };
+  } else {
+    const SE = await extractor();
+    const data: string = await SE.compressSignature({
+      outlines: ink.curves.map((c) => c.map(Math.round)),
+      areContours: ink.areContours,
+      thickness: ink.thickness,
+      width: Math.round(ink.width),
+      height: Math.round(ink.height),
+    });
+    saved = { id: crypto.randomUUID(), description, data, color };
+  }
+  // (throws if the app's storage is full)
   store(kind, [...list, saved]);
   return saved;
 }
@@ -214,6 +238,10 @@ const unpacked = new Map<string, Promise<Ink | null>>();
 
 /** A saved signature's strokes or outlines (null if it can't be read) */
 export function savedInk(s: SavedSig): Promise<Ink | null> {
+  if (!s.data) {
+    const image = readSigImage(s.image);
+    return Promise.resolve(image ? inkOfImage(image) : null);
+  }
   let p = unpacked.get(s.data);
   if (!p) {
     p = extractor()
@@ -408,6 +436,12 @@ export function inkSvgPath(ink: Ink): string {
             .join(' ')}`
     )
     .join('');
+}
+
+/** It shown, filling its box, in this colour (a picture in its own
+ *  colours, unless it takes one) */
+export function inkView(ink: Ink, color: string): Element {
+  return ink.image ? imageView(ink.image, color) : inkSvg(ink, color);
 }
 
 /** An SVG of it, filling its box, in this colour */
