@@ -8863,8 +8863,20 @@ function rgbaToPng(rgba, w, h) {
   );
   return c.toDataURL('image/png');
 }
+/** A data: URL's bytes, read here rather than fetched (it never leaves the
+ *  page); null if it isn't one */
+function dataUrlBlob(url) {
+  const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(String(url));
+  if (!m) return null;
+  if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type: m[1] });
+  const bin = atob(m[3]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: m[1] });
+}
 async function pngToRgba(url, w, h) {
-  const blob = await (await fetch(url)).blob();
+  const blob = dataUrlBlob(url);
+  if (!blob) throw new Error('not a data URL');
   const bmp = await createImageBitmap(blob, {
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'none',
