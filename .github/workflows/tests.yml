@@ -327,6 +327,12 @@ jobs:
         timeout-minutes: 45
         run: node bench/check-batch-actions.mjs
 
+      - name: Work goes on while the window is minimized, covered or hidden (#99)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        timeout-minutes: 30
+        run: node bench/check-background-work.mjs
+
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}
         working-directory: desktop

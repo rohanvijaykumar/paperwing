@@ -1002,6 +1002,9 @@ function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      // Tools keep working at full speed while the window is minimized,
+      // covered or hidden (#99): no slowed timers or animation frames
+      backgroundThrottling: false,
       // Linux AppImage started without Chromium's sandbox (the page says
       // so once: see linuxUnsandboxed), and the policies in force, for the
       // page to follow (main.cjs enforces them too)
