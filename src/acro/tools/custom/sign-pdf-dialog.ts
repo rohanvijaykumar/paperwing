@@ -12,7 +12,7 @@ import {
   imageTypes,
   inkFromImage,
   inkFromText,
-  inkSvg,
+  inkView,
   MAX_SAVED,
   savedSigs,
   SIGN_FONTS,
@@ -135,19 +135,22 @@ export function signatureDialog(
         )
       );
     fontSelect.value = lastFont;
-    const swatch = el('span', { class: 'tp-swatch' });
-    const hex = el('span', { class: 'tp-color-hex' });
-    const colorBtn = el(
-      'button',
-      {
-        type: 'button',
-        class: 'pref-select tp-color fs-color',
-        id: `${id}-colour`,
-        'aria-haspopup': 'dialog',
-      },
-      swatch,
-      hex
-    );
+    // (a Colour button on Type, and on Image for a picture that takes one:
+    // one colour, for whichever is added)
+    const colourButton = (bid: string) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'pref-select tp-color fs-color',
+          id: bid,
+          'aria-haspopup': 'dialog',
+        },
+        el('span', { class: 'tp-swatch' }),
+        el('span', { class: 'tp-color-hex' })
+      );
+    const colorBtn = colourButton(`${id}-colour`);
+    const imageColorBtn = colourButton(`${id}-image-colour`);
     const typePanel = el(
       'div',
       {
@@ -246,6 +249,23 @@ export function signatureDialog(
       imagePreview,
       fileInput
     );
+    const imageColour = el(
+      'div',
+      { class: 'fs-row' },
+      el(
+        'label',
+        { class: 'fs-row-field', for: imageColorBtn.id },
+        el('span', { class: 'tp-label' }, 'Colour'),
+        imageColorBtn
+      )
+    );
+    imageColour.hidden = true;
+    const ownColours = el(
+      'p',
+      { class: 'pd-hint fs-image-note' },
+      'This image has more than one colour, so it keeps its own colours.'
+    );
+    ownColours.hidden = true;
     const imagePanel = el(
       'div',
       {
@@ -254,7 +274,9 @@ export function signatureDialog(
         id: `${id}-panel-image`,
         'aria-labelledby': `${id}-tab-image`,
       },
-      imagePad
+      imagePad,
+      imageColour,
+      ownColours
     );
     let imageInk: Ink | null = null;
     const error = el('p', { class: 'fs-error', role: 'alert' });
@@ -359,13 +381,15 @@ export function signatureDialog(
             .trim()
         ) ??
         DEFAULT_INK;
-      swatch.style.background = shown;
-      hex.textContent = shown.toUpperCase();
+      for (const b of [colorBtn, imageColorBtn]) {
+        b.querySelector<HTMLElement>('.tp-swatch')!.style.background = shown;
+        b.querySelector('.tp-color-hex')!.textContent = shown.toUpperCase();
+      }
       typeInput.style.color = ink();
       // (styles, not attributes: the theme's ink is a CSS variable)
       if (drawPath) drawPath.style.stroke = ink();
-      const shownImage = imagePreview.querySelector<SVGPathElement>('path');
-      if (shownImage) shownImage.style.fill = ink();
+      const tinted = imagePreview.querySelector<HTMLElement>('.is-tinted');
+      if (tinted) tinted.style.backgroundColor = ink();
     };
     const hasContent = () =>
       tab === 'type'
@@ -420,14 +444,15 @@ export function signatureDialog(
       if (descriptions.type.auto) setDesc(typeInput.value, true);
       update();
     });
-    colorBtn.addEventListener('click', () => {
-      const pick = colorPicker(picked ?? DEFAULT_INK, (c) => {
-        picked = normalizeHex(c) ?? c;
-        paintColour();
+    for (const b of [colorBtn, imageColorBtn])
+      b.addEventListener('click', () => {
+        const pick = colorPicker(picked ?? DEFAULT_INK, (c) => {
+          picked = normalizeHex(c) ?? c;
+          paintColour();
+        });
+        popover(b, pick);
+        pick.querySelector<HTMLElement>('[role="slider"]')?.focus();
       });
-      popover(colorBtn, pick);
-      pick.querySelector<HTMLElement>('[role="slider"]')?.focus();
-    });
 
     // Draw (as PDF.js's: points in the drawing area's pixels)
     const drawD = () =>
@@ -502,12 +527,16 @@ export function signatureDialog(
         const found = await inkFromImage(file);
         if (!found) throw new Error('nothing found on the image');
         imageInk = found;
-        const svg = inkSvg(found, DEFAULT_INK);
-        imagePreview.replaceChildren(svg);
+        imagePreview.replaceChildren(inkView(found, DEFAULT_INK));
         paintColour();
         imagePreview.hidden = false;
         imageEmpty.hidden = true;
-        if (!desc.value) setDesc(file.name, true);
+        // (one colour of ink takes the colour chosen; more keep theirs)
+        const tint = !!found.image?.tint;
+        imageColour.hidden = !tint;
+        ownColours.hidden = tint;
+        // (another image chosen: its name, unless one was typed)
+        if (!desc.value || descriptions.image.auto) setDesc(file.name, true);
       } catch (err) {
         console.warn('Fill & Sign: image signature', err);
         showError();
@@ -569,6 +598,8 @@ export function signatureDialog(
         imagePreview.replaceChildren();
         imagePreview.hidden = true;
         imageEmpty.hidden = false;
+        imageColour.hidden = true;
+        ownColours.hidden = true;
       }
       error.hidden = true;
       setDesc('', true);
