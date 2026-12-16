@@ -264,9 +264,23 @@ function blobUrl(blob: Blob): Promise<string | null> {
 }
 
 /** A picture's pixels from its data URL */
+/** A data: URL's bytes, read here rather than fetched (it never leaves the
+ *  page); null if it isn't one */
+function dataUrlBlob(url: string): Blob | null {
+  const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(url);
+  if (!m) return null;
+  if (!m[2]) return new Blob([decodeURIComponent(m[3])], { type: m[1] });
+  const bin = atob(m[3]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: m[1] });
+}
+
 async function urlPixels(url: string): Promise<ImageData | null> {
   try {
-    const bmp = await createImageBitmap(await (await fetch(url)).blob());
+    const blob = dataUrlBlob(url);
+    if (!blob) return null;
+    const bmp = await createImageBitmap(blob);
     const c = document.createElement('canvas');
     c.width = bmp.width;
     c.height = bmp.height;
