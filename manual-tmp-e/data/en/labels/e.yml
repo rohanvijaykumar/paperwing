@@ -1,0 +1,21 @@
+# Interface words from outside Paperwing's own code used in the Signing and
+# Security and privacy chapters, and where they come from.
+outside:
+  # Validate signatures: the results its engine page shows in the panel
+  # (src/js/logic/signature-verdict.ts, validate-signature-pdf-page.ts)
+  "Valid Signature": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Signature Intact: Signer Identity Not Verified": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Self-Signed: Signer Identity Not Verified": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Changed after signing": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Invalid: the document was changed after it was signed": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Invalid signature": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Certificate Expired": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Insecure Digest (MD5 / SHA-1)": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Signature valid, timestamp not": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Couldn't check this signature": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Valid timestamp": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Timestamp intact: authority not verified": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Changed after the timestamp": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Invalid timestamp": "Validate signatures results (src/js/logic/signature-verdict.ts)"
+  "Signed On": "Validate signatures results (src/js/logic/validate-signature-pdf-page.ts)"
+  "Technical Details": "Validate signatures results (src/js/logic/validate-signature-pdf-page.ts)"

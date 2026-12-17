@@ -37,8 +37,7 @@ what you've scanned so far.
    window opens and says **Getting the scanner ready…** while it connects,
    which can take up to a minute. If your scanner isn't listed, see
    [Connecting scanners](page:scanning/scanners).
-3. Choose a **Preset** that fits the paper, such as **Black and white
-   document** or **Colour photograph**, or leave **My settings**.
+3. Choose a **Preset** that fits the paper, such as **Black and white document** or **Colour photograph**, or leave **My settings**.
 4. Put the paper on the glass, or the stack in the feeder, and choose the
    **Source**: **Flatbed** or **Document feeder**.
 5. On a flatbed, click **Preview** for a quick look. Paperwing finds the
@@ -125,7 +124,7 @@ saved; use **Menu ▸ Create PDF from scanner** in the window for those.
 
 The **Source** setting only shows when your scanner has both.
 
-**Both sides on a feeder that only scans one side.** You don't need a
+*Both sides on a feeder that only scans one side.* You don't need a
 two-sided scanner for two-sided pages. Choose **Both sides** and:
 
 1. Click **Scan**. The fronts are scanned.
@@ -180,7 +179,7 @@ is made as soon as a scan ends, unless the backs still need scanning.
 The **Pages** tab shows every page scanned so far, with a number. Each page
 has buttons to:
 
-- {{icon rotateLeft}} turn it counterclockwise, or {{icon rotateRight}}
+- {{icon rotateCcw}} turn it counterclockwise, or {{icon rotate}}
   clockwise
 - rescan it: scan just that page again, with the same settings, in its place
   (pages imported from a scanner app can't be rescanned)
@@ -326,8 +325,7 @@ to open them. What each clean-up setting does is explained in
 - Network scanners added with **Add by IP address…** stay in the list; they
   can't be removed.
 - **Compress after scanning**, **Make PDF/A compliant** and **Add metadata**
-  only work with **Create new PDF**. With **Append to file** or **Save
-  multiple files** they do nothing.
+  only work with **Create new PDF**. With **Append to file** or **Save multiple files** they do nothing.
 - **Auto-rotate pages** reads English text, so it may not turn pages in
   other scripts.
 - If a page can't be made PDF/A compliant, the scan opens as it is: use
@@ -338,8 +336,7 @@ to open them. What each clean-up setting does is explained in
 - For everyday letters and forms, **Black and white document** at 300 dpi
   gives small, sharp files. Use **Greyscale document** if there's pencil or
   shading.
-- Scanning a book? Tick **Remove edge shadows** and **Deskew (straighten crooked
-  pages)**.
+- Scanning a book? Tick **Remove edge shadows** and **Deskew (straighten crooked pages)**.
 - A page came out crooked or blurred? Use the page's rescan button instead of
   starting again.
 - To clean up a PDF you scanned earlier, use

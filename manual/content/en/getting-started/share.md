@@ -11,8 +11,7 @@ choose.
 
 ## Share a document
 
-1. Click **Share** {{icon share}} above the document, or choose **Menu ▸
-   Share…**.
+1. Click **Share** {{icon share}} above the document, or choose **Menu ▸ Share…**.
 2. Choose how to share it (see below).
 
 What's shared is the document as you see it now, with your changes, comments

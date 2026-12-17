@@ -98,7 +98,7 @@ Click a picture or a shape to select it, or click a paragraph and press
 {{kbd Esc}} so the whole paragraph is selected rather than being typed in.
 
 - *Move*: drag the selected item. With a paragraph you're typing in, drag the
-  edge of its frame. The arrow keys move a selected item 1 point at a time;
+  edge of its frame. The arrow keys move a selected item 1 [point](glossary:point) at a time;
   hold {{kbd Shift}} to move it 10 points.
 - *Resize*: drag a handle. A picture or shape has handles at its corners and
   sides; a paragraph has handles at its left and right that change how wide it
@@ -169,7 +169,7 @@ Paperwing reads and edits text in right-to-left scripts (Arabic, Hebrew,
 Persian, Urdu), Hindi and the other Indian scripts, Thai, Lao, Khmer, Myanmar
 and Vietnamese, as well as Latin, Greek and Cyrillic text. Letters are joined
 using the fonts on your computer, and a right-to-left paragraph keeps its right
-edge as you type. If the direction comes out wrong, set **Direction** to
+edge as you type. If the direction of a [right-to-left](glossary:right-to-left) paragraph comes out wrong, set **Direction** to
 **RTL** or **LTR**.
 
 ### How your edits are saved
@@ -215,7 +215,7 @@ settings of the paragraph, picture or shape you've selected.
 | **Direction** | **Auto** | **Auto** takes the direction from the text; **LTR** is left to right; **RTL** right to left. |
 | **Stroke colour** | The shape's own | For a selected shape (a line or box drawn in the PDF): the colour of its line. |
 | **Stroke width** | The shape's own | For a selected shape: how thick its line is, in points (0 to 40). |
-| **Alt text** | The picture's own | For a selected picture in a tagged PDF: a description read out by screen readers. Only shown when the PDF has tags for that picture. |
+| **Alt text** | The picture's own | For a selected picture in a [tagged PDF](glossary:tagged-pdf): a description read out by screen readers ([alt text](glossary:alt-text)). Only shown when the PDF has tags for that picture. |
 | **Find and replace** | — | Search the document's text and replace it: **Replace**, **Replace all**, **Match case**, **Whole word**, **Ignore accents**. |
 
 The menu above a selected item has, as they apply: **Rotate left**,
@@ -229,8 +229,8 @@ and with several items selected, the align and distribute buttons.
   Paperwing says "This page is a scan" when you open one. Text added by
   [OCR](tool:ocr-pdf) is an invisible layer for searching, and can't be edited
   either. You can still add new text and pictures on top.
-- *Fonts that aren't in the PDF*: when a PDF uses a font without including
-  it, Paperwing draws the text in a similar font (one with the same letter
+- *Fonts that aren't in the PDF*: when a PDF uses a font that isn't
+  [embedded](glossary:embedded-font), Paperwing draws the text in a similar font (one with the same letter
   widths, for common fonts such as Times, Helvetica, Courier, Calibri and
   Cambria), so it may look slightly different. Text you type in such a
   paragraph uses a font from your computer.

@@ -6,6 +6,7 @@
  * fields panel offer.
  */
 import './form-dialogs.css';
+import { helpContext } from './help';
 import { icon } from './icons';
 import { showModal } from './modal';
 import { el } from './tools/dom';
@@ -98,6 +99,7 @@ export function formDialog<T>(
       const v = ok();
       if (v !== undefined) finish(v);
     });
+    helpContext('form-fields', backdrop);
     showModal(backdrop);
   });
 }

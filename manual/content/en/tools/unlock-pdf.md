@@ -27,8 +27,7 @@ password every time you open the file, and lets other tools work on it.
 2. Choose **Unlock PDF** in **All tools ▸ Protect**.
 3. The **Password** is filled in with the one you opened it with. (Type it if
    it isn't.)
-4. To unlock other PDFs with the same password, add them to **PDFs to
-   unlock**.
+4. To unlock other PDFs with the same password, add them to **PDFs to unlock**.
 5. Click **Remove password**. {{key undo}} puts it back.
 6. Save the document with **Save** {{key save}}. From then on it opens
    without a password. Other PDFs you added open in new tabs; save each one.

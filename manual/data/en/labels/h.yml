@@ -1,0 +1,6 @@
+# Interface words from outside Paperwing used in the "Scanning and OCR" and
+# "Compare, measure and batch" chapters (agent H), and where they come from.
+outside:
+  "System Settings": "macOS"
+  "Privacy & Security": "macOS System Settings"
+  "Local Network": "macOS System Settings ▸ Privacy & Security"

@@ -66,15 +66,13 @@ saved yet)" for a new document that has no file yet.
 | **Save as…** {{key saveAs}} | Saves the document under a new name or in another folder. The tab then shows the new file; the old file stays as it was when you last saved it. The dialog starts in the document's own folder. |
 | **Save a copy…** | Saves a copy somewhere else. The tab stays on the original file, and its unsaved changes stay unsaved. Use it to keep a version as it is now, while you go on working. |
 
-**Save** is also the {{icon save}} button above the document, and **Save a
-copy** the {{icon download}} button beside **Share**. **Save as…** and **Save a
-copy…** are in **Menu**.
+**Save** is also the {{icon save}} button above the document, and **Save a copy** the {{icon download}} button beside **Share**. **Save as…** and **Save a copy…** are in **Menu**.
 
 After saving, a message says "Saved" with the file's name.
 
 ### Questions Paperwing may ask when you save
 
-- **A newer version of … is on disk**: another app saved the same file after
+- “A newer version of *file name* is on disk”: another app saved the same file after
   you opened it. **Replace it** saves your version over it. **Save as a copy…**
   keeps both. **Cancel** saves nothing.
 - **Save changes to a signed document?**: the document has a digital
@@ -87,8 +85,7 @@ After saving, a message says "Saved" with the file's name.
 
 ## Closing documents with unsaved changes
 
-When you close a tab with unsaved changes, Paperwing asks **Save changes to
-"…"?**:
+When you close a tab with unsaved changes, Paperwing asks “Save changes to *file name*?”:
 
 - **Save** saves it (asking where, if it's new), then closes it.
 - **Don't save** closes it and loses the changes.
@@ -109,8 +106,7 @@ Each document also opens at the page and zoom you left it at, even if you
 closed it long ago.
 
 To change either, choose **Menu ▸ Preferences…** {{key prefs}} and, under
-**Startup**, turn off **Reopen documents from last session** or **Reopen
-documents where I left off**.
+**Startup**, turn off **Reopen documents from last session** or **Reopen documents where I left off**.
 
 Documents that were never saved aren't reopened this way. (If Paperwing
 closed unexpectedly, they come back as described next.)
@@ -127,8 +123,7 @@ unsaved, and says "Recovered 1 document with unsaved changes" (or how many).
   want to replace the original.
 - A new document comes back under its own name.
 
-Copies are deleted when you save the document, or close it and choose **Don't
-save**. Paperwing may also offer to [report the crash](page:help/report-problem#a-crash).
+Copies are deleted when you save the document, or close it and choose **Don't save**. Paperwing may also offer to [report the crash](page:help/report-problem#a-crash).
 
 ## When another app changes an open file
 

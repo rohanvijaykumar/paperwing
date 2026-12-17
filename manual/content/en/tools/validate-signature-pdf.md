@@ -27,8 +27,7 @@ trust. It explains each result in plain words, with what to do about it.
 
 1. Open the signed PDF. Don't change it first: checking works on the file
    exactly as it was saved.
-2. Choose **Validate signatures** in the **E-Sign** panel tab, or in **All
-   tools**. It's also in the bar that [](tool:digital-sign-pdf) opens.
+2. Choose **Validate signatures** in the **E-Sign** panel tab, or in **All tools**. It's also in the bar that [](tool:digital-sign-pdf) opens.
 3. The check starts by itself. The results show in the panel: how many
    signatures were found and how many are valid, then a card for each
    signature and each document timestamp.
@@ -63,10 +62,8 @@ used.
 | **Signature valid, timestamp not** | The signature is fine, but its timestamp can't be relied on. | The signing time may not be proven. |
 | **Couldn't check this signature** | It uses a kind of signature Paperwing can't check yet. | Check it in another app that checks signatures. |
 
-Document timestamps have their own results: **Valid timestamp**, **Timestamp
-intact: authority not verified** (the timestamp server's certificate doesn't
-lead to one you trust), **Changed after the timestamp** and **Invalid
-timestamp**.
+Document timestamps have their own results: **Valid timestamp**, **Timestamp intact: authority not verified** (the timestamp server's certificate doesn't
+lead to one you trust), **Changed after the timestamp** and **Invalid timestamp**.
 
 Notes under a result add more: when it was timestamped and by whom, that more
 signatures or timestamps were added after it (which is normal when several
@@ -75,8 +72,7 @@ proves it was valid when signed.
 
 ::: note "Not verified" isn't "fake"
 By default Paperwing trusts no certificate authority at all, so signatures
-from real, paid certificates show as **Signature Intact: Signer Identity Not
-Verified** until you tell Paperwing whom to trust. "Intact" is the important
+from real, paid certificates show as **Signature Intact: Signer Identity Not Verified** until you tell Paperwing whom to trust. "Intact" is the important
 part: the document hasn't changed.
 :::
 

@@ -22,6 +22,7 @@ import type {
   Scanner,
 } from './desktop';
 import { isLinux } from './desktop';
+import { helpContext } from './help';
 import { icon } from './icons';
 import { showModal } from './modal';
 import { createPageStore } from './page-store';
@@ -2672,6 +2673,7 @@ export function showScanDialog(
     }
 
     // (modal: the page behind is inert, focus comes back when it closes)
+    helpContext('scan', backdrop);
     showModal(backdrop);
     writeControls();
     showPane('pages');

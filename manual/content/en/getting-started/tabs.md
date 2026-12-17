@@ -65,13 +65,11 @@ ones.
 
 ## Reopen a closed document
 
-Closed a tab by mistake? Press {{key reopen}}, or choose **Menu ▸ Reopen closed
-document**. Press it again to reopen the one you closed before that, up to the
+Closed a tab by mistake? Press {{key reopen}}, or choose **Menu ▸ Reopen closed document**. Press it again to reopen the one you closed before that, up to the
 last 20 documents. It opens the file as it is saved on your computer, so
 changes you chose not to save are gone.
 
-Documents that were never saved (a tool's result you closed with **Don't
-save**) can't be reopened.
+Documents that were never saved (a tool's result you closed with **Don't save**) can't be reopened.
 
 ## Tabs when Paperwing starts
 

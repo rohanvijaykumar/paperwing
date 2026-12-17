@@ -1,0 +1,22 @@
+# Glossary entries for the Comments and markup and Forms chapters (agent D)
+- id: annotation
+  term: Annotation
+  def: "Anything added on top of a PDF's pages rather than into them: comments, highlights, drawings, shapes, stamps, links and form fields. It can be moved, changed or deleted without touching the page underneath."
+- id: form-field
+  term: Form field
+  def: "A place in a PDF form where people enter an answer: a box to type in, a checkbox, a choice button, a list, a button or a signature field."
+- id: form-script
+  term: Form script
+  def: "A small program inside a PDF form that does things as it's filled in: adds up totals, formats amounts and dates, checks what's typed or shows messages. Paperwing runs them sealed off from your files and the internet."
+- id: xfa
+  term: XFA form
+  def: "An older kind of PDF form whose pages are built from a form description inside the file. Some government and business forms still use it. Paperwing fills them in with Fill a form."
+- id: fdf
+  term: FDF and XFDF
+  def: "Small files that hold only a form's answers, without the PDF: FDF in a PDF-like format, XFDF the same in XML. They let you fill in a form from saved answers, or collect them."
+- id: export-value
+  term: Export value
+  def: "What a form's data says for a checkbox, a choice button or a list choice when it's picked, such as Yes or Large. It can differ from the words shown."
+- id: tab-order
+  term: Tab order
+  def: "The order the Tab key moves through a form's fields: by row, by column, or an order set by hand."

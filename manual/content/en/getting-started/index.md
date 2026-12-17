@@ -13,7 +13,7 @@ one window.
 - **Read** PDFs in tabs, find text, zoom and read them aloud.
 - **Edit** text and images, add page numbers, watermarks, headers and stamps.
 - **Comment** with sticky notes, highlights, drawings and shapes.
-- **Fill in and create forms**, and sign them with your handwriting or a
+- **Fill in** and create forms, and sign them with your handwriting or a
   [Digital ID](glossary:digital-id).
 - **Scan** straight into a PDF from almost any scanner, and make scans
   searchable.
@@ -49,8 +49,10 @@ You can open the manual from inside Paperwing, at the page you need:
 
 - Press {{kbd F1}} anywhere. The manual opens at the page about what you're
   doing.
-- In a tool's panel, click {{icon help}} to read that tool's page.
-- Choose **Help ▸ Manual** to open it at the start.
+- In a tool's panel, click **Help for this tool** {{icon help}} to read that
+  tool's page.
+- Choose **Help ▸ Paperwing manual** to open it at the start, or
+  **Help ▸ Manual as a PDF…** to save the whole manual as one PDF.
 
 Use the search box to find a page by what you want to do. Words in **bold**
 are the words you see in Paperwing: buttons, menus and options. A path such as

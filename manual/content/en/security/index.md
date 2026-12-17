@@ -50,8 +50,7 @@ text is still in the file, and anyone can copy it or remove the box. Only
 [](tool:redact) takes the text and pictures under the marks out of the
 document. A PDF can also carry information you don't see on the page:
 metadata (author, the software used), comments, attachments, scripts and
-hidden layers. Redact's **Sanitize and remove hidden
-information** option, or [](tool:sanitize-pdf), removes those too.
+hidden layers. Redact's **Sanitize and remove hidden information** option, or [](tool:sanitize-pdf), removes those too.
 
 ::: privacy Everything stays on your computer
 All of these tools work on your computer. Your documents and passwords aren't

@@ -1,0 +1,25 @@
+# Glossary entries from the Getting started and Help chapters (agent A)
+- id: code-signing
+  term: Code signing
+  def: "A digital seal an app's maker puts on it, bought from a certificate company, so Windows and macOS can tell who made it. Paperwing isn't code-signed yet, so both systems warn the first time you open it."
+- id: gatekeeper
+  term: Gatekeeper
+  def: "The part of macOS that checks downloaded apps before they first open, and warns about apps that Apple hasn't checked (notarised)."
+- id: sandbox
+  term: Sandbox (Chromium's)
+  def: "A wall between the PDFs you open and the rest of your computer: even a harmful file can't reach your other files or programs through Paperwing."
+- id: wayland
+  term: Wayland
+  def: "The newer way Linux desktops draw windows on the screen, used by GNOME, KDE and most desktops today. XWayland lets older apps run on it too."
+- id: telemetry
+  term: Telemetry
+  def: "Information an app sends its makers about how it's used, such as which buttons you click. Paperwing sends none."
+- id: hash
+  term: Hash
+  def: "A short code worked out from a file's contents. The same file always gives the same code, any change gives a different one, and the file can't be rebuilt from it."
+- id: digital-id
+  term: Digital ID (certificate)
+  def: "An electronic identity, issued to a person or organization and kept on the computer, a smart card or a USB token, or in a file. Signing a PDF with it shows who signed and whether the document changed since."
+- id: ocr
+  term: OCR (text recognition)
+  def: "Recognizing the letters in a picture of text, such as a scanned page, so the text can be searched, selected, copied and read aloud."

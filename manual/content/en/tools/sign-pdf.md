@@ -67,8 +67,7 @@ most; **Cross**, **Dot** and **Initials** are in the left panel.
 
 ### Making your signature
 
-Pick **Signature** (or **Initials**) and choose **New signature** (or **New
-initials**). The **Add a signature** dialog has three ways to make one:
+Pick **Signature** (or **Initials**) and choose **New signature** (or **New initials**). The **Add a signature** dialog has three ways to make one:
 
 - **Type**: type your name. Choose a **Font** (six handwriting styles) and a
   **Colour**.
@@ -98,8 +97,7 @@ computer only; remove one to save another.
 ### Signing in a signature field
 
 If the form has a signature field, click it while Fill & Sign is open: your
-signature is fitted into the field. In the **Form fields** panel, **Sign with
-Fill & Sign** opens the tool with **Signature** picked.
+signature is fitted into the field. In the **Form fields** panel, **Sign with Fill & Sign** opens the tool with **Signature** picked.
 
 ### Moving, resizing and deleting
 

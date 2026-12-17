@@ -24,12 +24,10 @@ the ones you keep checked. You review the marks, then apply them as usual.
 
 1. Open the PDF (or all the PDFs, to search them together).
 2. Choose **Redact a PDF** in **All tools**, or press {{key toolRedact}}.
-3. In the panel's **Find text & redact** section, choose what to **Search
-   for**: **Word or phrase**, **Word list** or **Patterns** (see below), and
+3. In the panel's **Find text & redact** section, choose what to **Search for**: **Word or phrase**, **Word list** or **Patterns** (see below), and
    fill it in.
 4. Set **Whole words only**, **Case sensitive** and **Ignore accents** if you
-   need them. With several documents open, choose **Search in**: **This
-   document** or **All open documents**.
+   need them. With several documents open, choose **Search in**: **This document** or **All open documents**.
 5. Click **Search**. The results appear in a list, page by page, each with a
    little of the text around it. Long documents show a progress bar; click
    **Stop** to end the search early.
