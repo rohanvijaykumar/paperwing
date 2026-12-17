@@ -328,8 +328,7 @@ html.pwm { background: var(--canvas); -webkit-text-size-adjust: 100%; text-size-
 .pwm[data-scheme='dark'] .shot-light { display: none; }
 .pwm[data-scheme='dark'] .shot-dark { display: block; }
 @media (prefers-color-scheme: dark) { .pwm:not([data-scheme='light']) .shot-light { display: none; } .pwm:not([data-scheme='light']) .shot-dark { display: block; } }
-.shot-panel, .shot-dialog { max-width: 520px; }
-.shot-panel.shot, .shot-dialog.shot { margin-left: auto; margin-right: auto; }
+.shot-frame { max-width: min(100%, var(--mw, 100%)); margin-left: auto; margin-right: auto; }
 .shot-wide .shot-frame { border-radius: 16px; }
 .co { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .co-box { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-width: 3; vector-effect: non-scaling-stroke; }

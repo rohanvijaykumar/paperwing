@@ -1,0 +1,48 @@
+{
+  "width": 1920,
+  "height": 1200,
+  "kind": "window",
+  "alt": "Home with recent and starred files.",
+  "callouts": [
+    {
+      "n": 1,
+      "label": "Search",
+      "x": 1566,
+      "y": 74,
+      "w": 330,
+      "h": 45
+    },
+    {
+      "n": 2,
+      "label": "Recommended tools for you",
+      "x": 746,
+      "y": 232,
+      "w": 1133,
+      "h": 296
+    },
+    {
+      "n": 3,
+      "label": "Select a file",
+      "x": 42,
+      "y": 232,
+      "w": 680,
+      "h": 296
+    },
+    {
+      "n": 4,
+      "label": "Recent",
+      "x": 42,
+      "y": 643,
+      "w": 1836,
+      "h": 303
+    },
+    {
+      "n": 5,
+      "label": "Star",
+      "x": 1779,
+      "y": 714,
+      "w": 42,
+      "h": 42
+    }
+  ]
+}
