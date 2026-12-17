@@ -26,8 +26,6 @@ as they don't apply to a desktop app; they remain available in the BentoPDF
 repository.
 
 BentoPDF's original README is preserved in [`docs/BENTOPDF.md`](docs/BENTOPDF.md).
-If you find Paperwing useful, please consider
-[sponsoring BentoPDF's author](https://github.com/sponsors/alam00000).
 
 ## Open-source components
 
