@@ -1309,7 +1309,7 @@ async function saveManualPdf(parent) {
     });
     return;
   }
-  const { canceled, filePath } = await dialog.showSaveDialog(owner, {
+  const { canceled, filePath } = await showSaveDialog(owner, {
     title: 'Save the manual as a PDF',
     defaultPath: path.join(
       app.getPath('downloads'),

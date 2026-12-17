@@ -40,7 +40,7 @@ The scale, calibration, units and maps have a page of their own:
    {{key save}}. Each one is a step you can take back with **Undo**
    {{key undo}}.
 
-{{shot measure | A distance measured on a drawing, with the Measure panel open.}}
+{{shot measure | A distance measured on the page: its value on the line, the details in the card, and the Measure panel on the left.}}
 
 To measure without the panel, use the Measure button on the floating
 toolbar: its menu has **Measure distance**, **Measure perimeter** and

@@ -60,7 +60,7 @@ data nobody sees. Text stays text: you can still search, copy and fill it in.
 5. The smaller copy opens in a new tab. Check that it looks right, then save it
    with **Save as…** {{key saveAs}}. Your original file isn't changed.
 
-{{shot tool-compress | Compress a PDF beside the document. More options shows every setting.}}
+{{shot tool-compress-pdf | Compress a PDF beside the document. More options shows every setting.}}
 
 ::: tip Compress several files at once
 Use **PDFs to compress** to add more files. Each one is compressed with the same

@@ -188,6 +188,8 @@ export function printHtml(manual) {
     .map(
       (c) =>
         `<li class="pc-ch"><a href="${href(c.pages[0])}"><span class="pc-n">${c.number}</span><span class="pc-t">${esc(c.title)}</span><span class="pc-p" data-ref="${anchor(c.pages[0])}">000</span></a><ul>${c.pages
+          // (the chapter's own page is the chapter's line)
+          .slice(1)
           .map((slug) => {
             const p = manual.pages.get(slug);
             return `<li><a href="${href(slug)}"><span class="pc-n">${esc(p.number)}</span><span class="pc-t">${esc(p.title)}</span><span class="pc-p" data-ref="${anchor(slug)}">000</span></a></li>`;
@@ -204,6 +206,11 @@ export function printHtml(manual) {
           let html = finish(p.html, { page: href, img }).replace(/ id="([\w-]+)"/g, (_, id) => ` id="${anchor(slug, id)}"`);
           // the index has page numbers in the PDF
           html = html.replace(/<a class="idx-ref" href="#([\w-]+)"[^>]*>[^<]*<\/a>/g, (_, id) => `<a class="idx-ref" href="#${id}"><span class="pc-p" data-ref="${id}">000</span></a>`);
+          // (the welcome page isn't in the PDF: its index entries go, and
+          // terms left with no page)
+          html = html
+            .replace(/ ?<a class="idx-ref" href="#p-index"><span class="pc-p" data-ref="p-index">000<\/span><\/a>/g, '')
+            .replace(/<li><span class="idx-term">[^<]*<\/span>\s*<\/li>/g, '');
           return `<section class="pp" id="${anchor(slug)}" data-chapter="${esc(c.title)}"><p class="pp-num">${esc(p.number)}</p><h2 class="pp-title">${esc(p.title)}</h2>${p.summary ? `<p class="m-lead">${esc(p.summary)}</p>` : ''}${html.replace(/<(\/?)h([1-5])([ >])/g, (_, close, n, rest) => `<${close}h${Math.min(6, Number(n) + 1)}${rest}`)}</section>`;
         })
         .join('');

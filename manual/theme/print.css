@@ -1,7 +1,10 @@
 /* The manual as a PDF (print.html, printed by Chromium): A4, a cover,
    contents with page numbers, each chapter on a new page. Light only. */
 @page { size: A4; margin: 20mm 17mm 20mm 17mm; }
-@page :first { margin: 0; }
+@page :first { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+/* Page footers (Chromium draws @page margin boxes); build-manual-pdf.mjs
+   adds the version to the left one */
+@page { @bottom-left { content: "Paperwing manual"; font: 8pt "Source Sans 3", sans-serif; color: #8a817c; } @bottom-right { content: counter(page); font: 8pt "Source Sans 3", sans-serif; color: #8a817c; } }
 
 html.pwm-print { background: #fff; }
 .pwm-print body.pwm-body { font-size: 10.6pt; line-height: 1.55; color: #1b1514; background: #fff; }
@@ -15,10 +18,10 @@ html.pwm-print { background: #fff; }
   radial-gradient(60% 50% at 10% 95%, rgba(110, 90, 255, 0.35), transparent 70%),
   radial-gradient(45% 35% at 70% 70%, rgba(255, 160, 70, 0.22), transparent 70%); }
 .cover-art::after { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1.3px); background-size: 4.2mm 4.2mm; -webkit-mask-image: radial-gradient(90% 70% at 100% 0%, #000, transparent 70%); }
-.cover > *:not(.cover-art) { position: relative; }
+.cover > *:not(.cover-art):not(.cover-ver):not(.cover-site) { position: relative; }
 .cover-logo { width: 30mm; height: 30mm; filter: drop-shadow(0 6mm 12mm rgba(215, 25, 58, 0.55)); }
 .cover-title { font-family: var(--font-display); font-weight: 600; font-size: 64pt; line-height: 1; margin: 16mm 0 4mm; letter-spacing: 0.005em; }
-.cover-sub { font-family: var(--font-display); font-size: 30pt; margin: 0 0 10mm; background: linear-gradient(100deg, #ff5a6f 8%, #ff7a52 50%, #ffc046 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.cover-sub { font-family: var(--font-display); font-size: 30pt; margin: 0 0 10mm; color: #ff6b5e; }
 .cover-tag { font-size: 15pt; color: #e9e3e2; max-width: 130mm; margin: 0; }
 .cover-ver { position: absolute; left: 22mm; bottom: 30mm; font-size: 12pt; color: #fff; font-weight: 600; margin: 0; }
 .cover-site { position: absolute; left: 22mm; bottom: 22mm; font-size: 11pt; color: #b9adab; margin: 0; }
@@ -28,13 +31,13 @@ html.pwm-print { background: #fff; }
 .pcontents ol, .pcontents ul { list-style: none; margin: 0; padding: 0; }
 .pcontents a { display: flex; align-items: baseline; gap: 3mm; text-decoration: none; color: inherit; padding: 0.7mm 0; }
 .pcontents .pc-t { flex: 1 1 auto; display: flex; align-items: baseline; gap: 2mm; }
-.pcontents .pc-t::after { content: ''; flex: 1 1 auto; border-bottom: 0.6pt dotted #b9b0ab; transform: translateY(-1mm); }
+.pcontents .pc-t::after { content: ''; flex: 1 1 auto; border-bottom: 0.5pt solid #ddd5d0; transform: translateY(-1.2mm); }
 .pc-ch { margin: 0 0 3mm; break-inside: avoid; }
 .pc-ch > a { font-family: var(--font-display); font-weight: 600; font-size: 12.5pt; color: #110d0c; padding-top: 2mm; }
 .pc-ch > a .pc-n { color: #d7193a; }
 .pc-ch li a { font-size: 9.8pt; color: #463f3b; padding-left: 9mm; }
 .pc-n { min-width: 9mm; font-variant-numeric: tabular-nums; }
-.pc-p { font-variant-numeric: tabular-nums; color: #6b635e; }
+.pc-p { flex: none; min-width: 8mm; text-align: right; font-variant-numeric: tabular-nums; color: #6b635e; }
 .pcontents ol { columns: 1; }
 
 /* Chapters and pages */
@@ -52,7 +55,7 @@ html.pwm-print { background: #fff; }
 .pp p, .pp li { orphans: 2; widows: 2; }
 .pp a { color: #b8112f; text-decoration: none; }
 .pp a.ext::after { content: ' (' attr(href) ')'; color: #6b635e; font-size: 0.85em; overflow-wrap: anywhere; }
-.pp a.gloss { color: inherit; border-bottom: 0.6pt dotted #9d958f; }
+.pp a.gloss { color: inherit; border-bottom: 0.5pt solid #c9c1bc; }
 .pp b.ui { font-weight: 700; }
 .pp ol, .pp ul { padding-left: 6mm; margin: 0 0 3mm; }
 .pp ol { list-style: none; padding-left: 0; counter-reset: step; }
@@ -85,7 +88,7 @@ html.pwm-print { background: #fff; }
 .pwm-print .shot-frame { border-radius: 2.5mm; box-shadow: 0 0 0 0.6pt #d9d3cb; }
 .pwm-print .shot-dark { display: none !important; }
 .pwm-print .shot-light { display: block !important; }
-.pwm-print .shot-panel, .pwm-print .shot-dialog { max-width: 105mm; }
+.pwm-print .shot-frame { max-width: min(100%, var(--pmw, 100%)); margin-left: auto; margin-right: auto; }
 .pwm-print figcaption { font-size: 8.8pt; }
 .pwm-print .diagram { break-inside: avoid; box-shadow: none; border: 0.6pt solid #e6e0da; background: #fbfaf8; padding: 4mm; }
 .pwm-print .cards, .pwm-print .tool-list { display: block; }
@@ -98,3 +101,12 @@ html.pwm-print { background: #fff; }
 .pwm-print .idx-ref { color: #6b635e; }
 .pwm-print .glossary dt { font-size: 11pt; margin-top: 3mm; break-after: avoid; }
 .pwm-print .glossary dd { break-inside: avoid; }
+
+/* Nothing wider than the page (Chromium would shrink every page to fit) */
+.pwm-print .pp table { table-layout: fixed; width: 100%; }
+.pwm-print .pp td, .pwm-print .pp th { overflow-wrap: anywhere; }
+.pwm-print .pp td code, .pwm-print .pp th code { word-break: break-all; }
+.pwm-print .shot-frame svg.co { overflow: hidden; }
+/* The cover is printed on its own, full bleed (build-manual-pdf.mjs) */
+html.pwm-print.print-body .cover { display: none; }
+html.pwm-print.print-cover body > :not(.cover) { display: none; }

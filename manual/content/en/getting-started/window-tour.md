@@ -55,6 +55,8 @@ The title bar runs across the top of the window.
   the right end. On a Mac, they're at the left, and the Mac's menu bar is at
   the top of the screen as usual.
 
+{{shot menu-help | The Help menu: the manual, what's new, keyboard shortcuts, updates and Report a problem.}}
+
 ## The bar above the document
 
 Under the title bar, on the left, are the panel tabs. Each one shows a
