@@ -121,9 +121,9 @@ to that issue instead of opening a new one. Otherwise leave **No, it's a new pro
 
 ## If it can't be sent
 
-- **No internet connection**: your report is saved and sent as soon as you're
+- No internet connection: your report is saved and sent as soon as you're
   back online. Until then it's in **My reports**, with **Send now**.
-- **Another reason**, such as reporting being paused or too many reports from
+- Another reason, such as reporting being paused or too many reports from
   one computer in a day: Paperwing says why, and keeps your report as a draft.
   **Report on GitHub instead** opens the report on GitHub in your browser,
   filled in, with your pictures in a folder to drag into it. That needs a
