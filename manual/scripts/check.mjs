@@ -21,7 +21,7 @@ import { join, resolve } from 'node:path';
 import MarkdownIt from 'markdown-it';
 import YAML from 'yaml';
 import { loadReference, ROOT } from './reference.mjs';
-import { loadManual, MANUAL } from './render.mjs';
+import { loadManual, MANUAL, readData } from './render.mjs';
 
 const args = new Set(process.argv.slice(2));
 const draft = args.has('--draft');
@@ -52,8 +52,9 @@ for (const t of ref.tools) {
     fail(`tool ${t.id} (${t.name}) has no page: add it to a page's tools:`);
     continue;
   }
-  const slug = manual.toolPage.get(t.id).split('#')[0];
+  const [slug, at] = manual.toolPage.get(t.id).split('#');
   const page = manual.pages.get(slug);
+  if (at && !page.ids.has(at)) fail(`${page.file}: no {{tool-card ${t.id}}} (the ? button for ${t.name} lands on it)`);
   if (t.spec) {
     if (!page.env.optionTables.includes(t.id)) fail(`${page.file}: no {{options ${t.id}}} for ${t.name}`);
     // option descriptions in the page that no longer match an option
@@ -138,7 +139,7 @@ for (const label of Object.keys(ignored))
 if (![...manual.pages.values()].some((p) => /\{\{\s*menus\s*\}\}/.test(p.source))) fail('no page has {{menus}}');
 
 /* Interface words -------------------------------------------------- */
-const labelsDoc = readYaml(resolve(data, 'labels.yml'), {});
+const labelsDoc = readData(data, 'labels', {});
 const outside = new Set(Object.keys(labelsDoc.outside ?? {}));
 const norm = (s) =>
   String(s)
