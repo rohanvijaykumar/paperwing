@@ -43,7 +43,10 @@ over the page, and on the right rail:
 
 | Where | What's there |
 | --- | --- |
-| Floating toolbar | **Add a comment**, **Highlight text**, **Draw freehand**, **Add text**, and the related tools under each button's small arrow. **More tools** {{icon more}} has **Add a link**. | | Right rail | **Comments** (the list of comments) and **Annotation style** (colour, line width, font and more for the markup selected). | | The page | Click a markup to select it: a small menu beside it offers **Comment**, **Add link**, **Annotation style** and delete. Select text for a menu with **Add comment**, highlight, underline, strikethrough and link. | | **All tools** | **Add comments**, **Annotate & draw** and **Remove annotations**. |
+| Floating toolbar | **Add a comment**, **Highlight text**, **Draw freehand**, **Add text**, and the related tools under each button's small arrow. **More tools** {{icon more}} has **Add a link**. |
+| Right rail | **Comments** (the list of comments) and **Annotation style** (colour, line width, font and more for the markup selected). |
+| The page | Click a markup to select it: a small menu beside it offers **Comment**, **Add link**, **Annotation style** and delete. Select text for a menu with **Add comment**, highlight, underline, strikethrough and link. |
+| **All tools** | **Add comments**, **Annotate & draw** and **Remove annotations**. |
 
 The one-key shortcuts (such as {{key toolNote}} for a note) work when
 **Single-key accelerators** is on in [Preferences](page:reference/preferences),
@@ -52,7 +55,8 @@ and you aren't typing in a box.
 ## Saving comments
 
 Comments and markups go into the open document as you make them. Each one is a
-step you can take back with **Undo** {{key undo}}. They're written to the file when you save it with **Save** {{key save}} or **Save as…** {{key saveAs}}.
+step you can take back with **Undo** {{key undo}}. They're written to the file
+when you save it with **Save** {{key save}} or **Save as…** {{key saveAs}}.
 Paperwing stores them the standard way, so other PDF apps show them, with
 their replies, authors and dates.
 

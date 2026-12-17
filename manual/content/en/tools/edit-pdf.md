@@ -11,7 +11,8 @@ document: markups go in as you make them, and **Annotation style** opens on the
 right so you can set their colour, line width or font.
 
 It has everything the floating toolbar has, plus tools it doesn't:
-**Polyline**, **Insert text** and **Replace text** (proofreading marks), **Redact**, and the measuring tools.
+**Polyline**, **Insert text** and **Replace text** (proofreading marks),
+**Redact**, and the measuring tools.
 
 ## When to use it
 
@@ -29,9 +30,11 @@ It has everything the floating toolbar has, plus tools it doesn't:
    toolbar (**Markup**, **Draw**, **Text**, **Comment**).
 4. Use it on the page, as you would from the floating toolbar (see
    [Markup tools](page:comments/markup)). The tool stays picked until you press
-   {{kbd Esc}} or pick **Select**. 5. Select a markup to change it in **Annotation style** on the right.
+   {{kbd Esc}} or pick **Select**.
+5. Select a markup to change it in **Annotation style** on the right.
 6. Close the tool with the close button on the floating toolbar (or by picking
-   another tool), and save the document with **Save** {{key save}}. Each markup is a step you can take back with **Undo** {{key undo}}.
+   another tool), and save the document with **Save** {{key save}}. Each
+   markup is a step you can take back with **Undo** {{key undo}}.
 
 ### Proofreading marks
 
@@ -53,9 +56,20 @@ The left panel lists the tools by group, then a few measuring settings:
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| **Pointer**: **Select**, **Hand** | **Select** | **Select** clicks markups to select them and selects text; **Hand** drags the page around. | | **Markup**: **Highlight**, **Strikethrough**, **Underline**, **Squiggly** | | Mark text: drag across words. | | **Draw**: **Freehand**, **Highlighter pen**, **Rectangle**, **Oval**, **Line**, **Arrow**, **Polygon**, **Polyline** | | Draw on the page. **Polyline** is lines joined end to end, finished with a double-click. | | **Text**: **Add text**, **Callout** | | A text box, or a text box with a pointer line. | | **Comment**: **Note**, **Stamp** | | A sticky note with a comment, or a picture of your own as a stamp. | | **More**: **Insert text**, **Replace text**, **Link**, **Redact** | | Proofreading marks, a link (see [Links](page:comments/links)), and redaction marks. | | **Measure**: **Calibrate**, **Set scale**, **Scale area**, **Distance**, **Perimeter**, **Area** | | Measure lengths and areas on drawings. See [Measure](tool:measure). | | **Snap** | On | Measurements snap to lines in the drawing. | | **Snap to paths**, **Snap to endpoints**, **Snap to midpoints**, **Snap to intersections** | On | What **Snap** snaps to. Shown when **Snap** is on. | | **Magnifier** | On | A close-up beside the pointer while you measure. |
+| **Pointer**: **Select**, **Hand** | **Select** | **Select** clicks markups to select them and selects text; **Hand** drags the page around. |
+| **Markup**: **Highlight**, **Strikethrough**, **Underline**, **Squiggly** | | Mark text: drag across words. |
+| **Draw**: **Freehand**, **Highlighter pen**, **Rectangle**, **Oval**, **Line**, **Arrow**, **Polygon**, **Polyline** | | Draw on the page. **Polyline** is lines joined end to end, finished with a double-click. |
+| **Text**: **Add text**, **Callout** | | A text box, or a text box with a pointer line. |
+| **Comment**: **Note**, **Stamp** | | A sticky note with a comment, or a picture of your own as a stamp. |
+| **More**: **Insert text**, **Replace text**, **Link**, **Redact** | | Proofreading marks, a link (see [Links](page:comments/links)), and redaction marks. |
+| **Measure**: **Calibrate**, **Set scale**, **Scale area**, **Distance**, **Perimeter**, **Area** | | Measure lengths and areas on drawings. See [Measure](tool:measure). |
+| **Snap** | On | Measurements snap to lines in the drawing. |
+| **Snap to paths**, **Snap to endpoints**, **Snap to midpoints**, **Snap to intersections** | On | What **Snap** snaps to. Shown when **Snap** is on. |
+| **Magnifier** | On | A close-up beside the pointer while you measure. |
 
-The floating toolbar keeps **Select**, **Hand** and the **Markup**, **Draw**, **Text** and **Comment** groups; each group's button shows the tool you used last, and its small arrow opens the group's menu. **More** and **Measure** are
+The floating toolbar keeps **Select**, **Hand** and the **Markup**, **Draw**,
+**Text** and **Comment** groups; each group's button shows the tool you used
+last, and its small arrow opens the group's menu. **More** and **Measure** are
 in the left panel.
 
 Scale, calibration and export of measurements are in
