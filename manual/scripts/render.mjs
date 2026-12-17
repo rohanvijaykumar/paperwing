@@ -496,7 +496,13 @@ export async function loadManual({ ref, lang = 'en' }) {
     const overlay = marks
       ? `<svg class="co" viewBox="0 0 ${w} ${hgt}" preserveAspectRatio="none" aria-hidden="true">${marks}</svg>`
       : '';
-    return `<figure class="shot${info.kind ? ` shot-${info.kind}` : ''}"><div class="shot-frame" style="aspect-ratio:${w}/${hgt}"><img class="shot-light" src="@@img:${name}-light.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">${dark ? `<img class="shot-dark" src="@@img:${name}-dark.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">` : ''}${overlay}</div>${caption ? `<figcaption>${inline(caption, env)}</figcaption>` : ''}</figure>`;
+    // At most its size on screen (taken at 1.5×), and never taller than a
+    // screen (web) or most of a page (print, at 3/4 size)
+    const cw = w / 1.5;
+    const ch = hgt / 1.5;
+    const mw = Math.round(Math.min(cw, (720 * cw) / ch));
+    const pmw = Math.round(Math.min(cw * 0.75, (640 * cw) / ch));
+    return `<figure class="shot${info.kind ? ` shot-${info.kind}` : ''}" style="--mw:${mw}px;--pmw:${pmw}px"><div class="shot-frame" style="aspect-ratio:${w}/${hgt}"><img class="shot-light" src="@@img:${name}-light.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">${dark ? `<img class="shot-dark" src="@@img:${name}-dark.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">` : ''}${overlay}</div>${caption ? `<figcaption>${inline(caption, env)}</figcaption>` : ''}</figure>`;
   }
   function diagramHtml(name, caption, env) {
     const file = resolve(MANUAL, 'diagrams', `${name}.svg`);

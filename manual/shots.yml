@@ -14,7 +14,7 @@ window-tour:
 home:
   kind: window
   scene: Home with recent and starred files.
-  callouts: [Search tools, Recommended tools, Select a file / drop area, Recent files, Star]
+  callouts: [Search, Recommended tools for you, Select a file, Recent, Star]
 all-tools:
   kind: panel
   scene: All tools panel, searching "pdf to".
@@ -27,7 +27,7 @@ convert-panel:
 esign-panel:
   kind: panel
   scene: The E-Sign panel tab.
-tool-result-tab:
+result-tab:
   kind: region
   scene: Tab bar with a tool result open in a new, unsaved tab (dot on the tab).
 menu-main:
@@ -45,11 +45,9 @@ tab-menu:
 quickbar:
   kind: region
   scene: The floating toolbar over the page, with its tools.
-  callouts: [Select, Hand, Comment, Highlight, Draw, Text box, Shapes, Stamp, More]
 right-rail:
   kind: region
   scene: The right rail beside the page.
-  callouts: [Comments, Bookmarks, Page thumbnails, Form fields, Page number, Zoom, Page display]
 thumbnails-menu:
   kind: dialog
   scene: Page thumbnails panel with the right-click menu on a page.
@@ -91,7 +89,7 @@ share-menu:
   scene: The Share menu.
 undo-history:
   kind: dialog
-  scene: Right-click on Undo: the list of steps to go back to.
+  scene: "Right-click on Undo: the list of steps to go back to."
 edit-text:
   kind: window
   scene: Edit text & images on the invoice, a text block selected, its settings showing.
@@ -112,7 +110,7 @@ form-creator:
   scene: Prepare a form with fields placed and a field's properties.
 fill-sign:
   kind: window
-  scene: Fill & Sign with a signature placed.
+  scene: Fill & Sign open on the agreement.
 sign-dialog:
   kind: dialog
   scene: Use a certificate ▸ Sign with a Digital ID dialog listing made-up Digital IDs.
@@ -124,14 +122,13 @@ validate:
   scene: Validate signatures showing a valid signature.
 organize-grid:
   kind: window
-  scene: Organize pages: the page grid.
+  scene: "Organize pages: the page grid."
 merge-files:
   kind: panel
   scene: Combine files with three files listed.
 scan-dialog:
   kind: window
   scene: Create PDF from scanner, an invoice previewed on the glass, the crop box around it.
-  callouts: [Scanner, Preset, Source, Colour and resolution, Preview, Crop box, Scan]
 scan-review:
   kind: window
   scene: The scanned pages to review, before they become a PDF.
@@ -143,13 +140,13 @@ find-redact:
   scene: Find text & redact with results.
 compare:
   kind: window
-  scene: Compare files: two versions side by side, differences marked.
+  scene: "Compare files: two versions side by side, differences marked."
 measure:
   kind: window
   scene: A distance measurement on a drawing, Measure settings.
 batch-actions:
   kind: window
-  scene: Batch actions: the list of actions and one action's steps.
+  scene: "Batch actions: the list of actions and one action's steps."
 report-problem:
   kind: dialog
   scene: Help ▸ Report a problem…

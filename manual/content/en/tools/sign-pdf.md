@@ -46,7 +46,7 @@ asks for a digital signature, use [](tool:digital-sign-pdf) instead. See
 8. Save the document with **Save** {{key save}}, or keep the original as it is
    and save a signed copy with **Save as…** {{key saveAs}}.
 
-{{shot fill-sign | Fill & Sign with a signature placed. The tools are in the floating toolbar and the panel on the left.}}
+{{shot fill-sign | Fill & Sign: what you can add is in the floating toolbar and in the panel on the left, which also keeps your signatures and initials.}}
 
 ### Typing text and the date
 
