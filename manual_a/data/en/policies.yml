@@ -1,9 +1,0 @@
-# Organization policies (desktop/policy.cjs POLICIES), shown by {{policies}}
-# on admin/policies. One entry per policy: name, the value that turns it
-# on, and what happens then, in plain words.
-- name: DisableUpdateChecks
-  value: "DWORD `1` (Windows), `true` (Mac, Linux)"
-  text: "Paperwing never looks for new versions, never downloads or installs one, and never shows an update notice. **Help ▸ Check for updates…** only says *Updates are managed by your organization.* In **Preferences**, the **Check for updates** switch is off and locked, with the note *Managed by your organization.* Use it when you deploy new versions yourself."
-- name: DisableReportProblem
-  value: "DWORD `1` (Windows), `true` (Mac, Linux)"
-  text: "**Report a problem**, **Suggest a feature** and **My reports** are gone from the **Help** menu, the command search and **About Paperwing**, and error messages have no **Report** button. Paperwing doesn't offer to report a crash, doesn't send reports saved earlier and doesn't check on reports sent before. Nothing is sent from the app."

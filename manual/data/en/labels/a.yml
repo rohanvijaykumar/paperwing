@@ -1,0 +1,30 @@
+# Interface words from outside Paperwing used in the Getting started and Help
+# chapters (installing, updating, opening files), and where they come from.
+outside:
+  # Windows
+  "Windows protected your PC": "Windows SmartScreen, the first time a downloaded app runs"
+  "More info": "Windows SmartScreen"
+  "Run anyway": "Windows SmartScreen: More info"
+  "Open with": "Windows File Explorer and macOS Finder: right-click menu on a file"
+  "Choose another app": "Windows File Explorer: Open with"
+  "Extract All…": "Windows File Explorer: right-click menu on a ZIP file"
+  "Pin to Start": "Windows: right-click menu on an app"
+  "Installed apps": "Windows Settings app: Apps"
+  # macOS
+  "About This Mac": "macOS: Apple menu"
+  "Keep in Dock": "macOS: Dock menu of a running app"
+  "Move to Bin": "macOS Finder: menu on a file (Move to Trash in US English)"
+  "Open Anyway": "macOS System Settings: Privacy & Security"
+  "Terminal": "macOS: Applications > Utilities"
+  "Utilities": "macOS Finder: Applications folder"
+  "Get Info": "macOS Finder: menu on a file"
+  "Change All…": "macOS Finder: Get Info > Open with"
+  "Go to Folder…": "macOS Finder: Go menu"
+  # Linux
+  "Allow executing file as program": "Linux file managers (GNOME Files): file Properties > Permissions"
+  "Default applications": "GNOME Settings: Apps"
+  "Open With…": "Linux file managers: right-click menu on a file"
+  "Open With": "Linux file managers: right-click menu on a file"
+  # Made by Paperwing from what you type or choose
+  "Find “…” in document": "Paperwing command search: the entry made from what you type (app.ts)"
+  "Rotate 3 pages clockwise": "Paperwing Organize page menu: Rotate <selected pages> clockwise, with the count filled in (app.ts)"

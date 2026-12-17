@@ -485,6 +485,8 @@ async function readStrings() {
     ...listFiles(resolve(ROOT, 'src', 'acro'), /\.ts$/),
     ...listFiles(resolve(ROOT, 'src', 'reskin'), /\.(ts|js|mjs)$/),
     ...listFiles(resolve(ROOT, 'reskin'), /\.(ts|mjs|js)$/),
+    // (the Report a problem form's questions come from the relay)
+    ...listFiles(resolve(ROOT, 'relay', 'src'), /\.ts$/),
     ...readdirSync(resolve(ROOT, 'desktop'))
       .filter((n) => n.endsWith('.cjs'))
       .map((n) => resolve(ROOT, 'desktop', n)),
