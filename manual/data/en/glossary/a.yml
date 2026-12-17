@@ -17,9 +17,6 @@
 - id: hash
   term: Hash
   def: "A short code worked out from a file's contents. The same file always gives the same code, any change gives a different one, and the file can't be rebuilt from it."
-- id: digital-id
-  term: Digital ID (certificate)
-  def: "An electronic identity, issued to a person or organization and kept on the computer, a smart card or a USB token, or in a file. Signing a PDF with it shows who signed and whether the document changed since."
 - id: ocr
   term: OCR (text recognition)
   def: "Recognizing the letters in a picture of text, such as a scanned page, so the text can be searched, selected, copied and read aloud."
