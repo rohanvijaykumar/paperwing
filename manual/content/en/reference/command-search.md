@@ -20,7 +20,7 @@ On Home, with no document open, the box says **Find tools or commands**.
 
 ## What it finds
 
-As you type, the list shows up to three kinds of results:
+As you type, the list shows up to four kinds of results:
 
 1. **Find “…” in document** (when a document is open): the first line.
    Choose it to search the document for what you typed, in the
@@ -32,12 +32,15 @@ As you type, the list shows up to three kinds of results:
    **Rotate view clockwise**, **Appearance: Dark**, **Split view** or
    **Check for updates**. Commands with a keyboard shortcut show it beside
    them, so you can learn it.
+4. **Manual**: up to four pages of this manual that match your words (once
+   you've typed two letters or more). Choose one to open the manual at that
+   page.
 
 With nothing typed, it shows a few tools and commands to start from. If nothing
 matches, it says **No matches**.
 
 Commands that need a document are only listed while one is open. The full list
-of commands is in [Menus](page:reference/menus#menu-commands).
+of commands is in [Menus](page:reference/menus).
 
 ## Words that work
 

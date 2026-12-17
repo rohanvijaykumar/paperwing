@@ -23,12 +23,16 @@ too, with their replies.
 ## How to use it
 
 1. Open the PDF you want to comment on.
-2. Choose **Add comments** in **All tools** (or in the **Edit** panel tab), or press {{key toolNote}}, or click **Add a comment** on the floating toolbar. 3. The **Comments** panel opens on the right. If this is your first comment, type your name under **Commenting as**: it's saved with each comment.
+2. Choose **Add comments** in **All tools** (or in the **Edit** panel tab), or
+   press {{key toolNote}}, or click **Add a comment** on the floating toolbar.
+3. The **Comments** panel opens on the right. If this is your first comment,
+   type your name under **Commenting as**: it's saved with each comment.
 4. Click on the page where the note should go. A small speech-bubble note
    appears and its comment field opens in the panel.
 5. Type your comment and press {{kbd Enter}} (or click the send button) to
    post it. {{kbd Shift+Enter}} starts a new line.
-6. Save the document with **Save** {{key save}} to keep your comments. Until then, **Undo** {{key undo}} takes each one back.
+6. Save the document with **Save** {{key save}} to keep your comments. Until
+   then, **Undo** {{key undo}} takes each one back.
 
 {{shot comments-panel | Add comments: a note on the page and its comment in the Comments panel.}}
 
@@ -52,7 +56,9 @@ it. Its comment box opens, ready for you to type.
 
 - *Point* at a note, a commented highlight or its comment mark: a card shows
   who wrote it, when, what it says and how many replies it has.
-- *Click* it to open its comment box: the comment, every reply, and an **Add a reply…** field. Type your reply and press {{kbd Enter}}. - In the box, each comment and reply has a **More** {{icon more}} menu with **Edit** and **Delete** (or **Delete reply**). Deleting a comment also deletes
+- *Click* it to open its comment box: the comment, every reply, and an **Add a reply…** field. Type your reply and press {{kbd Enter}}.
+- In the box, each comment and reply has a **More** {{icon more}} menu with
+  **Edit** and **Delete** (or **Delete reply**). Deleting a comment also deletes
   its replies.
 - {{kbd Esc}} or **Close** closes the box.
 
@@ -66,7 +72,10 @@ Add comments has no panel of its own. These are the settings it uses:
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| **Commenting as** (top of the **Comments** panel) | Guest | The name saved as the author of each new comment and reply. Paperwing remembers it for next time. Comments you've already made keep the name they were made with. | | Note's style (**Annotation style** on the right rail) | Paperwing's note bubble | Select a note and open **Annotation style** to change its colour and how see-through it is. | | **Add a comment** button's tool | **Add a comment** | The floating toolbar button also holds **Stamp** {{key toolStamp}}. The one you picked last stays on the button. | | **Single-key accelerators** ([Preferences](page:reference/preferences)) | On | Lets {{key toolNote}} start a note. Turn it off if you'd rather not have one-key shortcuts. |
+| **Commenting as** (top of the **Comments** panel) | Guest | The name saved as the author of each new comment and reply. Paperwing remembers it for next time. Comments you've already made keep the name they were made with. |
+| Note's style (**Annotation style** on the right rail) | Paperwing's note bubble | Select a note and open **Annotation style** to change its colour and how see-through it is. |
+| **Add a comment** button's tool | **Add a comment** | The floating toolbar button also holds **Stamp** {{key toolStamp}}. The one you picked last stays on the button. |
+| **Single-key accelerators** ([Preferences](page:reference/preferences)) | On | Lets {{key toolNote}} start a note. Turn it off if you'd rather not have one-key shortcuts. |
 
 ## Limits
 
