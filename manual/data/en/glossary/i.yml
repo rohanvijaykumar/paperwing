@@ -1,0 +1,22 @@
+# Glossary entries for the "For organizations" chapter (admin/*)
+- id: policy
+  term: Policy
+  def: "A setting an organization makes for a whole computer, with a management tool, which the people using it can't change. Paperwing's policies turn off update checks and Report a problem."
+- id: admx
+  term: ADMX template
+  def: "A file that adds an app's policies to the Windows Group Policy editor and to Intune. It comes with an ADML file holding its text in one language."
+- id: registry
+  term: Registry
+  def: "The database where Windows keeps settings for the system and for apps. Group Policy and Intune store policies in it."
+- id: configuration-profile
+  term: Configuration profile
+  def: "A file (ending in .mobileconfig) that a Mac management tool installs to set up a Mac or lock an app's settings."
+- id: mdm
+  term: MDM (mobile device management)
+  def: "A service an organization uses to install apps and settings on its computers and phones from one place, such as Intune or Jamf."
+- id: silent-install
+  term: Silent install
+  def: "An installation that runs with no windows and no questions, so a management tool or script can do it on many computers at once."
+- id: per-machine-install
+  term: Per-machine install
+  def: "An app installed once for every user of a computer, in a folder such as Program Files. Installing or updating it needs an administrator. A per-user install is for one person only and needs no administrator."
