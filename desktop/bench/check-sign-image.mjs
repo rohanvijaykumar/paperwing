@@ -20,12 +20,21 @@
  *    reopened in the app
  *  - pictures of the dialog, the saved signatures and the page, in the
  *    light and dark themes, in <BENCH_TMP>/sign-image/out/shots
+ *  - then, in a fresh window, the pictures a user tried (#100): a
+ *    low-resolution JPEG (420 px wide, quality 0.7: no sharper than it
+ *    is, but clean), a 600-DPI PNG 4200 px wide on transparency and on
+ *    white (read at most 2000 px across, quickly, and saved small enough),
+ *    and the name as a vector SVG of paths (sized in mm, and with only a
+ *    viewBox: drawn big enough to stay sharp); each imported, placed and
+ *    compared at 100%, 200% and 400%, saved, added and saved in the file
  *   node bench/check-sign-image.mjs
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
 import { launch, sleep } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
@@ -124,6 +133,7 @@ const HELPERS = () => {
       ctx.lineTo(1280, 400);
       ctx.stroke();
     };
+    window.__drawSig = draw;
     const canvas = (paper) => {
       const c = document.createElement('canvas');
       c.width = W;
@@ -268,10 +278,38 @@ const HELPERS = () => {
     return { files, holes: holes.length, box: window.__sigRef.box };
   };
 
+  /** The pictures a user tried (#100), of the same name (after
+   *  makePictures): a low-resolution JPEG, and 600-DPI PNGs (3 times as
+   *  big) on transparency and on white */
+  window.makeUserPictures = () => {
+    const { W, H } = window.__sigRef;
+    const make = (k, paper, type, q) => {
+      const c = document.createElement('canvas');
+      c.width = Math.round(W * k);
+      c.height = Math.round(H * k);
+      const ctx = c.getContext('2d');
+      if (paper) {
+        ctx.fillStyle = paper;
+        ctx.fillRect(0, 0, c.width, c.height);
+      }
+      ctx.scale(k, k);
+      window.__drawSig(ctx, '#000');
+      return c.toDataURL(type, q).split(',')[1];
+    };
+    return {
+      'low.jpg': make(0.3, '#fff', 'image/jpeg', 0.7),
+      'hi-transparent.png': make(3, null, 'image/png'),
+      'hi-white.png': make(3, '#fff', 'image/png'),
+    };
+  };
+
   /** A picture of the placed signature (a PNG, on white) compared with
    *  what was drawn. `inkDist`: how far the ink's colour is from white
-   *  (its most changed channel) */
-  window.compareSig = async (b64, inkDist = 255) => {
+   *  (its most changed channel); `from`: the picture it came from, all of
+   *  what was drawn, when that isn't quite what was drawn here (smaller,
+   *  or a drawing of its own: a data URL; the best it can look is that
+   *  picture at this size) */
+  window.compareSig = async (b64, inkDist = 255, from = null) => {
     const img = new Image();
     img.src = `data:image/png;base64,${b64}`;
     await img.decode();
@@ -367,7 +405,7 @@ const HELPERS = () => {
     };
     let fit = { sx: sx0, sy: sy0, dx: 0, dy: 0 };
     // (the fit where they differ least)
-    const step = Math.max(1, Math.round(Math.sqrt((w * h) / 40000)));
+    let step = Math.max(1, Math.round(Math.sqrt((w * h) / 40000)));
     let best = measure(fit, step).mae;
     const tryFit = (f) => {
       const v = measure(f, step).mae;
@@ -377,13 +415,19 @@ const HELPERS = () => {
       }
     };
     // (across and down on their own, each its offset and scale: roughly,
-    // then finely)
-    for (const [span, dStep, kSpan, kStep] of [
+    // then finely; last with every pixel counted, as it's measured, not
+    // only some, which can settle on a fit a little off)
+    for (const [span, dStep, kSpan, kStep, every] of [
       [3, 0.5, 0.03, 0.005],
       [0.5, 0.25, 0.005, 0.001],
       [0.25, 0.125, 0.002, 0.0005],
+      [0.25, 0.125, 0.002, 0.0005, true],
     ])
       for (const axis of ['y', 'x']) {
+        if (every && step > 1) {
+          step = 1;
+          best = measure(fit).mae;
+        }
         const f = { ...fit };
         const d0 = f[`d${axis}`];
         const s0 = f[`s${axis}`];
@@ -408,6 +452,12 @@ const HELPERS = () => {
       rctx.putImageData(im, 0, 0);
       window.__refCanvas = rc;
     }
+    let bestPic = window.__refCanvas;
+    if (from) {
+      bestPic = new Image();
+      bestPic.src = from;
+      await bestPic.decode();
+    }
     const ic = document.createElement('canvas');
     ic.width = w;
     ic.height = h;
@@ -416,7 +466,7 @@ const HELPERS = () => {
     ictx.fillRect(0, 0, w, h);
     ictx.imageSmoothingQuality = 'high';
     ictx.drawImage(
-      window.__refCanvas,
+      bestPic,
       x0 + fit.dx - rb.x0 * fit.sx,
       y0 + fit.dy - rb.y0 * fit.sy,
       R.W * fit.sx,
@@ -507,37 +557,58 @@ function judge(r, loose = false) {
 
 /* Driving the app ------------------------------------------------------ */
 
-// (a window with room for a signature at 400%)
-const profile = join(root, 'profile');
-mkdirSync(profile, { recursive: true });
-writeFileSync(
-  join(profile, 'window-state.json'),
-  JSON.stringify({
-    bounds: { x: 40, y: 40, width: 1600, height: 1000 },
-    maximized: false,
-  })
-);
-const app = await launch({
-  args: [DOC],
-  profile,
-  env: { PAPERWING_TEST_SAVE_DIR: out },
-});
-const page = app.page;
-page.on('dialog', (d) => d.dismiss().catch(() => {}));
-
-await page.evaluate(HELPERS);
-for (let i = 0; i < 30; i++) {
-  const gone = await page
-    .evaluate(() => {
-      const t = [...document.querySelectorAll('.toast')].find((x) =>
-        /Welcome to Paperwing/.test(x.textContent)
-      );
-      t?.remove();
-      return !!t;
+let app;
+let page;
+/** The app on this document, in a new profile (a window with room for a
+ *  signature at 400%); resolves with the profile */
+async function start(name, doc) {
+  const profile = join(root, name);
+  mkdirSync(profile, { recursive: true });
+  writeFileSync(
+    join(profile, 'window-state.json'),
+    JSON.stringify({
+      bounds: { x: 40, y: 40, width: 1600, height: 1000 },
+      maximized: false,
     })
-    .catch(() => false);
-  if (gone) break;
-  await sleep(200);
+  );
+  app = await launch({
+    args: [doc],
+    profile,
+    env: { PAPERWING_TEST_SAVE_DIR: out },
+  });
+  page = app.page;
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
+
+  await page.evaluate(HELPERS);
+  for (let i = 0; i < 30; i++) {
+    const gone = await page
+      .evaluate(() => {
+        const t = [...document.querySelectorAll('.toast')].find((x) =>
+          /Welcome to Paperwing/.test(x.textContent)
+        );
+        t?.remove();
+        return !!t;
+      })
+      .catch(() => false);
+    if (gone) break;
+    await sleep(200);
+  }
+  return profile;
+}
+
+/** The app closed, its profile gone */
+async function stop(profile) {
+  await app.close();
+  try {
+    rmSync(profile, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
+  } catch {
+    /* a helper process still holds a file */
+  }
 }
 
 const ready = () =>
@@ -659,12 +730,14 @@ async function openDialog() {
   );
 }
 
-/** Imports a picture in the open dialog; resolves with what it shows */
+/** Imports a picture in the open dialog; resolves with what it shows (and
+ *  how long it took, `ms`) */
 async function importPicture(file, { save = false } = {}) {
   await page.evaluate(() =>
     document.querySelector('.fs-dialog [role="tab"][id$="-tab-image"]').click()
   );
   const input = await page.$('.fs-dialog .fs-pad-image input[type="file"]');
+  const t0 = Date.now();
   await input.uploadFile(file);
   const shown = await until(
     () =>
@@ -687,6 +760,7 @@ async function importPicture(file, { save = false } = {}) {
       }),
     30000
   );
+  if (shown) shown.ms = Date.now() - t0;
   await page.evaluate((save) => {
     const box = document.querySelector('.fs-dialog input[type="checkbox"]');
     if (!box.disabled && box.checked !== save) box.click();
@@ -745,6 +819,108 @@ const itemInfo = () =>
     });
   });
 
+/** Each placed item (these pictures, in order) compared with what was
+ *  drawn, at 100%, 200% and 400% */
+async function comparePlaced(list) {
+  await deselect();
+  for (const zoom of [1, 2, 4]) {
+    await setZoom(zoom);
+    for (const [i, p] of list.entries()) {
+      const r = await itemRect(i);
+      await sleep(zoom === 4 ? 1500 : 600);
+      const b64 = await grab(r, `page-${zoom * 100}-${p.name}.png`);
+      const result = await page.evaluate(
+        (b, d, f) => compareSig(b, d, f),
+        b64,
+        p.ink,
+        p.from ?? null
+      );
+      // (at 100% the letters' insides are a pixel or two: not counted)
+      let [ok, detail] =
+        zoom === 1
+          ? [
+              result.mae <= result.bestMae + 0.05 && result.line >= 0.95,
+              JSON.stringify(result),
+            ]
+          : judge(result, p.photo || p.jpeg);
+      if (r.over) {
+        ok = false;
+        detail = `covered (${r.over}): ${detail}`;
+      }
+      check(
+        ok,
+        `${p.name}: on the page at ${zoom * 100}% looks as drawn`,
+        detail
+      );
+    }
+  }
+}
+
+/** A placed item, once added to the document (drawn by the app's own
+ *  renderer from what's in the file), compared at 400% (the zoom set) */
+async function compareAdded(p, it) {
+  const r = await page.evaluate(async (it) => {
+    // (scrolled so it's in the middle of the view)
+    const box = () => {
+      const p = fsPage(0);
+      const k = p.width / 612;
+      return {
+        x: p.left + it.left * k,
+        y: p.top + it.top * k,
+        width: it.w * k,
+        height: it.h * k,
+      };
+    };
+    const pageEl = window.__acro.pageBox(fsTab(), 0);
+    const sc = [...fsRoot().querySelectorAll('*')].find(
+      (e) =>
+        e.contains(pageEl) &&
+        e.scrollHeight > e.clientHeight + 4 &&
+        /auto|scroll|overlay/.test(getComputedStyle(e).overflowY)
+    );
+    const b = box();
+    if (sc) {
+      const v = sc.getBoundingClientRect();
+      sc.scrollTop += b.y + b.height / 2 - (v.top + v.height / 2);
+      sc.scrollLeft += b.x + b.width / 2 - (v.left + v.width / 2);
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    const a = box();
+    return {
+      x: a.x - 6,
+      y: a.y - 6,
+      width: a.width + 12,
+      height: a.height + 12,
+    };
+  }, it);
+  await sleep(2500);
+  const b64 = await grab(r, `added-400-${p.name}.png`);
+  let [ok, detail] = judge(
+    await page.evaluate(
+      (b, d, f) => compareSig(b, d, f),
+      b64,
+      p.ink,
+      p.from ?? null
+    ),
+    p.photo || p.jpeg
+  );
+  for (let tries = 0; !ok && tries < 3; tries++) {
+    // (a slow machine: the page drawn sharp a moment later)
+    await sleep(5000);
+    const again = await grab(r, `added-400-${p.name}.png`);
+    [ok, detail] = judge(
+      await page.evaluate(
+        (b, d, f) => compareSig(b, d, f),
+        again,
+        p.ink,
+        p.from ?? null
+      ),
+      p.photo || p.jpeg
+    );
+  }
+  check(ok, `${p.name}: added to the document, at 400% looks as drawn`, detail);
+}
+
 async function deselect() {
   await page.mouse.move(5, 5);
   await page.keyboard.press('Escape');
@@ -773,6 +949,7 @@ const PICTURES = [
 const WIDE = 140;
 
 let saved = null;
+let profile = await start('profile', DOC);
 try {
   check(!!(await ready()), 'the document opened');
   await sleep(1500);
@@ -921,37 +1098,7 @@ try {
   }
 
   // Compared with what was drawn, at 100%, 200% and 400%
-  await deselect();
-  for (const zoom of [1, 2, 4]) {
-    await setZoom(zoom);
-    for (const [i, p] of PICTURES.entries()) {
-      const r = await itemRect(i);
-      await sleep(zoom === 4 ? 1500 : 600);
-      const b64 = await grab(r, `page-${zoom * 100}-${p.name}.png`);
-      const result = await page.evaluate(
-        (b, d) => compareSig(b, d),
-        b64,
-        p.ink
-      );
-      // (at 100% the letters' insides are a pixel or two: not counted)
-      let [ok, detail] =
-        zoom === 1
-          ? [
-              result.mae <= result.bestMae + 0.05 && result.line >= 0.95,
-              JSON.stringify(result),
-            ]
-          : judge(result, p.photo || p.jpeg);
-      if (r.over) {
-        ok = false;
-        detail = `covered (${r.over}): ${detail}`;
-      }
-      check(
-        ok,
-        `${p.name}: on the page at ${zoom * 100}% looks as drawn`,
-        detail
-      );
-    }
-  }
+  await comparePlaced(PICTURES);
 
   // Resized, Undo, Redo
   await setZoom(1);
@@ -1292,64 +1439,7 @@ try {
   console.log(
     `  (zoom ${await page.evaluate(() => window.__acro.viewer.zoom(fsTab()))})`
   );
-  for (const i of [0, 3, 4]) {
-    const it = before[i];
-    const r = await page.evaluate(async (it) => {
-      // (scrolled so it's in the middle of the view)
-      const box = () => {
-        const p = fsPage(0);
-        const k = p.width / 612;
-        return {
-          x: p.left + it.left * k,
-          y: p.top + it.top * k,
-          width: it.w * k,
-          height: it.h * k,
-        };
-      };
-      const pageEl = window.__acro.pageBox(fsTab(), 0);
-      const sc = [...fsRoot().querySelectorAll('*')].find(
-        (e) =>
-          e.contains(pageEl) &&
-          e.scrollHeight > e.clientHeight + 4 &&
-          /auto|scroll|overlay/.test(getComputedStyle(e).overflowY)
-      );
-      const b = box();
-      if (sc) {
-        const v = sc.getBoundingClientRect();
-        sc.scrollTop += b.y + b.height / 2 - (v.top + v.height / 2);
-        sc.scrollLeft += b.x + b.width / 2 - (v.left + v.width / 2);
-      }
-      await new Promise((r) => setTimeout(r, 400));
-      const a = box();
-      return {
-        x: a.x - 6,
-        y: a.y - 6,
-        width: a.width + 12,
-        height: a.height + 12,
-      };
-    }, it);
-    await sleep(2500);
-    const p = PICTURES[i];
-    const b64 = await grab(r, `added-400-${p.name}.png`);
-    let [ok, detail] = judge(
-      await page.evaluate((b, d) => compareSig(b, d), b64, p.ink),
-      p.photo || p.jpeg
-    );
-    for (let tries = 0; !ok && tries < 3; tries++) {
-      // (a slow machine: the page drawn sharp a moment later)
-      await sleep(5000);
-      const again = await grab(r, `added-400-${p.name}.png`);
-      [ok, detail] = judge(
-        await page.evaluate((b, d) => compareSig(b, d), again, p.ink),
-        p.photo || p.jpeg
-      );
-    }
-    check(
-      ok,
-      `${p.name}: added to the document, at 400% looks as drawn`,
-      detail
-    );
-  }
+  for (const i of [0, 3, 4]) await compareAdded(PICTURES[i], before[i]);
 
   // Save As
   await page.evaluate(() => document.activeElement?.blur());
@@ -1535,16 +1625,263 @@ if (saved) {
   }
 }
 
-await app.close();
-try {
-  rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
+await stop(profile);
+
+/* The pictures a user tried (#100) -------------------------------------- */
+
+/** The name as a vector drawing: its letters' outlines as paths (from the
+ *  font makePictures writes it in, where it writes it) and the underline;
+ *  `size`: its width and height attributes ('' for only a viewBox) */
+function signatureSvg(size) {
+  const fontkit = require('../../node_modules/fontkit');
+  const font = fontkit.openSync(
+    fileURLToPath(
+      new URL(
+        '../../public/pdfjs-viewer/standard_fonts/AlexBrush.ttf',
+        import.meta.url
+      )
+    )
+  );
+  const k = 210 / font.unitsPerEm;
+  const run = font.layout('Clara Nadal');
+  const d = [];
+  let pen = 110;
+  run.glyphs.forEach((g, i) => {
+    const at = run.positions[i];
+    const pt = (x, y) =>
+      `${+(pen + (at.xOffset + x) * k).toFixed(2)} ${+(330 - (at.yOffset + y) * k).toFixed(2)}`;
+    for (const { command, args } of g.path.commands) {
+      const pts = [];
+      for (let j = 0; j < args.length; j += 2)
+        pts.push(pt(args[j], args[j + 1]));
+      const op = {
+        moveTo: 'M',
+        lineTo: 'L',
+        quadraticCurveTo: 'Q',
+        bezierCurveTo: 'C',
+        closePath: 'Z',
+      }[command];
+      d.push(`${op}${pts.join(' ')}`);
+    }
+    pen += at.xAdvance * k;
   });
-} catch {
-  /* a helper process still holds a file */
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 1400 460">
+  <path fill="#000" d="${d.join('')}"/>
+  <path fill="none" stroke="#000" stroke-width="2.5" d="M120 400H1280"/>
+</svg>
+`;
 }
+
+/** A PNG marked as scanned at this many dots per inch (a pHYs chunk, after
+ *  its header) */
+function pngAtDpi(png, dpi) {
+  const ppm = Math.round(dpi / 0.0254);
+  const body = Buffer.alloc(13);
+  body.write('pHYs', 0, 'latin1');
+  body.writeUInt32BE(ppm, 4);
+  body.writeUInt32BE(ppm, 8);
+  body[12] = 1;
+  const chunk = Buffer.alloc(21);
+  chunk.writeUInt32BE(9, 0);
+  body.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(body), 17);
+  // (the signature, 8 bytes, then the header chunk, 25)
+  return Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
+}
+
+const USER_DOC = join(src, 'User.pdf');
+writeFileSync(USER_DOC, readFileSync(DOC));
+const USER = [
+  // (`from`, set below: the picture itself, for the low-resolution one
+  // and the drawings: the best it can look is that at the size shown;
+  // `wide`: how wide it's kept, against the ink drawn, at least and at
+  // most)
+  { name: 'low.jpg', ink: 255, jpeg: true, low: true, wide: [0.29, 0.31] },
+  { name: 'hi-transparent.png', ink: 255, wide: [1.3, 2000] },
+  { name: 'hi-white.png', ink: 255, wide: [1.3, 2000] },
+  { name: 'paths.svg', ink: 255, wide: [1.3, 2000] },
+  { name: 'viewbox.svg', ink: 255, wide: [1.3, 2000] },
+];
+/** An import at most this long (ms) */
+const QUICK = 8000;
+/** The longest side a picture is kept at (sign-pdf-image.ts MAX_SIDE) */
+const MAX_SIDE = 2000;
+
+profile = await start('profile-user', USER_DOC);
+try {
+  check(!!(await ready()), 'user pictures: the document opened');
+  await sleep(1500);
+  check(await openTool('Fill & Sign'), 'user pictures: Fill & Sign opens');
+  await setTheme('light');
+  const made = await page.evaluate(async () => {
+    const { box } = await makePictures();
+    return { box, files: makeUserPictures() };
+  });
+  const refW = made.box.x1 - made.box.x0 + 1;
+  for (const [name, b64] of Object.entries(made.files)) {
+    let bytes = Buffer.from(b64, 'base64');
+    if (name.startsWith('hi-')) bytes = pngAtDpi(bytes, 600);
+    writeFileSync(join(src, name), bytes);
+  }
+  USER[0].from = `data:image/jpeg;base64,${made.files['low.jpg']}`;
+  // (in mm, as drawing programs size them; and with only a viewBox)
+  for (const [i, name, size] of [
+    [3, 'paths.svg', 'width="148mm" height="48.629mm"'],
+    [4, 'viewbox.svg', ''],
+  ]) {
+    const svg = signatureSvg(size);
+    writeFileSync(join(src, name), svg);
+    USER[i].from =
+      `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+  }
+
+  await setZoom(0.5);
+  for (const [i, p] of USER.entries()) {
+    check(!!(await openDialog()), `${p.name}: the dialog opens`);
+    if (i === 0) {
+      // (set once the types the app reads are known)
+      const accept = await until(
+        () =>
+          page.evaluate(
+            () =>
+              document.querySelector(
+                '.fs-dialog .fs-pad-image input[type="file"]'
+              ).accept
+          ),
+        5000
+      );
+      check(
+        /image\/svg\+xml|\.svg/.test(accept) &&
+          /image\/png/.test(accept) &&
+          /image\/jpeg/.test(accept),
+        'choosing a picture offers SVG, PNG and JPEG files',
+        accept
+      );
+    }
+    const shown = await importPicture(join(src, p.name), { save: true });
+    check(
+      !!shown && !shown.error && !shown.svg && shown.tinted,
+      `${p.name}: shown as the picture (one colour of ink), not outlines`,
+      JSON.stringify(shown)
+    );
+    check(
+      !!shown && shown.ms <= QUICK,
+      `${p.name}: imported quickly`,
+      `${shown?.ms} ms`
+    );
+    check(
+      !!(await addAndPlace({ x: 60, y: 20 + i * 150, w: WIDE, h: 120 })),
+      `${p.name}: placed on the page`
+    );
+  }
+
+  // Saved: each the picture, as big as it should be, small enough to keep
+  {
+    const list = JSON.parse(
+      (await page.evaluate((k) => localStorage.getItem(k), STORE)) ?? '[]'
+    );
+    console.log(
+      `  (saved: ${list
+        .map(
+          (s) =>
+            `${s.description} ${s.image?.width}×${s.image?.height}, ${s.image?.src.length} characters`
+        )
+        .join('; ')}; the ink drawn ${refW} px wide)`
+    );
+    check(
+      list.length === USER.length &&
+        list.every((s) => s.image?.src?.startsWith('data:image/png;base64,')),
+      'user pictures: each saved as the picture (PNG)',
+      `${list.length}`
+    );
+    check(
+      list.every((s) => s.image && s.image.src.length <= 400000),
+      'user pictures: each fits the app’s storage (400,000 characters at most)',
+      list.map((s) => s.image?.src.length).join(', ')
+    );
+    for (const p of USER) {
+      const s = list.find((x) => x.description === p.name)?.image;
+      const [lo, hi] = p.wide;
+      check(
+        !!s &&
+          s.width >= refW * lo &&
+          s.width <= Math.min(refW * hi, MAX_SIDE) &&
+          s.height <= MAX_SIDE,
+        p.low
+          ? `${p.name}: saved at its own size (not made bigger or smaller)`
+          : `${p.name}: saved big enough to stay sharp, at most ${MAX_SIDE} px across`,
+        s ? `${s.width}×${s.height} (the ink drawn ${refW} px wide)` : 'none'
+      );
+    }
+  }
+
+  // On the page, compared with what was drawn
+  {
+    const items = await itemInfo();
+    check(
+      items.length === USER.length &&
+        items.every((it) => it.image && !it.svg && it.tinted),
+      'user pictures: each placed as the picture',
+      `${items.length}`
+    );
+  }
+  await comparePlaced(USER);
+
+  // Added to the document and saved: each an image no bigger than kept
+  await setZoom(1);
+  const before = await itemInfo();
+  await page.evaluate(() => fsPanel().querySelector('.tp-run').click());
+  check(
+    !!(await until(async () => /Added 5 items/.test(await toasts()), 30000)),
+    'user pictures: Done adds them to the document',
+    await toasts()
+  );
+  await ready();
+  await sleep(1500);
+  await setZoom(4);
+  for (const i of [0, 2, 4]) await compareAdded(USER[i], before[i]);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.down(mod);
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('s');
+  await page.keyboard.up('Shift');
+  await page.keyboard.up(mod);
+  check(
+    !!(await until(async () => /Saved User/.test(await toasts()), 30000)),
+    'user pictures: Save As saves it'
+  );
+  await sleep(500);
+  const file = readFileSync(join(out, 'User.pdf'));
+  const doc = await PDFDocument.load(file);
+  const annots = doc.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray);
+  const found = [];
+  for (let i = 0; i < annots.size(); i++) {
+    const ap = annots
+      .lookup(i, PDFDict)
+      .lookup(PDFName.of('AP'), PDFDict)
+      .lookup(PDFName.of('N'));
+    const im = ap.dict
+      .lookupMaybe(PDFName.of('Resources'), PDFDict)
+      ?.lookupMaybe(PDFName.of('XObject'), PDFDict)
+      ?.lookup(PDFName.of('Im0'));
+    found.push({
+      w: im?.dict.get(PDFName.of('Width'))?.asNumber?.(),
+      h: im?.dict.get(PDFName.of('Height'))?.asNumber?.(),
+      smask: !!im?.dict.get(PDFName.of('SMask')),
+    });
+  }
+  check(
+    found.length === USER.length &&
+      found.every((f) => f.w <= MAX_SIDE && f.h <= MAX_SIDE && f.smask) &&
+      file.length < 3_000_000,
+    `user pictures: saved as ${USER.length} images with soft masks, each at most ${MAX_SIDE} px, the file under 3 MB`,
+    `${found.map((f) => `${f.w}×${f.h}`).join(', ')}; ${file.length} bytes`
+  );
+} catch (e) {
+  check(false, `user pictures: ${e?.stack ?? e}`);
+}
+await stop(profile);
+
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
