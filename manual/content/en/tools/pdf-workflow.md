@@ -138,9 +138,8 @@ are those of its tool: see the tool's page.
 - A locked PDF is asked about when its turn comes: type its password, or skip
   it (or all locked files). Results are saved without the password unless the
   action ends with **Protect PDF**.
-- A step that's left with nothing to do for a file is skipped for that file,
-  for example a PDF that no step changed is left as it is and not saved
-  again.
+- A PDF that no step changed is left as it is and not saved again. A file
+  that isn't a PDF, and that no step and no converter can take, is skipped.
 - One ZIP file can hold up to 4 GB.
 - If a step makes no progress for two minutes, you can stop just that step:
   that file fails and the rest go on.

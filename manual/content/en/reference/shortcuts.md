@@ -68,5 +68,5 @@ Page Down, Space, Enter, Backspace, N, P, Home and End turn the pages.
 ::: mac The menu bar
 On a Mac, the menu bar's **File**, **Edit**, **View**, **Window** and
 **Help** menus show many of these shortcuts beside their items. See
-[Menus](page:reference/menus#menu-mac-file).
+[Menus](page:reference/menus).
 :::

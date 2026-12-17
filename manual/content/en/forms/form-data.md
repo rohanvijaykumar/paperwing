@@ -20,7 +20,10 @@ You'll find these commands in two places:
 
 | Format | What it is |
 | --- | --- |
-| **FDF (.fdf)** | [FDF](glossary:fdf), the standard data file for PDF forms. Most form apps read and write it. | | **XFDF (.xfdf)** | [XFDF](glossary:fdf), the same in XML. | | **XML (.xml)** | Plain XML, one element per field. Handy for other programs. | | **Text, tab-delimited (.txt)** | A row of field names, then a row of values, separated by tabs. Spreadsheets open it. A file can hold several rows: one per form. |
+| **FDF (.fdf)** | [FDF](glossary:fdf), the standard data file for PDF forms. Most form apps read and write it. |
+| **XFDF (.xfdf)** | [XFDF](glossary:fdf), the same in XML. |
+| **XML (.xml)** | Plain XML, one element per field. Handy for other programs. |
+| **Text, tab-delimited (.txt)** | A row of field names, then a row of values, separated by tabs. Spreadsheets open it. A file can hold several rows: one per form. |
 
 Fields are matched by their full name (for example `address.city`). A
 checkbox's or choice button's value is its export value, such as "Yes" or
@@ -28,9 +31,11 @@ checkbox's or choice button's value is its export value, such as "Yes" or
 
 ## Import data
 
-1. Open the form, then choose **Import data…** (**Form fields** panel ▸ **More** {{icon more}}).
+1. Open the form, then choose **Import data…** (**Form fields** panel ▸
+   **More** {{icon more}}).
 2. Pick a data file: FDF, XFDF, XML or text.
-3. A text file with several rows asks **Select a row**: pick the row whose values should fill in the form, and click **Import**.
+3. A text file with several rows asks **Select a row**: pick the row whose
+   values should fill in the form, and click **Import**.
 4. The values go into the fields, and a message says how many were imported,
    and how many of the file's fields aren't in this form.
 
@@ -38,11 +43,14 @@ The whole import is one step in [Undo](page:editing/undo). A checkbox is
 ticked only when the file's value is its export value; "No", "0", "Off" or
 "false" leave it clear. Save the form to keep the values.
 
-In **Prepare a form**, an import sets the fields' default values (what a field holds when the form is new or reset). Click **Apply fields** to keep them.
+In **Prepare a form**, an import sets the fields' default values (what a field
+holds when the form is new or reset). Click **Apply fields** to keep them.
 
 ## Export data
 
-1. Choose **Export data…**. 2. Under **Format**, pick **FDF (.fdf)**, **XFDF (.xfdf)**, **XML (.xml)** or **Text, tab-delimited (.txt)**, and click **Export**.
+1. Choose **Export data…**.
+2. Under **Format**, pick **FDF (.fdf)**, **XFDF (.xfdf)**, **XML (.xml)** or
+   **Text, tab-delimited (.txt)**, and click **Export**.
 3. Choose where to save the file. It's named after the document, such as
    `Client intake_data.fdf`.
 
@@ -52,7 +60,8 @@ Only fields with values are exported. If none have values, Paperwing says so.
 
 Collect the answers of many forms into one table, one row per form:
 
-1. Choose **Merge data files into spreadsheet…** (it doesn't need a form open in Prepare a form, and works from any form's **Form fields** panel).
+1. Choose **Merge data files into spreadsheet…** (it doesn't need a form open
+   in Prepare a form, and works from any form's **Form fields** panel).
 2. Pick the files: filled-in PDF forms, and FDF, XFDF, XML or text data files,
    as many as you like. Hold {{kbd Ctrl}} (or {{kbd Shift}}) to pick several.
 3. Choose where to save `Merged form data.csv`.

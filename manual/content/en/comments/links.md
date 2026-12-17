@@ -13,12 +13,15 @@ anything opens, and removes links you don't want.
 
 ### Draw a link over an area
 
-1. Press {{key toolLink}}, or click **More tools** {{icon more}} on the floating toolbar and choose **Add a link**.
+1. Press {{key toolLink}}, or click **More tools** {{icon more}} on the floating
+   toolbar and choose **Add a link**.
 2. Drag a box over the part of the page that should be clickable: a word, a
    button in the design, a picture.
-3. In **Insert link**, choose where it goes: - **URL**: type a web address under **Enter URL**, such as
+3. In **Insert link**, choose where it goes:
+   - **URL**: type a web address under **Enter URL**, such as
      `https://example.com`. A `mailto:` address makes an email link.
-   - **Page**: type a page number of this document. 4. Click **Link**. Clicking **Cancel** leaves no link behind.
+   - **Page**: type a page number of this document.
+4. Click **Link**. Clicking **Cancel** leaves no link behind.
 
 ### Make some words a link
 

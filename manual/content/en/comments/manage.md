@@ -12,18 +12,21 @@ review, answer it, and tidy up.
 
 ## Open the Comments panel
 
-Click **Comments** {{icon comments}} on the right rail. Click it again, or **Hide panel**, to close it. [Add comments](tool:comment) opens it too.
+Click **Comments** {{icon comments}} on the right rail. Click it again, or
+**Hide panel**, to close it. [Add comments](tool:comment) opens it too.
 
 {{shot comments-panel | The Comments panel beside a document with comments.}}
 
-At the top, **Commenting as** shows the name saved with your new comments and replies (**Guest** until you type yours). Paperwing remembers it.
+At the top, **Commenting as** shows the name saved with your new comments and
+replies (**Guest** until you type yours). Paperwing remembers it.
 
 Below it, the comments are grouped by page: each page's heading says how many
 comments it has, and each comment is a card showing:
 
 - an icon for its kind (note, highlight, rectangle…) in its colour;
 - the author and the date and time it was made;
-- its comment, if it has one (long ones show **more** to open them in full, and **less** to fold them again);
+- its comment, if it has one (long ones show **more** to open them in full,
+  and **less** to fold them again);
 - its replies, oldest first;
 - a field to add a comment (**Add comment…**) or a reply (**Add reply…**).
 
@@ -43,7 +46,8 @@ of opening its comment box on the page, so the two don't cover each other.
 - *Comment on a markup that has none*: type in its card's **Add comment…** field
   and press {{kbd Enter}} or click the send button.
 - *Reply*: type in **Add reply…** under the comment and press {{kbd Enter}}.
-- *Edit*: open the card's **More** {{icon more}} menu and choose **Edit**. Change the words, then **Save** (or **Cancel**).
+- *Edit*: open the card's **More** {{icon more}} menu and choose **Edit**.
+  Change the words, then **Save** (or **Cancel**).
 - *Delete*: **More** {{icon more}} ▸ **Delete**. Deleting a comment deletes
   the markup it belongs to and all its replies; deleting a reply deletes only
   that reply.
@@ -57,11 +61,14 @@ step in [Undo](page:editing/undo), and is saved with the document when you
 
 ## Print comments, or a summary of them
 
-When you print, **Comments & forms** in the print dialog decides what prints with the pages: **Document and markups**, **Document and stamps**, or **Document** alone. **Print note icons** adds the note bubbles.
+When you print, **Comments & forms** in the print dialog decides what prints
+with the pages: **Document and markups**, **Document and stamps**, or
+**Document** alone. **Print note icons** adds the note bubbles.
 
 **Summarize comments…** in the same place prints (or saves as PDF) a summary
 instead: each comment with its type, author, date, words and replies, laid out
-as **Document and comments side by side**, **Document, then its comments** or **Comments only**, sorted by page, author, date or type. See
+as **Document and comments side by side**, **Document, then its comments** or
+**Comments only**, sorted by page, author, date or type. See
 [Printing](page:getting-started/print#print-a-summary-of-the-comments).
 
 ## Comments made in other apps
