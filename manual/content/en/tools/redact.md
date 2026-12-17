@@ -35,20 +35,19 @@ it's still in the file, and anyone can copy it. Use Redact a PDF to remove it.
    press {{key toolRedact}}. The Redact panel opens on the left and the
    **Redactions** panel on the right, and marking is on.
 3. Mark what to remove:
-   - **Text**: drag over it, as if you were selecting it.
-   - **An area** (a photo, a signature, a drawing): drag a box around it.
+   - *Text*: drag over it, as if you were selecting it.
+   - *An area* (a photo, a signature, a drawing): drag a box around it.
      Where there's no text under the drag, an area is marked. To mark an area
      even over text, set **Drag to mark** to **Area**.
-   - **Whole pages**: click **Mark pages**, type the pages (such as
+   - *Whole pages*: click **Mark pages**, type the pages (such as
      `2, 5-7`) and click **Mark**.
-   - **Words found for you**: use **Find text & redact** below (see
+   - *Words found for you*: use **Find text & redact** below (see
      [Find text & redact](page:security/find-redact)).
 4. Check your marks. Each is outlined on the page and listed in the
    **Redactions** panel; click one there to go to it. Point at a mark to see
    how it will look once applied.
 5. Click **Apply** (it shows how many marks there are).
-6. In **Apply redactions?**, turn on **Sanitize and remove hidden
-   information** if you're sharing the document, and click **Apply**.
+6. In **Apply redactions?**, turn on **Sanitize and remove hidden information** if you're sharing the document, and click **Apply**.
 7. Look through the pages. {{key undo}} brings everything back if something
    went wrong.
 8. Save the redacted copy with **Save as…** {{key saveAs}}, so you keep the
@@ -113,8 +112,7 @@ the current properties. Paperwing remembers them for next time.
 - A document whose permissions don't allow changes can't be redacted; the
   panel says so. If you're allowed to change it, use
   [](tool:remove-restrictions) first.
-- A password-protected document can be redacted, but **Sanitize and remove
-  hidden information** can't run on it. Remove the password with
+- A password-protected document can be redacted, but **Sanitize and remove hidden information** can't run on it. Remove the password with
   [](tool:unlock-pdf) first if you need both, then protect it again.
 - Redacting a digitally signed document changes it, so its signatures are no
   longer valid.

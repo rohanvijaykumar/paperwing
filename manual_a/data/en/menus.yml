@@ -1,0 +1,446 @@
+# Every menu in Paperwing and every item in it, for {{menus}} on
+# reference/menus. The check (manual/scripts/check.mjs) compares the labels
+# with the menu items it finds in the app's code: each one is here, in the
+# menu(s) it appears in, or under ignore: with the reason.
+#
+# dynamic: true  a label the code builds (from a list, a name or a choice),
+#                which the check can't find as written
+# system: true   an item macOS adds itself (not in Paperwing's code)
+# key:           the keymap.ts shortcut the item shows
+menus:
+  # ------------------------------------------------------------------
+  - id: menu
+    title: "**Menu**"
+    intro: "The **Menu** button at the top left of the window. Items that need a document are greyed out on Home."
+    items:
+      - { label: "Open…", key: open, text: "Opens a PDF, or another file Paperwing can turn into a PDF, from your computer." }
+      - { label: "Create PDF", key: create, text: "Shows the **Create** menu: make a PDF from images, Word, Excel, PowerPoint, text, Markdown, email, or a scanner." }
+      - { label: "Create PDF from scanner", text: "Shows the scanner menu: **Scan…** opens the scan window, or pick a preset to scan straight away. Only in the desktop app." }
+      - { label: "Reopen closed document", key: reopen, text: "Opens again the document you closed last. Greyed out when you haven't closed any yet." }
+      - { label: "Save", key: save, text: "Saves the document in its file. A new document asks where to save it." }
+      - { label: "Save as…", key: saveAs, text: "Saves the document as a new file, which you name. The tab then works on the new file." }
+      - { label: "Save a copy…", text: "Saves a copy of the document as it is now under another name. The tab keeps working on the original file." }
+      - { label: "Download a copy", text: "In Paperwing in a web browser, in place of **Save a copy…**: downloads a copy of the document." }
+      - { label: "Print…", key: print, text: "Opens the print window with a preview." }
+      - { label: "Share…", text: "Shows the **Share** menu: email the PDF, share it with another app, or copy the file. Only where the computer can share." }
+      - { label: "Document properties", key: properties, text: "Shows the file's name, where it is, its number of pages, the page size and whether it has unsaved changes." }
+      - { label: "Read mode", key: readMode, text: "Hides the toolbars and panels so you see only the document. Press Esc to come back." }
+      - { label: "Full screen", key: fullScreen, text: "Shows the document full screen, one page at a time on black. Press Esc to leave." }
+      - { label: "Page display…", text: "Shows the **Page display** menu: single page or scrolling, one or two pages side by side, the cover page, split view and rulers." }
+      - { label: "Rulers", text: "Shows or hides rulers along the page, in the measuring scale's units. A tick shows they're on." }
+      - { label: "Read this page aloud", key: readPage, text: "Reads the page you're on aloud, with your computer's voice." }
+      - { label: "Read the selection aloud", key: readPage, text: "Shown in place of **Read this page aloud** when text is selected: reads just the selected text." }
+      - { label: "Read aloud to the end", key: readToEnd, text: "Reads aloud from the page you're on to the end of the document." }
+      - { label: "Read aloud from the selection to the end", key: readToEnd, text: "Shown in place of **Read aloud to the end** when text is selected: reads from the start of the selection to the end of the document." }
+      - { label: "Pause reading aloud", key: readPause, text: "Shown while the document is being read aloud: pauses the voice. It goes on from the same word." }
+      - { label: "Go on reading aloud", key: readPause, text: "Shown while reading aloud is paused: goes on from the word where it stopped." }
+      - { label: "Stop reading aloud", key: readStop, text: "Shown while the document is being read aloud: stops reading and closes the read-aloud bar." }
+      - { label: "Close tab", key: close, text: "Closes the document you're looking at. If it has unsaved changes, Paperwing asks first." }
+      - { label: "Close all tabs", text: "Closes every document. Paperwing asks about any with unsaved changes." }
+      - { label: "Preferences…", key: prefs, text: "Opens Preferences: theme, zoom, page layout, keyboard, startup, forms and engine settings." }
+      - { label: "Appearance", text: "Shows the **Appearance** menu: light, dark, or the same as your computer." }
+      - { label: "All tools", text: "Opens the **All tools** panel on the left, with every tool and a search box." }
+      - { label: "About Paperwing", text: "Shows Paperwing's version, its licence and the projects it's built with." }
+  # ------------------------------------------------------------------
+  - id: create
+    title: "**Create**"
+    intro: "The **Create** button in the title bar (in a narrow window, **Menu ▸ Create PDF**), or {{key create}}. Each item opens the tool that makes a PDF from that kind of file."
+    items:
+      - { label: "From scanner", text: "Opens the scan window to scan pages into a new PDF. Only in the desktop app." }
+      - { label: "From images", dynamic: true, text: "Opens **Images to PDF**: JPG, PNG, HEIC, WebP and other pictures, one per page." }
+      - { label: "From Word", dynamic: true, text: "Opens **Word to PDF**." }
+      - { label: "From Excel", dynamic: true, text: "Opens **Excel to PDF**." }
+      - { label: "From PowerPoint", dynamic: true, text: "Opens **PowerPoint to PDF**." }
+      - { label: "From text", dynamic: true, text: "Opens **Text to PDF**: plain text files." }
+      - { label: "From Markdown", dynamic: true, text: "Opens **Markdown to PDF**." }
+      - { label: "From email", dynamic: true, text: "Opens **Email to PDF**: saved emails (.eml and .msg files)." }
+      - { label: "More formats…", text: "Opens **All tools** searching for “to PDF”, listing every kind of file Paperwing can turn into a PDF." }
+  # ------------------------------------------------------------------
+  - id: help
+    title: "**Help**"
+    intro: "The {{icon help}} **Help** button at the top right of the window."
+    items:
+      - { label: "Update to Paperwing …", text: "Shown when a newer version is out, with its number. On the Windows installer it downloads the new version, then offers to restart Paperwing to install it." }
+      - { label: "Download Paperwing …", text: "Shown in place of **Update to Paperwing …** on builds that don't update themselves (macOS, Linux, the portable version): downloads the new version's file for your computer." }
+      - { label: "Report a problem…", text: "Opens a form to tell the developer about something that went wrong. Not shown if your organization has turned reports off." }
+      - { label: "Suggest a feature…", text: "Opens the same form, to suggest something new." }
+      - { label: "My reports", text: "Lists the reports you've sent, with their status and any replies. Desktop app only." }
+      - { label: "What's new", text: "Shows what changed in this version of Paperwing." }
+      - { label: "Keyboard shortcuts", text: "Lists every keyboard shortcut, with a box to search them." }
+      - { label: "Search tools & commands", key: palette, text: "Opens the command search: find a tool, a command or text in the document." }
+      - { label: "Paperwing website", text: "Opens paperwingapp.com in your web browser." }
+      - { label: "Paperwing on GitHub", text: "Opens Paperwing's code and releases on GitHub in your web browser." }
+      - { label: "Check for updates…", text: "Looks for a newer version now and says what it finds." }
+      - { label: "About Paperwing", text: "Shows Paperwing's version, its licence and the projects it's built with." }
+  # ------------------------------------------------------------------
+  - id: appearance
+    title: "**Appearance**"
+    intro: "**Menu ▸ Appearance**. The choice in use is ticked. Preferences' **Theme** is the same setting."
+    items:
+      - { label: "Use system setting", dynamic: true, text: "Light or dark, as your computer is set, changing when it does." }
+      - { label: "Light", dynamic: true, text: "Always light." }
+      - { label: "Dark", dynamic: true, text: "Always dark. The pages of documents keep their own colours." }
+  # ------------------------------------------------------------------
+  - id: page-display
+    title: "**Page display**"
+    intro: "The {{icon pageDisplay}} **Page display** button on the right rail, or **Menu ▸ Page display…**. Choices are ticked when they're on. They change how you see the document, never the file."
+    items:
+      - { label: "Single page view", dynamic: true, text: "One page at a time. The mouse wheel, the arrow keys and Page Up or Page Down turn the page." }
+      - { label: "Enable scrolling", dynamic: true, text: "All the pages in one long column that you scroll through. This is how documents open unless they ask for something else." }
+      - { label: "Two-page view", dynamic: true, text: "Two pages side by side, one pair at a time, as an open book." }
+      - { label: "Two-page scrolling", dynamic: true, text: "Pairs of pages side by side, in one column that you scroll through." }
+      - { label: "Show cover page in two-page view", text: "In the two-page layouts, shows the first page on its own, as a book's cover, then pages 2 and 3, 4 and 5, and so on." }
+      - { label: "Split view", text: "Shows the document a second time below, scrolled and zoomed on its own, so you can read one part while working on another." }
+      - { label: "Rulers", text: "Shows rulers along the page, in the measuring scale's units." }
+  # ------------------------------------------------------------------
+  - id: zoom
+    title: "**Zoom level**"
+    intro: "Click the zoom percentage on the right rail, or press {{key zoomTo}} (**Zoom to…**). The level in use is ticked. Over a tool's own view of the pages (such as **Organize pages**), the menu lists that view's zoom levels instead."
+    items:
+      - { label: "Zoom", dynamic: true, text: "The box at the top: type any percentage from 20 to 6000 and press Enter." }
+      - { label: "Fit page", dynamic: true, text: "Makes the whole page fit in the window." }
+      - { label: "Fit width", dynamic: true, text: "Makes the page as wide as the window." }
+      - { label: "50%, 75%, 125%, 150%, 200%, 300%, 400%", dynamic: true, text: "Zooms to that size." }
+      - { label: "100% (actual size)", dynamic: true, text: "Shows the page at its real size." }
+  # ------------------------------------------------------------------
+  - id: tab
+    title: "Document tab (right-click)"
+    intro: "Right-click a document's tab at the top of the window."
+    items:
+      - { label: "Close", key: close, text: "Closes this document. If it has unsaved changes, Paperwing asks first." }
+      - { label: "Close other tabs", text: "Closes every document but this one. Greyed out when it's the only one." }
+      - { label: "Close tabs to the right", text: "Closes the documents whose tabs are to the right of this one." }
+      - { label: "Show in File Explorer", dynamic: true, text: "Opens the folder the file is in, with the file selected. It's called **Show in Finder** on a Mac and **Show in folder** on Linux. Only for files saved on your computer." }
+      - { label: "Copy path", text: "Copies where the file is (its folder and name) as text. Only for files saved on your computer." }
+      - { label: "Reopen closed document", key: reopen, text: "Opens again the document you closed last." }
+  # ------------------------------------------------------------------
+  - id: thumbnail
+    title: "Page thumbnail (right-click)"
+    intro: "Right-click a page in the **Page thumbnails** panel. Each change is one step you can undo. With several pages selected (Ctrl-click or Shift-click them), the menu works on all of them."
+    items:
+      - { label: "Rotate clockwise", text: "Turns the page a quarter turn to the right, in the document." }
+      - { label: "Rotate counterclockwise", text: "Turns the page a quarter turn to the left, in the document." }
+      - { label: "Insert blank page after", text: "Adds an empty page after this one, the same size." }
+      - { label: "Insert pages from a file…", text: "Asks for a PDF and adds all its pages after this one." }
+      - { label: "Insert pages from scanner…", text: "Scans pages and adds them after this one. Only in the desktop app." }
+      - { label: "Extract page", text: "Copies this page into a new, unsaved tab. The document isn't changed." }
+      - { label: "Move up", text: "Moves the page one place earlier. Greyed out on the first page." }
+      - { label: "Move down", text: "Moves the page one place later. Greyed out on the last page." }
+      - { label: "Delete page", text: "Removes the page. Greyed out when it's the only page." }
+      - { label: "Rotate … clockwise", text: "With several pages selected (for example **Rotate 3 pages clockwise**): turns them all a quarter turn to the right." }
+      - { label: "Rotate … counterclockwise", text: "With several pages selected: turns them all a quarter turn to the left." }
+      - { label: "Extract …", text: "With several pages selected (for example **Extract 3 pages**): copies them into a new, unsaved tab." }
+      - { label: "Delete …", text: "With several pages selected: removes them all. Greyed out when every page is selected." }
+  # ------------------------------------------------------------------
+  - id: quick-select
+    title: "Floating toolbar: Select"
+    intro: "The floating toolbar over the page has buttons with a small arrow. Click the arrow, right-click the button, or press and hold it to see its tools. The tool you pick becomes the button's tool until you pick another. This is the first button's menu."
+    items:
+      - { label: "Select", key: toolSelect, text: "Select text, comments and markups, and click links and form fields." }
+      - { label: "Hand", key: toolHand, text: "Drag the pages to move around. Nothing gets selected." }
+      - { label: "Marquee zoom", key: toolZoom, text: "Drag a box around the part of the page you want to zoom in on." }
+  - id: quick-comment
+    title: "Floating toolbar: Comment"
+    items:
+      - { label: "Add a comment", key: toolNote, text: "Click the page to place a sticky note and type your comment." }
+      - { label: "Stamp", key: toolStamp, text: "Place a stamp on the page." }
+  - id: quick-highlight
+    title: "Floating toolbar: Highlight"
+    items:
+      - { label: "Highlight text", key: toolHighlight, text: "Drag over text to highlight it." }
+      - { label: "Underline text", dynamic: true, text: "Drag over text to underline it. {{key toolMarkup}} steps through underline, strikethrough and squiggly." }
+      - { label: "Strikethrough text", dynamic: true, text: "Drag over text to cross it out." }
+      - { label: "Squiggly underline", dynamic: true, text: "Drag over text to put a wavy line under it." }
+      - { label: "Highlighter pen", dynamic: true, text: "Draw freely with a see-through highlighter, over text or pictures." }
+  - id: quick-draw
+    title: "Floating toolbar: Draw"
+    items:
+      - { label: "Draw freehand", key: toolDraw, text: "Draw with the mouse, a pen or your finger. {{key toolShapes}} steps through the shapes below." }
+      - { label: "Line", dynamic: true, text: "Drag to draw a straight line." }
+      - { label: "Arrow", dynamic: true, text: "Drag to draw an arrow." }
+      - { label: "Rectangle", dynamic: true, text: "Drag to draw a rectangle." }
+      - { label: "Oval", dynamic: true, text: "Drag to draw an oval or a circle." }
+      - { label: "Polygon", dynamic: true, text: "Draw a shape with straight sides, corner by corner." }
+  - id: quick-text
+    title: "Floating toolbar: Text"
+    items:
+      - { label: "Add text", key: toolText, text: "Click the page to type text on it, in a box." }
+      - { label: "Text callout", dynamic: true, text: "Text in a box with a line pointing at something on the page." }
+  - id: quick-measure
+    title: "Floating toolbar: Measure"
+    items:
+      - { label: "Measure distance", dynamic: true, text: "Click two points to measure the distance between them." }
+      - { label: "Measure perimeter", dynamic: true, text: "Click point after point to measure the length of a path; double-click to finish." }
+      - { label: "Measure area", dynamic: true, text: "Click the corners of a shape to measure its area; double-click to finish." }
+      - { label: "Measure settings…", text: "Opens the **Measure** panel: the scale, calibration, snapping, units and exporting." }
+  - id: quick-more
+    title: "Floating toolbar: More tools"
+    intro: "The {{icon more}} button at the end of the floating toolbar."
+    items:
+      - { label: "Add a link", key: toolLink, text: "Drag a box over the page to make a link to a web address or another page." }
+      - { label: "Undo", key: undo, text: "Takes back the last change." }
+      - { label: "Redo", key: redo, text: "Brings back the change you last undid." }
+      - { label: "Delete selected", text: "Deletes the comment, markup or drawing that's selected. Delete (⌫ on a Mac) does the same." }
+  # ------------------------------------------------------------------
+  - id: undo-history
+    title: "Undo and Redo (right-click)"
+    intro: "Right-click the **Undo** or **Redo** button at the top of the window to see the steps it can take back or bring back, the latest first (up to 25)."
+    items:
+      - { label: "Each step", dynamic: true, text: "Named after what it did, such as “Deleted page 3”. Choosing one undoes (or redoes) every step down to it; the list shows how many steps that is." }
+      - { label: "Nothing to undo", dynamic: true, text: "Shown, greyed out, when there's nothing to take back (**Nothing to redo** on the Redo button)." }
+  # ------------------------------------------------------------------
+  - id: share
+    title: "**Share**"
+    intro: "The **Share** button at the top right of the window, or **Menu ▸ Share…** (desktop app). Some items are only there when your computer can do them."
+    items:
+      - { label: "Email as attachment", text: "Starts a new email in your email app with the PDF attached." }
+      - { label: "Share with an app…", text: "Windows: opens Windows' sharing panel, to send the PDF with Outlook, WhatsApp, Phone Link, Nearby sharing and other apps." }
+      - { label: "AirDrop, Messages and more…", text: "Mac: opens macOS's sharing menu: AirDrop, Mail, Messages, Notes and more." }
+      - { label: "Copy the file", text: "Copies the PDF itself, so you can paste it into an email, a chat or a folder." }
+      - { label: "Show in File Explorer", dynamic: true, text: "Opens the folder the file is in (**Show in Finder** on a Mac, **Show in folder** on Linux). Greyed out until the document is saved." }
+  # ------------------------------------------------------------------
+  - id: recent
+    title: "Recent file (right-click)"
+    intro: "Right-click a file in Home's list of recent or starred files, or select it and press the Menu key or Shift+F10."
+    items:
+      - { label: "Open", text: "Opens the file." }
+      - { label: "Show in File Explorer", dynamic: true, text: "Opens the folder the file is in (**Show in Finder** on a Mac, **Show in folder** on Linux)." }
+      - { label: "Copy path", text: "Copies where the file is (its folder and name) as text." }
+      - { label: "Compress…", text: "Opens the file with **Compress a PDF** ready to run." }
+      - { label: "Combine with other files…", text: "Opens **Combine files** with this file already added." }
+      - { label: "Star", text: "Stars the file, so it's listed under **Starred** on Home." }
+      - { label: "Unstar", text: "Shown in place of **Star** for a starred file: takes the star away." }
+      - { label: "Remove from recent", text: "Takes the file off the list. The file itself isn't touched." }
+  # ------------------------------------------------------------------
+  - id: measure
+    title: "Measuring (right-click on the page)"
+    intro: "Right-click the page while a measuring tool is in use."
+    items:
+      - { label: "Copy coordinates", text: "On a map with a geographic scale: copies the latitude and longitude under the pointer." }
+      - { label: "Finish measurement", text: "Finishes the perimeter or area you're drawing, as a double-click would." }
+      - { label: "Cancel measurement", text: "Throws away the perimeter or area you're drawing, and starts again." }
+      - { label: "Measure …", text: "**Measure distance**, **Measure perimeter** or **Measure area**: switches to that kind of measuring. The one in use is ticked." }
+      - { label: "Snap to the drawing", text: "Makes points snap to the lines, ends and corners of the drawing." }
+      - { label: "Lock angles", text: "Keeps lines at 45° steps. Without it, hold Shift for the same." }
+      - { label: "Measure settings…", text: "Opens the **Measure** panel: scale, calibration and snapping." }
+      - { label: "Export measurements to CSV…", text: "Saves every measurement in the document as a CSV file, which spreadsheet apps open." }
+  # ------------------------------------------------------------------
+  - id: form-panel
+    title: "Form fields panel: More"
+    intro: "The {{icon more}} button at the top of the **Form fields** panel, beside a form you're filling in."
+    items:
+      - { label: "Import data…", text: "Fills in the form from a data file saved before (FDF, XFDF, XML, tab-separated text or CSV). Greyed out when the form can't be changed." }
+      - { label: "Export data…", text: "Saves what's typed in the form as a data file." }
+      - { label: "Merge data files into spreadsheet…", text: "Puts the answers from many data files into one spreadsheet (CSV), one row each." }
+  # ------------------------------------------------------------------
+  - id: comment-box
+    title: "Comment box: More"
+    intro: "The {{icon more}} button on a comment or a reply, in the box that opens when you click a comment."
+    items:
+      - { label: "Edit", text: "Lets you change the comment's words." }
+      - { label: "Delete", text: "Deletes the comment, what it's on, and its replies. Undo brings them back." }
+      - { label: "Delete reply", text: "On a reply: deletes that reply only." }
+  # ------------------------------------------------------------------
+  - id: bookmarks-more
+    title: "Edit bookmarks: More"
+    intro: "The {{icon more}} button at the top of the **Edit bookmarks** tool's panel."
+    items:
+      - { label: "Import CSV…", text: "Adds bookmarks from a CSV file." }
+      - { label: "Import JSON…", text: "Adds bookmarks from a JSON file." }
+      - { label: "Export CSV…", text: "Saves the bookmarks as a CSV file." }
+      - { label: "Export JSON…", text: "Saves the bookmarks as a JSON file." }
+      - { label: "Delete all…", text: "Deletes every bookmark, after asking." }
+  - id: bookmarks-colour
+    title: "Edit bookmarks: Colour"
+    intro: "With bookmarks selected in **Edit bookmarks**, the **Colour** button in the bar over them."
+    items:
+      - { label: "None", text: "The bookmarks' text in the normal colour." }
+      - { label: "Red, Blue, Green, Yellow, Purple", dynamic: true, text: "Colours the selected bookmarks' text." }
+  - id: bookmarks-style
+    title: "Edit bookmarks: Style"
+    intro: "With bookmarks selected, the **Style** button in the bar over them."
+    items:
+      - { label: "Normal, Bold, Italic, Bold & italic", dynamic: true, text: "Sets the selected bookmarks' text in that style." }
+  # ------------------------------------------------------------------
+  - id: organize-insert
+    title: "Organize pages: Insert"
+    intro: "The **Insert** button in the bar over the page grid of **Organize pages**."
+    items:
+      - { label: "Blank page", text: "Adds an empty page after the selected page." }
+      - { label: "From a file…", text: "Asks for a PDF and adds its pages at the end." }
+      - { label: "From clipboard", text: "Adds the pages you copied or cut, after the selected page." }
+  - id: organize-page
+    title: "Organize pages: a page (right-click)"
+    intro: "Right-click a page in the page grid, or click its {{icon more}} button. With several pages selected, the menu works on all of them. On a touchscreen, the rotate, insert and extract items aren't in this menu: use the bar's buttons."
+    items:
+      - { label: "Rotate counterclockwise", text: "Turns the pages a quarter turn to the left (Shift+R)." }
+      - { label: "Rotate clockwise", text: "Turns the pages a quarter turn to the right (R)." }
+      - { label: "Insert blank page after", text: "Adds an empty page after this one. One page selected only." }
+      - { label: "Insert pages from a file after…", text: "Asks for a PDF and adds its pages after this one." }
+      - { label: "Replace with a page from a file…", text: "Asks for a PDF and puts one of its pages in this page's place." }
+      - { label: "Extract page", text: "Copies the page into a new, unsaved tab." }
+      - { label: "Extract … pages", text: "With several pages selected (for example **Extract 3 pages**): copies them into a new, unsaved tab." }
+      - { label: "Extract as images…", text: "Opens the extract task, set to save the pages as pictures." }
+      - { label: "Cut", text: "Takes the pages out, ready to paste somewhere else (Ctrl+X)." }
+      - { label: "Copy", text: "Copies the pages, ready to paste (Ctrl+C)." }
+      - { label: "Paste after", text: "Puts the pages you copied or cut after this one (Ctrl+V). Greyed out until you've copied pages." }
+      - { label: "Paste … after", text: "The same, saying how many pages, for example **Paste 2 pages after**." }
+      - { label: "Duplicate", text: "Adds a copy of the pages right after them (Ctrl+D)." }
+      - { label: "Move up", text: "Moves the page one place earlier." }
+      - { label: "Move down", text: "Moves the page one place later." }
+      - { label: "Delete page", text: "Removes the page (Delete)." }
+      - { label: "Delete … pages", text: "With several pages selected: removes them all. Greyed out when every page is selected." }
+  # ------------------------------------------------------------------
+  - id: batch-action
+    title: "Batch actions: an action's menu"
+    intro: "The {{icon more}} button on an action in **Batch actions**. Built-in actions can't be edited, renamed or deleted: copy one to change it."
+    items:
+      - { label: "Edit", text: "Opens the action to change its steps." }
+      - { label: "Copy", text: "Makes a copy of the action that you can change." }
+      - { label: "Rename…", text: "Gives the action another name." }
+      - { label: "Export…", text: "Saves the action as a file, to share it or keep it." }
+      - { label: "Delete", text: "Deletes the action." }
+  # ------------------------------------------------------------------
+  - id: read-aloud-colour
+    title: "Read aloud: Highlight colour"
+    intro: "The colour button on the read-aloud bar. The colour in use is ticked."
+    items:
+      - { label: "Yellow, Green, Blue, Pink, Orange", dynamic: true, text: "Highlights the word being read in that colour." }
+      - { label: "Custom colour…", text: "Opens a colour picker to choose any colour." }
+      - { label: "No highlight", text: "Reads without highlighting the words." }
+  # ------------------------------------------------------------------
+  - id: scan
+    title: "Create PDF from scanner"
+    intro: "**Menu ▸ Create PDF from scanner** (desktop app)."
+    items:
+      - { label: "Scan…", text: "Opens the scan window, to choose the scanner and settings and preview before scanning." }
+      - { label: "My settings, Autodetect colour mode, Black and white document, Greyscale document, Colour document, Colour photograph", dynamic: true, text: "Scans straight away with that preset. Presets you've saved yourself are listed too." }
+  # ------------------------------------------------------------------
+  - id: commands
+    title: "Search tools & commands: Commands"
+    intro: "The **Commands** part of the command search (**Find text or tools** at the top, or {{key palette}}). Type to narrow the list. Commands that need a document are only listed while one is open."
+    items:
+      - { label: "Commands with a shortcut", dynamic: true, text: "Every command that has a keyboard shortcut (apart from the single-key tool keys), with its shortcut beside it: **Open a file**, **Save**, **Find text**, **Zoom in**, **Rotate view clockwise**, **Read mode** and so on. See [Keyboard shortcuts](page:reference/shortcuts)." }
+      - { label: "Appearance: Light", text: "Switches Paperwing to its light look." }
+      - { label: "Appearance: Dark", text: "Switches Paperwing to its dark look." }
+      - { label: "Appearance: Use system setting", text: "Follows your computer's light or dark mode." }
+      - { label: "Page display: …", text: "**Page display: Single page view**, **Enable scrolling**, **Two-page view** or **Two-page scrolling**: lays out the pages that way." }
+      - { label: "Page display: Show cover page in two-page view", text: "Shows the first page on its own in the two-page layouts." }
+      - { label: "Page display: Hide cover page in two-page view", text: "Shown when the cover page is on: pairs the pages from page 1 again." }
+      - { label: "Split view", text: "Shows the document a second time below." }
+      - { label: "Close split view", text: "Shown while split view is on: closes it." }
+      - { label: "Show rulers", text: "Shows rulers along the page." }
+      - { label: "Hide rulers", text: "Shown while the rulers are on: hides them." }
+      - { label: "Measure …", text: "**Measure distance**, **Measure perimeter** or **Measure area**: starts measuring." }
+      - { label: "Measure settings", text: "Opens the **Measure** panel." }
+      - { label: "Export measurements to CSV", text: "Saves every measurement in the document as a CSV file." }
+      - { label: "Find a location on the map", text: "On a map with a geographic scale: asks for a latitude and longitude and marks the place." }
+      - { label: "Create PDF from scanner", text: "Opens the scan window (desktop app)." }
+      - { label: "Insert pages from scanner", text: "Scans pages into the open document, after the page you're on (desktop app)." }
+      - { label: "Report a problem", text: "Opens the form to report a problem." }
+      - { label: "Suggest a feature", text: "Opens the form to suggest something new." }
+      - { label: "My reports", text: "Lists the reports you've sent (desktop app)." }
+      - { label: "Keyboard shortcuts", text: "Lists every keyboard shortcut." }
+      - { label: "What's new in Paperwing", text: "Shows what changed in this version." }
+      - { label: "Update to Paperwing …", text: "Shown when a newer version is out: gets it, as the **Help** menu's item does." }
+      - { label: "Download Paperwing …", text: "Shown in its place on builds that don't update themselves." }
+      - { label: "Check for updates", text: "Looks for a newer version now." }
+  # ------------------------------------------------------------------
+  # The Mac's menu bar (desktop/main.cjs buildMenu). On Windows and Linux
+  # there's no menu bar: the Menu and Help buttons have these commands.
+  - id: mac-paperwing
+    title: "Mac menu bar: Paperwing"
+    intro: "On a Mac, Paperwing also has menus in the menu bar at the top of the screen. Windows and Linux have no menu bar: the same commands are in the **Menu** and **Help** buttons."
+    items:
+      - { label: "About Paperwing", text: "Shows Paperwing's version, its licence and the projects it's built with." }
+      - { label: "Preferences…", key: prefs, text: "Opens Preferences." }
+      - { label: "Services", system: true, text: "macOS's services menu." }
+      - { label: "Hide Paperwing", system: true, text: "Hides Paperwing's windows (⌘H). This is why **Read mode** is ⇧⌘H on a Mac." }
+      - { label: "Hide Others", system: true, text: "Hides every other app's windows." }
+      - { label: "Show All", system: true, text: "Shows every app's windows again." }
+      - { label: "Quit Paperwing", system: true, text: "Closes Paperwing (⌘Q). It asks about documents with unsaved changes first." }
+  - id: mac-file
+    title: "Mac menu bar: File"
+    items:
+      - { label: "Open…", key: open, text: "Opens a file from your Mac." }
+      - { label: "Open Recent", system: true, text: "macOS's list of files you opened lately, with **Clear Menu** to empty it." }
+      - { label: "Create PDF…", key: create, text: "Shows the **Create** menu, to make a PDF from other files." }
+      - { label: "Create PDF from Scanner", dynamic: true, text: "**Scan…** opens the scan window; the presets under it (**My Settings**, **Autodetect Color Mode**, **Black and White Document**, **Grayscale Document**, **Color Document**, **Color Photograph**) scan straight away." }
+      - { label: "Scan…", text: "Opens the scan window." }
+      - { label: "Reopen Closed Document", key: reopen, text: "Opens again the document you closed last." }
+      - { label: "Save", key: save, text: "Saves the document." }
+      - { label: "Save As…", key: saveAs, text: "Saves the document as a new file." }
+      - { label: "Print…", key: print, text: "Opens the print window." }
+      - { label: "Document Properties…", key: properties, text: "Shows the document's properties." }
+      - { label: "Close Document", key: close, text: "Closes the document you're looking at." }
+      - { label: "Close All", key: closeAll, text: "Closes every document." }
+  - id: mac-edit
+    title: "Mac menu bar: Edit"
+    intro: "macOS may add its own items at the end, such as **Emoji & Symbols**."
+    items:
+      - { label: "Undo", key: undo, text: "Takes back the last change. While you're typing in a field, it undoes the typing." }
+      - { label: "Redo", key: redo, text: "Brings back the change you last undid." }
+      - { label: "Cut", system: true, text: "Cuts the selected text in a field." }
+      - { label: "Copy", system: true, text: "Copies the selected text." }
+      - { label: "Paste", system: true, text: "Pastes into a field." }
+      - { label: "Select All", system: true, text: "Selects all the text in a field." }
+      - { label: "Find", key: find, text: "Opens the **Find text** panel." }
+      - { label: "Find Next", key: findNext, text: "Goes to the next match." }
+      - { label: "Find Previous", key: findPrev, text: "Goes to the previous match." }
+      - { label: "Search Tools & Commands…", key: palette, text: "Opens the command search." }
+  - id: mac-view
+    title: "Mac menu bar: View"
+    items:
+      - { label: "Zoom In", key: zoomIn, text: "Zooms in one step." }
+      - { label: "Zoom Out", key: zoomOut, text: "Zooms out one step." }
+      - { label: "Zoom To…", key: zoomTo, text: "Opens the zoom menu, to pick or type a zoom level." }
+      - { label: "Actual Size", key: actualSize, text: "Zooms to 100%." }
+      - { label: "Fit Page", key: fitPage, text: "Fits the whole page in the window." }
+      - { label: "Fit Width", key: fitWidth, text: "Fits the page's width to the window." }
+      - { label: "Rotate Clockwise", key: rotateCw, text: "Turns the view a quarter turn to the right. The file isn't changed." }
+      - { label: "Rotate Counterclockwise", key: rotateCcw, text: "Turns the view a quarter turn to the left." }
+      - { label: "Read Mode", key: readMode, text: "Shows just the document." }
+      - { label: "Full Screen", key: fullScreen, text: "Shows the document full screen, one page at a time." }
+      - { label: "Page Thumbnails", key: navPane, text: "Shows or hides the **Page thumbnails** panel." }
+      - { label: "Tools Panel", key: toolsPane, text: "Shows or hides the panel on the left." }
+  - id: mac-window
+    title: "Mac menu bar: Window"
+    intro: "macOS adds its window tiling items to this menu, and a list of open windows."
+    items:
+      - { label: "Minimize", system: true, text: "Puts the window in the Dock." }
+      - { label: "Zoom", system: true, text: "Makes the window fill the screen, or back." }
+      - { label: "Next Document", key: nextTab, text: "Shows the next tab." }
+      - { label: "Previous Document", key: prevTab, text: "Shows the previous tab." }
+      - { label: "Bring All to Front", system: true, text: "Brings all of Paperwing's windows in front of other apps." }
+  - id: mac-help
+    title: "Mac menu bar: Help"
+    intro: "macOS adds a search box at the top, to find any menu item."
+    items:
+      - { label: "Report a Problem…", text: "Opens the form to report a problem. Not shown if your organization has turned reports off (nor are the next two)." }
+      - { label: "Suggest a Feature…", text: "Opens the form to suggest something new." }
+      - { label: "My Reports", text: "Lists the reports you've sent." }
+      - { label: "What's New in Paperwing", text: "Shows what changed in this version." }
+      - { label: "Keyboard Shortcuts", text: "Lists every keyboard shortcut." }
+      - { label: "Paperwing Website", text: "Opens paperwingapp.com in your web browser." }
+      - { label: "Paperwing on GitHub", text: "Opens Paperwing on GitHub in your web browser." }
+
+# Labels the check finds that aren't items of a menu
+ignore:
+  "Report": "A button in error messages (to report what went wrong), not a menu item."
+  "Downloads": "A button in the one-time Linux notice about Chromium's sandbox, not a menu item."
+  "Fill a form": "A button in the message shown when an XFA form opens, not a menu item."
+  "Show fields": "A button in the message shown when a document with form fields opens, not a menu item."
+  "Fill & Sign": "A button in the message shown when you click a signature field (and the floating toolbar's Fill & Sign button, which has no menu)."
+  "Show": "A button in messages (after scanning to several files, and about reports), not a menu item."
+  "Take the tour": "A button in the welcome message on first start, not a menu item."
+  "View": "A button in the message saying a report has replies, not a menu item."
+  "Recognize text": "A button in read aloud's message when a page has no text, not a menu item."
+  "Remove": "A button in the message saying a recent file is no longer there, not a menu item."
+  "Markdown to PDF": "A step in Batch actions' list of steps, not a menu item."
+  "Convert to PDF": "A step in Batch actions' list of steps, not a menu item."
+  "Open Batch actions": "A button in the tour, not a menu item."
+  "Open Redact a PDF": "A button in the tour, not a menu item."
+  "Open Prepare a form": "A button in the tour, not a menu item."
+  "Show me": "A button in the tour, not a menu item."
+  "Open My reports": "A button in the tour, not a menu item."
+  "All the changes": "A button in the tour, not a menu item."

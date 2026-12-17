@@ -76,21 +76,18 @@ or choose **Unstar**.
 ## Remove files from the list
 
 - To remove one file, point at it and click **Remove from recent**
-  {{icon close}} at the end of its row, or right-click it and choose **Remove
-  from recent**.
+  {{icon close}} at the end of its row, or right-click it and choose **Remove from recent**.
 - To remove them all, click **Clear recent**, then **Clear**. Starred files
   stay.
 
-Removing files from the list never deletes them from your computer. **Clear
-recent** also clears Paperwing's recent files in the Windows taskbar or the Mac
+Removing files from the list never deletes them from your computer. **Clear recent** also clears Paperwing's recent files in the Windows taskbar or the Mac
 Dock.
 
 ## Search your files
 
 Type in the **Search** box at the top to show only the files whose names
 contain what you type. It searches the list you're on, **Recent** or
-**Starred**. To search for tools instead, use the tools panel or **Find text
-or tools** (see [Finding tools](page:getting-started/finding-tools)).
+**Starred**. To search for tools instead, use the tools panel or **Find text or tools** (see [Finding tools](page:getting-started/finding-tools)).
 
 ## The tour
 

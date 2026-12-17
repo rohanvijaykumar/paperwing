@@ -1,0 +1,43 @@
+# Glossary terms for the Signing and Security and privacy chapters.
+- id: digital-signature
+  term: Digital signature
+  def: "A signature made with a Digital ID and stored in the PDF. Anyone can check who signed it and that the document hasn't changed since."
+- id: digital-id
+  term: Digital ID
+  def: "What you sign with digitally: a certificate that says who you are, and a private key only you have. It can be on your computer, a smart card, a USB token or in a file."
+- id: certificate
+  term: Certificate
+  def: "The public part of a Digital ID: your name, who issued it and the dates it's valid. It goes into each PDF you sign, so others can check the signature."
+- id: private-key
+  term: Private key
+  def: "The secret part of a Digital ID that makes the signature. It's protected by a password or a PIN, and Paperwing never copies it."
+- id: certificate-authority
+  term: Certificate authority
+  def: "A company or government office that checks who you are and then issues you a Digital ID, so others can trust it."
+- id: self-signed
+  term: Self-signed
+  def: "A certificate its owner made for themselves, without a certificate authority. It proves a document hasn't changed, but not who signed it."
+- id: root-certificate
+  term: Root certificate
+  def: "The certificate of a certificate authority at the top of a chain. Your computer keeps a list of root certificates it trusts; a signature is trusted when its certificate leads back to one of them."
+- id: timestamp
+  term: Timestamp
+  def: "A timestamp server's signed confirmation that a document existed, exactly as it is, at a certain date and time."
+- id: timestamp-server
+  term: Timestamp server (TSA)
+  def: "A trusted server on the internet that adds the exact time to a document's fingerprint and signs it. Also called a timestamp authority."
+- id: revoked
+  term: Revoked certificate
+  def: "A certificate its issuer has cancelled before it expired, for example because its key was lost. Signatures made with it can't be trusted."
+- id: certified
+  term: Certified document
+  def: "A document whose first signature says which changes, if any, are allowed after it. A certified document that allows no changes is locked."
+- id: encryption
+  term: Encryption
+  def: "Scrambling a file so it can only be read with the right password. Protect PDF uses 256-bit AES, a strong, modern method."
+- id: regular-expression
+  term: Regular expression
+  def: "A short code that describes a pattern of text, such as three capital letters followed by six digits ([A-Z]{3}\\d{6}), used to find text that matches it."
+- id: redaction
+  term: Redaction
+  def: "Removing text, pictures or pages from a document for good, usually leaving a black box where they were. Covering text with a shape isn't redaction: the text is still there."

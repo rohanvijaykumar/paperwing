@@ -43,12 +43,13 @@ An AppImage kept in a folder you can't write to can't replace itself: there,
 Choose **Download**. Your web browser downloads the right file for your
 computer. Then:
 
-- **macOS:** open the new `.dmg` and drag **Paperwing** onto **Applications**,
+- On macOS, open the new `.dmg` and drag **Paperwing** onto **Applications**,
   replacing the old one.
-- **Windows portable:** extract the new zip, and copy your **Paperwing Data**
-  folder into the new folder. See [Portable mode](page:getting-started/portable#updating-the-portable-version).
-- **Linux .deb or .rpm:** open the new package with your software app, or
-  install it in a terminal as you did the first time. See
+- For the Windows portable version, extract the new zip, and copy your
+  **Paperwing Data** folder into the new folder. See
+  [Portable mode](page:getting-started/portable#updating-the-portable-version).
+- For the Linux .deb or .rpm package, open the new package with your software
+  app, or install it in a terminal as you did the first time. See
   [Install on Linux](page:getting-started/install-linux).
 
 ## Check for updates yourself
@@ -72,8 +73,7 @@ only what you sent.
 
 ::: note Managed by your organization
 Where an organization manages Paperwing, it may turn update checks off for
-everyone. The **Check for updates** switch is then locked, and **Help ▸ Check
-for updates…** says "Updates are managed by your organization." Your IT
+everyone. The **Check for updates** switch is then locked, and **Help ▸ Check for updates…** says "Updates are managed by your organization." Your IT
 department installs new versions for you. Administrators: see
 [Updates in an organization](page:admin/updates).
 :::

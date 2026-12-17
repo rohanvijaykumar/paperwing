@@ -66,8 +66,7 @@ together.
 
 To use a file:
 
-1. In the **Sign with a Digital ID** dialog, click **Configure new Digital
-   ID…**.
+1. In the **Sign with a Digital ID** dialog, click **Configure new Digital ID…**.
 2. Choose **Use a Digital ID from a file** and click **Continue**.
 3. Choose the file (and its key file, if separate), enter its **Password** and
    click **Add**.
@@ -108,8 +107,7 @@ businesses or courts rely on, get an ID from a certificate authority.
 
 1. Open [](tool:digital-sign-pdf), click **Digitally sign** and draw a box on
    the page.
-2. In the **Sign with a Digital ID** dialog, click **Configure new Digital
-   ID…**.
+2. In the **Sign with a Digital ID** dialog, click **Configure new Digital ID…**.
 3. Choose **Create a new Digital ID** and click **Continue**.
 4. Fill in your **Name** (needed), and if you like your **Email address**,
    **Organization**, **Organizational unit** and **Country or region** (a

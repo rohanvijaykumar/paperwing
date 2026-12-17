@@ -544,6 +544,11 @@ export interface DesktopBridge {
   printPages?(data: Handed, request: PrintRequest): Promise<PrintResult>;
   /** A complete HTML document, styled for print, made into a PDF by the
    *  print engine (scripts don't run) */
+  /** The user manual in its own window, at a page ('tools/compress-pdf',
+   *  maybe with '#anchor') or its start */
+  openManual?(page?: string): Promise<void>;
+  /** The manual as a PDF: saved where the user chooses, then opened */
+  saveManualPdf?(): Promise<void>;
   htmlToPdf?(html: string): Promise<{
     ok: boolean;
     data?: Uint8Array;

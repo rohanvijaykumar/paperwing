@@ -1,0 +1,5 @@
+# Interface words used in the Comments and markup and Forms chapters that come
+# from the built-in PDF viewer's own panels and dialogs (shown in Paperwing,
+# reworded to Paperwing's spelling by src/acro/viewer.ts paperwingWording),
+# not from Paperwing's own source.
+outside: {}

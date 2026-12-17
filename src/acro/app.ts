@@ -62,6 +62,16 @@ import type {
   ShareAction,
   ShareResult,
 } from './desktop';
+import {
+  helpContext,
+  markedHelpContext,
+  openHelpFor,
+  openManual,
+  openManualPdf,
+  preloadManualSearch,
+  searchManual,
+  type ManualEntry,
+} from './help';
 import type { FormInfo } from './forms';
 import {
   FormLayer,
@@ -4748,6 +4758,7 @@ function renderLeftPanel(tab: Tab) {
         renderLeftPanel(tab);
       }),
       h('span', { class: 'lp-title' }, t.name),
+      iconBtn('help', 'Help for this tool', () => void openHelpFor({ tool: t.id })),
       // (a native tool is Paperwing's own: it has no page to show full)
       !('native' in tab.panelTool) &&
         iconBtn('expand', 'Open in full view', () => {
@@ -6165,7 +6176,7 @@ function showUndoList(anchor: HTMLElement, action: 'undo' | 'redo') {
       label: action === 'undo' ? 'Nothing to undo' : 'Nothing to redo',
       disabled: true,
     });
-  showMenu(anchor, items);
+  helpContext('undo-history', showMenu(anchor, items));
 }
 
 for (const action of ['undo', 'redo'] as const) {
@@ -7585,7 +7596,7 @@ async function showShareMenu(anchor: HTMLElement): Promise<void> {
   shareAbilities ??= await desktop.share.abilities();
   const can = shareAbilities ?? { sheet: false, copy: false, email: true };
   const paste = isMac ? '⌘V' : 'Ctrl+V';
-  showMenu(
+  const menu = showMenu(
     anchor,
     [
       {
@@ -7628,6 +7639,7 @@ async function showShareMenu(anchor: HTMLElement): Promise<void> {
     ],
     'below-end'
   );
+  helpContext('share', menu);
 }
 
 /** Shares the document (desktop app) */
@@ -8418,6 +8430,14 @@ $('#help-btn').addEventListener('click', (e) => {
           { divider: true },
         ]
       : []),
+    {
+      label: 'Paperwing manual',
+      icon: icon('manual', 16),
+      shortcut: shortcutLabel('help'),
+      onClick: () => openManual(),
+    },
+    { label: 'Manual as a PDF…', onClick: openManualPdf },
+    { divider: true },
     // (an organization may have turned reports off)
     ...(reportsOff
       ? []
@@ -8869,6 +8889,7 @@ function showScanOcrStart(): Promise<void> {
     ),
     'dlg-scan-ocr'
   );
+  helpContext('tool:scan-ocr', topDialog());
   return Promise.resolve();
 }
 
@@ -9121,6 +9142,7 @@ function showShortcuts() {
     );
   }
   dialog('Keyboard shortcuts', body);
+  helpContext('shortcuts', topDialog());
   requestAnimationFrame(() => search.focus());
 }
 
@@ -9130,6 +9152,10 @@ function showShortcuts() {
 
 /** The dialog on top (dialogs can stack: a document's message over "Save
  *  changes?"): only it answers Escape and Enter */
+/** The dialog on top (the last opened) */
+const topDialog = () =>
+  [...document.querySelectorAll<HTMLElement>('.dlg-backdrop')].at(-1);
+
 function isTopDialog(backdrop: HTMLElement): boolean {
   const all = document.querySelectorAll('.dlg-backdrop');
   return all[all.length - 1] === backdrop;
@@ -9940,7 +9966,7 @@ function showPageDisplayMenu(
   anchor: HTMLElement = $('#right-rail .rr-display') ?? $('#menu-btn')
 ) {
   const now = viewer.pageDisplay(doc.id);
-  showMenu(
+  const menu = showMenu(
     anchor,
     [
       ...LAYOUTS.map(
@@ -9978,6 +10004,7 @@ function showPageDisplayMenu(
     ],
     anchor.closest('#right-rail') ? 'left' : 'below'
   );
+  helpContext('page-display', menu);
 }
 
 function showZoomMenu(
@@ -10096,6 +10123,7 @@ function showProperties(doc: Tab) {
         )
     )
   );
+  helpContext('properties', topDialog());
 }
 
 /* Preferences (Ctrl+K) --------------------------------------------------- */
@@ -10355,6 +10383,7 @@ function showPreferences() {
     ),
     'dlg-prefs'
   );
+  helpContext('prefs', topDialog());
 }
 
 /* Command palette (Shift+Ctrl+P) ----------------------------------------- */
@@ -10383,6 +10412,7 @@ function paletteCommands(): PaletteItem[] {
         'closeAll',
         'nextTab',
         'prevTab',
+        'help',
       ].includes(s.id)
     ) {
       continue;
@@ -10528,6 +10558,18 @@ function paletteCommands(): PaletteItem[] {
           },
         ]
       : []),
+    {
+      label: 'Paperwing manual',
+      icon: icon('manual', 16),
+      run: () => openManual(),
+      keywords: 'help guide documentation how instructions',
+    },
+    {
+      label: 'Manual as a PDF',
+      icon: icon('manual', 16),
+      run: openManualPdf,
+      keywords: 'help guide documentation download print',
+    },
     { label: 'Keyboard shortcuts', icon: icon('help', 16), run: showShortcuts },
     {
       label: "What's new in Paperwing",
@@ -10564,6 +10606,12 @@ function openPalette(anchor?: HTMLElement) {
       : 'Find tools or commands',
   });
   const results = h('div', { class: 'find-results' });
+  // The manual's pages are found too (its index loads as the search opens)
+  let manual: ManualEntry[] = [];
+  void preloadManualSearch().then((loaded) => {
+    manual = loaded;
+    if (input.value.trim() && input.isConnected) render();
+  });
   const row = (label: string, iconNode: Node, run: () => void, hint?: string) =>
     h(
       'button',
@@ -10616,6 +10664,20 @@ function openPalette(anchor?: HTMLElement) {
         .slice(0, q ? 8 : 6)
         .forEach((c) => out.push(row(c.label, c.icon, c.run, c.hint)));
     }
+    const pages = q.length > 1 ? searchManual(q, manual, 4) : [];
+    if (pages.length) {
+      out.push(h('div', { class: 'find-head' }, 'Manual'));
+      pages.forEach((p) =>
+        out.push(
+          row(
+            p.t,
+            icon('manual', 16),
+            () => openManual(p.id),
+            p.id.includes('#') ? p.c : undefined
+          )
+        )
+      );
+    }
     if (!out.length) out.push(h('div', { class: 'find-empty' }, 'No matches'));
     results.replaceChildren(...out);
   };
@@ -10651,7 +10713,10 @@ function openPalette(anchor?: HTMLElement) {
   });
   render();
   const target = anchor ?? (doc ? $('#find-btn') : $('#tabs'));
-  showPopover(target, h('div', { class: 'find-pop' }, input, results));
+  helpContext(
+    'palette',
+    showPopover(target, h('div', { class: 'find-pop' }, input, results))
+  );
   input.focus();
 }
 
@@ -10863,8 +10928,43 @@ function runShortcut(id: string): boolean {
       return tool('edit-pdf-text', 'Edit text & images');
     case 'toolCrop':
       return tool('crop-pdf');
+    case 'help':
+      openContextHelp();
+      return true;
   }
   return false;
+}
+
+/**
+ * F1: the manual's page for what's in front of you. The open dialog or
+ * menu, if it has a page; else the tool in the panel (or covering the
+ * page), read mode, the open side panel, read aloud, the document, Home.
+ */
+function openContextHelp() {
+  const marked = markedHelpContext();
+  if (marked)
+    return void openHelpFor(
+      marked.startsWith('tool:')
+        ? { tool: marked.slice(5) }
+        : { context: marked }
+    );
+  const doc = activeDoc();
+  if (!doc) return void openHelpFor({ context: helpContext('home') });
+  if (document.body.classList.contains('is-reading'))
+    return void openHelpFor({ context: helpContext('read-mode') });
+  if (doc.fullTool) return void openHelpFor({ tool: doc.fullTool.tool.id });
+  if (doc.panelTool && doc.panelOpen)
+    return void openHelpFor({ tool: doc.panelTool.tool.id });
+  const panel = doc.blank ? null : viewer.activePanel(doc.id);
+  if (panel?.id === 'search-panel')
+    return void openHelpFor({ context: helpContext('find') });
+  if (panel?.id === 'comment-panel')
+    return void openHelpFor({ context: helpContext('comments') });
+  if (panel?.id === 'sidebar-panel' && panel.tab === 'thumbnails')
+    return void openHelpFor({ context: helpContext('thumbnails') });
+  if (readAloud.active && readAloud.tabId === doc.id)
+    return void openHelpFor({ context: helpContext('read-aloud') });
+  void openHelpFor({ context: helpContext('document') });
 }
 
 /** The element that really has focus, looking inside shadow roots */
@@ -10910,6 +11010,8 @@ function handleKey(
   // An input method (Japanese, Chinese, Korean...) is still composing
   if (e.key === 'Process' || e.key === 'Unidentified') return false;
   const hasMod = e.ctrlKey || e.metaKey || e.altKey;
+  // F1 is help wherever you are, typing in a field too
+  if (e.key === 'F1' && !hasMod && !e.shiftKey) return runShortcut('help');
   // Leave typing alone: plain keys and text-editing combos in fields
   if (editing && (!hasMod || /^[zyxcva]$/i.test(e.key))) return false;
   // Arrow/Home/End navigate menus while one is open
@@ -10939,6 +11041,16 @@ window.addEventListener(
   'keydown',
   (e) => {
     if (e.isComposing) return;
+    // F1: the manual's page for what's open, a dialog included
+    if (
+      e.key === 'F1' &&
+      !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      openContextHelp();
+      return;
+    }
     if (e.key === 'Escape') {
       if (document.body.classList.contains('is-reading')) {
         setReadMode(false);
@@ -11111,6 +11223,8 @@ if (desktop) {
     void openReceived(f);
   });
   desktop.onMenuCommand?.((command) => {
+    // (help explains the open dialog too)
+    if (command === 'help') return openContextHelp();
     // Like shortcut keys, menu commands wait while a dialog is open
     if (document.querySelector('.dlg-backdrop')) return;
     if (command === 'about') return showAbout();

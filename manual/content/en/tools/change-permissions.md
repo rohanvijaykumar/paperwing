@@ -47,10 +47,8 @@ password). Whoever knows it can change them again.
 1. Open the PDF. If it has a password, Paperwing asks for it.
 2. Choose **Change permissions** in **All tools ▸ Protect**.
 3. Type a **Permissions password**. The permissions appear, all allowed.
-4. Untick what people shouldn't do, such as **Allow printing** or **Allow
-   copying text and extracting pages**.
-5. To make people type a password to open it too, fill in **Password to
-   open**.
+4. Untick what people shouldn't do, such as **Allow printing** or **Allow copying text and extracting pages**.
+5. To make people type a password to open it too, fill in **Password to open**.
 6. Click **Change permissions**. {{key undo}} takes it back.
 7. Save the document with **Save** {{key save}}.
 

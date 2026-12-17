@@ -16,11 +16,9 @@ software. It has every feature the installed version has.
 2. Right-click the zip and choose **Extract All…**, then pick where to put the
    folder: your Documents, the desktop or a USB stick.
 3. Open the folder and run `Paperwing.exe`.
-4. If **Windows protected your PC** appears, click **More info**, then **Run
-   anyway**. ([Why this appears](page:getting-started/install-windows#the-windows-protected-your-pc-warning).)
+4. If **Windows protected your PC** appears, click **More info**, then **Run anyway**. ([Why this appears](page:getting-started/install-windows#the-windows-protected-your-pc-warning).)
 
-To start it more easily, right-click `Paperwing.exe` and choose **Pin to
-Start**, or make a shortcut to it on your desktop.
+To start it more easily, right-click `Paperwing.exe` and choose **Pin to Start**, or make a shortcut to it on your desktop.
 
 ## The Paperwing Data folder
 

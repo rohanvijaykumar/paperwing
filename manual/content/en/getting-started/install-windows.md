@@ -60,8 +60,7 @@ So that PDFs open in Paperwing when you double-click them:
 2. Search for `.pdf`.
 3. Choose **Paperwing**.
 
-Or right-click any PDF in File Explorer, choose **Open with ▸ Choose another
-app**, pick **Paperwing** and select **Always**.
+Or right-click any PDF in File Explorer, choose **Open with ▸ Choose another app**, pick **Paperwing** and select **Always**.
 
 While Paperwing is your default PDF app, File Explorer shows the first page of
 each PDF as its thumbnail, filled-in form fields included. Your recent files

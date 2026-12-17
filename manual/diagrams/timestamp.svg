@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" role="img" aria-labelledby="timestamp-title timestamp-desc">
+  <title id="timestamp-title">How a timestamp works</title>
+  <desc id="timestamp-desc">Paperwing works out a fingerprint of the document and sends only the fingerprint to a timestamp server. The server adds the exact time and signs both. That signed time token is added to the PDF, where anyone can check when the document existed in this form.</desc>
+  <defs>
+    <marker id="arrow-timestamp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="d-arrow" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="d-soft" x="10" y="20" width="200" height="130" rx="14"/>
+  <text class="d-num" x="30" y="54">1</text>
+  <text class="d-title" x="48" y="54">Your document</text>
+  <text class="d-small" x="30" y="88">As it is now. It never</text>
+  <text class="d-small" x="30" y="108">leaves your computer.</text>
+
+  <rect class="d-box" x="260" y="20" width="200" height="130" rx="14"/>
+  <text class="d-num" x="280" y="54">2</text>
+  <text class="d-title" x="298" y="54">Fingerprint</text>
+  <text class="d-small" x="280" y="88">A short code (hash),</text>
+  <text class="d-small" x="280" y="108">sent over the internet</text>
+
+  <rect class="d-accent" x="510" y="20" width="200" height="130" rx="14"/>
+  <text class="d-num" x="530" y="54">3</text>
+  <text class="d-title" x="548" y="54">Timestamp server</text>
+  <text class="d-small" x="530" y="88">Adds the exact time</text>
+  <text class="d-small" x="530" y="108">and signs both</text>
+
+  <path class="d-line" d="M210 85 H256" marker-end="url(#arrow-timestamp)"/>
+  <path class="d-line" d="M460 85 H506" marker-end="url(#arrow-timestamp)"/>
+  <path class="d-line" d="M610 150 V206" marker-end="url(#arrow-timestamp)"/>
+
+  <rect class="d-box" x="510" y="210" width="200" height="130" rx="14"/>
+  <text class="d-num" x="530" y="244">4</text>
+  <text class="d-title" x="548" y="244">Signed time</text>
+  <text class="d-small" x="530" y="278">The server's signed</text>
+  <text class="d-small" x="530" y="298">token comes back</text>
+
+  <rect class="d-box" x="260" y="210" width="200" height="130" rx="14"/>
+  <text class="d-num" x="280" y="244">5</text>
+  <text class="d-title" x="298" y="244">Added to the PDF</text>
+  <text class="d-small" x="280" y="278">Kept with the</text>
+  <text class="d-small" x="280" y="298">document from now on</text>
+
+  <rect class="d-soft" x="10" y="210" width="200" height="130" rx="14"/>
+  <text class="d-num" x="30" y="244">6</text>
+  <text class="d-title" x="48" y="244">Proof of when</text>
+  <text class="d-small" x="30" y="278">Anyone can check it</text>
+  <text class="d-small" x="30" y="298">existed then, and that</text>
+  <text class="d-small" x="30" y="318">nothing changed since</text>
+
+  <path class="d-line" d="M510 275 H464" marker-end="url(#arrow-timestamp)"/>
+  <path class="d-line" d="M260 275 H214" marker-end="url(#arrow-timestamp)"/>
+</svg>

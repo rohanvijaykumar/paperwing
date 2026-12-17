@@ -26,8 +26,7 @@ Nothing else is sent, and nothing downloads until you choose **Update** or
 **Download**.
 
 To turn it off: **Menu ▸ Preferences…**, then under **Startup**, turn off
-**Check for updates**. You can still check yourself with **Help ▸ Check for
-updates…**. See [Updates](page:getting-started/updates).
+**Check for updates**. You can still check yourself with **Help ▸ Check for updates…**. See [Updates](page:getting-started/updates).
 
 ### The Office conversion engine (once)
 
@@ -125,6 +124,5 @@ if you point them at a web address instead, they load from there.
 
 An organization that manages your computer can turn off update checks and
 Report a problem for everyone, with [policies](glossary:policy). Then Paperwing
-never checks for updates, and never sends or offers problem reports. **About
-Paperwing** says "Some features are managed by your organization." See
+never checks for updates, and never sends or offers problem reports. **About Paperwing** says "Some features are managed by your organization." See
 [Policies](page:admin/policies).

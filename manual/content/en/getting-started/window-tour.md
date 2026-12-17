@@ -15,12 +15,12 @@ right.
 1. **Menu**: open, save, print, share, view and read-aloud commands,
    **Preferences…** and more.
 2. **Home** {{icon home}}: your recent and starred files, and recommended tools.
-3. **Tabs**: one for each open document or tool.
+3. Tabs: one for each open document or tool.
 4. **Create**: make a new PDF from a scanner, images, Office files, text and
    more.
 5. **Help** {{icon help}}: the manual, what's new, keyboard shortcuts, updates
    and **Report a problem…**.
-6. **Panel tabs**: **All tools**, **Edit**, **Convert** and **E-Sign** choose
+6. Panel tabs: **All tools**, **Edit**, **Convert** and **E-Sign** choose
    what the left panel lists.
 7. **Find text or tools**: search the document's text, every tool and every
    command.
@@ -28,19 +28,18 @@ right.
 9. **Save** {{icon save}} and **Print** {{icon print}}.
 10. **Share** and **Save a copy**: send the PDF to someone, or save a copy of it
     somewhere else.
-11. **Left panel**: the tool list, or the options of the tool you opened.
-12. **Document**: the pages of the open PDF.
-13. **Floating toolbar**: tools for selecting, commenting, highlighting,
+11. Left panel: the tool list, or the options of the tool you opened.
+12. Document: the pages of the open PDF.
+13. Floating toolbar: tools for selecting, commenting, highlighting,
     drawing and adding text.
-14. **Right rail**: side panels (comments, bookmarks, page thumbnails and
+14. Right rail: side panels (comments, bookmarks, page thumbnails and
     more), the page number, zoom and page display.
 
 ## The title bar
 
 The title bar runs across the top of the window.
 
-- **Menu** opens the main menu: **Open…**, **Create PDF**, **Save**, **Save
-  as…**, **Save a copy…**, **Print…**, **Share…**, **Document properties**,
+- **Menu** opens the main menu: **Open…**, **Create PDF**, **Save**, **Save as…**, **Save a copy…**, **Print…**, **Share…**, **Document properties**,
   view commands such as **Read mode** and **Full screen**, read aloud, closing
   tabs, **Preferences…**, **Appearance** and **About Paperwing**. Every item
   shows its keyboard shortcut. The full list is in
@@ -58,7 +57,7 @@ The title bar runs across the top of the window.
 
 ## The bar above the document
 
-Under the title bar, on the left, are the **panel tabs**. Each one shows a
+Under the title bar, on the left, are the panel tabs. Each one shows a
 different list of tools in the left panel:
 
 | Panel tab | What it lists |
@@ -92,8 +91,7 @@ On the right are the document's actions:
 The left panel lists tools, or shows the options of the tool you're using.
 
 - With a panel tab chosen, it lists that tab's tools. Click a tool to open it.
-- With a tool open, the panel shows its options and its main button. **Back to
-  tools** {{icon arrowLeft}} returns to the list. See
+- With a tool open, the panel shows its options and its main button. **Back to tools** {{icon arrowLeft}} returns to the list. See
   [How tools work](page:getting-started/how-tools-work).
 - **Close panel** {{icon close}} hides it, giving the document more room.
 
@@ -138,8 +136,7 @@ See [Adding comments](tool:comment) and [Markup tools](page:comments/markup).
 
 The right rail is a column of buttons beside the document.
 
-- At the top, buttons open side panels: **Comments**, **Bookmarks**, **Page
-  thumbnails**, **Annotation style** and **Find text**, and **Form fields**
+- At the top, buttons open side panels: **Comments**, **Bookmarks**, **Page thumbnails**, **Annotation style** and **Find text**, and **Form fields**
   when the document is a form. Click a lit button again, or **Hide panel**, to
   close its panel. Some tools add their own panel here.
 - Lower down: the **Page number** box (type a number and press {{kbd Enter}}),
@@ -156,14 +153,14 @@ You can make the Paperwing window as small as 360 × 280 pixels, for example
 when you snap it to half or a quarter of the screen. Nothing is taken away; the
 window rearranges itself:
 
-- **Narrower than 1,100 pixels:** the left panel gets a little narrower.
-- **720 pixels wide or less:** button labels fold into icons (point at one to
+- *Narrower than 1,100 pixels:* the left panel gets a little narrower.
+- *720 pixels wide or less:* button labels fold into icons (point at one to
   see its name), and the left panel floats over the page instead of pushing it
   aside. A tool's panel then has **Close panel** {{icon close}}, which puts it
   away without losing its settings; click its panel tab to bring it back.
   Documents you open don't open the panel, so the page stays in view.
-- **480 pixels wide or less:** the **Create**, **Print** and **Share** buttons
+- *480 pixels wide or less:* the **Create**, **Print** and **Share** buttons
   and the stars on tabs make room. Their commands are still in **Menu**
   (**Create PDF**, **Print…**, **Share…**), and you can star files from Home.
-- **Short windows:** the right rail and the floating toolbar scroll. A shadow
+- *Short windows:* the right rail and the floating toolbar scroll. A shadow
   at the rail's edge shows there are more buttons past it.
