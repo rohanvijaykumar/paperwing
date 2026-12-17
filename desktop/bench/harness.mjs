@@ -9,7 +9,15 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import puppeteer from 'puppeteer-core';
+import puppeteer, { ElementHandle } from 'puppeteer-core';
+
+// (puppeteer 26 refuses to click an element that something else, such as a
+// toast, covers at the click point; the benches were written for a click
+// that lands there anyway, and retry or check what it did)
+const click = ElementHandle.prototype.click;
+ElementHandle.prototype.click = function (options = {}) {
+  return click.call(this, { checkCoverage: false, ...options });
+};
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
