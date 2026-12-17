@@ -488,8 +488,7 @@ Packaging, testing and releases are covered in **[docs/BUILDING.md](docs/BUILDIN
 
 Paperwing is built on **[BentoPDF](https://github.com/alam00000/bentopdf)** by
 [Alam](https://github.com/alam00000) and contributors, which provides every tool and all of the PDF
-processing. If Paperwing is useful to you, please consider
-**[sponsoring BentoPDF's author](https://github.com/sponsors/alam00000)** ❤️
+processing.
 
 Third-party notices are in [NOTICE.md](NOTICE.md); BentoPDF's original README is in
 [docs/BENTOPDF.md](docs/BENTOPDF.md).
