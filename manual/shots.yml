@@ -1,0 +1,161 @@
+# The manual's screenshots: each is taken from the real app, light and dark,
+# by desktop/scripts/gen-manual-screenshots.mjs (run it after a design
+# change, and before each release). Pages show one with {{shot name}}.
+# Every tool also has tool-<id>: its panel, as it opens (no need to list).
+#
+# kind: window (the whole window), panel (the left panel), dialog (a dialog
+# or menu and what's around it), region (part of the window).
+# callouts: what each number points at, in order.
+
+window-tour:
+  kind: window
+  scene: The annual report open, All tools panel on the left, page thumbnails on the right, a second document in a tab.
+  callouts: [Menu, Home, Tabs, Create, Help, Panel tabs (All tools, Edit, Convert, E-Sign), Find text or tools, Undo and Redo, Save and Print, Share and Save a copy, Left panel, Document, Floating toolbar, Right rail]
+home:
+  kind: window
+  scene: Home with recent and starred files.
+  callouts: [Search tools, Recommended tools, Select a file / drop area, Recent files, Star]
+all-tools:
+  kind: panel
+  scene: All tools panel, searching "pdf to".
+edit-panel:
+  kind: panel
+  scene: The Edit panel tab (list of editing tools).
+convert-panel:
+  kind: panel
+  scene: The Convert panel tab.
+esign-panel:
+  kind: panel
+  scene: The E-Sign panel tab.
+tool-result-tab:
+  kind: region
+  scene: Tab bar with a tool result open in a new, unsaved tab (dot on the tab).
+menu-main:
+  kind: dialog
+  scene: The Menu button's menu, open.
+menu-help:
+  kind: dialog
+  scene: The Help (?) button's menu, open.
+menu-create:
+  kind: dialog
+  scene: The Create button's menu, open.
+tab-menu:
+  kind: dialog
+  scene: Right-click menu on a document tab.
+quickbar:
+  kind: region
+  scene: The floating toolbar over the page, with its tools.
+  callouts: [Select, Hand, Comment, Highlight, Draw, Text box, Shapes, Stamp, More]
+right-rail:
+  kind: region
+  scene: The right rail beside the page.
+  callouts: [Comments, Bookmarks, Page thumbnails, Form fields, Page number, Zoom, Page display]
+thumbnails-menu:
+  kind: dialog
+  scene: Page thumbnails panel with the right-click menu on a page.
+page-display:
+  kind: dialog
+  scene: The Page display menu.
+zoom-menu:
+  kind: dialog
+  scene: The zoom menu on the right rail.
+find-bar:
+  kind: region
+  scene: Find text with a word found and highlighted on the page.
+advanced-search:
+  kind: panel
+  scene: Advanced search results.
+command-search:
+  kind: dialog
+  scene: Search tools & commands, with "rotate" typed.
+read-mode:
+  kind: window
+  scene: Read mode.
+read-aloud:
+  kind: region
+  scene: Reading aloud, the word being read highlighted, the read-aloud bar.
+preferences:
+  kind: dialog
+  scene: The Preferences dialog.
+shortcuts-dialog:
+  kind: dialog
+  scene: Help ▸ Keyboard shortcuts.
+properties:
+  kind: dialog
+  scene: Document properties.
+print-dialog:
+  kind: window
+  scene: The print dialog with its preview.
+share-menu:
+  kind: dialog
+  scene: The Share menu.
+undo-history:
+  kind: dialog
+  scene: Right-click on Undo: the list of steps to go back to.
+edit-text:
+  kind: window
+  scene: Edit text & images on the invoice, a text block selected, its settings showing.
+comments-panel:
+  kind: window
+  scene: A document with comments, the Comments panel open on the right.
+comment-box:
+  kind: region
+  scene: A sticky note's comment box with a reply.
+markup-menu:
+  kind: dialog
+  scene: The floating toolbar's shapes or markup menu open.
+form-fill:
+  kind: window
+  scene: The client intake form filled in, Form fields panel open.
+form-creator:
+  kind: window
+  scene: Prepare a form with fields placed and a field's properties.
+fill-sign:
+  kind: window
+  scene: Fill & Sign with a signature placed.
+sign-dialog:
+  kind: dialog
+  scene: Use a certificate ▸ Sign with a Digital ID dialog listing made-up Digital IDs.
+sign-appearance:
+  kind: dialog
+  scene: The dialog after choosing a Digital ID (reason, location, appearance).
+validate:
+  kind: window
+  scene: Validate signatures showing a valid signature.
+organize-grid:
+  kind: window
+  scene: Organize pages: the page grid.
+merge-files:
+  kind: panel
+  scene: Combine files with three files listed.
+scan-dialog:
+  kind: window
+  scene: Create PDF from scanner, an invoice previewed on the glass, the crop box around it.
+  callouts: [Scanner, Preset, Source, Colour and resolution, Preview, Crop box, Scan]
+scan-review:
+  kind: window
+  scene: The scanned pages to review, before they become a PDF.
+redact-marks:
+  kind: window
+  scene: Redaction marks on a page, before they're applied.
+find-redact:
+  kind: panel
+  scene: Find text & redact with results.
+compare:
+  kind: window
+  scene: Compare files: two versions side by side, differences marked.
+measure:
+  kind: window
+  scene: A distance measurement on a drawing, Measure settings.
+batch-actions:
+  kind: window
+  scene: Batch actions: the list of actions and one action's steps.
+report-problem:
+  kind: dialog
+  scene: Help ▸ Report a problem…
+about:
+  kind: dialog
+  scene: About Paperwing.
+whats-new:
+  kind: dialog
+  scene: What's new.

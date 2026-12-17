@@ -164,6 +164,22 @@ function listMarkdown(dir, base = '') {
 const readYaml = (file, fallback) =>
   existsSync(file) ? (YAML.parse(readFileSync(file, 'utf8')) ?? fallback) : fallback;
 
+/** A data file and the files in its folder of the same name, merged
+ *  (glossary.yml + glossary/*.yml): lists joined, maps combined */
+export function readData(dir, name, fallback) {
+  let value = readYaml(resolve(dir, `${name}.yml`), fallback);
+  const sub = resolve(dir, name);
+  if (existsSync(sub))
+    for (const f of readdirSync(sub).filter((n) => n.endsWith('.yml')).sort()) {
+      const more = readYaml(resolve(sub, f), fallback);
+      if (Array.isArray(value)) value = [...value, ...(more ?? [])];
+      else
+        for (const [k, v] of Object.entries(more ?? {}))
+          value[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...(value[k] ?? {}), ...v } : v;
+    }
+  return value;
+}
+
 /* ------------------------------------------------------------------ */
 /* The manual                                                          */
 /* ------------------------------------------------------------------ */
@@ -180,7 +196,7 @@ export async function loadManual({ ref, lang = 'en' }) {
   const data = resolve(MANUAL, 'data', lang);
   const strings = readYaml(resolve(dir, '_strings.yml'), {});
   const tocSrc = readYaml(resolve(dir, '_toc.yml'), []);
-  const glossary = readYaml(resolve(data, 'glossary.yml'), []);
+  const glossary = readData(data, 'glossary', []);
   const menus = readYaml(resolve(data, 'menus.yml'), { menus: [], ignore: {} });
   const settings = readYaml(resolve(data, 'settings.yml'), []);
   const policies = readYaml(resolve(data, 'policies.yml'), []);
@@ -265,8 +281,9 @@ export async function loadManual({ ref, lang = 'en' }) {
         const last = inline.children[inline.children.length - 1];
         if (last?.type === 'text') last.content = last.content.replace(/\s*\{#[\w-]+\}\s*$/, '');
       } else id = slugify(inline.content) || 'section';
+      // (a tool card on the page already has its tool's id)
       let unique = id;
-      for (let n = 2; used.has(unique); n++) unique = `${id}-${n}`;
+      for (let n = 2; used.has(unique) || state.env.cardIds.has(unique); n++) unique = `${id}-${n}`;
       used.add(unique);
       t[i].attrSet('id', unique);
       state.env.headings.push({
@@ -449,7 +466,7 @@ export async function loadManual({ ref, lang = 'en' }) {
       facts.push(`<span><span class="fact-k">${esc(strings.result ?? 'Result')}</span> ${results}</span>`);
     }
     if (sc) facts.push(`<span><span class="fact-k">${esc(strings.shortcut ?? 'Shortcut')}</span> ${keysHtml(sc.win, sc.mac)}</span>`);
-    return `<div class="tool-card" id="${env.cardIds.has(id) ? '' : id}"><span class="tool-ic" style="--tool:${esc(t.color)}">${toolIconSvg(t.icon, t.color, 26)}</span><div class="tool-card-body"><p class="tool-name">${esc(t.name)}</p><p class="tool-desc">${esc(t.desc)}</p>${chips ? `<p class="tool-where"><span class="fact-k">${esc(strings.findIt ?? 'Find it in')}</span> ${chips}</p>` : ''}${facts.length ? `<p class="tool-facts">${facts.join('')}</p>` : ''}</div></div>`;
+    return `<div class="tool-card" id="${id}"><span class="tool-ic" style="--tool:${esc(t.color)}">${toolIconSvg(t.icon, t.color, 26)}</span><div class="tool-card-body"><p class="tool-name">${esc(t.name)}</p><p class="tool-desc">${esc(t.desc)}</p>${chips ? `<p class="tool-where"><span class="fact-k">${esc(strings.findIt ?? 'Find it in')}</span> ${chips}</p>` : ''}${facts.length ? `<p class="tool-facts">${facts.join('')}</p>` : ''}</div></div>`;
   }
   function shotHtml(name, caption, env) {
     const meta = resolve(MANUAL, 'images', `${name}.json`);
@@ -641,8 +658,8 @@ export async function loadManual({ ref, lang = 'en' }) {
             block(optionsTable(a || page.tools[0], page, env));
             continue;
           case 'tool-card':
-            env.cardIds.add(a);
             block(toolCard(a, env));
+            env.cardIds.add(a);
             continue;
           case 'shot':
             block(shotHtml(a, caption, env));

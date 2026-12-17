@@ -212,4 +212,12 @@ writeFileSync(
   JSON.stringify(engineInfo(), null, 2)
 );
 
+// The user manual (manual/), into dist/manual: Help ▸ Manual, F1, each tool
+// panel's ? and the command search read it, so each build has the manual
+// of its own version (the PDF is added by build-manual-pdf.mjs)
+const { buildManual } = await import(
+  pathToFileURL(resolve(root, 'manual', 'scripts', 'build.mjs')).href
+);
+await buildManual({ out: resolve(dist, 'manual') });
+
 console.log('\nWeb app built into dist/');
