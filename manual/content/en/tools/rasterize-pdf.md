@@ -63,4 +63,4 @@ original, but nothing in it can be selected, copied, searched or changed.
 - [](tool:flatten-pdf): fixes comments and forms into the page but keeps the text.
 - [](tool:font-to-outline): turns text into shapes, which stay sharp.
 - [](tool:redact): removes information for good.
-- [](tool:pdf-to-images): see [PDF to images](page:tools/pdf-to-images) to save the pages as separate pictures.
+- [PDF to images](page:tools/pdf-to-images): saves the pages as separate pictures.

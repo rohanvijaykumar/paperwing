@@ -177,7 +177,7 @@ for (const p of manual.pages.values()) {
       if (t.children) walk(t.children);
       if (t.type !== 'strong_open') continue;
       let text = '';
-      for (let j = i + 1; j < tokens.length && tokens[j].type !== 'strong_close'; j++) text += tokens[j].content ?? '';
+      for (let j = i + 1; j < tokens.length && tokens[j].type !== 'strong_close'; j++) text += tokens[j].type === 'softbreak' || tokens[j].type === 'hardbreak' ? ' ' : (tokens[j].content ?? '');
       for (const part of text.split('▸').map((x) => x.trim()).filter(Boolean))
         if (!outside.has(part) && !known(part)) {
           if (!unknownLabels.has(part)) unknownLabels.set(part, new Set());
@@ -202,7 +202,7 @@ const walkSrc = (dir) => {
     const p = join(dir, n);
     if (statSync(p).isDirectory()) walkSrc(p);
     else if (/\.ts$/.test(n))
-      for (const m of readFileSync(p, 'utf8').matchAll(/helpContext\(\s*'([\w-]+)'/g)) contexts.add(m[1]);
+      for (const m of readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/helpContext\(\s*'([\w-]+)'/g)) contexts.add(m[1]);
   }
 };
 walkSrc(resolve(ROOT, 'src', 'acro'));
