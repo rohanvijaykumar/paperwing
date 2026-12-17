@@ -49,8 +49,7 @@ When it's sent, Paperwing says "Sent. Thank you!" with the report's number,
 
 For a problem, Paperwing asks **What happened?** (what you saw, and what you
 expected instead) and **How can we make it happen?** (the steps). For a
-feature, it asks **What are you trying to do?** and **How would you like it to
-work?**.
+feature, it asks **What are you trying to do?** and **How would you like it to work?**.
 
 ::: tip Clear steps get problems fixed
 "1. Open a PDF with a form. 2. Fill in the date. 3. Save. The date is gone" is
@@ -84,8 +83,7 @@ After each screenshot, an editor opens so you can hide anything private:
 | **Crop** | Keeps only part of the screenshot. |
 
 What you cover is burned into the picture; the original is never sent. Click
-**Done** when you're finished. To edit a screenshot again later, click **Mark
-up** on it.
+**Done** when you're finished. To edit a screenshot again later, click **Mark up** on it.
 
 Recordings can't be edited, so close anything private before you record.
 
@@ -119,8 +117,7 @@ them in next time; **Forget** clears them.
 
 While update checks are on, Paperwing looks for reports with a similar summary
 before you send. If one is the same problem, choose it: your report is added
-to that issue instead of opening a new one. Otherwise leave **No, it's a new
-problem** chosen.
+to that issue instead of opening a new one. Otherwise leave **No, it's a new problem** chosen.
 
 ## If it can't be sent
 
@@ -162,8 +159,7 @@ maintainer replied to your report.") with **View**. In **My reports**, the
 report shows **New reply**; open it to read the replies.
 
 To answer, write in the box under the replies and click **Send** (or press
-{{kbd Ctrl+Enter}}). Before anyone has replied, the same box is **Add
-details**, for anything you've found out since. Your reply is posted on the
+{{kbd Ctrl+Enter}}). Before anyone has replied, the same box is **Add details**, for anything you've found out since. Your reply is posted on the
 report's public page on GitHub, without your name.
 
 When a problem you reported is fixed in the version you have, Paperwing says
@@ -180,8 +176,7 @@ chosen and the error message already in **What happened?**.
 ### A crash
 
 If Paperwing closed unexpectedly, the next time it starts it asks "Paperwing
-closed unexpectedly last time. Report it?" **Report** opens a **Crash or
-freeze** report. Your unsaved documents come back as well; see
+closed unexpectedly last time. Report it?" **Report** opens a **Crash or freeze** report. Your unsaved documents come back as well; see
 [If Paperwing closes unexpectedly](page:getting-started/open-save#if-paperwing-closes-unexpectedly).
 
 ## In an organization

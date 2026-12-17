@@ -28,8 +28,7 @@ control over what's allowed, use [](tool:change-permissions) instead.
 ## How to use it
 
 1. Open the PDF.
-2. Choose **Protect a PDF** in **All tools**, or **Protect PDF** in **All
-   tools ▸ Protect**.
+2. Choose **Protect a PDF** in **All tools**, or **Protect PDF** in **All tools ▸ Protect**.
 3. Type the **Password to open**.
 4. If others shouldn't print, copy or change it, type an **Owner password**
    too.

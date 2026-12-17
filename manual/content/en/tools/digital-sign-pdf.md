@@ -48,8 +48,7 @@ Paperwing finds yours, and how to create one.
 
 1. Open the PDF. If you've made changes, save them first (see
    [Limits](#limits)).
-2. Choose **Use a certificate** in the **E-Sign** panel tab, or in **All
-   tools**. A bar opens above the document.
+2. Choose **Use a certificate** in the **E-Sign** panel tab, or in **All tools**. A bar opens above the document.
 3. Click **Digitally sign**.
 4. Drag a box on the page where the signature should show. A click without
    dragging places a box of the usual size. Press {{kbd Esc}} or **Cancel** to
@@ -154,8 +153,10 @@ other apps that check signatures can check them too.
 
 ### The panel version
 
-When Paperwing can't sign inside the document, Use a certificate shows a panel
-instead, which signs with an ID file only. Its options are below.
+The desktop app always signs with the dialogs above. Use a certificate also
+has a simpler panel, used only where those dialogs aren't available, which
+signs with an ID file and places the box by numbers. Its options are listed
+here for reference; you won't normally see them.
 
 {{options}}
 

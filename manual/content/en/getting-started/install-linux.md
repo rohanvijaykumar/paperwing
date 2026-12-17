@@ -66,23 +66,21 @@ like the sandbox, use the `.deb` or `.rpm` instead.
 
 ## Make Paperwing your default PDF app
 
-Most desktops let you choose in their settings, under **Default
-applications**. Or right-click a PDF in your file manager, choose **Open
-With…** (or **Properties ▸ Open With**), pick **Paperwing** and set it as the
+Most desktops let you choose in their settings, under **Default applications**. Or right-click a PDF in your file manager, choose **Open With…** (or **Properties ▸ Open With**), pick **Paperwing** and set it as the
 default.
 
 ## Scanning and read aloud
 
-- **Scanning** works with any scanner SANE supports, and with network scanners
+- Scanning works with any scanner SANE supports, and with network scanners
   that need no driver (AirScan, eSCL). The `.deb` and `.rpm` bring what's
   needed. If your scanner isn't listed, install your distribution's
   `sane-utils` (Debian, Ubuntu) or `sane-backends` (Fedora, openSUSE), and the
   driver from the scanner's maker if SANE needs one. See
   [Scanners](page:scanning/scanners).
-- **Read aloud** uses the system's voices through speech-dispatcher. If it
+- Read aloud uses the system's voices through speech-dispatcher. If it
   offers no voices, install `speech-dispatcher` and a voice such as
   `espeak-ng`. See [Read aloud](page:viewing/read-aloud).
-- **Signing with a certificate** uses a Digital ID file (`.pfx` or `.p12`). See
+- Signing with a certificate uses a Digital ID file (`.pfx` or `.p12`). See
   [Digital IDs](page:signing/digital-ids).
 
 ## The first Office conversion

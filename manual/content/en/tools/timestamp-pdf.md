@@ -41,8 +41,7 @@ from it), never the document itself.
 ## How to use it
 
 1. Open the PDF. If it has unsaved changes, save them first.
-2. Choose **Add a timestamp** in the **E-Sign** panel tab, or in **All
-   tools**. It's also in the bar that [](tool:digital-sign-pdf) opens.
+2. Choose **Add a timestamp** in the **E-Sign** panel tab, or in **All tools**. It's also in the bar that [](tool:digital-sign-pdf) opens.
 3. Leave **Server** as it is, or choose another. For your organization's own
    server, choose **Custom server…** and fill in its address (and login, if it
    has one).
@@ -58,8 +57,7 @@ listed as a document timestamp, with the time and who vouched for it.
 
 Some organizations run their own timestamp server and ask for a username and
 password. Choose **Custom server…**, fill in the **Server address** and the
-**Username**, and the **Password** box appears. Turn on **Remember the
-password on this computer** if you don't want to type it each time. It's kept
+**Username**, and the **Password** box appears. Turn on **Remember the password on this computer** if you don't want to type it each time. It's kept
 encrypted by your system; if your computer can't encrypt it, Paperwing says
 so and forgets it when you quit.
 

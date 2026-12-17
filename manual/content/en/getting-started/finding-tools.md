@@ -18,8 +18,7 @@ another [panel tab](#edit-convert-and-e-sign). It has:
 - **Recently used**: the last three tools you opened (that aren't pinned),
   under the name you opened them with.
 - Sections you open and close by clicking them, each showing how many tools it
-  has: **Popular** (open to start with), **Edit**, **Create a PDF**, **Export a
-  PDF**, **Organize & manage**, **Optimize & repair**, **Protect** and
+  has: **Popular** (open to start with), **Edit**, **Create a PDF**, **Export a PDF**, **Organize & manage**, **Optimize & repair**, **Protect** and
   **E-Sign**.
 
 Point at a tool to see what it does. Click it to open it. If the panel is
@@ -38,8 +37,7 @@ as you type, best matches first.
 - Every word you type has to match, in any order, in a tool's name or
   description.
 - Common other words work too: "merge" or "join" finds **Combine files**,
-  "remove" finds the delete tools, "shrink" or "smaller" finds **Compress a
-  PDF**, "photo" or "picture" finds the image tools, "password" finds
+  "remove" finds the delete tools, "shrink" or "smaller" finds **Compress a PDF**, "photo" or "picture" finds the image tools, "password" finds
   **Protect a PDF** and **Unlock PDF**.
 - Press {{kbd Enter}} to open the first tool in the list.
 - Press {{kbd Esc}} to clear the search.
@@ -87,12 +85,11 @@ choices.
 ## Find text or tools
 
 **Find text or tools**, above the document, is one search for everything.
-Press {{key palette}} to open it from anywhere (it's also **Help ▸ Search
-tools & commands**).
+Press {{key palette}} to open it from anywhere (it's also **Help ▸ Search tools & commands**).
 
 1. Type a word.
 2. Choose from the results:
-   - **Find "…" in document** searches the open document's text.
+   - Find “*your words*” in document searches the open document's text.
    - **Tools**: the tools that match, as in the tools panel.
    - **Commands**: things Paperwing can do, such as changing the theme,
      turning on rulers, checking for updates or reporting a problem.
@@ -128,10 +125,8 @@ while you're looking at a document (not while typing in a box):
 | {{key toolCrop}} | [](tool:crop-pdf) |
 
 Point at a tool's button to see its key. If you'd rather not have one-key
-shortcuts (for example if you press them by accident), turn off **Single-key
-accelerators** in **Menu ▸ Preferences…**. Every shortcut is in
-[Keyboard shortcuts](page:reference/shortcuts), and in Paperwing under **Help ▸
-Keyboard shortcuts**.
+shortcuts (for example if you press them by accident), turn off **Single-key accelerators** in **Menu ▸ Preferences…**. Every shortcut is in
+[Keyboard shortcuts](page:reference/shortcuts), and in Paperwing under **Help ▸ Keyboard shortcuts**.
 
 ## Every tool, listed
 

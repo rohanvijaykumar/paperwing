@@ -79,7 +79,7 @@ picture.
 - E-books with copy protection (DRM), such as many bought from online stores,
   can't be read.
 - Scripts, embedded video and sound in e-books aren't supported. Text and
-  sound) aren't supported. Text and pictures convert; the rest is left out.
+  pictures convert; the rest is left out.
 - CBR archives use the RAR format. If one doesn't convert, unpack it and use
   [](tool:image-to-pdf), or repack the pictures as a CBZ (a ZIP file).
 - In comics, files that aren't pictures (such as a ComicInfo.xml) are left

@@ -26,7 +26,7 @@ At the top of the panel:
 
 - **Back to tools** {{icon arrowLeft}} goes back to the list of tools.
 - The tool's name.
-- {{icon help}} opens this manual at the tool's page.
+- **Help for this tool** {{icon help}} opens this manual at the tool's page.
 - **Open in full view** {{icon expand}}, if the tool has it, shows the tool
   over the whole document area.
 - In a small window, **Close panel** {{icon close}} puts the panel away so you
@@ -123,5 +123,4 @@ To run the same steps on whole folders of files, use [](tool:pdf-workflow).
   to the document stay (and can be undone).
 - Opening another tool takes the open tool's place.
 - A tool with work you haven't applied yet, such as
-  [Edit text & images](tool:edit-pdf-text), asks before it closes: **Keep
-  working**, or **Discard changes**.
+  [Edit text & images](tool:edit-pdf-text), asks before it closes: **Keep working**, or **Discard changes**.

@@ -89,8 +89,7 @@ Several pages, made smaller, on each sheet ([n-up](glossary:n-up)).
 ### Booklet
 
 Prints the pages so that, once the sheets are folded in half and stacked, they
-read in order as a booklet. Choosing **Booklet** sets **Two-sided** to **Flip
-on short edge**.
+read in order as a booklet. Choosing **Booklet** sets **Two-sided** to **Flip on short edge**.
 
 | Setting | What it does |
 | --- | --- |

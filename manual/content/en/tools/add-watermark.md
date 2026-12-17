@@ -24,7 +24,7 @@ options:
 ---
 
 Add watermark places text, such as CONFIDENTIAL or DRAFT, or a picture such
-as your logo, over your pages. It's semi-transparent, so the page still shows
+as your logo, over your pages as a [watermark](glossary:watermark). It's semi-transparent, so the page still shows
 through. You see it on the page as you set it up, and you can drag it to where
 you want it.
 
@@ -41,8 +41,8 @@ you want it.
 2. Choose **Add watermark** in the **Edit** panel tab, or in **All tools** ▸
    **Edit**.
 3. Choose **Text** or **Image** under **Type**.
-4. Type the text (or choose the picture), then set its size, colour, opacity
-   and angle. The watermark appears on the pages as you change them.
+4. Type the text (or choose the picture), then set its size, colour,
+   [opacity](glossary:opacity) and angle. The watermark appears on the pages as you change them.
 5. Choose **Single** or **Tiled** under **Layout**. For a single watermark,
    pick a **Position**, or drag the watermark on the page. Drag one of its
    corners to make it bigger or smaller.

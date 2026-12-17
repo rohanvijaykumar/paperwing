@@ -90,6 +90,11 @@ contextBridge.exposeInMainWorld('paperwing', {
   printPages: (data, request) =>
     ipcRenderer.invoke('paperwing:print-pages', data, request),
   htmlToPdf: (html) => ipcRenderer.invoke('paperwing:html-to-pdf', html),
+  /** The user manual, in its own window: a page ('tools/compress-pdf',
+   *  maybe with '#anchor'), or its start */
+  openManual: (page) => ipcRenderer.invoke('paperwing:open-manual', page),
+  /** The manual as a PDF: saved where the user chooses, then opened */
+  saveManualPdf: () => ipcRenderer.invoke('paperwing:save-manual-pdf'),
   certs: {
     list: () => ipcRenderer.invoke('paperwing:certs-list'),
     sign: (id, hash, alg) =>

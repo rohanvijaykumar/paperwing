@@ -1,0 +1,36 @@
+# Interface words from outside Paperwing used in the "For organizations"
+# chapter (admin/*), and where they come from.
+outside:
+  # Paperwing's Group Policy template (desktop/policy/windows/en-US/Paperwing.adml)
+  "Turn off update checks": "Paperwing's Group Policy template (Paperwing.adml)"
+  "Turn off Report a problem": "Paperwing's Group Policy template (Paperwing.adml)"
+  # Windows Group Policy editor
+  "Computer Configuration": "Windows Group Policy editor"
+  "User Configuration": "Windows Group Policy editor"
+  "Administrative Templates": "Windows Group Policy editor"
+  "Not Configured": "Windows Group Policy editor (a policy's state)"
+  # Windows Settings
+  "Default apps": "Windows Settings app"
+  # Microsoft Intune admin center
+  "Windows app (Win32)": "Microsoft Intune admin center: app type"
+  "Program": "Microsoft Intune admin center: Win32 app settings"
+  "Install command": "Microsoft Intune admin center: Win32 app settings"
+  "Uninstall command": "Microsoft Intune admin center: Win32 app settings"
+  "Install behavior": "Microsoft Intune admin center: Win32 app settings"
+  "Detection rules": "Microsoft Intune admin center: Win32 app settings"
+  "Manually configure detection rules": "Microsoft Intune admin center: Win32 app detection rules"
+  "File or folder": "Microsoft Intune admin center: file detection rule"
+  "Detection method": "Microsoft Intune admin center: file detection rule"
+  "File or folder exists": "Microsoft Intune admin center: file detection method"
+  "String (version)": "Microsoft Intune admin center: file detection method"
+  "Greater than or equal to": "Microsoft Intune admin center: detection rule operator"
+  "Supersedence": "Microsoft Intune admin center: Win32 app settings"
+  "Devices": "Microsoft Intune admin center: navigation"
+  "Configuration": "Microsoft Intune admin center: navigation"
+  "Import ADMX": "Microsoft Intune admin center: Devices > Configuration tab"
+  "New policy": "Microsoft Intune admin center: Devices > Configuration > Create"
+  "Windows 10 and later": "Microsoft Intune admin center: policy platform"
+  "Templates": "Microsoft Intune admin center: profile type"
+  "Imported Administrative templates": "Microsoft Intune admin center: template name"
+  # Jamf Pro (Mac MDM)
+  "Application & Custom Settings": "Jamf Pro: configuration profile payload"

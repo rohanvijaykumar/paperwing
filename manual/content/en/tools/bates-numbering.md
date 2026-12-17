@@ -16,7 +16,8 @@ options:
   color: The colour of the number.
 ---
 
-Bates numbering writes a unique, running number on every page, such as
+Bates numbering writes a unique, running number (a
+[Bates number](glossary:bates-number)) on every page, such as
 ABC000001, ABC000002 and so on. It's the usual way to label pages in legal
 cases and audits, so everyone can refer to exactly the same page. The
 numbering can run on across several files.

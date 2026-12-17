@@ -42,8 +42,7 @@ and opening it with right-click ▸ **Open** tells macOS you trust it. You only
 need to do this once.
 
 ::: mac If there's no Open button
-On newer versions of macOS the message may only offer **Done** or **Move to
-Bin**. Click **Done**, then open **System Settings ▸ Privacy & Security**,
+On newer versions of macOS the message may only offer **Done** or **Move to Bin**. Click **Done**, then open **System Settings ▸ Privacy & Security**,
 scroll down to the message about Paperwing and click **Open Anyway**.
 :::
 
@@ -90,13 +89,12 @@ from the start.
 
 ## Scanning, signing and read aloud
 
-- **Scanning** works with any scanner that Image Capture can use, and with
+- Scanning works with any scanner that Image Capture can use, and with
   network scanners that need no driver. See [Scanners](page:scanning/scanners).
-- **Signing with a certificate** uses the Digital IDs in your Keychain,
+- Signing with a certificate uses the Digital IDs in your Keychain,
   including those on smart cards and USB tokens. See
   [Digital IDs](page:signing/digital-ids).
-- **Read aloud** uses the Mac's own voices. You can add voices in **System
-  Settings ▸ Accessibility ▸ Spoken Content**. See
+- Read aloud uses the Mac's own voices. You can add voices in **System Settings ▸ Accessibility ▸ Spoken Content**. See
   [Read aloud](page:viewing/read-aloud).
 
 ## Next steps

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 370" role="img" aria-labelledby="signing-title signing-desc">
+  <title id="signing-title">How a digital signature works</title>
+  <desc id="signing-desc">Paperwing works out a fingerprint of the document. Your Digital ID's private key signs the fingerprint; the key stays on your card or in your system. The signature and your certificate go into the PDF. Anyone who opens it checks the signature with the certificate and works out the fingerprint again: if they match, nothing has changed since it was signed.</desc>
+  <defs>
+    <marker id="arrow-signing" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="d-arrow" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+
+  <!-- Signing -->
+  <rect class="d-soft" x="10" y="30" width="158" height="120" rx="14"/>
+  <text class="d-num" x="28" y="62">1</text>
+  <text class="d-title" x="46" y="62">Document</text>
+  <text class="d-small" x="28" y="96">The PDF exactly</text>
+  <text class="d-small" x="28" y="116">as it is now</text>
+
+  <rect class="d-box" x="190" y="30" width="158" height="120" rx="14"/>
+  <text class="d-num" x="208" y="62">2</text>
+  <text class="d-title" x="226" y="62">Fingerprint</text>
+  <text class="d-small" x="208" y="96">A short code (hash)</text>
+  <text class="d-small" x="208" y="116">worked out from it</text>
+
+  <rect class="d-accent" x="370" y="30" width="158" height="120" rx="14"/>
+  <text class="d-num" x="388" y="62">3</text>
+  <text class="d-title" x="406" y="62">Signed</text>
+  <text class="d-small" x="388" y="96">by your private key,</text>
+  <text class="d-small" x="388" y="116">which stays on your</text>
+  <text class="d-small" x="388" y="136">card or system</text>
+
+  <rect class="d-box" x="550" y="30" width="158" height="120" rx="14"/>
+  <text class="d-num" x="568" y="62">4</text>
+  <text class="d-title" x="586" y="62">In the PDF</text>
+  <text class="d-small" x="568" y="96">The signature and</text>
+  <text class="d-small" x="568" y="116">your certificate</text>
+
+  <path class="d-line" d="M168 90 H186" marker-end="url(#arrow-signing)"/>
+  <path class="d-line" d="M348 90 H366" marker-end="url(#arrow-signing)"/>
+  <path class="d-line" d="M528 90 H546" marker-end="url(#arrow-signing)"/>
+  <path class="d-line" d="M629 150 V206" marker-end="url(#arrow-signing)"/>
+
+  <!-- Checking -->
+  <rect class="d-box" x="550" y="210" width="158" height="120" rx="14"/>
+  <text class="d-num" x="568" y="242">5</text>
+  <text class="d-title" x="586" y="242">Opened</text>
+  <text class="d-small" x="568" y="276">by anyone, who</text>
+  <text class="d-small" x="568" y="296">checks it</text>
+
+  <rect class="d-box" x="370" y="210" width="158" height="120" rx="14"/>
+  <text class="d-num" x="388" y="242">6</text>
+  <text class="d-title" x="406" y="242">Certificate</text>
+  <text class="d-small" x="388" y="276">unlocks the signed</text>
+  <text class="d-small" x="388" y="296">fingerprint and</text>
+  <text class="d-small" x="388" y="316">says who signed</text>
+
+  <rect class="d-accent" x="190" y="210" width="158" height="120" rx="14"/>
+  <text class="d-num" x="208" y="242">7</text>
+  <text class="d-title" x="226" y="242">Compare</text>
+  <text class="d-small" x="208" y="276">with a fresh</text>
+  <text class="d-small" x="208" y="296">fingerprint of</text>
+  <text class="d-small" x="208" y="316">the document</text>
+
+  <rect class="d-soft" x="10" y="210" width="158" height="120" rx="14"/>
+  <text class="d-num" x="28" y="242">8</text>
+  <text class="d-title" x="46" y="242">Result</text>
+  <text class="d-small" x="28" y="276">Same: unchanged</text>
+  <text class="d-small" x="28" y="296">Different: changed</text>
+  <text class="d-small" x="28" y="316">since it was signed</text>
+
+  <path class="d-line" d="M550 270 H532" marker-end="url(#arrow-signing)"/>
+  <path class="d-line" d="M370 270 H352" marker-end="url(#arrow-signing)"/>
+  <path class="d-line" d="M190 270 H172" marker-end="url(#arrow-signing)"/>
+
+  <text class="d-small" x="10" y="20">Signing</text>
+  <text class="d-small" x="10" y="200">Checking</text>
+</svg>
