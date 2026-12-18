@@ -126,20 +126,30 @@ Click a picture or a shape to select it, or click a paragraph and press
 
 ### Copy, paste, duplicate and delete
 
-- **Duplicate** {{icon duplicate}} makes a copy of the selected paragraph or
-  picture just beside it.
-- *Copy a whole paragraph* with its styles: select it (click it, then
-  {{kbd Esc}}) and press {{kbd Ctrl+C}}. Press {{kbd Ctrl+V}} to paste it as a
-  new paragraph near the top left of the page shown, then drag it into place.
-  Formatted text copied from another app pastes the same way.
+Select paragraphs, pictures or shapes first, one or several. To select a
+paragraph without typing in it, click it, then press {{kbd Esc}}.
+
+- **Duplicate** {{icon duplicate}}, or {{kbd Ctrl+D}}, puts a copy of the
+  selection just beside it.
+- {{kbd Ctrl+C}} copies the selection and {{kbd Ctrl+X}} cuts it. Press
+  {{kbd Ctrl+V}} on another page, or in another document open in Paperwing,
+  to paste it where it was on its own page; on the same page it lands a step
+  off, and each paste again steps further. Paragraphs keep their styles and
+  fonts; shapes keep their outline, colours, line style and transparency.
+- A shape that can't be made again exactly (part of it is cut off by a clip,
+  or it's filled with a gradient) is copied as a picture of it. A message says
+  so.
+- What you paste or duplicate is selected, ready to drag, and is one step for
+  [Undo](page:editing/undo).
+- A picture copied in another app, such as a screenshot, pastes onto the page
+  as a picture. Formatted text copied from another app pastes as a new
+  paragraph.
 - *Copy words from several paragraphs*: hold {{kbd Alt}} and drag across them,
   then press {{kbd Ctrl+C}}.
 - *Cut, copy and paste words* inside a paragraph you're typing in work as
   usual.
 - **Delete** {{icon trash}}, or {{kbd Delete}} / {{kbd Backspace}}, removes the
   selected paragraph, picture or shape (or everything selected).
-
-There's no Cut for whole paragraphs or pictures: copy, then delete.
 
 ### Find and replace
 

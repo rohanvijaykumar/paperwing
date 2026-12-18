@@ -83,6 +83,23 @@ After saving, a message says "Saved" with the file's name.
   applied the marks. Saving applies them first, so the content underneath is
   really removed. See [Redact](tool:redact).
 
+### When the file can't be saved
+
+Sometimes the file can't be replaced: another app has it open (common on
+Windows, for example a file open in another PDF app or being synced), it's
+read-only, its folder can't be written to, the folder is gone, or the disk is
+full. On Windows, Paperwing keeps trying for a few seconds first, in case the
+other app lets go.
+
+If it still can't, a message says why, for example "Couldn't save
+*file name*: another app is using it." Click **Save a copy…** in the message to
+save your changes under another name or in another folder. The document stays
+open with its changes unsaved, and the file on disk is left exactly as it was:
+Paperwing never writes over part of a file.
+
+Closing such a document asks “Couldn't save *file name*” with **Save a copy…**,
+**Don't save** or **Cancel**.
+
 ## Closing documents with unsaved changes
 
 When you close a tab with unsaved changes, Paperwing asks “Save changes to *file name*?”:

@@ -193,6 +193,14 @@ See [Updates](page:getting-started/updates).
 
 ## Other problems
 
+### "Couldn't save …: another app is using it."
+
+Another app has the file open, so Windows won't let it be replaced. Close the
+file in that app (or wait for a sync app to finish) and save again, or click
+**Save a copy…** in the message to save under another name. Your changes stay
+open in Paperwing until then. See
+[When the file can't be saved](page:getting-started/open-save#when-the-file-cant-be-saved).
+
 ### Pressing a letter picks a tool by accident
 
 Single-key shortcuts such as {{key toolHand}} and {{key toolDraw}} pick

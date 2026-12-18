@@ -20,8 +20,8 @@ on the tool you're in, but the gestures are much the same everywhere.
 | Rotate | Round handle, or **Rotate left** / **Rotate right** | — | — |
 | Arrange in front or behind | **Bring to front** / **Send to back** (pictures and shapes) | — | — |
 | Align and distribute | The menu above the selection | — | **Align**, **Centre** and **Distribute** in the **Form fields** panel |
-| Copy and paste | {{kbd Ctrl+C}} / {{kbd Ctrl+V}} (a whole paragraph) | — | {{kbd Ctrl+C}}, {{kbd Ctrl+X}}, {{kbd Ctrl+V}} |
-| Duplicate | **Duplicate** (paragraphs and pictures) | — | {{kbd Ctrl+D}} |
+| Copy and paste | {{kbd Ctrl+C}}, {{kbd Ctrl+X}}, {{kbd Ctrl+V}}, into another document too | {{kbd Ctrl+C}}, {{kbd Ctrl+V}}, into another document too | {{kbd Ctrl+C}}, {{kbd Ctrl+X}}, {{kbd Ctrl+V}} |
+| Duplicate | **Duplicate** or {{kbd Ctrl+D}} | **Duplicate** in its menu, or {{kbd Ctrl+D}} | {{kbd Ctrl+D}} |
 | Delete | **Delete**, {{kbd Delete}} or {{kbd Backspace}} | {{kbd Delete}}, {{kbd Backspace}}, or **More tools** ▸ **Delete selected** | {{kbd Delete}} or {{kbd Backspace}} |
 
 On a Mac, use {{kbd Cmd}} where this page says {{kbd Ctrl}} (the keys shown
@@ -82,16 +82,28 @@ Select two or more objects first.
 
 ## Copying, pasting and duplicating
 
-- *Edit text & images*: **Duplicate** {{icon duplicate}} copies the selected
-  paragraph or picture and puts the copy just beside it. To copy a paragraph
-  with its styles, select it (click it, then {{kbd Esc}}), press
-  {{kbd Ctrl+C}}, then {{kbd Ctrl+V}}: the copy appears near the top left of the
-  page shown. Shapes can't be duplicated.
+- *Edit text & images*: select paragraphs, pictures or shapes, one or
+  several. **Duplicate** {{icon duplicate}} or {{kbd Ctrl+D}} puts a copy just
+  beside it. {{kbd Ctrl+C}} copies the selection and
+  {{kbd Ctrl+X}} cuts it; go to another page, or another document open in
+  Paperwing, and press {{kbd Ctrl+V}}. On another page the copy lands where
+  the original was; on the same page, a step off it, and each paste again
+  steps further. What you pasted is selected, so you can drag it straight
+  away. A shape keeps its outline, colours, line style and transparency. A
+  shape that can't be made again exactly (part of it is cut off by a clip, or
+  it's filled with a gradient) is copied as a picture of it, and a message
+  says so. A picture you've copied in another app, such as
+  a screenshot, pastes onto the page too.
 - *Prepare a form*: {{kbd Ctrl+C}} copies the selected fields,
   {{kbd Ctrl+X}} cuts them, {{kbd Ctrl+V}} pastes them and {{kbd Ctrl+D}}
   duplicates them.
-- *Markups* have no copy and paste. To repeat a stamp, pick it again and click
-  the page as often as you like.
+- *Markups*: select a note, text box, line, shape, drawing or stamp. Press
+  {{kbd Ctrl+C}} to copy it, then {{kbd Ctrl+V}} to paste it onto the page
+  shown, in this document or another one open in Paperwing. **Duplicate** in
+  the menu beside it, or {{kbd Ctrl+D}}, puts a copy just beside it. Several
+  pastes of the same copy step away from each other so they don't pile up.
+  Highlights, underlines and strikeouts can't be copied: {{kbd Ctrl+C}} with
+  one selected copies the text it marks.
 - *Whole pages* are copied, cut and pasted in
   [Organize pages](tool:pdf-multi-tool).
 
