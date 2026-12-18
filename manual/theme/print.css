@@ -132,3 +132,9 @@ html.pwm-print.print-cover body > :not(.cover) { display: none; }
 .pwm-print .pp > .m-lead { break-after: avoid; }
 .pwm-print .pp p:has(+ .diagram) { break-after: avoid; }
 .pwm-print .pp p.lead-in { break-after: avoid; }
+/* Tables: lines that show on paper (the screen's hairlines are too faint) */
+.pwm-print .pp .table-wrap { border: 0.6pt solid #c9c1b9; }
+.pwm-print .pp th, .pwm-print .pp td { border-bottom: 0.5pt solid #d6cfc7; }
+.pwm-print .pp th + th, .pwm-print .pp td + td { border-left: 0.5pt solid #e0d9d2; }
+.pwm-print .pp thead th { border-bottom: 0.8pt solid #b9b0a7; }
+.pwm-print .pp .opt-inner { border: 0.5pt solid #d6cfc7; }
