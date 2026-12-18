@@ -1,7 +1,6 @@
 /* The manual as a PDF (print.html, printed by Chromium): A4, a cover,
    contents with page numbers, each chapter on a new page. Light only. */
 @page { size: A4; margin: 20mm 17mm 20mm 17mm; }
-@page :first { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
 /* Page footers (Chromium draws @page margin boxes); build-manual-pdf.mjs
    adds the version to the left one */
 @page { @bottom-left { content: "Paperwing manual"; font: 8pt "Source Sans 3", sans-serif; color: #8a817c; } @bottom-right { content: counter(page); font: 8pt "Source Sans 3", sans-serif; color: #8a817c; } }
@@ -46,7 +45,7 @@ html.pwm-print { background: #fff; }
 .pch-title span { display: block; font-size: 11pt; letter-spacing: 0.12em; text-transform: uppercase; color: #d7193a; margin-bottom: 3mm; }
 .pp { margin: 0 0 12mm; }
 .pp + .pp { padding-top: 6mm; border-top: 0.6pt solid #e6e0da; }
-.pp-num { margin: 0 0 1mm; font-family: var(--font-display); color: #d7193a; font-size: 10pt; }
+.pp-num { break-after: avoid; margin: 0 0 1mm; font-family: var(--font-display); color: #d7193a; font-size: 10pt; }
 .pp-title { font-family: var(--font-display); font-weight: 600; font-size: 20pt; line-height: 1.1; margin: 0 0 3mm; break-after: avoid; }
 .pwm-print .m-lead { font-size: 12pt; margin-bottom: 5mm; }
 .pp h3 { font-family: var(--font-display); font-weight: 600; font-size: 14pt; margin: 7mm 0 2.5mm; break-after: avoid; }
@@ -96,8 +95,10 @@ html.pwm-print { background: #fff; }
 .pwm-print .card small, .pwm-print .tool-list small { font-size: 8.6pt; }
 .pwm-print .tool-list { columns: 2; column-gap: 8mm; }
 .pwm-print .index-letters { display: none; }
-.pwm-print .index { columns: 2; column-gap: 9mm; font-size: 9pt; }
-.pwm-print .index h3 { font-size: 12pt; margin: 3mm 0 1mm !important; }
+.pwm-print .index { columns: 3; column-gap: 7mm; font-size: 8.6pt; line-height: 1.3; }
+.pwm-print .index section { break-inside: auto; }
+.pwm-print .index h3, .pwm-print .index h4 { font-size: 12pt; margin: 3mm 0 1mm !important; break-after: avoid; }
+.pwm-print .index li { margin: 0 0 0.3mm; break-inside: avoid; }
 .pwm-print .idx-ref { color: #6b635e; }
 .pwm-print .glossary dt { font-size: 11pt; margin-top: 3mm; break-after: avoid; }
 .pwm-print .glossary dd { break-inside: avoid; }
@@ -110,3 +111,22 @@ html.pwm-print { background: #fff; }
 /* The cover is printed on its own, full bleed (build-manual-pdf.mjs) */
 html.pwm-print.print-body .cover { display: none; }
 html.pwm-print.print-cover body > :not(.cover) { display: none; }
+.pwm-print .shot-row { gap: 5mm; margin: 5mm 0 6mm; break-inside: avoid; }
+.pwm-print .shot-row .shot { margin: 0; }
+.pwm-print .shot-row .shot-frame { max-width: 100%; }
+/* A tall screenshot on its own (a panel, a menu) sits at the right, the text beside it */
+.pwm-print .pp { display: flow-root; }
+.pwm-print .shot-tall:not(.no-float) { float: right; clear: right; width: var(--pmw); margin: 1mm 0 4mm 7mm; }
+.pwm-print .shot-tall:not(.no-float) .shot-frame { max-width: 100%; }
+.pwm-print .shot-tall figcaption { text-align: left; }
+.pwm-print .shot-row .shot-tall { float: none; width: auto; margin: 0; }
+.pwm-print .pp-title, .pwm-print .pp table { clear: right; }
+.pwm-print .callout, .pwm-print .tool-card, .pwm-print .pp pre { display: flow-root; }
+.pwm-print .shot:not(.shot-tall), .pwm-print .shot.no-float, .pwm-print .shot-row, .pwm-print .diagram, .pwm-print .table-wrap { clear: right; }
+/* No lone lines: short lists stay whole, paragraphs keep 3 lines together */
+.pwm-print .pp p, .pwm-print .pp li { orphans: 3; widows: 3; }
+.pwm-print .pp ul:not(.idx-list) { break-inside: avoid-page; }
+.pwm-print .pp .index ul, .pwm-print .pp .glossary ul { break-inside: auto; }
+/* A heading over a table starts below a floated picture, with its table */
+.pwm-print .pp :is(h3, h4, h5):has(+ .table-wrap, + p + .table-wrap) { clear: right; }
+.pwm-print .pp > .m-lead { break-after: avoid; }
