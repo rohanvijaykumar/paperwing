@@ -57,11 +57,12 @@ interface Conv {
   convertDevicePointToPagePoint(doc: object, page: object, p: Point): Point;
 }
 
-/** The four methods, on a stand-in engine whose pages have `box`
+/** The five methods, on a stand-in engine whose pages have `box`
  *  ([left, bottom, right, top], as PDFium's bounding box is) */
 function engine(source: string, box: number[]): Conv {
   const names = [
     'pwPageOrigin',
+    'pwFindPageOrigin',
     'convertDevicePointToPagePoint',
     'pwDevicePointToBoxPoint',
     'convertPagePointToDevicePoint',
