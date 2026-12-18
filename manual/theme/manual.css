@@ -253,7 +253,9 @@ html.pwm { background: var(--canvas); -webkit-text-size-adjust: 100%; text-size-
 .m-article ol ol > li::after { display: none; }
 
 /* Keys */
-.keys { white-space: nowrap; }
+.keys { white-space: normal; }
+.kc, .k-win, .k-mac { white-space: nowrap; }
+.keys-table .k-win, .keys-table .k-mac, .pwm-print .k-win, .pwm-print .k-mac { white-space: normal; }
 .pwm kbd {
   display: inline-block; min-width: 1.75em; padding: 1px 6px; margin: 0 1px; text-align: center;
   font-family: var(--font-body); font-size: 0.82em; font-weight: 600; line-height: 1.5; color: var(--ink);
@@ -441,3 +443,7 @@ html.pwm { background: var(--canvas); -webkit-text-size-adjust: 100%; text-size-
 }
 @media (max-height: 420px) { .m-top { position: static; } .m-side { top: 0; } }
 @media (prefers-reduced-motion: reduce) { .pwm * { transition: none !important; animation: none !important; } }
+/* Upright screenshots one after another, side by side */
+.shot-row { display: flex; gap: 22px; align-items: flex-start; justify-content: center; margin: 26px 0 30px; }
+.shot-row .shot { flex: 1 1 0; min-width: 0; margin: 0; }
+@media (max-width: 640px) { .shot-row { flex-direction: column; } }

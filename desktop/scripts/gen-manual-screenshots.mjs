@@ -513,7 +513,7 @@ Object.assign(scenes, {
     const b = await thumb.asElement().boundingBox();
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: 'right' });
     await sleep(700);
-    await take(page, 'thumbnails-menu', { area: { x: 700, y: 100, w: W - 700, h: H - 100 } });
+    await take(page, 'thumbnails-menu', { area: { x: 987, y: 100, w: W - 987, h: H - 100 } });
     await app.close();
   },
 
