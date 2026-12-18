@@ -130,3 +130,5 @@ html.pwm-print.print-cover body > :not(.cover) { display: none; }
 /* A heading over a table starts below a floated picture, with its table */
 .pwm-print .pp :is(h3, h4, h5):has(+ .table-wrap, + p + .table-wrap) { clear: right; }
 .pwm-print .pp > .m-lead { break-after: avoid; }
+.pwm-print .pp p:has(+ .diagram) { break-after: avoid; }
+.pwm-print .pp p.lead-in { break-after: avoid; }

@@ -24,7 +24,8 @@ You'll also find **Undo** and **Redo** under **More tools** {{icon more}} in the
 floating toolbar, and on a Mac in the menu bar's **Edit** menu.
 
 ::: note Redo's shortcut
-Redo is {{key redo}}. {{kbd Ctrl+Y}} opens **Zoom to…** instead.
+Redo is {{key redo}}, in [Edit text & images](tool:edit-pdf-text) too.
+{{kbd Ctrl+Y}} opens **Zoom to…** instead.
 :::
 
 ## Go back several steps at once

@@ -753,8 +753,10 @@ export async function loadManual({ ref, lang = 'en' }) {
         return Number(w) < Number(h) * 1.1;
       });
       return upright && figs.length <= 3 ? `<div class="shot-row">${figs.join('')}</div>` : m;
-    }).replace(/ shot-tall(?="[^>]*>(?:(?!<\/figure>)[\s\S])*<\/figure>\s*<(?:div class="table-wrap|table|h\d))/g, ' shot-tall no-float');
-    // (text can wrap beside a tall picture; a table or a heading can't)
+    }).replace(/ shot-tall(?="[^>]*>(?:(?!<\/figure>)[\s\S])*<\/figure>\s*<(?:div class="table-wrap|table|h\d))/g, ' shot-tall no-float')
+      // (text can wrap beside a tall picture; a table or a heading can't)
+      // A sentence that leads into a list ("…the same way:") stays with it in print
+      .replace(/<p>((?:(?!<\/p>)[\s\S])*):<\/p>(\s*<[uo]l[\s>])/g, '<p class="lead-in">$1:</p>$2');
   }
 
   for (const page of pages.values()) {
