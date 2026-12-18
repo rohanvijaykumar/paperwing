@@ -122,15 +122,15 @@ function macCombo(combo) {
   return mods.join('') + keys.join('+');
 }
 const kbdHtml = (combo) =>
-  combo
+  `<span class="kc">${combo
     .split(/(?<=[^+])\+(?=.)/)
     .map((k) => `<kbd>${esc(k)}</kbd>`)
-    .join('<span class="kplus">+</span>');
+    .join('<span class="kplus">+</span>')}</span>`;
 const macKbdHtml = (combo) => {
   // ⇧⌘S as separate keys: ⇧ ⌘ S
   const m = /^([⌃⌥⇧⌘]*)(.*)$/.exec(combo);
   const keys = [...(m[1] ?? '')].concat(m[2] ? [m[2]] : []);
-  return keys.map((k) => `<kbd>${esc(k)}</kbd>`).join('');
+  return `<span class="kc">${keys.map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span>`;
 };
 /** Keys for both: the page shows the reader's (manual.js), the PDF both */
 export function keysHtml(win, mac) {
@@ -488,8 +488,10 @@ export async function loadManual({ ref, lang = 'en' }) {
           ? `<rect class="co-box" x="${c.x}" y="${c.y}" width="${c.w}" height="${c.h}" rx="${Math.min(12, c.h / 2)}"/>`
           : '';
         // the number sits at the box's corner (or where it says)
-        const cx = c.nx ?? (c.w ? c.x + c.w : c.x);
-        const cy = c.ny ?? c.y;
+        // (kept whole inside the picture)
+        const clamp = (v, max) => Math.min(Math.max(v, r + 2), max - r - 2);
+        const cx = clamp(c.nx ?? (c.w ? c.x + c.w : c.x), w);
+        const cy = clamp(c.ny ?? c.y, hgt);
         return `${box}<g class="co-num"><circle cx="${cx}" cy="${cy}" r="${r}"/><text x="${cx}" y="${cy}" dy="0.36em" font-size="${Math.round(r * 1.15)}">${esc(c.n)}</text></g>`;
       })
       .join('');
@@ -502,7 +504,7 @@ export async function loadManual({ ref, lang = 'en' }) {
     const ch = hgt / 1.5;
     const mw = Math.round(Math.min(cw, (720 * cw) / ch));
     const pmw = Math.round(Math.min(cw * 0.75, (640 * cw) / ch));
-    return `<figure class="shot${info.kind ? ` shot-${info.kind}` : ''}" style="--mw:${mw}px;--pmw:${pmw}px"><div class="shot-frame" style="aspect-ratio:${w}/${hgt}"><img class="shot-light" src="@@img:${name}-light.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">${dark ? `<img class="shot-dark" src="@@img:${name}-dark.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">` : ''}${overlay}</div>${caption ? `<figcaption>${inline(caption, env)}</figcaption>` : ''}</figure>`;
+    return `<figure class="shot${info.kind ? ` shot-${info.kind}` : ''}${hgt > w * 1.25 ? ' shot-tall' : ''}" style="--mw:${mw}px;--pmw:${pmw}px"><div class="shot-frame" style="aspect-ratio:${w}/${hgt}"><img class="shot-light" src="@@img:${name}-light.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">${dark ? `<img class="shot-dark" src="@@img:${name}-dark.webp" alt="${alt}" width="${w}" height="${hgt}" loading="lazy" decoding="async">` : ''}${overlay}</div>${caption ? `<figcaption>${inline(caption, env)}</figcaption>` : ''}</figure>`;
   }
   function diagramHtml(name, caption, env) {
     const file = resolve(MANUAL, 'diagrams', `${name}.svg`);
@@ -740,6 +742,21 @@ export async function loadManual({ ref, lang = 'en' }) {
     return out.join('\n');
   }
 
+  /** Upright screenshots one after another (panels, menus) sit side by side */
+  function rowShots(html) {
+    const fig = /<figure class="shot[^"]*" style="[^"]*"><div class="shot-frame" style="aspect-ratio:(\d+)\/(\d+)">(?:(?!<\/figure>)[\s\S])*<\/figure>/;
+    const run = new RegExp(`${fig.source}(?:\\s*${fig.source})+`, 'g');
+    return html.replace(run, (m) => {
+      const figs = m.match(new RegExp(fig.source, 'g'));
+      const upright = figs.every((f) => {
+        const [, w, h] = fig.exec(f);
+        return Number(w) < Number(h) * 1.1;
+      });
+      return upright && figs.length <= 3 ? `<div class="shot-row">${figs.join('')}</div>` : m;
+    }).replace(/ shot-tall(?="[^>]*>(?:(?!<\/figure>)[\s\S])*<\/figure>\s*<(?:div class="table-wrap|table|h\d))/g, ' shot-tall no-float');
+    // (text can wrap beside a tall picture; a table or a heading can't)
+  }
+
   for (const page of pages.values()) {
     const env = {
       slug: page.slug,
@@ -761,7 +778,7 @@ export async function loadManual({ ref, lang = 'en' }) {
     const lead =
       page.tools.length === 1 && !env.cardIds.has(page.tools[0]) ? toolCard(page.tools[0], env) : '';
     if (lead) env.cardIds.add(page.tools[0]);
-    page.html = (lead ? `${lead}\n` : '') + md.render(src, env);
+    page.html = (lead ? `${lead}\n` : '') + rowShots(md.render(src, env));
     page.env = env;
     page.headings = env.headings;
     page.text = page.html

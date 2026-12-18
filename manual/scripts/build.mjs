@@ -211,7 +211,25 @@ export function printHtml(manual) {
           html = html
             .replace(/ ?<a class="idx-ref" href="#p-index"><span class="pc-p" data-ref="p-index">000<\/span><\/a>/g, '')
             .replace(/<li><span class="idx-term">[^<]*<\/span>\s*<\/li>/g, '');
-          return `<section class="pp" id="${anchor(slug)}" data-chapter="${esc(c.title)}"><p class="pp-num">${esc(p.number)}</p><h2 class="pp-title">${esc(p.title)}</h2>${p.summary ? `<p class="m-lead">${esc(p.summary)}</p>` : ''}${html.replace(/<(\/?)h([1-5])([ >])/g, (_, close, n, rest) => `<${close}h${Math.min(6, Number(n) + 1)}${rest}`)}</section>`;
+          // A tall picture that can't float where it is (a table or heading
+          // follows) goes up beside the steps before it
+          for (let guard = 0; guard < 50; guard++) {
+            const m = /<\/ol>\s*(<figure class="shot[^"]* no-float"(?:(?!<\/figure>)[\s\S])*<\/figure>)/.exec(html);
+            if (!m) break;
+            const fig = m[1].replace(' no-float', '');
+            // the list's start (lists can nest)
+            let depth = 0;
+            let i = m.index;
+            for (; i >= 0; i--) {
+              if (html.startsWith('</ol>', i)) depth++;
+              else if (/^<ol[\s>]/.test(html.slice(i, i + 4)) && --depth === 0) break;
+            }
+            const rest = html.slice(m.index + m[0].length);
+            html = i < 0 ? html.slice(0, m.index) + '</ol>' + m[1].replace(' no-float', ' no-float kept') + rest : html.slice(0, i) + fig + html.slice(i, m.index) + '</ol>' + rest;
+          }
+          // (a chapter's own page has the chapter's title already)
+          const head = slug === c.pages[0] && p.title === c.title ? '' : `<p class="pp-num">${esc(p.number)}</p><h2 class="pp-title">${esc(p.title)}</h2>`;
+          return `<section class="pp${head ? '' : ' pp-chapter'}" id="${anchor(slug)}" data-chapter="${esc(c.title)}">${head}${p.summary ? `<p class="m-lead">${esc(p.summary)}</p>` : ''}${html.replace(/<(\/?)h([1-5])([ >])/g, (_, close, n, rest) => `<${close}h${Math.min(6, Number(n) + 1)}${rest}`)}</section>`;
         })
         .join('');
       return `<div class="pch" data-chapter="${esc(c.title)}"><h1 class="pch-title"><span>${esc(s.chapter ?? 'Chapter')} ${c.number}</span>${esc(c.title)}</h1>${inner}</div>`;
