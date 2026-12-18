@@ -32,13 +32,9 @@ const PAGE_HELPERS = () => {
     const view = s.getBoundingClientRect();
     let total = 0;
     let shown = 0;
-    const all = [...r.querySelectorAll('div')].filter(
-      (d) => d.style.touchAction === 'none'
-    );
-    // Pages only: boxes that don't contain other page boxes
-    const pagesOnly = all.filter(
-      (d) => !all.some((o) => o !== d && d.contains(o))
-    );
+    // The pages (not the links and markups on them, which have boxes of
+    // their own inside a page's)
+    const pagesOnly = r.querySelectorAll('div[data-page-index]');
     for (const box of pagesOnly) {
       const b = box.getBoundingClientRect();
       const w = Math.min(b.right, view.right) - Math.max(b.left, view.left);
