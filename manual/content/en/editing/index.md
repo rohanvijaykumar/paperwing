@@ -27,9 +27,7 @@ Moving, adding and removing whole pages is in
 
 Click **Edit** in the panel tabs at the top of the left panel. It lists the
 editing tools: **Edit text & images**, **Add comments**, **Redact a PDF**,
-**Annotate & draw**, **Measure**, then the page tools.
-
-{{shot edit-panel | The Edit panel tab, listing the editing tools.}}
+**Annotate & draw**, **Measure**, then the page tools (pictured below).
 
 All of them are also in **All tools** ▸ **Edit**. A few colour tools are only
 there: **Adjust colours**, **Invert colours** and **Scanner effect**. **PDF to greyscale**
@@ -50,6 +48,8 @@ Most tools in this chapter work the same way:
 - The change is one step in [Undo](page:editing/undo): {{key undo}} takes it
   back.
 - Nothing is written to disk until you **Save** {{key save}}.
+
+{{shot edit-panel | The Edit panel tab, listing the editing tools.}}
 
 ::: note Some tools turn pages into pictures
 **Change text colour**, **Adjust colours**, **Invert colours**, **PDF to greyscale**

@@ -139,8 +139,14 @@ undo. With nothing selected, the panel says **Select an annotation to see styles
 - *Resize*: drag one of the handles round it.
 - *Delete*: press {{kbd Delete}} or {{kbd Backspace}}, or use the delete button
   in the small menu beside it, or **More tools** {{icon more}} ▸ **Delete selected**. Deleting a commented markup deletes its comment and replies too.
+- *Copy and paste*: select a note, text box, line, shape, drawing or stamp
+  and press {{kbd Ctrl+C}}, then {{kbd Ctrl+V}} to paste it onto the page shown,
+  in this document or another one open in Paperwing.
+- *Duplicate*: click **Duplicate** in the small menu beside it, or press
+  {{kbd Ctrl+D}}, to put a copy just beside it.
 - *Copy its text*: a highlight's menu has **Copy text**, which copies the words
-  it marks.
+  it marks. Highlights, underlines and strikeouts themselves can't be copied:
+  {{kbd Ctrl+C}} copies their text.
 
 Every change is a step in [Undo](page:editing/undo): {{key undo}} takes it
 back. See also [Working with objects](page:editing/objects).

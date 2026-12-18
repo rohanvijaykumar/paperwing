@@ -54,6 +54,8 @@ See [Read aloud](page:viewing/read-aloud).
 |---|---|
 | {{kbd Esc}} | Leaves a markup tool and goes back to selecting; finishes typing in a text box on the page; lets go of what's selected; closes a menu or dialog; leaves read mode and full screen. |
 | Delete or Backspace | Deletes the selected comment, markup or drawing (one step you can undo). |
+| {{kbd Ctrl+C}}, {{kbd Ctrl+V}} on a selected note, text box, shape, line, drawing or stamp | Copies it, and pastes it onto the page shown, in this document or another. See [Working with objects](page:editing/objects#copying-pasting-and-duplicating). |
+| {{kbd Ctrl+D}} on a selected note, text box, shape, line, drawing or stamp | Duplicates it. With nothing of the kind selected, {{kbd Ctrl+D}} opens **Document properties**. |
 | {{kbd Enter}} in the page box | Goes to the page number typed in the box on the right rail. |
 | Middle-click a tab | Closes that document. |
 | Drag a tab | Moves it to another place in the row of tabs. |
