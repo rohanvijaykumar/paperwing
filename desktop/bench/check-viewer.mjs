@@ -19,6 +19,9 @@
  *       pointer changes nothing
  *     tooltip gone: a file that can't be opened (its tab closes) leaves
  *       no errors behind from the viewer's tooltips
+ *     pages drawn before markups are read (and page box origin's
+ *       remembered corner): a long document full of links shows its first
+ *       page at once, and every page's links are still read
  * Zoom has its own check (check-zoom.mjs). docs/BUILDING.md, "Updating
  * BentoPDF".
  *   node bench/check-viewer.mjs
@@ -646,6 +649,92 @@ const tmp = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-viewer-'));
     tabs === 1 && style.length === 0,
     "tooltip gone: a file that can't be opened leaves no tooltip errors",
     `${tabs} tab(s); ${style.length} error(s)${style[0] ? `: ${style[0]}` : ''}`
+  );
+  await app.close();
+}
+
+// --- pages drawn before markups are read: a long document full of links ---
+{
+  // 300 pages of text, 150 links on each (an index's worth)
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const PAGES = 300;
+  const LINKS = 150;
+  const pages = [];
+  for (let i = 0; i < PAGES; i++) {
+    const pg = doc.addPage([595, 842]);
+    for (let l = 0; l < 50; l++)
+      pg.drawText(`Page ${i + 1}, line ${l + 1}: index entry, see page ${l}`, {
+        x: 40,
+        y: 800 - l * 15,
+        size: 10,
+        font,
+      });
+    pages.push(pg);
+  }
+  pages.forEach((pg, i) => {
+    const annots = [];
+    for (let k = 0; k < LINKS; k++) {
+      const x = 40 + (k % 5) * 100;
+      const y = 60 + Math.floor(k / 5) * 24;
+      const target = pages[(i * 7 + k) % PAGES];
+      annots.push(
+        doc.context.register(
+          doc.context.obj({
+            Type: 'Annot',
+            Subtype: 'Link',
+            Rect: [x, y, x + 80, y + 14],
+            Border: [0, 0, 0],
+            Dest: [target.ref, PDFName.of('XYZ'), 0, 842, 0],
+          })
+        )
+      );
+    }
+    pg.node.set(PDFName.of('Annots'), doc.context.obj(annots));
+  });
+  const file = join(tmp, 'many-links.pdf');
+  writeFileSync(file, await doc.save());
+
+  const app = await launch();
+  const p = app.page;
+  await sleep(2500);
+  const t0 = Date.now();
+  await app.openFile(file);
+  // The first page's picture, not the links over it
+  await p.waitForFunction(
+    () => {
+      const root = document.querySelector(
+        '#viewer-host embedpdf-container'
+      )?.shadowRoot;
+      const first = root?.querySelector('div[data-page-index="0"]');
+      return [...(first?.querySelectorAll('img') ?? [])].some(
+        (i) => i.complete && i.naturalWidth
+      );
+    },
+    { timeout: 60000, polling: 50 }
+  );
+  const shownMs = Date.now() - t0;
+  // Every page's links are read all the same
+  let links = 0;
+  const until = Date.now() + 60000;
+  while (Date.now() < until) {
+    links = await p.evaluate(() => {
+      const v = window.__acro.viewer;
+      return v.pageAnnotations(v.current, 299).length;
+    });
+    if (links >= 150) break;
+    await sleep(250);
+  }
+  const readMs = Date.now() - t0;
+  check(
+    shownMs < 3000,
+    'pages drawn before markups are read: the first page of a long document full of links shows at once',
+    `${shownMs} ms`
+  );
+  check(
+    links === 150,
+    "pages drawn before markups are read: the last page's links are read too",
+    `${links} links on page 300, ${readMs} ms`
   );
   await app.close();
 }

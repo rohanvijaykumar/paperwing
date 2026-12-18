@@ -616,8 +616,12 @@ export const VIEWER_PATCHES: CodePatch[] = [
     // markups, highlights of selected text, search hits and redactions were
     // placed by the same sums, so saved in the wrong place. The engine now
     // takes the box's corner (FPDF_GetPageBoundingBox, the box PDFium
-    // draws from) off and on in both directions. (Worker source: written
-    // without single quotes or backslashes, as part of that string.)
+    // draws from) off and on in both directions. Finding the corner loads
+    // the page (all its contents) when it isn't loaded already, so it's
+    // remembered until the engine's current task is done: reading a page's
+    // 176 links had loaded that page 176 times, which made a long document
+    // full of links take seconds to open. (Worker source: written without
+    // single quotes or backslashes, as part of that string.)
     name: 'page box origin',
     edits: [
       [
@@ -625,6 +629,16 @@ export const VIEWER_PATCHES: CodePatch[] = [
         '  pwPageOrigin(doc, page) {\\n' +
           '    const ctx = this.cache.getContext(doc.id);\\n' +
           '    if (!ctx) return { x: 0, y: 0 };\\n' +
+          '    const memo = (this.pwOrigins ??= new Map());\\n' +
+          '    const key = doc.id + " " + page.index;\\n' +
+          '    const known = memo.get(key);\\n' +
+          '    if (known) return known;\\n' +
+          '    if (!memo.size) queueMicrotask(() => memo.clear());\\n' +
+          '    const origin = this.pwFindPageOrigin(ctx, page);\\n' +
+          '    memo.set(key, origin);\\n' +
+          '    return origin;\\n' +
+          '  }\\n' +
+          '  pwFindPageOrigin(ctx, page) {\\n' +
           '    return ctx.borrowPage(page.index, (pageCtx) => {\\n' +
           '      const ptr = this.memoryManager.malloc(16);\\n' +
           '      try {\\n' +
@@ -660,7 +674,8 @@ export const VIEWER_PATCHES: CodePatch[] = [
     edits: [
       [
         'convertDevicePointToPagePoint(e,t,n){const r=t.size.width,',
-        'pwPageOrigin(e,t){const n=this.cache.getContext(e.id);return n?n.borrowPage(t.index,e=>{const t=this.memoryManager.malloc(16);try{if(!this.pdfiumModule.FPDF_GetPageBoundingBox(e.pagePtr,t))return{x:0,y:0};const n=e=>this.pdfiumModule.pdfium.getValue(t+e,"float");return{x:Math.min(n(0),n(8))||0,y:Math.min(n(4),n(12))||0}}finally{this.memoryManager.free(t)}}):{x:0,y:0}}' +
+        'pwPageOrigin(e,t){const n=this.cache.getContext(e.id);if(!n)return{x:0,y:0};const m=this.pwOrigins??=new Map,k=e.id+" "+t.index,h=m.get(k);if(h)return h;m.size||queueMicrotask(()=>m.clear());const o=this.pwFindPageOrigin(n,t);return m.set(k,o),o}' +
+          'pwFindPageOrigin(n,t){return n?n.borrowPage(t.index,e=>{const t=this.memoryManager.malloc(16);try{if(!this.pdfiumModule.FPDF_GetPageBoundingBox(e.pagePtr,t))return{x:0,y:0};const n=e=>this.pdfiumModule.pdfium.getValue(t+e,"float");return{x:Math.min(n(0),n(8))||0,y:Math.min(n(4),n(12))||0}}finally{this.memoryManager.free(t)}}):{x:0,y:0}}' +
           'convertDevicePointToPagePoint(e,t,n){const pwO=this.pwPageOrigin(e,t),pwP=this.pwDevicePointToBoxPoint(e,t,n);return{x:pwP.x+pwO.x,y:pwP.y+pwO.y}}' +
           'pwDevicePointToBoxPoint(e,t,n){const r=t.size.width,',
         1,
@@ -725,6 +740,24 @@ export const VIEWER_PATCHES: CodePatch[] = [
       [
         'Object.assign(f.current.style,s({left:null!=l',
         'f.current&&Object.assign(f.current.style,s({left:null!=l',
+        1,
+      ],
+    ],
+  },
+  {
+    // As a document opens, the viewer reads every page's markups and links
+    // in the background, 500 pages per engine task. The engine does one
+    // task at a time, so pages waited, blank, until a whole 500 pages were
+    // read: in a long document full of links (a manual with an index of
+    // 2,500 links) that was 8 seconds or more, every time it was opened.
+    // Now each page is its own task, and drawing a page (a more urgent
+    // task) goes ahead of the pages still to be read. The markups are
+    // still shown all together once every page is read.
+    name: 'pages drawn before markups are read',
+    edits: [
+      [
+        'getAllAnnotations(e){const t=this.chunkArray(e.pages,500);',
+        'getAllAnnotations(e){const t=this.chunkArray(e.pages,1);',
         1,
       ],
     ],
