@@ -746,18 +746,59 @@ export const VIEWER_PATCHES: CodePatch[] = [
   },
   {
     // As a document opens, the viewer reads every page's markups and links
-    // in the background, 500 pages per engine task. The engine does one
-    // task at a time, so pages waited, blank, until a whole 500 pages were
-    // read: in a long document full of links (a manual with an index of
-    // 2,500 links) that was 8 seconds or more, every time it was opened.
-    // Now each page is its own task, and drawing a page (a more urgent
-    // task) goes ahead of the pages still to be read. The markups are
-    // still shown all together once every page is read.
+    // in the background. It read them 500 pages per engine task, and the
+    // engine does one task at a time, so pages waited, blank, until a whole
+    // 500 pages were read: in a long document full of links (a manual with
+    // an index of 2,500 links) that was 8 seconds or more, every time it was
+    // opened. Now the pages are read a few at a time, one task after
+    // another, each task sized to take about 20 ms: drawing a page (a more
+    // urgent task) never waits longer than that. Only one such task waits
+    // in line at a time (thousands at once made the line itself slow to
+    // sort: a 5,000-page document took a minute). The page on screen (as
+    // Paperwing tells it, pwReadFirst) and the few after it are read first.
     name: 'pages drawn before markups are read',
     edits: [
       [
-        'getAllAnnotations(e){const t=this.chunkArray(e.pages,500);',
-        'getAllAnnotations(e){const t=this.chunkArray(e.pages,1);',
+        'getAllAnnotations(e){const t=this.chunkArray(e.pages,500);this.logger.debug(c,d,`getAllAnnotations: ${e.pages.length} pages in ${t.length} chunks`);const r=new n({aggregate:e=>Object.assign({},...e)});return t.forEach((t,o)=>{const n=this.workerQueue.enqueue({execute:()=>this.executor.getAnnotationsBatch(e,t),meta:{docId:e.id,operation:"getAnnotationsBatch",chunkSize:t.length}},{priority:u.LOW});n.onProgress(e=>{r.progress({page:e.pageIndex,result:e.result})}),r.addChild(n,o)}),r.finalize(),r}',
+        'getAllAnnotations(e){const P=e.pages,N=P.length,D=new Uint8Array(N),R=new t,A={},ab=R.abort.bind(R),H=this.pwFirsts??=new Map;' +
+          'let i=0,k=1,h=-1,left=N,q=null,b=0;const see=x=>{h=x},end=()=>{H.get(e.id)===see&&H.delete(e.id)};H.set(e.id,see);' +
+          'R.abort=x=>{end(),q&&q.abort(x),ab(x)};' +
+          'const next=()=>{if(0!==R.state.stage)return void end();if(!left)return end(),void R.resolve(A);const s=[];' +
+          'if(h>=0){for(let j=Math.max(0,h-1);j<N&&j<=h+3&&s.length<k;j++)D[j]||s.push(j);s.length||(h=-1)}' +
+          'if(!s.length){for(;i<N&&D[i];)i++;for(let j=i;j<N&&s.length<k;j++)D[j]||s.push(j)}' +
+          'for(const j of s)D[j]=1;left-=s.length;const g=s.map(j=>P[j]);' +
+          'q=this.workerQueue.enqueue({execute:()=>(b=performance.now(),this.executor.getAnnotationsBatch(e,g)),meta:{docId:e.id,operation:"getAnnotationsBatch",chunkSize:g.length}},{priority:u.LOW});' +
+          'q.onProgress(p=>{0===R.state.stage&&R.progress({page:p.pageIndex,result:p.result})});' +
+          'q.wait(r=>{Object.assign(A,r);const d=Math.max(1,performance.now()-b);k=Math.max(1,Math.min(2*k,256,Math.floor(20*k/d)));next()},x=>{end(),0===R.state.stage&&("abort"===(null==x?void 0:x.type)?ab(x.reason):R.reject(null==x?void 0:x.reason))})};' +
+          'return next(),R}pwReadFirst(e,x){const f=this.pwFirsts&&this.pwFirsts.get(e);f&&f(x)}',
+        1,
+      ],
+    ],
+  },
+  {
+    // ... and each page's markups and links are shown as soon as they're
+    // read (several times a second), so the page on screen has its links and
+    // comments at once, not only once the whole document is read. The
+    // first pages read replace whatever the document showed before (as
+    // when it's read again after its pages change); those read after them
+    // are added to them. A reading started again before the last one is
+    // done (pages changed meanwhile) takes over from it.
+    name: 'markups shown as their pages are read',
+    edits: [
+      [
+        'case jc:{const{documentId:n,annotations:o}=t.payload,i=e.documents[n];if(!i)return e;const r={},a={};',
+        'case jc:{const{documentId:n,annotations:o}=t.payload,i=e.documents[n];if(!i)return e;const r=t.payload.pwMerge?{...i.pages}:{},a=t.payload.pwMerge?{...i.byUid}:{};',
+        1,
+      ],
+      [
+        'getAllAnnotations(e,t){this.engine.getAllAnnotations(t).wait(t=>{this.dispatch(((e,t)=>({type:jc,payload:{documentId:e,annotations:t}}))(e,t)),this.isInitialLoadComplete.set(e,!0);',
+        'getAllAnnotations(e,t){const pwG=this.pwReading??=new Map,pwMe={};pwG.set(e,pwMe);const pwTask=this.engine.getAllAnnotations(t);' +
+          'let pwB={},pwN=0,pwS=0,pwH=0,pwFirst=!0;' +
+          'const pwFlush=()=>{if(pwH=0,!pwN||pwG.get(e)!==pwMe||!this.state.documents[e])return;const b=pwB;pwB={},pwN=0,this.dispatch({type:jc,payload:{documentId:e,annotations:b,pwMerge:!pwFirst}}),pwFirst=!1};' +
+          'pwTask.onProgress(p=>{p&&pwG.get(e)===pwMe&&(pwB[p.page]=p.result,pwN++,pwS++,pwH||(pwH=setTimeout(pwFlush,pwFirst?0:150)))});' +
+          'pwTask.wait(t=>{if(clearTimeout(pwH),pwH=0,pwG.get(e)!==pwMe)return;' +
+          'pwFirst||pwS!==Object.keys(t).length?(pwB={},pwN=0,this.dispatch(((e,t)=>({type:jc,payload:{documentId:e,annotations:t}}))(e,t))):pwFlush();' +
+          'pwG.delete(e),this.isInitialLoadComplete.set(e,!0);',
         1,
       ],
     ],

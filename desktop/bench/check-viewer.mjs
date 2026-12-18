@@ -21,7 +21,8 @@
  *       no errors behind from the viewer's tooltips
  *     pages drawn before markups are read (and page box origin's
  *       remembered corner): a long document full of links shows its first
- *       page at once, and every page's links are still read
+ *       page at once, the page jumped to has its links first, and every
+ *       page's links are still read
  * Zoom has its own check (check-zoom.mjs). docs/BUILDING.md, "Updating
  * BentoPDF".
  *   node bench/check-viewer.mjs
@@ -714,6 +715,19 @@ const tmp = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-viewer-'));
     { timeout: 60000, polling: 50 }
   );
   const shownMs = Date.now() - t0;
+  // The page jumped to has its links read first, before the pages ahead
+  // of it
+  const jumpMs = await p.evaluate(async () => {
+    const v = window.__acro.viewer;
+    v.goToPage(v.current, 200);
+    const s = performance.now();
+    while (performance.now() - s < 30000) {
+      if (v.pageAnnotations(v.current, 199).length >= 150)
+        return Math.round(performance.now() - s);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return -1;
+  });
   // Every page's links are read all the same
   let links = 0;
   const until = Date.now() + 60000;
@@ -730,6 +744,11 @@ const tmp = mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-viewer-'));
     shownMs < 3000,
     'pages drawn before markups are read: the first page of a long document full of links shows at once',
     `${shownMs} ms`
+  );
+  check(
+    jumpMs >= 0 && jumpMs < 1500,
+    'pages drawn before markups are read: the page jumped to has its links at once',
+    `${jumpMs} ms`
   );
   check(
     links === 150,

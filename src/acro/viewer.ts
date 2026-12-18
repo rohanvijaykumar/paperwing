@@ -706,6 +706,14 @@ export class Viewer {
       );
       this.cap('annotation').onStateChange?.(() => this.checkLinkSelection());
 
+      // Every page's markups read: notes are given Paperwing's picture
+      this.cap('annotation').onAnnotationEvent?.((e: any) => {
+        if (e?.type !== 'loaded' || !e.documentId) return;
+        this.markupsRead.add(e.documentId);
+        const tabId = this.tabFor(e.documentId);
+        if (tabId) this.redrawNotes(tabId);
+      });
+
       // A note placed with Add a comment: its words are written in the
       // Comments panel, opened on it with its field ready, as the note's
       // own Comment button does (typing went to the one-key shortcuts)
@@ -856,7 +864,22 @@ export class Viewer {
 
   private emitPage(tabId: string) {
     const info = this.pageInfo(tabId);
-    if (info) this.pageListeners.forEach((fn) => fn(tabId, info));
+    if (!info) return;
+    this.readMarkupsFirst(tabId, info.current);
+    this.pageListeners.forEach((fn) => fn(tabId, info));
+  }
+
+  /** The page on screen has its markups and links read first, while a
+   *  document's are still being read (the "pages drawn before markups are
+   *  read" patch) */
+  private readMarkupsFirst(tabId: string, page: number) {
+    const docId = this.docIds.get(tabId);
+    if (!docId || this.markupsRead.has(docId)) return;
+    try {
+      (this.registry as any)?.getEngine?.()?.pwReadFirst?.(docId, page - 1);
+    } catch {
+      /* (read in page order, as they are anyway) */
+    }
   }
 
   onPage(fn: (tabId: string, info: PageInfo) => void): Unsub {
@@ -2708,11 +2731,12 @@ export class Viewer {
   private redrawNotes(tabId: string) {
     const docId = this.docIds.get(tabId);
     if (!docId || !this.registry) return;
+    // (once all its markups are read: a long document's are read a few
+    // pages at a time, after its pages are drawn)
+    if (!this.markupsRead.has(docId)) return;
     try {
       const state = this.cap('annotation').forDocument(docId)?.getState?.();
-      const doc = this.cap('document-manager')?.getDocument?.(docId);
-      const engine = (this.registry as any).getEngine?.();
-      if (!state?.byUid || !doc?.pages || !engine?.updatePageAnnotation) return;
+      if (!state?.byUid) return;
       for (const t of Object.values<any>(state.byUid)) {
         const a = t?.object;
         if (!a || a.type !== 1) continue;
@@ -2721,15 +2745,46 @@ export class Viewer {
         // (one being made or changed: the engine draws it as it's saved)
         if (t.commitState && t.commitState !== 'synced') continue;
         this.notesRedrawn.add(key);
-        const page = doc.pages.find((p: any) => p.index === a.pageIndex);
-        if (!page) continue;
-        engine.updatePageAnnotation(doc, page, a)?.wait?.(
-          () => {},
-          () => {}
-        );
+        this.notesToRedraw.push({ docId, id: a.id });
       }
     } catch {
       /* (the picture stays as the file has it) */
+    }
+    this.redrawNextNote();
+  }
+
+  /** Documents whose markups have all been read */
+  private markupsRead = new Set<string>();
+  /** Notes waiting for Paperwing's picture. They're drawn one at a time:
+   *  thousands of engine tasks at once (a document full of notes) kept
+   *  pages waiting to be drawn while the engine sorted them */
+  private notesToRedraw: { docId: string; id: string }[] = [];
+  private redrawingNote = false;
+
+  private redrawNextNote() {
+    while (!this.redrawingNote && this.notesToRedraw.length) {
+      const { docId, id } = this.notesToRedraw.shift()!;
+      try {
+        // (as it is now: deleted or being changed meanwhile, it's left)
+        const t = this.cap('annotation').forDocument(docId)?.getState?.()
+          ?.byUid?.[id];
+        const a = t?.object;
+        if (!a || (t.commitState && t.commitState !== 'synced')) continue;
+        const doc = this.cap('document-manager')?.getDocument?.(docId);
+        const engine = (this.registry as any)?.getEngine?.();
+        const page = doc?.pages?.find((p: any) => p.index === a.pageIndex);
+        if (!page || !engine?.updatePageAnnotation) continue;
+        const task = engine.updatePageAnnotation(doc, page, a);
+        if (!task?.wait) continue;
+        this.redrawingNote = true;
+        const next = () => {
+          this.redrawingNote = false;
+          this.redrawNextNote();
+        };
+        task.wait(next, next);
+      } catch {
+        this.redrawingNote = false;
+      }
     }
   }
 
