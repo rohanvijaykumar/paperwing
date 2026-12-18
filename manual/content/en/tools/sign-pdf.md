@@ -75,16 +75,19 @@ Pick **Signature** (or **Initials**) and choose **New signature** (or **New init
   touchscreen. **Thickness** sets how bold the line is. **Clear** starts
   again.
 - **Image**: use a picture of your signature. Click **Choose an image…**, or
-  drop the picture file on the box. Paperwing traces the dark strokes, so the
-  paper behind them disappears and only your signature is kept.
+  drop the picture file on the box. The paper behind your signature is made
+  see-through and the picture is cropped close to the ink, so only your
+  signature is kept, as sharp as the picture you used. A signature in one dark
+  ink can take another **Colour**; a picture with more than one colour keeps
+  its own, and says so.
 
 Give it a **Description** if you like (it's the text a screen reader says for
 the signature), leave **Save this signature** on to keep it for next time,
 and click **Add**. Then click the page where the signature goes.
 
 ::: tip A good signature picture
-Sign in dark ink on plain white paper, then take a sharp photo or scan of it
-in good light. Crop it close to the signature before you use it.
+Sign in dark ink on plain paper, then take a sharp photo or scan of it in
+good, even light. A PNG with a transparent background works too.
 :::
 
 ### Your saved signatures
