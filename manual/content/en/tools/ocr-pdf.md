@@ -9,6 +9,7 @@ options:
   binarize: Turns each page into pure black and white before reading it. It can help with clean, evenly lit scans of printed text; leave it off for grey, coloured or uneven pages, where it can wipe out faint letters.
   embedFullFonts: The invisible text uses a font stored in the file. Normally only the letters used are stored. Tick this to store the whole font, which makes the file larger but lets more PDF apps search and copy the text correctly.
   preset: Limits recognition to a set of characters, so lookalikes aren't confused (a zero read as the letter O, for example). **Letters and numbers**, **Numbers and currency**, **Letters only**, **Numbers only**, **Invoice or receipt** and **Forms** fill in **Allowed characters** for you; **Custom** lets you type your own; **All** recognizes every character.
+  redoTextPages: Off at first, so pages that already have text (typed text, or text from an earlier OCR) are left as they are and only scanned pages are read. Tick it to read those pages too, for example when their earlier OCR text is poor. Their old text stays, so the words may then be in the file twice.
   whitelist: The characters recognition may use. A **Characters** choice fills it in (read-only); with **All** or **Custom** you can type your own. Leave it blank to recognize every character.
 ---
 
@@ -36,9 +37,12 @@ them.
 2. Choose **OCR PDF** in **All tools** (under **Organize & manage**), or
    **Scan & OCR ▸ Select a file**, or search for "OCR".
 3. Choose the **Languages** of the text. English is chosen to start with.
-4. Click **Start OCR**. Paperwing reads each page; this takes a few seconds a
-   page.
-5. The text is added to the open document. The text that was found also
+4. Click **Start OCR**. Paperwing reads each page that has no text yet; this
+   takes a few seconds a page. Pages that already have text are skipped, and
+   the message at the end says how many ("Recognised text. Skipped 2 pages
+   that already have text").
+5. The text is added to the open document, which keeps its bookmarks, form
+   fields, links and properties. The text that was found also
    shows in the panel under **Recognised text**, where you can copy it, or
    save it as a text file.
 6. Check it, for example with **Find text** {{key find}}. **Undo**
@@ -63,13 +67,12 @@ Most documents need only **Languages**. **More options** holds the rest.
 - Recognition is good with clear, printed text. Handwriting, very small or
   faint print, decorative fonts, and text on busy backgrounds are often
   misread or missed. It can't be perfect: check important numbers.
-- OCR reads every page, including pages that already have text. Run it on a
-  document that already has text (or run it twice) and that text is in the
-  file twice, so Find shows each word two times. Run OCR only on scanned
-  documents, once.
-- The result is a copy of the pages with the text added. Bookmarks, form
-  fields and the document's properties aren't carried over, so run OCR
-  before you add those.
+- Pages that already have text are skipped, so running OCR twice, or on a
+  document that's partly typed, doesn't add the text again. A page with only
+  a few characters on it (fewer than 20, such as a page number on a scan) counts
+  as having no text and is read.
+  When every page already has text, nothing is added and the message says
+  "Every page already has text, so no text was added".
 - The picture of the page isn't changed: OCR doesn't straighten or clean up
   pages. Do that first with [](tool:enhance-scan) or [](tool:deskew-pdf).
 - Languages other than English need an internet connection the first time.
