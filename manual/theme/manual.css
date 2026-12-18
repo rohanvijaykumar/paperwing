@@ -149,7 +149,8 @@ html.pwm { background: var(--canvas); -webkit-text-size-adjust: 100%; text-size-
 .m-search kbd.m-slash { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); }
 .m-results {
   position: absolute; left: 0; right: 0; top: calc(100% + 8px); max-height: min(70vh, 560px); overflow: auto;
-  background: var(--glass-strong); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+  /* solid: a blur inside the header's blur doesn't reach the page behind */
+  background: var(--surface);
   border-radius: var(--r-md); box-shadow: var(--shadow-float); padding: 6px; display: none;
 }
 .m-results.is-open { display: block; }
