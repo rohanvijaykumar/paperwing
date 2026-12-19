@@ -1493,9 +1493,9 @@ function createTab(name: string, blank: boolean): Tab {
     starred: false,
     loading: !blank,
     panel: 'all',
-    // (in a small window the panel would cover the document just opened;
-    // a workspace has nothing else to show)
-    panelOpen: blank || !smallWindow.matches,
+    // (as the panel was last left on a document; in a small window it would
+    // cover the document just opened; a workspace has nothing else to show)
+    panelOpen: blank || (!smallWindow.matches && getPrefs().toolsPanel),
     panelEl,
     page: { current: 1, total: 0 },
     activeAnnot: null,
@@ -1504,6 +1504,15 @@ function createTab(name: string, blank: boolean): Tab {
   };
   tabs.push(tab);
   return tab;
+}
+
+/** The Tools panel closed or opened on a document: later documents open
+ *  with it the same way (not in a small window, where it starts closed
+ *  anyway, nor on a workspace, which always shows it) */
+function rememberToolsPanel(tab: Tab) {
+  if (tab.blank || smallWindow.matches) return;
+  if (getPrefs().toolsPanel !== tab.panelOpen)
+    setPrefs({ toolsPanel: tab.panelOpen });
 }
 
 /** An empty workspace tab with the tools sidebar */
@@ -4680,6 +4689,7 @@ function renderLeftPanel(tab: Tab) {
         'Close panel',
         () => {
           tab.panelOpen = false;
+          rememberToolsPanel(tab);
           renderDocChrome(tab);
         },
         'tb-btn lp-close-small'
@@ -4702,6 +4712,7 @@ function renderLeftPanel(tab: Tab) {
     h('span', { class: 'lp-title' }, PANEL_TITLES[tab.panel]),
     iconBtn('close', 'Close panel', () => {
       tab.panelOpen = false;
+      rememberToolsPanel(tab);
       renderDocChrome(tab);
     })
   );
@@ -4920,6 +4931,7 @@ $('#gb-tabs').addEventListener('click', async (e) => {
     disposeFrameTool(tab.panelTool);
     tab.panelTool = undefined;
   }
+  rememberToolsPanel(tab);
   renderDocChrome(tab);
 });
 
@@ -9962,6 +9974,12 @@ function showPreferences() {
           sel
         );
       })(),
+      toggle(
+        'Show the Tools panel when a document opens',
+        'Closing the panel on a document turns this off; opening it turns it back on.',
+        prefs.toolsPanel,
+        (v) => setPrefs({ toolsPanel: v })
+      ),
       h('div', { class: 'pref-group' }, 'Keyboard'),
       toggle(
         'Single-key accelerators',
@@ -10486,6 +10504,7 @@ function runShortcut(id: string): boolean {
     case 'toolsPane':
       return needDoc((d) => {
         d.panelOpen = !d.panelOpen;
+        rememberToolsPanel(d);
         renderDocChrome(d);
       });
     case 'toolHand':
