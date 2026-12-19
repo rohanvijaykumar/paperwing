@@ -1,0 +1,22 @@
+# Glossary entries from the Organizing pages chapter (agent F)
+- id: page-label
+  term: Page label
+  def: "The page number a PDF app shows for a page, which can differ from its place in the file: i, ii, iii for the pages before chapter 1, or A-1, A-2 for an appendix."
+- id: layer
+  term: Layer (optional content)
+  def: "A named part of a PDF's content, such as the dimensions on a drawing or the text of one language, that can be shown or hidden as a whole."
+- id: metadata
+  term: Metadata
+  def: "Information stored in a PDF about the document rather than on its pages: its title, author, subject, keywords, the program that made it, and when it was made and changed."
+- id: attachment
+  term: Attachment (embedded file)
+  def: "A file of any kind, such as a spreadsheet or a picture, stored inside a PDF. It travels with the PDF and can be saved out of it again."
+- id: n-up
+  term: N-up
+  def: "Printing several pages, scaled down, on one sheet of paper: 2-up puts two pages side by side, 4-up puts four in a 2 × 2 grid."
+- id: duplex-scan
+  term: Duplex scan
+  def: "A scan of both sides of each sheet. A scanner that can't turn sheets over gives all the fronts first, then all the backs, often in reverse order."
+- id: xmp
+  term: XMP metadata
+  def: "A second, more detailed copy of a PDF's metadata, stored as text inside the file. Many programs read it alongside the title and author."

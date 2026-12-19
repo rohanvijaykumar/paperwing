@@ -9,6 +9,7 @@
  * maintainer's replies), the "Report on GitHub instead" way out, the crash
  * prompt, "it's fixed" and "the maintainer replied".
  */
+import { helpContext } from '../help';
 import './report.css';
 import {
   CATEGORIES,
@@ -398,6 +399,7 @@ export function openReport(options: OpenOptions = {}) {
   // (an organization turned reports off: app.ts shows no way in either)
   if (reportsOff) return;
   const f = frame();
+  helpContext('report', f.backdrop);
   if (!f.backdrop.isConnected) f.show();
   const forced = options.category ? categoryById(options.category) : undefined;
   if (forced) {
@@ -1500,6 +1502,7 @@ export async function showMyReports(options: { open?: string[] } = {}) {
   if (!bridge || reportsOff) return;
   const list = el('div', { class: 'rp-list' });
   const f = frame();
+  helpContext('my-reports', f.backdrop);
   if (!f.backdrop.isConnected) f.show();
   onStep2 = null;
   // Reports shown with their replies open (kept when the list is redrawn)

@@ -1,0 +1,18 @@
+# Interface words used in the Comments and markup and Forms chapters that come
+# from the built-in PDF viewer's own panels and dialogs (shown in Paperwing,
+# reworded to Paperwing's spelling by src/acro/viewer.ts paperwingWording),
+# not from Paperwing's own source.
+outside:
+  # Selection menu and annotation menu over the page
+  "Add link": "PDF viewer: menu over selected text or a selected markup"
+  # Insert link dialog
+  "Insert link": "PDF viewer: Insert link dialog"
+  "Enter URL": "PDF viewer: Insert link dialog"
+  # Comments panel
+  "Add reply…": "PDF viewer: Comments panel"
+  # Annotation style panel
+  "Line start": "PDF viewer: Annotation style panel"
+  "Line end": "PDF viewer: Annotation style panel"
+  "Text alignment": "PDF viewer: Annotation style panel"
+  "Blend mode": "PDF viewer: Annotation style panel"
+  "Select an annotation to see styles": "PDF viewer: Annotation style panel, with nothing selected"

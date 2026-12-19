@@ -1,0 +1,120 @@
+{
+  "width": 1920,
+  "height": 1200,
+  "kind": "window",
+  "alt": "The annual report open, All tools panel on the left, page thumbnails on the right, a second document in a tab.",
+  "callouts": [
+    {
+      "n": 1,
+      "label": "Menu",
+      "x": 9,
+      "y": 6,
+      "w": 107,
+      "h": 48
+    },
+    {
+      "n": 2,
+      "label": "Home",
+      "x": 122,
+      "y": 6,
+      "w": 48,
+      "h": 48
+    },
+    {
+      "n": 3,
+      "label": "Tabs",
+      "x": 176,
+      "y": 0,
+      "w": 663,
+      "h": 60
+    },
+    {
+      "n": 4,
+      "label": "Create",
+      "x": 851,
+      "y": 11,
+      "w": 109,
+      "h": 39
+    },
+    {
+      "n": 5,
+      "label": "Help",
+      "x": 1653,
+      "y": 6,
+      "w": 48,
+      "h": 48
+    },
+    {
+      "n": 6,
+      "label": "Panel tabs (All tools",
+      "x": 12,
+      "y": 61,
+      "w": 361,
+      "h": 65
+    },
+    {
+      "n": 7,
+      "label": "Edit",
+      "x": 1105,
+      "y": 70,
+      "w": 213,
+      "h": 48
+    },
+    {
+      "n": 8,
+      "label": "Convert",
+      "x": 1349,
+      "y": 70,
+      "w": 48,
+      "h": 48
+    },
+    {
+      "n": 9,
+      "label": "E-Sign)",
+      "x": 1483,
+      "y": 70,
+      "w": 48,
+      "h": 48
+    },
+    {
+      "n": 10,
+      "label": "Find text or tools",
+      "x": 1603,
+      "y": 70,
+      "w": 126,
+      "h": 48
+    },
+    {
+      "n": 11,
+      "label": "Undo and Redo",
+      "x": 0,
+      "y": 127,
+      "w": 408,
+      "h": 1073
+    },
+    {
+      "n": 12,
+      "label": "Save and Print",
+      "x": 408,
+      "y": 127,
+      "w": 1446,
+      "h": 1073
+    },
+    {
+      "n": 13,
+      "label": "Share and Save a copy",
+      "x": 432,
+      "y": 151,
+      "w": 60,
+      "h": 435
+    },
+    {
+      "n": 14,
+      "label": "Left panel",
+      "x": 1854,
+      "y": 127,
+      "w": 66,
+      "h": 1073
+    }
+  ]
+}

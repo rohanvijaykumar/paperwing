@@ -91,6 +91,10 @@ const ORIGIN = `${SCHEME}://${HOST}`;
  * via postMessage. (Keep in sync with src/reskin/origins.ts.)
  */
 const TOOLS_HOST = 'tools';
+/** The user manual (dist/manual), shown in its own window: static pages,
+ *  on an origin of their own, with no bridge */
+const MANUAL_HOST = 'manual';
+const MANUAL_ORIGIN = `${SCHEME}://${MANUAL_HOST}`;
 const IS_MAC = process.platform === 'darwin';
 const IS_LINUX = process.platform === 'linux';
 
@@ -512,6 +516,7 @@ function resolveRequestPath(url) {
   } catch {
     return null; // malformed URL
   }
+  if (host === MANUAL_HOST) return resolveManualPath(pathname);
   if (host !== HOST && host !== TOOLS_HOST) return null;
   if ((pathname === '/' || pathname === '') && host === HOST)
     pathname = '/app.html';
@@ -527,6 +532,20 @@ function resolveRequestPath(url) {
   // workspace origin (where the bridge is), nor the workspace on the tools one
   if (/\.html?$/i.test(file) && (file === APP_PAGE) !== (host === HOST))
     return null;
+  return file;
+}
+
+/** app://manual/… is the manual's folder, and nothing else */
+function resolveManualPath(pathname) {
+  const root = path.join(WEB_ROOT, 'manual');
+  if (pathname === '/' || pathname === '') pathname = '/index.html';
+  let file = path.normalize(path.join(root, pathname));
+  if (file !== root && !file.startsWith(root + path.sep)) return null;
+  if (fs.existsSync(file) && fs.statSync(file).isDirectory()) {
+    file = path.join(file, 'index.html');
+  } else if (!path.extname(file) && fs.existsSync(`${file}.html`)) {
+    file = `${file}.html`;
+  }
   return file;
 }
 
@@ -968,6 +987,21 @@ function firstRunSize() {
   return { width: Math.min(1400, width), height: Math.min(900, height) };
 }
 
+/** Packaged apps use the executable's icon (Linux has none: there the
+ *  window gets it, for desktops that don't match it to a .desktop file) */
+function windowIcon() {
+  if (app.isPackaged && process.platform !== 'linux') return undefined;
+  return path.join(
+    __dirname,
+    'build',
+    process.platform === 'win32'
+      ? 'icon.ico'
+      : process.platform === 'linux'
+        ? 'icon-linux.png'
+        : 'icon.png'
+  );
+}
+
 function createWindow() {
   const saved = savedWindowState();
   startMaximized = !!saved?.maximized;
@@ -983,20 +1017,7 @@ function createWindow() {
     ...(IS_MAC
       ? { trafficLightPosition: { x: 14, y: 13 } }
       : { titleBarOverlay: { ...chromeColors(), height: TITLEBAR_HEIGHT } }),
-    // Packaged apps use the executable's icon (Linux has none: there the
-    // window gets it, for desktops that don't match it to a .desktop file)
-    icon:
-      app.isPackaged && process.platform !== 'linux'
-        ? undefined
-        : path.join(
-            __dirname,
-            'build',
-            process.platform === 'win32'
-              ? 'icon.ico'
-              : process.platform === 'linux'
-                ? 'icon-linux.png'
-                : 'icon.png'
-          ),
+    icon: windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -1157,6 +1178,163 @@ function frameMayLoad(url, initiator) {
 function senderIsApp(e) {
   return !!e.senderFrame && isWorkspaceFrame(e.senderFrame);
 }
+
+/* ------------------------------------------------------------------ */
+/* The user manual                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Help ▸ Paperwing manual, F1 and the ? in tool panels open the manual
+ * (built into dist/manual with the app, so it matches this version and
+ * works offline) in a window of its own, beside the documents. One window:
+ * asking for another page shows it there.
+ */
+let manualWindow = null;
+/** A page of the manual: its path, maybe with a heading's anchor */
+const MANUAL_PAGE = /^[a-z0-9][a-z0-9/-]{0,120}(#[\w-]{1,80})?$/i;
+const MANUAL_PDF = 'paperwing-manual.pdf';
+
+function manualUrl(page) {
+  const [slug, anchor] = (
+    typeof page === 'string' && MANUAL_PAGE.test(page) ? page : 'index'
+  ).split('#');
+  return `${MANUAL_ORIGIN}/${slug}.html${anchor ? `#${anchor}` : ''}`;
+}
+
+function openManual(page) {
+  const url = manualUrl(page);
+  if (manualWindow && !manualWindow.isDestroyed()) {
+    manualWindow.loadURL(url);
+    if (manualWindow.isMinimized()) manualWindow.restore();
+    manualWindow.show();
+    manualWindow.focus();
+    return;
+  }
+  const area = screen.getDisplayMatching(
+    mainWindow && !mainWindow.isDestroyed()
+      ? mainWindow.getBounds()
+      : screen.getPrimaryDisplay().bounds
+  ).workArea;
+  const win = new BrowserWindow({
+    width: Math.min(1180, area.width),
+    height: Math.min(860, area.height),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    show: false,
+    title: 'Paperwing Manual',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e0b0b' : '#fbfaf8',
+    autoHideMenuBar: true,
+    icon: windowIcon(),
+    webPreferences: {
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+  manualWindow = win;
+  if (!IS_MAC) win.setMenu(null);
+  const wc = win.webContents;
+  // Links to the web open in the browser; the manual's own pages stay here
+  wc.setWindowOpenHandler(({ url: to }) => {
+    if (/^(https?:\/\/|mailto:)/i.test(to)) shell.openExternal(to);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (e) => {
+    if (isManualPdfUrl(e.url)) {
+      e.preventDefault();
+      void saveManualPdf(win);
+      return;
+    }
+    if (e.url.startsWith(`${MANUAL_ORIGIN}/`)) return;
+    e.preventDefault();
+    if (/^(https?:\/\/|mailto:)/i.test(e.url)) shell.openExternal(e.url);
+  });
+  wc.on('will-frame-navigate', (e) => {
+    if (!e.isMainFrame) e.preventDefault();
+  });
+  // Windows and Linux have no menu bar: the usual keys for a reading window
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    const mod = IS_MAC ? input.meta : input.control;
+    const key = input.key.toLowerCase();
+    let handled = true;
+    if (mod && key === 'w') win.close();
+    else if (mod && (key === '=' || key === '+')) zoomManual(1);
+    else if (mod && key === '-') zoomManual(-1);
+    else if (mod && key === '0') zoomManual(0);
+    else if (input.key === 'F1') {
+      // (already in the manual: F1 shows where to start)
+    } else handled = false;
+    if (handled && !IS_MAC) e.preventDefault();
+  });
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => {
+    if (manualWindow === win) manualWindow = null;
+  });
+  win.loadURL(url);
+}
+
+function zoomManual(step) {
+  if (!manualWindow || manualWindow.isDestroyed()) return;
+  const wc = manualWindow.webContents;
+  const level = step ? wc.getZoomLevel() + step * 0.5 : 0;
+  wc.setZoomLevel(Math.max(-3, Math.min(4, level)));
+}
+
+function isManualPdfUrl(url) {
+  try {
+    const u = new URL(url);
+    return (
+      (u.host === MANUAL_HOST || u.host === HOST) &&
+      u.pathname.replace(/^\/manual\//, '/') === `/${MANUAL_PDF}`
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The manual as a PDF: saved where the user chooses, then opened in
+ * Paperwing (release builds carry it; a build without it says where it is)
+ */
+async function saveManualPdf(parent) {
+  const owner = parent && !parent.isDestroyed() ? parent : mainWindow;
+  const source = path.join(WEB_ROOT, 'manual', MANUAL_PDF);
+  if (!fs.existsSync(source)) {
+    await dialog.showMessageBox(owner, {
+      type: 'info',
+      message: 'This copy of Paperwing has no PDF of the manual',
+      detail: `You can download it from ${pkg.homepage.replace(/\/$/, '')}/manual/`,
+    });
+    return;
+  }
+  const { canceled, filePath } = await showSaveDialog(owner, {
+    title: 'Save the manual as a PDF',
+    defaultPath: path.join(
+      app.getPath('downloads'),
+      `Paperwing Manual ${app.getVersion()}.pdf`
+    ),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (canceled || !filePath) return;
+  try {
+    await fsp.copyFile(source, filePath);
+  } catch (err) {
+    dialog.showErrorBox('Could not save the manual', err.message);
+    return;
+  }
+  await sendFile(filePath);
+  mainWindow?.focus();
+}
+
+ipcMain.handle('paperwing:open-manual', (e, page) => {
+  if (senderIsApp(e)) openManual(page);
+});
+
+ipcMain.handle('paperwing:save-manual-pdf', (e) => {
+  if (senderIsApp(e)) return saveManualPdf(mainWindow);
+});
 
 ipcMain.handle('paperwing:ready', (e) => {
   if (!senderIsApp(e)) return;
@@ -2169,6 +2347,23 @@ function buildMenu() {
   // macOS: menu accelerators win over page key handling, so each item
   // forwards its command to the app instead of acting on the page.
   const send = (command) => () => {
+    // The manual's window has the keys of a reading window: close, zoom,
+    // find in the manual
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused && focused === manualWindow) {
+      if (command === 'close' || command === 'closeAll') return focused.close();
+      if (command === 'zoomIn') return zoomManual(1);
+      if (command === 'zoomOut') return zoomManual(-1);
+      if (command === 'actualSize') return zoomManual(0);
+      if (command === 'help') return;
+      if (command === 'find')
+        return void focused.webContents
+          .executeJavaScript(
+            "document.querySelector('.m-search input')?.focus()",
+            true
+          )
+          .catch(() => {});
+    }
     if (mainWindow && rendererReady) {
       mainWindow.webContents.send('paperwing:menu', command);
     } else {
@@ -2285,6 +2480,12 @@ function buildMenu() {
       {
         role: 'help',
         submenu: [
+          item('Paperwing Manual', 'F1', 'help'),
+          {
+            label: 'Paperwing Manual as a PDF…',
+            click: () => void saveManualPdf(mainWindow),
+          },
+          { type: 'separator' },
           ...(policies.DisableReportProblem
             ? []
             : [

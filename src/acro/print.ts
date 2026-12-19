@@ -23,6 +23,7 @@ import type {
   SummarySort,
 } from './comment-summary';
 import { icon } from './icons';
+import { helpContext } from './help';
 import { showModal } from './modal';
 import { openPreview, type PrintPreview } from './print-preview';
 import {
@@ -817,6 +818,7 @@ export async function showPrintDialog(
     backdrop.addEventListener('pointerdown', (e) => {
       if (e.target === backdrop && !cancelBtn.disabled) finish('cancelled');
     });
+    helpContext('print', backdrop);
     showModal(backdrop);
     showHandling();
     showComments();

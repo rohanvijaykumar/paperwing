@@ -1,0 +1,25 @@
+# Interface words from outside Paperwing used in the "Viewing and reading"
+# chapter (viewing/*) and Settings and shortcuts (reference/*), and where
+# they come from.
+outside:
+  # Windows Settings
+  "Time & language": "Windows Settings app"
+  "Speech": "!Windows Settings app: Time & language"
+  "Manage voices": "Windows Settings app: Time & language > Speech"
+  "Add voices": "Windows Settings app: Time & language > Speech"
+  "Personalization": "Windows Settings app"
+  "Colors": "!Windows Settings app: Personalization"
+  "Choose your mode": "Windows Settings app: Personalization > Colors"
+  "Display": "!Windows Settings app: System (and macOS System Settings: Accessibility)"
+  "Scale": "!Windows Settings app: System > Display"
+  "Accessibility": "Windows Settings app and macOS System Settings"
+  "Visual effects": "Windows Settings app: Accessibility"
+  "Animation effects": "Windows Settings app: Accessibility > Visual effects"
+  # macOS System Settings
+  "System Settings": "!macOS"
+  "Spoken Content": "macOS System Settings: Accessibility"
+  "System voice": "macOS System Settings: Accessibility > Spoken Content"
+  "Manage Voices…": "macOS System Settings: Accessibility > Spoken Content > System voice"
+  "Appearance": "!macOS System Settings (also Paperwing's Menu ▸ Appearance)"
+  "Displays": "macOS System Settings"
+  "Reduce motion": "macOS System Settings: Accessibility > Display"

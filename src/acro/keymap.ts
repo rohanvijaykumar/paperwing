@@ -53,6 +53,13 @@ export const SHORTCUTS: Shortcut[] = [
     keys: ['Ctrl+K', 'Ctrl+Comma'],
   },
   { id: 'quit', group: 'File', label: 'Quit', keys: ['Ctrl+Q'] },
+  // Help
+  {
+    id: 'help',
+    group: 'Help',
+    label: "Help for what you're doing",
+    keys: ['F1'],
+  },
   // Edit
   { id: 'undo', group: 'Edit', label: 'Undo', keys: ['Ctrl+Z'] },
   { id: 'redo', group: 'Edit', label: 'Redo', keys: ['Shift+Ctrl+Z'] },
