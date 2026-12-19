@@ -380,6 +380,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-small-window.mjs
 
+      - name: The Tools panel stays as it was last left (#110)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-tools-panel.mjs
+
       - name: 'Native tools: parity (left panels, Rotate pages, plain words, presets, PyMuPDF warm)'
         if: ${{ !cancelled() }}
         working-directory: desktop

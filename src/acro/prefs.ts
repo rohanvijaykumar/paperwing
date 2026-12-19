@@ -25,6 +25,9 @@ export interface Prefs {
   /** Page layout new documents open in (Automatic: the document's own,
    *  or Enable scrolling; page-display.ts) */
   pageLayout: 'automatic' | 'single' | 'scroll' | 'two' | 'twoScroll';
+  /** Documents open with the Tools panel shown (closing the panel on a
+   *  document turns it off, opening it turns it back on) */
+  toolsPanel: boolean;
   /** Where the floating quick toolbar was left */
   quickbarPos: { x: number; y: number } | null;
   /** The tool each quick toolbar button was last set to (button -> tool) */
@@ -58,6 +61,7 @@ const DEFAULTS: Prefs = {
   quickbarTools: {},
   defaultZoom: 'automatic',
   pageLayout: 'automatic',
+  toolsPanel: true,
   seenVersion: '',
   tourFrom: '',
   scan: {},
