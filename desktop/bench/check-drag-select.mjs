@@ -542,13 +542,25 @@ const scr = (b, x, y) => [b.x + x * b.k, b.y + y * b.k];
   if (!visible)
     console.log('   (the next page is off the window here; skipped)');
   else {
+    // (the gap between the pages: halfway between page 1's foot and page 2's
+    // top)
+    const gapY = (b1.y + b1.h + b2.y) / 2;
     await p.mouse.move(...scr(b1, from.x0 - 1, from.y));
     await p.mouse.down();
     await p.mouse.move(...scr(b1, 250, 600), { steps: 6 });
+    await p.mouse.move(b1.x + 200 * b1.k, gapY, { steps: 4 });
+    await sleep(200);
+    const inGap = norm(await selected());
     await p.mouse.move(...scr(b2, to.x1 + 1, to.y), { steps: 10 });
     await p.mouse.up();
     await sleep(400);
     const t = norm(await selected());
+    check(
+      inGap ===
+        'The first time the new version starts, a notice says so. You can read it again later.',
+      'in the gap between pages: to the end of the page, nothing of the next',
+      JSON.stringify(inGap)
+    );
     check(
       t.startsWith('The first time') &&
         t.endsWith('Two columns side by side') &&
@@ -556,6 +568,20 @@ const scr = (b, x, y) => [b.x + x * b.k, b.y + y * b.k];
       'from the end of one page onto the next: both',
       JSON.stringify(t)
     );
+    await clear(b1);
+    // and up from page 2's heading into the gap: that heading only
+    await p.mouse.move(...scr(b2, to.x1 + 1, to.y));
+    await p.mouse.down();
+    await p.mouse.move(b2.x + 200 * b2.k, gapY, { steps: 6 });
+    await sleep(200);
+    const up = norm(await selected());
+    await p.mouse.up();
+    check(
+      up === 'Two columns side by side',
+      'up from the next page into the gap: nothing of the page before',
+      JSON.stringify(up)
+    );
+    await clear(b1);
   }
 }
 
