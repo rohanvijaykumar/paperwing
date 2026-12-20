@@ -479,9 +479,17 @@ export const VIEWER_PATCHES: CodePatch[] = [
         'updateSelection(e,t,n,o){if(!this.selecting.get(e)||!this.anchor.get(e))return;const i=this.anchor.get(e),r=t>i.page||t===i.page&&n>=i.index,a={start:r?i:{page:t,index:n},end:r?{page:t,index:n}:i};',
         'updateSelection(e,t,n,o,pa){if(!this.selecting.get(e)||!this.anchor.get(e))return;const i=this.anchor.get(e),g=this.getDocumentState(e).geometry,K=(p,x)=>__pwRank(g[p],x);let a;' +
           'if(void 0!==pa&&void 0!==i.pwAfter){const A=K(i.page,i.index)+(i.pwAfter?1:0),B=K(t,n)+(pa?1:0),f=t>i.page||t===i.page&&B>=A;' +
-          'if(t===i.page&&A===B){this.dispatch(pl(e,null)),this.dispatch(vl(e,{})),this.dispatch(yl(e,{})),this.selChange$.emit(e,null),this.notifyAllPages(e);return}' +
-          'const L=p=>{const q=g[p],u=q&&q.runs[q.runs.length-1];return u?u.charStart+u.glyphs.length-1:1/0},C=(p,x)=>({page:p,index:__pwAt(g[p],Math.max(0,Math.min(x,L(p))))});' +
-          'a=f?{start:C(i.page,A),end:C(t,B-1)}:{start:C(t,B),end:C(i.page,A-1)}}' +
+          'const N=p=>{const q=g[p];if(!q)return-1;const u=q.runs[q.runs.length-1];return u?u.charStart+u.glyphs.length:0},L=p=>{const k=N(p);return k<0?1/0:k-1},C=(p,x)=>({page:p,index:__pwAt(g[p],Math.max(0,Math.min(x,L(p))))});' +
+          // (s, z: where the selection starts and the position it ends
+          // before. One past a page's last character is the start of the next
+          // page with text; before a page's first, the end of the page with
+          // text before it: in the gap between pages, or above a page's text,
+          // nothing of the page past the pointer is selected)
+          'let s=f?[i.page,A]:[t,B],z=f?[t,B]:[i.page,A];' +
+          'for(let k;s[0]<z[0]&&(k=N(s[0]))>=0&&s[1]>=k;)s=[s[0]+1,0];' +
+          'for(let k;z[0]>s[0]&&z[1]<=0&&(k=N(z[0]-1))>=0;)z=[z[0]-1,k];' +
+          'if(s[0]>z[0]||s[0]===z[0]&&s[1]>=z[1]){this.dispatch(pl(e,null)),this.dispatch(vl(e,{})),this.dispatch(yl(e,{})),this.selChange$.emit(e,null),this.notifyAllPages(e);return}' +
+          'a={start:C(s[0],s[1]),end:C(z[0],z[1]-1)}}' +
           'else{const r=t>i.page||t===i.page&&K(t,n)>=K(i.page,i.index);a={start:r?i:{page:t,index:n},end:r?{page:t,index:n}:i}}',
         1,
       ],
