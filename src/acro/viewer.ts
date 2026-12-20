@@ -6,6 +6,7 @@
 import type { EmbedPdfContainer, PluginRegistry } from 'bentopdf-viewer';
 import { editorFontFallback } from '../js/config/editor-fonts.js';
 import { installWheelZoom } from './wheel-zoom';
+import { installDragScroll } from './drag-scroll';
 import { ZoomReserve } from './zoom-reserve';
 import { drawOverlayOnApply, installOverlayPreview } from './redact-overlay';
 import { VIEWER_PANELS_SKIN } from './viewer-panels-skin';
@@ -565,6 +566,10 @@ export class Viewer {
         isMac
       );
       this.installReserve();
+      installDragScroll(
+        () => this.scrollArea(),
+        () => this.dragSelecting()
+      );
       skinViewerDialogs(this.host);
       requestAnimationFrame(() => skinViewerDialogs(this.host));
       const root = this.shadow();
@@ -3060,6 +3065,14 @@ export class Viewer {
     } catch {
       return null;
     }
+  }
+
+  /** Text is being selected with the pointer in the shown document
+   *  (drag-scroll.ts) */
+  private dragSelecting(): boolean {
+    const id = this.current && this.docIds.get(this.current);
+    const plugin = (this.registry as any)?.getPlugin?.('selection');
+    return !!(id && plugin?.selecting?.get?.(id));
   }
 
   /** The viewer's scroll area: where its wheel handler listens */

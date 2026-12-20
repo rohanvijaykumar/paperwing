@@ -16,6 +16,9 @@
  *    moving a pixel at a time, never a word of the other column
  *  - along a table's row: that row
  *  - from the end of one page onto the next: both
+ *  - held at the foot of the view (or below it): the view scrolls on and the
+ *    selection goes on with it onto the next page; at the top, up onto the
+ *    page before; let go, it stops
  *   node bench/check-drag-select.mjs
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -582,6 +585,107 @@ const scr = (b, x, y) => [b.x + x * b.k, b.y + y * b.k];
       JSON.stringify(up)
     );
     await clear(b1);
+  }
+}
+
+// --- held at the edge of the view: it scrolls, the selection goes on --------
+{
+  await showPage(0, 'fit-width');
+  const view = () =>
+    p.evaluate(() => {
+      const v = window.__acro.viewer;
+      const r = v.scrollArea().getBoundingClientRect();
+      return {
+        top: r.top,
+        bottom: r.bottom,
+        left: r.left,
+        right: r.right,
+        y: v.scrollPos(v.current)?.y ?? 0,
+      };
+    });
+  const b1 = await box(0);
+  const from = await find(0, 'Turn update');
+  let v = await view();
+  if (b1.h < v.bottom - v.top + 100)
+    console.log('   (the page fits the window here; skipped)');
+  else {
+    await p.mouse.move(...scr(b1, from.x0 - 1, from.y));
+    await p.mouse.down();
+    const midX = (v.left + v.right) / 2;
+    await p.mouse.move(midX, v.bottom - 60, { steps: 8 });
+    await p.mouse.move(midX, v.bottom - 6, { steps: 4 });
+    const y0 = (await view()).y;
+    await sleep(2500);
+    const y1 = (await view()).y;
+    const t = norm(await selected());
+    check(
+      y1 - y0 > 400,
+      'held at the foot of the view: it scrolls on',
+      `${Math.round(y0)} → ${Math.round(y1)}`
+    );
+    check(
+      t.startsWith('Turn update checks off') &&
+        t.includes('Two columns side by side'),
+      'and the selection goes on with it onto the next page',
+      JSON.stringify(t.slice(0, 60) + ' … ' + t.slice(-60))
+    );
+    // below the view altogether: on, faster
+    await p.mouse.move(midX, v.bottom + 30, { steps: 2 });
+    const y2 = (await view()).y;
+    await sleep(800);
+    const y3 = (await view()).y;
+    check(
+      y3 - y2 > 300,
+      'below the view: on, faster',
+      `${Math.round(y2)} → ${Math.round(y3)}`
+    );
+    await p.mouse.up();
+    await sleep(300);
+    const after = norm(await selected());
+    const y4 = (await view()).y;
+    await sleep(600);
+    const y5 = (await view()).y;
+    check(
+      Math.abs(y5 - y4) < 2,
+      'let go: it stops',
+      `${Math.round(y4)} → ${Math.round(y5)}`
+    );
+    check(
+      after.startsWith('Turn update checks off') &&
+        after.includes('left column'),
+      'and the selection stays',
+      JSON.stringify(after.slice(0, 40) + ' … ' + after.slice(-40))
+    );
+    const bc = await box(1);
+    await clear(bc);
+    // up: from page 2's heading, held at the top of the view
+    await p.evaluate(() =>
+      window.__acro.viewer.goToPage(window.__acro.viewer.current, 2)
+    );
+    await sleep(800);
+    const b2 = await box(1);
+    const to = await find(1, 'Two columns side by side');
+    v = await view();
+    await p.mouse.move(...scr(b2, to.x1 + 1, to.y));
+    await p.mouse.down();
+    await p.mouse.move(midX, v.top + 6, { steps: 8 });
+    const u0 = (await view()).y;
+    await sleep(2500);
+    const u1 = (await view()).y;
+    const up = norm(await selected());
+    await p.mouse.up();
+    check(
+      u0 - u1 > 300,
+      'held at the top of the view: it scrolls back',
+      `${Math.round(u0)} → ${Math.round(u1)}`
+    );
+    check(
+      up.endsWith('Two columns side by side') &&
+        up.includes('You can read it again later.'),
+      'and the selection goes up onto the page before',
+      JSON.stringify(up.slice(0, 40) + ' … ' + up.slice(-40))
+    );
+    await clear(await box(1));
   }
 }
 
