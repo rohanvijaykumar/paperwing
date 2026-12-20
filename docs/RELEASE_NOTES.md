@@ -1,9 +1,56 @@
-## Paperwing 2.2.0
+## Paperwing 2.2.1
 
-This release brings four big additions: finding and redacting sensitive text by pattern, forms
-that format, check and calculate, running a list of steps on many files at once, and reading a
-document a page or two at a time. My reports now shows replies to what you sent. If you're coming
-from an older version, everything new in 2.1 and 2.0 is listed below too.
+This update makes the tools much faster, opens long documents at once, makes selecting text with
+the pointer dependable, and fixes the problems you reported: OCR that lost a document's bookmarks
+and forms, blurry imported signatures, page labels, and more. Shapes and comments can now be
+copied and pasted. If you're coming from an older version, everything new in 2.2, 2.1 and 2.0 is
+listed below too.
+
+### New in 2.2.1
+
+- **Copy, paste and duplicate shapes and comments.** In Edit text & images, shapes, images and
+  text blocks copy and paste with Ctrl+C / Ctrl+V, onto another page or into another open
+  document, and Ctrl+D duplicates them. On the page, comments, shapes, lines, ink, text boxes,
+  notes and stamps copy, paste and duplicate the same way (or Duplicate in their menu). Each paste
+  is one Undo step.
+
+### Fixed in 2.2.1
+
+- **Selecting text with the pointer** now follows the order the page is read in. On pages printed
+  from a web page (boxed notes, numbered lists, key labels), a drag skipped lines and jumped
+  about. What's highlighted, copied, marked up and read aloud all go by that order. Dragging into
+  the space between pages takes nothing of the next page, and dragging to the top or bottom of the
+  view scrolls it, so a selection can go on onto the next page.
+- **Long documents open at once.** A long document full of links (a 500-page manual, say) showed
+  blank pages for several seconds, every time it was opened. Its first page now shows in about a
+  second, and the page you're on gets its links and comments first. Going to a page the moment a
+  document opens (End, a page number, a link) now lands there.
+- **Tools run at full speed.** Inside the app, tools that draw pages ran several times slower than
+  they should: OCR took twice as long, PDF to JPG 14 s for 12 pages instead of under a second.
+  Tools now show their progress page by page, image by image or file by file, and OCR no longer
+  gives up on a long scan after 15 minutes.
+- **Tools keep running while Paperwing is minimized or covered** by another window. A long OCR
+  used to sit near its end until the window was shown again.
+- **OCR keeps the document.** It lost bookmarks, title and author, page labels and form fields,
+  and broke links between pages. Now only the recognised text is added. Pages that already have
+  text are skipped, so their text is no longer doubled ("Redo OCR on pages that already have text"
+  in More options reads them anyway).
+- **Imported signatures stay sharp.** A signature imported from a picture in Fill & Sign came out
+  blotted and blurry. It now stays a picture, at full quality, with its paper made transparent.
+- **Page labels:** setting labels on some pages no longer turns the others back to 1, 2, 3, so
+  roman numerals in the front pages stay. Reversing, deleting and adding pages keep the labels.
+- **Edit text & images:** Send to back and Bring to front are kept when the file is saved, and
+  the zoom no longer jumps while you move an object with the arrow keys.
+- **The Tools panel** stays closed for later documents once you close it, even after a restart.
+  Preferences ▸ Documents has the same choice.
+- **Visio, WordPerfect, Works, Publisher and Pages files** no longer leave the Office tools
+  converting for ever: they say they can't be converted (older Pages files are converted from the
+  copy they keep inside). A run that shows no progress for two minutes offers Stop.
+- **On Windows, saving a file another app has open** says why it couldn't be saved and offers Save a copy…,
+  instead of failing.
+- Tools that make a PDF (Word to PDF, Text to PDF and the others) no longer ask you to open a PDF
+  first.
+- Security updates in the app's underlying browser engine.
 
 ### New in 2.2
 
@@ -179,7 +226,7 @@ from an older version, everything new in 2.1 and 2.0 is listed below too.
 <!-- end of the notes shown in the app -->
 
 On Windows, Paperwing 1.1 and later update themselves: open Paperwing and choose **Help ▸ Check
-for updates** if it hasn't offered 2.2.0 yet. On macOS and the portable build, download it below
+for updates** if it hasn't offered 2.2.1 yet. On macOS and the portable build, download it below
 and install it over the old version. On Linux, see
 [Installing Paperwing](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/INSTALL.md#linux).
 Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).

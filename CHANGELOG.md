@@ -6,6 +6,112 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+## [2.2.1] — 2026-12-20
+
+### Added
+
+- **Copy, paste and duplicate shapes** in Edit text & images
+  ([#96](https://github.com/rohanvijaykumar/paperwing/issues/96)): shapes from the file can be
+  duplicated, and shapes, images and text blocks copied and pasted with Ctrl+C / Ctrl+V (Ctrl+D
+  duplicates), on another page or into another open document. A shape keeps its path, colours,
+  width, dash, caps and joins, transform, transparency and blend mode; one that can't be made again
+  exactly (a clip that cuts it, a shading, a soft mask) is copied as a picture, and the toast says
+  so. The paste lands a step off, selected, as one Undo step.
+- **Copy, paste and duplicate comments** on the page: comments, shapes, lines, ink, text boxes,
+  notes and stamps copy (Ctrl+C), paste (Ctrl+V, this document or another) and duplicate (Ctrl+D,
+  or Duplicate in their menu), one Undo step each. Highlights keep Ctrl+C as copying their text;
+  with nothing of the kind selected, Ctrl+D is Document properties as before.
+- **Preferences ▸ Documents ▸ Show the Tools panel when a document opens**
+  ([#110](https://github.com/rohanvijaykumar/paperwing/issues/110)).
+- **OCR ▸ More options ▸ Redo OCR on pages that already have text** (off), and the same switch on
+  the workflow's OCR step.
+- **"This is taking longer than usual."** A tool run that shows the same progress for two minutes
+  offers Stop above its main button (in Batch actions, Stop this step). It never stops on its own;
+  new progress hides the note. Stop ends the run cleanly, with nothing written to the document.
+
+### Changed
+
+- **Selecting text goes by reading order.** What's selected is what's between the drag's ends in
+  the order the page is read, not the order the file draws its text: on pages printed from a web
+  page (boxed notes, list numbers and key labels drawn last) a drag skipped lines and jumped about.
+  The highlight, the text copied, markup made from the selection, double and triple click and read
+  aloud all go by it. The ends fall between characters, as a text cursor does.
+- **Dragging a selection to the edge of the view scrolls it**, faster nearer and past the edge, and
+  the selection goes on onto the next or previous page; letting go stops it.
+- **Tools run at full speed in the app.** Page images are encoded at once (toBlob in the app's tool
+  pages took about 7 s a page), and the hidden tool page gets animation frames and idle callbacks
+  on timers. OCR runs twice as fast as before, PDF to JPG takes 0.8 s for 12 pages instead of 14 s,
+  Rotate 1.4 s instead of 3.1 s, CBZ to PDF 1.2 s instead of 2.5 s. Runs end as soon as the page
+  has given its files, without fixed waits.
+- **Tool runs have no time limit** (a run, and a Batch actions step, gave up after 15 minutes: OCR
+  of a long scan stopped with nothing to show). Closing the tool stops it.
+- **Progress, page by page:** OCR (Processing page 3 of 50, with the percentage), PDF to images
+  (Converting page 3 of 40), images to PDF (Adding image 3 of 12), Bates numbering, Split, N-up,
+  Combine files, Extract tables, PDF to CSV / Excel / SVG, Extract images, and Batch actions' Redact,
+  Crop and Convert to images rows. A tool's own progress keeps showing after the PDF engine starts.
+- **OCR keeps the document** ([#101](https://github.com/rohanvijaykumar/paperwing/issues/101)):
+  the text layer is drawn onto the loaded document's own pages, so bookmarks, title and author,
+  language, page labels, form fields and links between pages stay. A page that can't be drawn or
+  read stays, with a warning. Words land where they're seen on turned pages and pages whose crop box
+  doesn't start at 0 0.
+- **OCR skips pages that already have text**
+  ([#102](https://github.com/rohanvijaykumar/paperwing/issues/102)): 20 characters or more (spaces
+  aside; invisible OCR text counts). The run says how many it skipped; when every page has text,
+  the file comes back as it was.
+- **Imported signatures stay pictures**
+  ([#100](https://github.com/rohanvijaykumar/paperwing/issues/100)): read at full size (up to
+  2000 px), paper made transparent with soft edges, cropped to the ink, saved as an image with a
+  soft mask. A single-colour dark signature takes the chosen colour; one with more colours keeps
+  its own. The file picker offers SVG.
+- **Long documents:** a page's markups and links are read a few pages at a time, the page on screen
+  first, and shown as they're read; a page's corner is worked out once per engine task, not once
+  per link. The 514-page manual shows its first page in about 1.2 s instead of 7.9 s.
+- **The Tools panel** stays as it was last left on a document, after a restart too
+  ([#110](https://github.com/rohanvijaykumar/paperwing/issues/110)).
+- Electron 45.7.0 (from 45.2.1).
+
+### Fixed
+
+- **Tools stopped while the window was minimized, covered or hidden**
+  ([#99](https://github.com/rohanvijaykumar/paperwing/issues/99)): background throttling is off for
+  the main window, so OCR of 12 pages takes about as long minimized (72 s) as shown (75 s) instead
+  of 221 s or more. Idle, the app still uses next to no CPU.
+- **Page labels: Apply replaced the whole label tree**
+  ([#92](https://github.com/rohanvijaykumar/paperwing/issues/92)), so other pages went back to 1,
+  2, 3. Each Apply now changes only the chosen pages. Reverse page order, Delete pages, Reverse
+  pages, Add blank page, Remove blank pages and the workflow's page steps keep the labels; Prefix
+  only works; Start at is 1 or more.
+- **Edit text: Send to back / Bring to front was lost on saving** on pages drawn from several
+  content streams ([#94](https://github.com/rohanvijaykumar/paperwing/issues/94)).
+- **Edit text: the zoom jumped** while a new version of the document went in (moving an object with
+  the arrow keys, Undo, Redo) ([#95](https://github.com/rohanvijaykumar/paperwing/issues/95)).
+  Redo in the editor replayed Ctrl+Y (Zoom to); it's Shift+Ctrl+Z.
+- **Visio, WordPerfect, Works, Publisher and Pages files hung the Office tools** (or made a PDF of
+  garbage): the converter has no readers for them. They now stop with a clear message before the
+  engine loads; Pages '09 files are converted from the PDF stored inside them.
+- **Saving over a file another app has open** (Windows): the replace is retried for about 3 s,
+  then a toast says why (in use, read-only, folder, disk full) with Save a copy…; the document stays
+  unsaved. Closing it offers Save a copy… too.
+- **Selecting into the gap between pages** took the first character of the next page (or the last
+  of the page before, dragging up).
+- **Going to a page as a document first shows** (End, a page number, a link within about 0.3 s of
+  opening) stayed on page 1.
+- **Tools that make a PDF** (the 32 "… to PDF" tools) said, on an empty workspace, to open a PDF and
+  showed a button to open one.
+- Start OCR waits for the file the page is still reading (a run started too soon said "Please
+  choose a PDF file first").
+- Code scanning alerts from the 2.2.0 scan.
+
+### Tests and build
+
+- New benches: check-drag-select (in CI), check-stuck-run, check-background-work (Windows, macOS
+  and Linux), check-copy-objects, check-copy-comments, check-save-locked, check-sign-image,
+  check-ocr, check-edit-arrange, check-edit-zoom, check-page-labels, check-tools-panel; new checks in
+  check-viewer (a 300-page document with 150 links a page), check-open-running and check-tools.
+- Unit tests for reading order, drag scrolling, OCR, page labels, copying shapes and signature
+  images.
+- Benches use their own temp folders; the harness works with Puppeteer 26.
+
 ## [2.2.0] — 2026-12-12
 
 ### Added
@@ -913,7 +1019,8 @@ First public release, built on BentoPDF 2.8.8.
 - Tool pages run on their own origin, isolated from the workspace and its file bridge (see [SECURITY.md](SECURITY.md))
 - Unit tests for the shell and an end-to-end UI test suite
 
-[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.1
 [2.2.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.0
 [2.1.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.1.0
 [2.0.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.0.0

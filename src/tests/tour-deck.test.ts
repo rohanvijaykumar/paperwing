@@ -101,7 +101,11 @@ describe("the tour's cards", () => {
     'utf8'
   );
   const section = (name: string) => {
-    const from = notes.indexOf(`### ${name}`);
+    // (the heading itself: "New in 2.2", not "New in 2.2.1")
+    const m = new RegExp(`^### ${name.replace(/\./g, '\\.')}\\s*$`, 'm').exec(
+      notes
+    );
+    const from = m ? m.index : -1;
     return notes.slice(from, notes.indexOf('\n### ', from + 4));
   };
   const plain = (s: string) => s.replace(/[’‘]/g, "'");
