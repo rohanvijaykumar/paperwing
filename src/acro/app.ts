@@ -4894,9 +4894,15 @@ function renderDocChrome(tab: Tab) {
   $('#doc-empty .de-title').textContent = openTool
     ? openTool.name
     : 'Pick a tool, or open a PDF to work on';
-  $('#doc-empty .de-sub').textContent = openTool
-    ? 'Its options are in the panel on the left. To use it on a PDF, open one or drop it anywhere.'
-    : 'Search every tool in the panel on the left, or drop files anywhere.';
+  // (a tool that makes a PDF from other files works on no PDF: its files are
+  // added in its panel, not opened here)
+  const makesPdf = !!openTool && nativeSpec(openTool.id)?.input === 'none';
+  $('#doc-empty .de-sub').textContent = !openTool
+    ? 'Search every tool in the panel on the left, or drop files anywhere.'
+    : makesPdf
+      ? 'Its options and files are in the panel on the left.'
+      : 'Its options are in the panel on the left. To use it on a PDF, open one or drop it anywhere.';
+  $('#doc-empty-open').hidden = makesPdf;
   $('#view-doc').classList.toggle('is-workspace', tab.blank);
   for (const id of ['#save-btn', '#print-btn', '#share-btn', '#download-btn']) {
     $<HTMLButtonElement>(id).disabled = tab.blank;

@@ -286,6 +286,16 @@ for (const t of tools) {
   };
   report.push(current);
   try {
+    // (a tool that opens a dialog of its own, such as Scan & OCR's start
+    // page, leaves it open: closed, or it covers every tool after it)
+    for (let i = 0; i < 3; i++) {
+      if (
+        !(await page.evaluate(() => !!document.querySelector('.dlg-backdrop')))
+      )
+        break;
+      await page.keyboard.press('Escape');
+      await sleep(300);
+    }
     await closeTools();
     await closeExtraTabs();
     await page.evaluate(() => {
@@ -341,6 +351,18 @@ for (const t of tools) {
       // (otherwise the page is resized while it's taken: Crop's cropper and
       // the PDF viewers would show mid-relayout)
       captureBeyondViewport: false,
+    });
+    // The card over an empty workspace: what it says and whether it offers
+    // to open a PDF
+    current.card = await page.evaluate(() => {
+      const c = document.querySelector('#doc-empty');
+      if (!c?.getClientRects().length) return null;
+      return {
+        says: c.querySelector('.de-sub')?.textContent.trim(),
+        openButton: !!document
+          .querySelector('#doc-empty-open')
+          ?.getClientRects().length,
+      };
     });
     if (!frame) {
       current.status = shown ? 'no tool frame' : 'viewer action';
@@ -464,4 +486,16 @@ for (const t of tools) {
   }
 }
 writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 1));
+// A tool that makes a PDF from other files (Text to PDF, Word to PDF…) works
+// on no PDF: its card mustn't ask for one
+const asks = report.filter(
+  (t) =>
+    t.card &&
+    / to PDF$/.test(t.name) &&
+    !/^PDF/.test(t.name) &&
+    (t.card.openButton || /on a PDF/.test(t.card.says))
+);
+for (const t of asks)
+  console.log(`FAIL ${t.name}: its empty workspace asks for a PDF`);
+if (asks.length) process.exitCode = 1;
 await app.close();
