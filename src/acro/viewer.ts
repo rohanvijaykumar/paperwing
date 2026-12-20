@@ -445,6 +445,12 @@ export class Viewer {
   /** Opened documents waiting for their first layout to get their zoom (and
    *  page): the view they were left at, or null for the preferred zoom */
   private pendingView = new Map<string, DocView | null>();
+  /** Documents whose pages have been laid out once (a page can be gone to) */
+  private laidOut = new Set<string>();
+  /** A page asked for before its document was laid out, by tab: gone to
+   *  once it is (it was lost: a jump right as a document opened did
+   *  nothing) */
+  private pendingPage = new Map<string, number>();
   /** The view each document being opened should start at */
   private startViews = new Map<string, DocView>();
   /** Waiting for a tab's document to show at its view (viewShown) */
@@ -750,8 +756,12 @@ export class Viewer {
         if (tabId) this.emitPage(tabId);
       });
       this.cap('scroll').onLayoutReady?.((e: any) => {
+        if (e?.documentId) this.laidOut.add(e.documentId);
         const tabId = this.tabFor(e.documentId);
         if (!tabId) return;
+        // (after the view it reopens at, which goes to its page in a moment)
+        if (this.pendingPage.has(tabId))
+          setTimeout(() => this.flushPendingPage(tabId));
         this.applyDisplay(tabId);
         if (this.pendingView.has(tabId)) {
           const view = this.pendingView.get(tabId);
@@ -2078,6 +2088,7 @@ export class Viewer {
     if (old && now && old !== now) {
       this.cap('document-manager').closeDocument(old);
       this.formsShownElsewhere.delete(old);
+      this.laidOut.delete(old);
       this.swapListeners.forEach((fn) => fn(tabId, false));
     }
   }
@@ -2091,6 +2102,8 @@ export class Viewer {
       const old = this.docIds.get(tabId);
       if (old && this.registry) this.cap('document-manager').closeDocument(old);
       if (old) this.formsShownElsewhere.delete(old);
+      if (old) this.laidOut.delete(old);
+      this.pendingPage.delete(tabId);
       this.docIds.delete(tabId);
       this.passwords.delete(tabId);
       this.displays.delete(tabId);
@@ -2102,6 +2115,8 @@ export class Viewer {
     if (!id || !this.registry) return;
     this.cap('document-manager').closeDocument(id);
     this.formsShownElsewhere.delete(id);
+    this.laidOut.delete(id);
+    this.pendingPage.delete(tabId);
     this.docIds.delete(tabId);
     this.passwords.delete(tabId);
     this.displays.delete(tabId);
@@ -3416,11 +3431,29 @@ export class Viewer {
   goToPage(tabId: string, page: number) {
     const id = this.docIds.get(tabId);
     if (!id) return;
+    if (!this.laidOut.has(id)) {
+      // Not laid out yet: once it is (or in a moment regardless, should
+      // that never be said)
+      this.pendingPage.set(tabId, page);
+      setTimeout(() => this.flushPendingPage(tabId), 1500);
+      return;
+    }
+    this.pendingPage.delete(tabId);
     if (this.turner.active && this.turnerDoc === id && tabId === this.current)
       return this.turner.sync('top', page);
     this.cap('scroll')
       .forDocument(id)
       .scrollToPage({ pageNumber: page, behavior: 'instant' });
+  }
+
+  private flushPendingPage(tabId: string) {
+    const page = this.pendingPage.get(tabId);
+    if (page === undefined) return;
+    this.pendingPage.delete(tabId);
+    const id = this.docIds.get(tabId);
+    if (!id) return;
+    this.laidOut.add(id);
+    this.goToPage(tabId, page);
   }
 
   /** The next page (1) or the previous (-1): the next spread in two-page

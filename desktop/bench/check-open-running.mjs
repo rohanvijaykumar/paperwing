@@ -296,6 +296,41 @@ check(
   show(s)
 );
 
+// A page gone to the moment a document shows its pages (End, the page
+// number typed in) is gone to, not lost while its pages are laid out
+{
+  pagesNext = 80;
+  const long = await pdf('Long', 'Handbook.pdf', 'Handbook');
+  await app.openFile(long);
+  const want = pagesOf.get(long);
+  for (let i = 0; i < 400; i++) {
+    const total = await page.evaluate(
+      (n) =>
+        document
+          .querySelector('#tabs .tab.is-active .tab-label')
+          ?.textContent?.trim() === n &&
+        (window.__acro.viewer.pageInfo(window.__acro.viewer.current)?.total ??
+          0),
+      'Handbook.pdf'
+    );
+    if (total) break;
+    await sleep(20);
+  }
+  await page.evaluate(
+    (n) => window.__acro.viewer.goToPage(window.__acro.viewer.current, n),
+    want
+  );
+  await sleep(2500);
+  const at = await page.evaluate(
+    () => window.__acro.viewer.pageInfo(window.__acro.viewer.current)?.current
+  );
+  check(
+    at === want,
+    'a page gone to as the document first shows is gone to',
+    `on page ${at} of ${want}`
+  );
+}
+
 await app.close();
 rmSync(root, { recursive: true, force: true });
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
