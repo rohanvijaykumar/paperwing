@@ -7,8 +7,17 @@
  * can't quietly stop working; bench/check-viewer.mjs checks what each one
  * fixes. docs/BUILDING.md, "Updating BentoPDF": how to update the viewer.
  */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CodePatch } from './signer-patches';
 import { MEASURE_PATCHES } from './viewer-patches-measure';
+
+/** reading-order.js as it is, for the viewer's code (its functions only) */
+const READING_ORDER = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), 'reading-order.js'),
+  'utf8'
+).replace(/^export /gm, '');
 
 export const VIEWER_PATCHES: CodePatch[] = [
   {
@@ -394,22 +403,41 @@ export const VIEWER_PATCHES: CodePatch[] = [
     // double and triple clicks, and the cursor shape are as before. (The end
     // moves only while the button is held: a release the page missed doesn't
     // leave it following the pointer.)
+    // What's selected is what's between the ends in the order the page is
+    // read (reading-order.js), not in the order the file draws its text: a
+    // drag down a page printed from a web page skipped its boxed notes and
+    // list numbers, and jumped about as the pointer moved. The highlight,
+    // the text copied, a highlight or other markup made from the selection
+    // and double and triple clicks all go by that order.
     name: 'text selection follows the pointer',
     edits: [
       [
         'function Cl(e,t,n=1.5){',
         // m: 0 a press (near text only), 1 a drag (anywhere on the page)
-        'function __pwGlyph(e,i){for(const r of e.runs)if(i>=r.charStart&&i<r.charStart+r.glyphs.length)return r.glyphs[i-r.charStart];return null}' +
-          'function __pwHit(e,t,n,m){let b=-1,bs=1/0,bg=null,bdx=0,bdy=0,top=1/0,bot=-1/0,fi=-1,li=-1;' +
-          'for(const r of e.runs)for(let k=0;k<r.glyphs.length;k++){const g=r.glyphs[k];if(2===g.flags||!(g.width>0)||!(g.height>0))continue;' +
+        READING_ORDER +
+          'function __pwGlyph(e,i){for(const r of e.runs)if(i>=r.charStart&&i<r.charStart+r.glyphs.length)return r.glyphs[i-r.charStart];return null}' +
+          'function __pwHit(e,t,n,m){let b=-1,bs=1/0,bg=null,bdx=0,bdy=0,top=1/0,bot=-1/0,fi=-1,li=-1,fr=1/0,lr=-1,ob=-1,obx=1/0,og=null;const O=m?__pwOrd(e):null,OR=O&&O.rank,B=__pwBoxes(e);' +
+          'for(let ci=0;ci<B.n;ci++){if(!B.real[ci])continue;const g={x:B.x[ci],y:B.y[ci],width:B.w[ci],height:B.h[ci]};' +
           'const dx=t.x<g.x?g.x-t.x:t.x>g.x+g.width?t.x-g.x-g.width:0,dy=t.y<g.y?g.y-t.y:t.y>g.y+g.height?t.y-g.y-g.height:0,' +
           's=8*dy+dx+.01*Math.abs(t.y-g.y-g.height/2)+.001*Math.abs(t.x-g.x-g.width/2);' +
-          'if(s<bs){bs=s;b=r.charStart+k;bg=g;bdx=dx;bdy=dy}if(g.y<top)top=g.y;if(g.y+g.height>bot)bot=g.y+g.height;if(fi<0)fi=r.charStart+k;li=r.charStart+k}' +
+          // (ob: the nearest character on a line the pointer is on, by its
+          // height)
+          'if(0===dy&&dx<obx){obx=dx;ob=ci;og=g}' +
+          'if(s<bs){bs=s;b=ci;bg=g;bdx=dx;bdy=dy}if(g.y<top)top=g.y;if(g.y+g.height>bot)bot=g.y+g.height;const rk=OR?OR[ci]:ci;if(rk<fr){fr=rk;fi=ci}if(rk>lr){lr=rk;li=ci}}' +
           'if(b<0)return{i:-1,a:!1};' +
+          // (while dragging, past the end of a short line is the end of that
+          // line, not the line above or below that's nearer, unless that
+          // line is in another column)
+          'if(m&&ob>=0&&ob!==b&&(!O||O.col[ob]===O.col[b])){b=ob;bg=og;bdx=obx;bdy=0}' +
           'if(m){if(t.y>bot)return{i:li,a:!0};if(t.y<top)return{i:fi,a:!1}}' +
           'else if(bdy>.6*bg.height||bdx>2.5*bg.height){const i=Cl(e,t,n);if(-1===i)return{i:-1,a:!1};const g=__pwGlyph(e,i);return{i,a:!!g&&t.x>g.x+g.width/2}}' +
           'return{i:b,a:t.x>bg.x+bg.width/2}}' +
           'function __pwUpd(e,c,a,l,v){if(v&&0===v.buttons)return;const D=__pwHit(c,a,0,1);-1!==D.i&&e.onUpdate(D.i,l,D.a)}' +
+          // (a page's share of selection s: its highlight and its pieces of
+          // text, in reading order)
+          'function __pwSel(s,g,p){if(!s||!g||!g.runs.length||p<s.start.page||p>s.end.page)return null;' +
+          'const P=__pwParts(g,p===s.start.page?s.start.index:-1,p===s.end.page?s.end.index:-1);if(!P)return null;' +
+          'const S=P.map(q=>({start:q[0],count:q[1]-q[0]+1}));return{rects:__pwRects(g,P),slices:1===S.length?S[0]:S}}' +
           'function Cl(e,t,n=1.5){',
         1,
       ],
@@ -449,12 +477,52 @@ export const VIEWER_PATCHES: CodePatch[] = [
       // before)
       [
         'updateSelection(e,t,n,o){if(!this.selecting.get(e)||!this.anchor.get(e))return;const i=this.anchor.get(e),r=t>i.page||t===i.page&&n>=i.index,a={start:r?i:{page:t,index:n},end:r?{page:t,index:n}:i};',
-        'updateSelection(e,t,n,o,pa){if(!this.selecting.get(e)||!this.anchor.get(e))return;const i=this.anchor.get(e);let a;' +
-          'if(void 0!==pa&&void 0!==i.pwAfter){const A=i.index+(i.pwAfter?1:0),B=n+(pa?1:0),f=t>i.page||t===i.page&&B>=A;' +
+        'updateSelection(e,t,n,o,pa){if(!this.selecting.get(e)||!this.anchor.get(e))return;const i=this.anchor.get(e),g=this.getDocumentState(e).geometry,K=(p,x)=>__pwRank(g[p],x);let a;' +
+          'if(void 0!==pa&&void 0!==i.pwAfter){const A=K(i.page,i.index)+(i.pwAfter?1:0),B=K(t,n)+(pa?1:0),f=t>i.page||t===i.page&&B>=A;' +
           'if(t===i.page&&A===B){this.dispatch(pl(e,null)),this.dispatch(vl(e,{})),this.dispatch(yl(e,{})),this.selChange$.emit(e,null),this.notifyAllPages(e);return}' +
-          'const g=this.getDocumentState(e).geometry,L=p=>{const q=g[p],u=q&&q.runs[q.runs.length-1];return u?u.charStart+u.glyphs.length-1:1/0},C=(p,x)=>({page:p,index:Math.max(0,Math.min(x,L(p)))});' +
+          'const L=p=>{const q=g[p],u=q&&q.runs[q.runs.length-1];return u?u.charStart+u.glyphs.length-1:1/0},C=(p,x)=>({page:p,index:__pwAt(g[p],Math.max(0,Math.min(x,L(p))))});' +
           'a=f?{start:C(i.page,A),end:C(t,B-1)}:{start:C(t,B),end:C(i.page,A-1)}}' +
-          'else{const r=t>i.page||t===i.page&&n>=i.index;a={start:r?i:{page:t,index:n},end:r?{page:t,index:n}:i}}',
+          'else{const r=t>i.page||t===i.page&&K(t,n)>=K(i.page,i.index);a={start:r?i:{page:t,index:n},end:r?{page:t,index:n}:i}}',
+        1,
+      ],
+      // (each page's highlight and text: what's between the ends in reading
+      // order, as one piece or several)
+      [
+        'const r=n.geometry[e],a=kl(t,r,e);a&&(o[e]=Al(r,a.from,a.to),i[e]={start:a.from,count:a.to-a.from+1})',
+        'const r=n.geometry[e],a=__pwSel(t,r,e);a&&(o[e]=a.rects,i[e]=a.slices)',
+        1,
+      ],
+      [
+        'const r=kl(i,e,o);if(!r)return;const a=Al(e,r.from,r.to);this.dispatch(vl(n,{...t.rects,[o]:a})),this.dispatch(yl(n,{...t.slices,[o]:{start:r.from,count:r.to-r.from+1}}))',
+        'const r=__pwSel(i,e,o);if(!r)return;this.dispatch(vl(n,{...t.rects,[o]:r.rects})),this.dispatch(yl(n,{...t.slices,[o]:r.slices}))',
+        1,
+      ],
+      // (the text copied: a page's pieces joined with a space where one goes
+      // on along the line of the last, a line break where not)
+      [
+        'const o=n.selection,i=[];for(let e=o.start.page;e<=o.end.page;e++){const t=n.slices[e];t&&i.push({pageIndex:e,charIndex:t.start,charCount:t.count})}if(0===i.length)return un.resolve([]);const r=this.engine.getTextSlices(t.document,i);',
+        'const o=n.selection,i=[],__pwJ=[];for(let e=o.start.page;e<=o.end.page;e++){const t=n.slices[e];if(!t)continue;const L=Array.isArray(t)?t:[t];' +
+          'L.forEach((t,k)=>{__pwJ.push(k?__pwSep(n.geometry[e],L[k-1].start+L[k-1].count-1,t.start):null),i.push({pageIndex:e,charIndex:t.start,charCount:t.count})})}' +
+          'if(0===i.length)return un.resolve([]);const __pwT=this.engine.getTextSlices(t.document,i),r=un.create();' +
+          '__pwT.wait(v=>{const w=[];v.forEach((x,k)=>{if(null===__pwJ[k]||!w.length)return void w.push(x);const y=w[w.length-1],j=__pwJ[k];' +
+          // (a line break the file's order put at a piece's end or start
+          // goes where the piece goes on along the same line)
+          'if(" "===j){const a=y.replace(/[\\r\\n]+$/,""),c=x.replace(/^[\\r\\n]+/,"");w[w.length-1]=a+(/\\s$/.test(a)||/^\\s/.test(c)?"":" ")+c}' +
+          'else{const a=y.replace(/[ \\t]+$/,""),c=x.replace(/^[ \\t]+/,"");w[w.length-1]=a+(/\\n$/.test(a)||/^\\r?\\n/.test(c)?"":j)+c}}),r.resolve(w)},e=>r.reject(e));',
+        1,
+      ],
+      // (a triple click: the line as it's seen, in its column)
+      [
+        'selectLine(e,t,n,o){const i=this.getDocumentState(e).geometry[t];if(!i)return;',
+        'selectLine(e,t,n,o){const i=this.getDocumentState(e).geometry[t];if(!i)return;{const L=__pwLine(i,n);if(L){this.__pwL=1;try{this.applyInstantSelection(e,t,L[0],L[1],o)}finally{this.__pwL=0}return}}',
+        1,
+      ],
+      // (a double click: the word from its first character to its last in
+      // reading order; a triple click's line has its ends in that order
+      // already)
+      [
+        'applyInstantSelection(e,t,n,o,i){',
+        'applyInstantSelection(e,t,n,o,i){{const O=__pwOrd(this.getDocumentState(e).geometry[t]);if(!this.__pwL&&O&&O.rank&&n<=o){let lo=1/0,hi=-1;for(let k=n;k<=o;k++){const q=O.rank[k];q<lo&&(lo=q),q>hi&&(hi=q)}n=O.order[lo],o=O.order[hi]}}',
         1,
       ],
     ],

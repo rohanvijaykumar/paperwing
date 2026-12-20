@@ -60,6 +60,8 @@ import cambriaBI from './fonts/fallback/Caladea-BoldItalic.ttf?url';
 import { getThemePref, onThemeChange } from '../reskin/theme';
 import { initScrollbars } from '../reskin/scrollbars';
 import { getPrefs } from './prefs';
+// (the order a page's text is read in: selection goes by it too)
+import { __pwBoxes, __pwOrd, __pwRank } from '../../reskin/reading-order.js';
 import { allows, PERMISSION } from './permissions';
 import {
   DEFAULT_DISPLAY,
@@ -1227,8 +1229,8 @@ export class Viewer {
     return !selected?.length && !!this.selectedMarkup(id);
   }
 
-  /** The text selected in the tab, first character to last (PDFium's
-   *  indexes in each page's text); null if none */
+  /** The text selected in the tab, first character to last, as places in
+   *  each page's reading order (as pageText gives the text); null if none */
   textSelection(tabId: string): {
     from: { page: number; index: number };
     to: { page: number; index: number };
@@ -1240,8 +1242,16 @@ export class Viewer {
         .forDocument(id)
         ?.getState?.()?.selection;
       if (!sel?.start || !sel?.end) return null;
-      const a = { page: sel.start.page, index: sel.start.index };
-      const b = { page: sel.end.page, index: sel.end.index };
+      const geometry =
+        this.cap('selection').forDocument(id)?.getState?.()?.geometry ?? {};
+      const a = {
+        page: sel.start.page,
+        index: __pwRank(geometry[sel.start.page], sel.start.index),
+      };
+      const b = {
+        page: sel.end.page,
+        index: __pwRank(geometry[sel.end.page], sel.end.index),
+      };
       const before =
         a.page < b.page || (a.page === b.page && a.index <= b.index);
       return before ? { from: a, to: b } : { from: b, to: a };
@@ -1373,7 +1383,10 @@ export class Viewer {
    * A page's text with where each character sits (PDF points from the
    * page's top left, unrotated; spaces and line ends PDFium adds have no
    * size). `text[i]` is the character drawn in `boxes[i]`. Read aloud
-   * speaks the text and highlights words by these boxes.
+   * speaks the text and highlights words by these boxes. The text is in
+   * the order the page is read (reading-order.js), not the order the file
+   * draws it: a page printed from a web page draws boxed notes and list
+   * numbers after the rest.
    */
   async pageText(
     tabId: string,
@@ -1423,7 +1436,43 @@ export class Viewer {
       const z = g.tightSize ?? g.size;
       return { x: o.x, y: o.y, w: z.width, h: z.height };
     });
-    return { text, boxes };
+    const geometry = await engine
+      .getPageGeometry(doc, page)
+      .toPromise()
+      .catch((): null => null);
+    const order = geometry ? __pwOrd(geometry) : null;
+    if (!order?.order || order.order.length !== text.length)
+      return { text, boxes };
+    const b = __pwBoxes(geometry);
+    const ord: Int32Array = order.order;
+    const chars: string[] = [];
+    const placed: typeof boxes = [];
+    for (let r = 0; r < ord.length; r++) {
+      chars.push(text[ord[r]]);
+      placed.push(boxes[ord[r]]);
+    }
+    // The spaces and line ends PDFium adds went with the file's order: a
+    // line end where the text goes on to another line, a space where it
+    // goes on along the same one
+    const sameLine = (i: number, j: number) =>
+      Math.min(b.y[i] + b.h[i], b.y[j] + b.h[j]) - Math.max(b.y[i], b.y[j]) >=
+      0.5 * Math.min(b.h[i], b.h[j]);
+    for (let r = 0; r < ord.length; ) {
+      if (b.real[ord[r]]) {
+        r++;
+        continue;
+      }
+      let z = r;
+      while (z < ord.length && !b.real[ord[z]]) z++;
+      let prev = r - 1;
+      while (prev >= 0 && !b.real[ord[prev]]) prev--;
+      const next = z < ord.length ? ord[z] : -1;
+      const newLine = prev < 0 || next < 0 ? true : !sameLine(ord[prev], next);
+      for (let k = r; k < z; k++)
+        chars[k] = k === z - 1 ? (newLine ? '\n' : ' ') : newLine ? '\r' : ' ';
+      r = z;
+    }
+    return { text: chars.join(''), boxes: placed };
   }
 
   /** "Copy text" in a highlight's menu (Comment, Link, Style, Delete): the

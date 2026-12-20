@@ -197,6 +197,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-read-aloud.mjs
 
+      - name: Selecting text by dragging (reading order, copy, highlight, clicks)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-drag-select.mjs
+
       - name: Comments on the page (Add comment on selected text, hover, comment box)
         if: ${{ !cancelled() }}
         working-directory: desktop
