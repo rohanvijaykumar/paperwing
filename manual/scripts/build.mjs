@@ -11,7 +11,10 @@
  *                      (desktop/scripts/build-manual-pdf.mjs)
  *   assets/, images/   styles, script, fonts, screenshots
  *
- *   node manual/scripts/build.mjs [--out <dir>]
+ *   node manual/scripts/build.mjs [--out <dir>] [--target web]
+ *
+ * --target web: the copy for paperwingapp.com/manual (Ctrl+F stays the
+ * browser's own find; in the app's Help window it searches the manual).
  *
  * desktop/scripts/build-web.mjs runs it after Vite, so every build of the
  * app has the manual of its own version.
@@ -126,7 +129,7 @@ const CLOSE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" 
 const PDF_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>';
 
 /** A page of the app's manual (the Help window) */
-function appPage(manual, page, { hasPdf }) {
+function appPage(manual, page, { hasPdf, target = 'app' }) {
   const depth = page.slug.split('/').length - 1;
   const root = depth ? '../'.repeat(depth) : './';
   const fromDir = depth ? posix.dirname(page.slug) : '.';
@@ -138,7 +141,7 @@ function appPage(manual, page, { hasPdf }) {
   const content = finish(page.html, { page: href, img });
   const head = isHome ? '' : headHtml(manual, page, href);
   return `<!doctype html>
-<html lang="${manual.lang}" class="pwm" data-target="app" data-root="${root}" data-page-url="{root}{slug}.html">
+<html lang="${manual.lang}" class="pwm" data-target="${target}" data-root="${root}" data-page-url="{root}{slug}.html">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -260,7 +263,7 @@ ${body}
 `;
 }
 
-export async function buildManual({ out = resolve(ROOT, 'dist', 'manual'), ref = null, manual = null, quiet = false } = {}) {
+export async function buildManual({ out = resolve(ROOT, 'dist', 'manual'), ref = null, manual = null, quiet = false, target = 'app' } = {}) {
   ref ??= await loadReference();
   manual ??= await loadManual({ ref });
   rmSync(out, { recursive: true, force: true });
@@ -281,7 +284,7 @@ export async function buildManual({ out = resolve(ROOT, 'dist', 'manual'), ref =
     const page = manual.pages.get(slug);
     const file = resolve(out, `${slug}.html`);
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, appPage(manual, page, { hasPdf }));
+    writeFileSync(file, appPage(manual, page, { hasPdf, target }));
   }
   writeFileSync(resolve(out, 'search.json'), JSON.stringify(searchIndex(manual)));
   writeFileSync(resolve(out, 'help-map.json'), JSON.stringify(manual.helpMap));
@@ -323,6 +326,10 @@ export async function buildManual({ out = resolve(ROOT, 'dist', 'manual'), ref =
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const i = process.argv.indexOf('--out');
-  await buildManual(i > 0 ? { out: resolve(process.argv[i + 1]) } : {});
+  const arg = (name) => {
+    const i = process.argv.indexOf(name);
+    return i > 0 ? process.argv[i + 1] : undefined;
+  };
+  const out = arg('--out');
+  await buildManual({ ...(out ? { out: resolve(out) } : {}), target: arg('--target') === 'web' ? 'web' : 'app' });
 }
