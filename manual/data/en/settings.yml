@@ -11,6 +11,9 @@
 - label: Page layout
   default: Automatic
   text: "How new documents lay out their pages. **Automatic** uses the layout the document asks for (a PDF can store one), or **Enable scrolling** when it doesn't ask. You can also choose **Single page view**, **Enable scrolling**, **Two-page view** or **Two-page scrolling** for every document."
+- label: Show the Tools panel when a document opens
+  default: "On"
+  text: "Whether documents open with the Tools panel on the left. Closing the panel on a document turns this off, so later documents open without it; opening the panel turns it back on."
 - label: Single-key accelerators
   default: "On"
   text: "Lets single keys pick tools: **H** for the hand, **V** to select, **S** for a sticky note, **U** to highlight, **D** to draw, **X** for a text box and more. They never work while you're typing in a field. Turn this off if you press them by accident."
