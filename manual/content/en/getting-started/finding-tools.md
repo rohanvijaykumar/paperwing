@@ -26,6 +26,11 @@ hidden, click **All tools** above it, or press {{key toolsPane}}. With no
 document open, **See all tools** on Home or **Menu ▸ All tools** opens the
 panel in a new tab.
 
+Paperwing remembers whether you want the panel. Close it on a document, and the
+documents you open after that open without it, even after Paperwing restarts,
+until you open it again. **Preferences ▸ Documents ▸ Show the Tools panel when
+a document opens** sets the same thing.
+
 {{shot all-tools | Searching the All tools panel.}}
 
 ### Search for a tool
