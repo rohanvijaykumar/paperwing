@@ -663,6 +663,7 @@ body.is-dragging .drop-inner {
   gap: 12px;
 }
 .rec-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -696,6 +697,35 @@ body.is-dragging .drop-inner {
   color: var(--accent);
   font-size: 13px;
   font-weight: 600;
+}
+/* Pin: always on a pinned tool, on hover on the others (as the Tools
+   panel's) */
+.rec-pin {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text-3);
+  opacity: 0;
+}
+.rec-card:hover .rec-pin,
+.rec-card:focus-visible .rec-pin,
+.rec-pin.is-on {
+  opacity: 1;
+}
+.rec-pin:hover {
+  background: var(--active);
+  color: var(--text);
+}
+.rec-pin.is-on {
+  color: var(--accent);
+}
+.rec-pin.is-on svg {
+  fill: currentColor;
 }
 
 .recent-head {
