@@ -1281,7 +1281,11 @@ function activate(id: string) {
     el.hidden = el.dataset.owner !== id;
   });
 
-  if (id === 'home') refreshRecent();
+  if (id === 'home') {
+    refreshRecent();
+    // (tools pinned on a document since)
+    renderRecommended();
+  }
   if (!tab) syncFormLayer(undefined);
   if (tab) {
     if (tab.pending) void loadPending(tab);
@@ -7700,10 +7704,34 @@ $('#find-btn').addEventListener('click', (e) =>
 let homeTab: 'recent' | 'starred' = 'recent';
 let homeLayout: 'list' | 'grid' = 'list';
 
+/** The home page's tools: the user's pinned tools (four at most), the
+ *  common ones filling the rest of the row */
+function homeTools(): AppTool[] {
+  const seen = new Set<string>();
+  const out: AppTool[] = [];
+  const add = (t: AppTool | undefined) => {
+    if (!t || seen.has(t.id) || out.length >= 4) return;
+    seen.add(t.id);
+    out.push(t);
+  };
+  const common = recommendedTools();
+  // (a common tool keeps its home name once pinned: "Edit a PDF")
+  getPrefs().pinnedTools.forEach((id) =>
+    add(common.find((t) => t.id === id) ?? getTool(id))
+  );
+  common.forEach(add);
+  return out;
+}
+
 function renderRecommended() {
+  const pinned = getPrefs().pinnedTools;
+  $('#rec-title').textContent = pinned.some((id) => getTool(id))
+    ? 'Your tools'
+    : 'Recommended tools for you';
   $('#rec-tools').replaceChildren(
-    ...recommendedTools().map((t) =>
-      h(
+    ...homeTools().map((t) => {
+      const isPinned = pinned.includes(t.id);
+      return h(
         'button',
         {
           type: 'button',
@@ -7717,9 +7745,28 @@ function renderRecommended() {
         ),
         h('span', { class: 'rec-name' }, t.name),
         h('span', { class: 'rec-desc' }, t.desc),
-        h('span', { class: 'rec-use' }, 'Use now')
-      )
-    )
+        h('span', { class: 'rec-use' }, 'Use now'),
+        // Pinned tools show their pin; the others offer one on hover, as
+        // in the Tools panel
+        h(
+          'span',
+          {
+            class: `rec-pin${isPinned ? ' is-on' : ''}`,
+            role: 'button',
+            tabindex: '-1',
+            title: isPinned ? 'Unpin' : 'Pin',
+            'aria-label': isPinned ? `Unpin ${t.name}` : `Pin ${t.name}`,
+            onClick: (e: MouseEvent) => {
+              e.stopPropagation();
+              const on = togglePinned(t.id);
+              toast(on ? `Pinned ${t.name}` : `Unpinned ${t.name}`);
+              renderRecommended();
+            },
+          },
+          icon('pin', 16)
+        )
+      );
+    })
   );
 }
 
