@@ -107,6 +107,8 @@ the current properties. Paperwing remembers them for next time.
 
 - Scanned pages are pictures, with no text to select or find. Mark them as
   areas, or run [OCR PDF](tool:ocr-pdf) first so their text can be found.
+  The search says when it met such pages, including scans with only a stamp
+  or a page number typed on them.
 - Redaction can't be undone after you save and close the document. Keep the
   original.
 - A document whose permissions don't allow changes can't be redacted; the

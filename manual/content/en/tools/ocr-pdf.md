@@ -70,7 +70,9 @@ Most documents need only **Languages**. **More options** holds the rest.
 - Pages that already have text are skipped, so running OCR twice, or on a
   document that's partly typed, doesn't add the text again. A page with only
   a few characters on it (fewer than 20, such as a page number on a scan) counts
-  as having no text and is read.
+  as having no text and is read. So does a scan with only a stamp, a Bates
+  number, a header or a footer typed on it; that typed text is kept as it is
+  and isn't added a second time.
   When every page already has text, nothing is added and the message says
   "Every page already has text, so no text was added".
 - The picture of the page isn't changed: OCR doesn't straighten or clean up

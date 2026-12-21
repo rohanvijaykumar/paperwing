@@ -68,7 +68,8 @@ aloud**) and **Stop reading aloud** in place of the items that start it.
 A scanned page is a picture: there's no text in it to read. Paperwing then
 says the page has no text to read, with a **Recognize text** button. It opens
 [OCR PDF](tool:ocr-pdf), which recognizes the text on the pages. Run it, then
-start reading again.
+start reading again. A scan with only a stamp or a page number typed on it is
+read as far as that text goes, and Paperwing says so, with the same button.
 
 ## Voices
 
