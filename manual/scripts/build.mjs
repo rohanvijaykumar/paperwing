@@ -128,6 +128,9 @@ export function headHtml(manual, page, href) {
 const SEARCH_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 const MENU_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
 const CLOSE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+/** (website copy) back to the site's downloads */
+const DOWNLOAD_ICON =
+  '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
 const PDF_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>';
 
 /** A page of the app's manual (the Help window) */
@@ -160,7 +163,7 @@ function appPage(manual, page, { hasPdf, target = 'app' }) {
 <button type="button" class="m-icon-btn m-menu" aria-label="${esc(s.contents ?? 'Contents')}" aria-expanded="false">${MENU_ICON}</button>
 <a class="m-brand" href="${href('index')}"><img src="${root}assets/paperwing.svg" alt=""><span>Paperwing <b>${esc(s.manual ?? 'Manual')}</b></span></a>
 <div class="m-search" role="search">${SEARCH_ICON}<input type="search" placeholder="${esc(s.search ?? 'Search the manual')}" aria-label="${esc(s.search ?? 'Search the manual')}" autocomplete="off" spellcheck="false"><div class="m-results" data-empty="${esc(s.noResults ?? 'No pages match. Try other words.')}"></div></div>
-<div class="m-actions">${hasPdf ? `<a class="m-pill" href="${root}paperwing-manual.pdf" data-pdf title="${esc(s.pdfTitle ?? 'The whole manual as a PDF')}">${PDF_ICON}<span class="m-pill-label">PDF</span></a>` : ''}</div>
+<div class="m-actions">${target === 'web' ? `<a class="m-pill" href="/download/" title="${esc(s.downloadTitle ?? 'Download Paperwing')}">${DOWNLOAD_ICON}<span class="m-pill-label">${esc(s.download ?? 'Download')}</span></a>` : ''}${hasPdf ? `<a class="m-pill" href="${root}paperwing-manual.pdf" data-pdf title="${esc(s.pdfTitle ?? 'The whole manual as a PDF')}">${PDF_ICON}<span class="m-pill-label">PDF</span></a>` : ''}</div>
 </header>
 <div class="m-layout">
 <div class="m-scrim"></div>
