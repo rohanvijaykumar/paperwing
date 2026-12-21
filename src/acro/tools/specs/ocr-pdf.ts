@@ -78,7 +78,7 @@ export default defineTool({
       more: true,
       fields: [
         {
-          // (off: pages with text are left as they are, ocr.ts hasOwnText)
+          // (off: pages with text are left as they are, ocr.ts isOwnTextEnough)
           kind: 'checkbox',
           key: 'redoTextPages',
           label: 'Redo OCR on pages that already have text',

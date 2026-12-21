@@ -1,19 +1,21 @@
 /**
  * OCR keeps the document and reads only the pages that need it, in the real
- * app (pass/fail; issues #101 and #102):
+ * app (pass/fail; issues #101, #102 and #116):
  *   node bench/check-ocr.mjs
- * A 3-page document: page 1 a scan (a picture of words, drawn by the app),
- * pages 2 and 3 typed text; bookmarks, title, author, language, page labels
- * (i, 1, 2), a form field and a link from page 2 to page 3.
+ * A 4-page document: page 1 a scan (a picture of words, drawn by the app),
+ * pages 2 and 3 typed text, page 4 a scan with a typed stamp put on it;
+ * bookmarks, title, author, language, page labels (i, 1, 2, 3), a form
+ * field and a link from page 2 to page 3.
  * - before: Find "marmalade" (typed once, on page 2) finds 1, "orchard"
  *   (only in the scan's picture) finds none
  * - Scan & OCR ▸ Select a file: "Redo OCR on pages that already have text"
- *   is off; Start OCR says it skipped the 2 typed pages; the recognised
- *   text shown has the typed pages' text too
+ *   is off; Start OCR says it skipped the 2 typed pages (not the stamped
+ *   scan); the recognised text shown has the typed pages' text too
  * - Save As, reopened: the bookmark goes to page 3, title and author, the
  *   form field is there and fills in (the Form fields button too), the
  *   link goes to page 3, "marmalade" finds 1, "orchard" finds 1 (page 1),
- *   the typed pages' text is as it was; read with pdf-lib: page labels,
+ *   "quince" finds 1 (page 4, the stamped scan), the stamp's number finds
+ *   1 (it isn't added again), the typed pages' text is as it was; read with pdf-lib: page labels,
  *   language, the field and the link and bookmark pointing into the page
  *   tree
  * - OCR again on the OCR'd file: every page already has text, so no text
@@ -50,6 +52,8 @@ const TYPED = [
   'The marmalade budget was approved by the committee on Tuesday.',
   'Chapter one begins here with the minutes of the spring meeting.',
 ];
+/** Typed on the scan of page 4, after it was scanned */
+const STAMP = 'CONFIDENTIAL - ACME CAPITAL 0001234';
 
 let failures = 0;
 const check = (ok, label, extra = '') => {
@@ -75,25 +79,28 @@ const toasts = (page) =>
 
 /** The document: its scanned page's picture is drawn by the app */
 async function makeFixture(page) {
-  const dataUrl = await page.evaluate(() => {
-    const c = document.createElement('canvas');
-    c.width = 1700;
-    c.height = 2200;
-    const g = c.getContext('2d');
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = '#111';
-    g.font = 'bold 72px Arial, sans-serif';
+  const scans = await page.evaluate(() =>
     [
-      'ORCHARD HARVEST LEDGER',
-      'Scanned paper record',
-      'Apples picked 4821',
-    ].forEach((l, i) => g.fillText(l, 160, 400 + i * 160));
-    return c.toDataURL('image/png');
-  });
+      ['ORCHARD HARVEST LEDGER', 'Scanned paper record', 'Apples picked 4821'],
+      ['QUINCE DELIVERY NOTE', 'Second scanned record', 'Crates received 37'],
+    ].map((lines) => {
+      const c = document.createElement('canvas');
+      c.width = 1700;
+      c.height = 2200;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#111';
+      g.font = 'bold 72px Arial, sans-serif';
+      lines.forEach((l, i) => g.fillText(l, 160, 400 + i * 160));
+      return c.toDataURL('image/png');
+    })
+  );
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const img = await doc.embedPng(Buffer.from(dataUrl.split(',')[1], 'base64'));
+  const [img, img2] = await Promise.all(
+    scans.map((u) => doc.embedPng(Buffer.from(u.split(',')[1], 'base64')))
+  );
   const p1 = doc.addPage([612, 792]);
   p1.drawImage(img, { x: 0, y: 0, width: 612, height: 792 });
   const p2 = doc.addPage([612, 792]);
@@ -101,6 +108,9 @@ async function makeFixture(page) {
   p2.drawText('Go to the minutes', { x: 50, y: 600, size: 14, font });
   const p3 = doc.addPage([612, 792]);
   p3.drawText(TYPED[1], { x: 50, y: 700, size: 14, font });
+  const p4 = doc.addPage([612, 792]);
+  p4.drawImage(img2, { x: 0, y: 0, width: 612, height: 792 });
+  p4.drawText(STAMP, { x: 50, y: 30, size: 11, font });
   doc.setTitle('Harvest ledger');
   doc.setAuthor('Ada Lovelace');
   doc.setLanguage('en-GB');
@@ -241,7 +251,7 @@ try {
   check(!!(await ready(page)), 'the document opened');
   await sleep(1500);
   const before = await texts(page);
-  typedBefore = before.slice(1);
+  typedBefore = before.slice(1, 3);
   check(
     typedBefore[0].includes(TYPED[0]) && typedBefore[1].includes(TYPED[1]),
     'its typed pages have their text',
@@ -284,7 +294,7 @@ try {
   const done = await runOcr(page);
   check(
     done === 'Recognised text. Skipped 2 pages that already have text',
-    'Start OCR: it says it skipped the 2 typed pages',
+    'Start OCR: it says it skipped the 2 typed pages, not the stamped scan',
     done
   );
   const shown = await page.evaluate(() =>
@@ -338,8 +348,8 @@ try {
   const saved = await PDFDocument.load(readFileSync(SAVED));
   const refs = saved.getPages().map((p) => p.ref.toString());
   check(
-    saved.getPageCount() === 3,
-    'saved: 3 pages',
+    saved.getPageCount() === 4,
+    'saved: 4 pages',
     String(saved.getPageCount())
   );
   check(
@@ -364,7 +374,7 @@ try {
     : [];
   check(
     JSON.stringify(labels) === JSON.stringify(['0/r', '1/D']),
-    'saved: page labels i, 1, 2',
+    'saved: page labels i, 1, 2, 3',
     JSON.stringify(labels)
   );
   const item = saved.catalog
@@ -459,9 +469,23 @@ try {
     'reopened: Find "orchard" finds 1, on the scanned page',
     JSON.stringify(hits)
   );
+  hits = await find(page, 'quince');
+  check(
+    hits.length === 1 && hits[0] === 3,
+    'reopened: Find "quince" finds 1, on the stamped scan',
+    JSON.stringify(hits)
+  );
+  for (const word of ['0001234', 'confidential']) {
+    hits = await find(page, word);
+    check(
+      hits.length === 1 && hits[0] === 3,
+      `reopened: Find "${word}" finds 1 (the stamp isn't added again)`,
+      JSON.stringify(hits)
+    );
+  }
   const after = await texts(page);
   check(
-    JSON.stringify(after.slice(1)) === JSON.stringify(typedBefore),
+    JSON.stringify(after.slice(1, 3)) === JSON.stringify(typedBefore),
     'reopened: the typed pages’ text is as it was (no OCR text added)',
     JSON.stringify(after).slice(0, 240)
   );
@@ -476,12 +500,14 @@ try {
     done
   );
   await sleep(1000);
-  hits = await find(page, 'orchard');
-  check(
-    hits.length === 1,
-    'Find "orchard" still finds 1',
-    JSON.stringify(hits)
-  );
+  for (const word of ['orchard', 'quince', '0001234']) {
+    hits = await find(page, word);
+    check(
+      hits.length === 1,
+      `Find "${word}" still finds 1`,
+      JSON.stringify(hits)
+    );
+  }
 } catch (e) {
   failures++;
   console.log(`FAIL ${e?.stack ?? e}`);
