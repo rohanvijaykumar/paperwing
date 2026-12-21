@@ -9899,6 +9899,10 @@ function showProperties(doc: Tab) {
 
 /* Preferences (Ctrl+K) --------------------------------------------------- */
 
+type PrefsTab = 'general' | 'documents' | 'advanced';
+/** The tab Preferences opens at: the one shown last */
+let lastPrefsTab: PrefsTab = 'general';
+
 function showPreferences() {
   const prefs = getPrefs();
   const toggle = (
@@ -9930,125 +9934,225 @@ function showPreferences() {
   themeSelect.addEventListener('change', () =>
     setThemePref(themeSelect.value as ThemePref)
   );
-  const close = dialog(
+  // Three tabs, so no page of settings has to scroll: General (how
+  // Paperwing looks, starts and is driven), Documents (how documents open)
+  // and Advanced (the engines). The tabs are the segmented switch the Print
+  // and Scan dialogs use. Every tab is drawn and the others hidden, so each
+  // keeps its state as the tabs change.
+  const panes: {
+    id: PrefsTab;
+    label: string;
+    body: (Node | false)[];
+  }[] = [
+    {
+      id: 'general',
+      label: 'General',
+      body: [
+        h('div', { class: 'pref-group' }, 'Appearance'),
+        h(
+          'label',
+          { class: 'pref-row' },
+          h('span', {}, h('b', {}, 'Theme')),
+          themeSelect
+        ),
+        h('div', { class: 'pref-group' }, 'Keyboard'),
+        toggle(
+          'Single-key accelerators',
+          'Press H, V, S, U, D, X… to pick tools.',
+          prefs.singleKey,
+          (v) => setPrefs({ singleKey: v })
+        ),
+        h('div', { class: 'pref-group' }, 'Startup'),
+        toggle(
+          'Reopen documents from last session',
+          'Restores your open tabs when Paperwing starts.',
+          prefs.restoreSession,
+          (v) => setPrefs({ restoreSession: v })
+        ),
+        toggle(
+          'Reopen documents where I left off',
+          'Each document opens at the page and zoom it was last viewed at.',
+          prefs.restoreView,
+          (v) => setPrefs({ restoreView: v })
+        ),
+        toggle(
+          'Check for updates',
+          updatesManaged
+            ? MANAGED
+            : 'Looks for new versions on GitHub when Paperwing starts and every two hours. Nothing else is sent.',
+          prefs.checkUpdates && !updatesManaged,
+          (v) => setPrefs({ checkUpdates: v }),
+          updatesManaged
+        ),
+      ],
+    },
+    {
+      id: 'documents',
+      label: 'Documents',
+      body: [
+        h('div', { class: 'pref-group' }, 'Opening documents'),
+        (() => {
+          const sel = h(
+            'select',
+            { class: 'pref-select', 'aria-label': 'Default zoom' },
+            h('option', { value: 'automatic' }, 'Automatic'),
+            h('option', { value: 'fit-width' }, 'Fit width'),
+            h('option', { value: 'fit-page' }, 'Fit page'),
+            h('option', { value: '100' }, '100%')
+          );
+          sel.value = getPrefs().defaultZoom;
+          sel.addEventListener('change', () =>
+            setPrefs({ defaultZoom: sel.value as Prefs['defaultZoom'] })
+          );
+          return h(
+            'label',
+            { class: 'pref-row' },
+            h(
+              'span',
+              {},
+              h('b', {}, 'Default zoom'),
+              h('small', {}, 'How new documents open.')
+            ),
+            sel
+          );
+        })(),
+        (() => {
+          const sel = h(
+            'select',
+            { class: 'pref-select', 'aria-label': 'Page layout' },
+            h('option', { value: 'automatic' }, 'Automatic'),
+            ...LAYOUTS.map((l) => h('option', { value: l }, LAYOUT_NAMES[l]))
+          );
+          sel.value = getPrefs().pageLayout;
+          sel.addEventListener('change', () =>
+            setPrefs({ pageLayout: sel.value as Prefs['pageLayout'] })
+          );
+          return h(
+            'label',
+            { class: 'pref-row' },
+            h(
+              'span',
+              {},
+              h('b', {}, 'Page layout'),
+              h(
+                'small',
+                {},
+                'How new documents show their pages. Automatic: as the document asks, or scrolling.'
+              )
+            ),
+            sel
+          );
+        })(),
+        toggle(
+          'Show the Tools panel when a document opens',
+          'Closing the panel on a document turns this off; opening it turns it back on.',
+          prefs.toolsPanel,
+          (v) => setPrefs({ toolsPanel: v })
+        ),
+        h('div', { class: 'pref-group' }, 'Forms'),
+        toggle(
+          'Run form scripts',
+          "Totals, formatting, checks and messages a form's author added. They run sandboxed: they can't reach your files or the internet.",
+          prefs.runScripts,
+          (v) => {
+            setPrefs({ runScripts: v });
+            for (const t of tabs) void restartScripts(t);
+          }
+        ),
+      ],
+    },
+    {
+      id: 'advanced',
+      label: 'Advanced',
+      body: [
+        // Where PyMuPDF, Ghostscript and CoherentPDF load from (BentoPDF's
+        // settings page, drawn by Paperwing)
+        engineSettingsSection({
+          toast: (m, a) => toast(m, a),
+          ask: (title, message, choices, cancel) =>
+            askDialog(title, message, choices, cancel),
+        }),
+      ],
+    },
+  ];
+  const tabBtns: HTMLElement[] = [];
+  const panels: HTMLElement[] = [];
+  const show = (id: PrefsTab, focus = false): void => {
+    lastPrefsTab = id;
+    panes.forEach((p, k) => {
+      const on = p.id === id;
+      tabBtns[k].classList.toggle('is-on', on);
+      tabBtns[k].setAttribute('aria-selected', String(on));
+      tabBtns[k].tabIndex = on ? 0 : -1;
+      // (kept in the layout, unseen and out of reach: see .prefs-pane)
+      panels[k].classList.toggle('is-off', !on);
+      panels[k].inert = !on;
+      if (on && focus) tabBtns[k].focus();
+    });
+  };
+  for (const p of panes) {
+    tabBtns.push(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'pd-seg-btn',
+          role: 'tab',
+          id: `prefs-tab-${p.id}`,
+          'aria-controls': `prefs-pane-${p.id}`,
+          onClick: () => show(p.id),
+        },
+        p.label
+      )
+    );
+    panels.push(
+      h(
+        'div',
+        {
+          class: 'prefs-pane',
+          role: 'tabpanel',
+          id: `prefs-pane-${p.id}`,
+          'aria-labelledby': `prefs-tab-${p.id}`,
+        },
+        ...p.body
+      )
+    );
+  }
+  const tabList = h(
+    'div',
+    {
+      class: 'pd-seg prefs-tabs',
+      role: 'tablist',
+      'aria-label': 'Preferences',
+    },
+    ...tabBtns
+  );
+  // Arrow keys move between the tabs
+  tabList.addEventListener('keydown', (e) => {
+    const k = panes.findIndex((p) => p.id === lastPrefsTab);
+    const step =
+      e.key === 'ArrowDown' || e.key === 'ArrowRight'
+        ? 1
+        : e.key === 'ArrowUp' || e.key === 'ArrowLeft'
+          ? -1
+          : 0;
+    let to = step ? (k + step + panes.length) % panes.length : -1;
+    if (e.key === 'Home') to = 0;
+    if (e.key === 'End') to = panes.length - 1;
+    if (to < 0) return;
+    e.preventDefault();
+    show(panes[to].id, true);
+  });
+  show(lastPrefsTab);
+  dialog(
     'Preferences',
     h(
       'div',
       { class: 'dlg-body prefs' },
-      h('div', { class: 'pref-group' }, 'Appearance'),
-      h(
-        'label',
-        { class: 'pref-row' },
-        h('span', {}, h('b', {}, 'Theme')),
-        themeSelect
-      ),
-      h('div', { class: 'pref-group' }, 'Documents'),
-      (() => {
-        const sel = h(
-          'select',
-          { class: 'pref-select', 'aria-label': 'Default zoom' },
-          h('option', { value: 'automatic' }, 'Automatic'),
-          h('option', { value: 'fit-width' }, 'Fit width'),
-          h('option', { value: 'fit-page' }, 'Fit page'),
-          h('option', { value: '100' }, '100%')
-        );
-        sel.value = getPrefs().defaultZoom;
-        sel.addEventListener('change', () =>
-          setPrefs({ defaultZoom: sel.value as Prefs['defaultZoom'] })
-        );
-        return h(
-          'label',
-          { class: 'pref-row' },
-          h(
-            'span',
-            {},
-            h('b', {}, 'Default zoom'),
-            h('small', {}, 'How new documents open.')
-          ),
-          sel
-        );
-      })(),
-      (() => {
-        const sel = h(
-          'select',
-          { class: 'pref-select', 'aria-label': 'Page layout' },
-          h('option', { value: 'automatic' }, 'Automatic'),
-          ...LAYOUTS.map((l) => h('option', { value: l }, LAYOUT_NAMES[l]))
-        );
-        sel.value = getPrefs().pageLayout;
-        sel.addEventListener('change', () =>
-          setPrefs({ pageLayout: sel.value as Prefs['pageLayout'] })
-        );
-        return h(
-          'label',
-          { class: 'pref-row' },
-          h(
-            'span',
-            {},
-            h('b', {}, 'Page layout'),
-            h(
-              'small',
-              {},
-              'How new documents show their pages. Automatic: as the document asks, or scrolling.'
-            )
-          ),
-          sel
-        );
-      })(),
-      toggle(
-        'Show the Tools panel when a document opens',
-        'Closing the panel on a document turns this off; opening it turns it back on.',
-        prefs.toolsPanel,
-        (v) => setPrefs({ toolsPanel: v })
-      ),
-      h('div', { class: 'pref-group' }, 'Keyboard'),
-      toggle(
-        'Single-key accelerators',
-        'Press H, V, S, U, D, X… to pick tools.',
-        prefs.singleKey,
-        (v) => setPrefs({ singleKey: v })
-      ),
-      h('div', { class: 'pref-group' }, 'Startup'),
-      toggle(
-        'Reopen documents from last session',
-        'Restores your open tabs when Paperwing starts.',
-        prefs.restoreSession,
-        (v) => setPrefs({ restoreSession: v })
-      ),
-      toggle(
-        'Reopen documents where I left off',
-        'Each document opens at the page and zoom it was last viewed at.',
-        prefs.restoreView,
-        (v) => setPrefs({ restoreView: v })
-      ),
-      toggle(
-        'Check for updates',
-        updatesManaged
-          ? MANAGED
-          : 'Looks for new versions on GitHub when Paperwing starts and every two hours. Nothing else is sent.',
-        prefs.checkUpdates && !updatesManaged,
-        (v) => setPrefs({ checkUpdates: v }),
-        updatesManaged
-      ),
-      h('div', { class: 'pref-group' }, 'Forms'),
-      toggle(
-        'Run form scripts',
-        "Totals, formatting, checks and messages a form's author added. They run sandboxed: they can't reach your files or the internet.",
-        prefs.runScripts,
-        (v) => {
-          setPrefs({ runScripts: v });
-          for (const t of tabs) void restartScripts(t);
-        }
-      ),
-      h('div', { class: 'pref-group' }, 'Advanced'),
-      // Where PyMuPDF, Ghostscript and CoherentPDF load from (BentoPDF's
-      // settings page, drawn by Paperwing)
-      engineSettingsSection({
-        toast: (m, a) => toast(m, a),
-        ask: (title, message, choices, cancel) =>
-          askDialog(title, message, choices, cancel),
-      })
-    )
+      tabList,
+      h('div', { class: 'prefs-panes' }, ...panels)
+    ),
+    'dlg-prefs'
   );
 }
 
