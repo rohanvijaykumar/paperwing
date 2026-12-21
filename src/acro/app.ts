@@ -10664,7 +10664,18 @@ function openPalette(anchor?: HTMLElement) {
         .slice(0, q ? 8 : 6)
         .forEach((c) => out.push(row(c.label, c.icon, c.run, c.hint)));
     }
-    const pages = q.length > 1 ? searchManual(q, manual, 4) : [];
+    // (a tool's own page isn't listed under its row again: the same name
+    // twice reads as a duplicate, and the tool's panel links its page)
+    const listed = new Set([
+      ...tools.slice(0, q ? 8 : 5).map((t) => t.name),
+      ...cmds.slice(0, q ? 8 : 6).map((c) => c.label),
+    ]);
+    const pages =
+      q.length > 1
+        ? searchManual(q, manual, 12)
+            .filter((p) => !listed.has(p.t))
+            .slice(0, 4)
+        : [];
     if (pages.length) {
       out.push(h('div', { class: 'find-head' }, 'Manual'));
       pages.forEach((p) =>

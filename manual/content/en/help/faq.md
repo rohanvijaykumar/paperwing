@@ -79,8 +79,8 @@ been changed.
 Yes. Paperwing is open source under the GNU Affero General Public License,
 version 3 (AGPL-3.0). You can use it for anything, at home or at work, and
 read, change and share its code under that licence. The code is on
-[GitHub](https://github.com/rohanvijaykumar/paperwing). Paperwing is built on
-the BentoPDF project; **About Paperwing** credits it, and **Third-party notices** lists the other open-source software inside.
+[GitHub](https://github.com/rohanvijaykumar/paperwing).
+Paperwing is built on BentoPDF; **About Paperwing** credits it, and **Third-party notices** lists the other open-source software inside.
 
 ## Can I use Paperwing at work?
 

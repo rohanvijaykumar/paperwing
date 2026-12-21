@@ -46,7 +46,6 @@ const data = resolve(MANUAL, 'data', 'en');
 /* Tools ------------------------------------------------------------ */
 const TEMPLATE = ['When to use it', 'How to use it', 'Options', 'Limits', 'Tips', 'Related tools'];
 let optionsTotal = 0;
-let optionsDescribed = 0;
 for (const t of ref.tools) {
   if (!manual.toolPage.has(t.id)) {
     fail(`tool ${t.id} (${t.name}) has no page: add it to a page's tools:`);
@@ -83,7 +82,7 @@ for (const p of manual.pages.values()) {
   }
 }
 const missingOptionCount = [...manual.pages.values()].reduce((n, p) => n + p.env.missingOptions.length, 0);
-optionsDescribed = optionsTotal - missingOptionCount;
+const optionsDescribed = optionsTotal - missingOptionCount;
 
 /* Pages ------------------------------------------------------------ */
 for (const p of manual.pages.values()) {
