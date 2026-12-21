@@ -255,7 +255,7 @@ export function engineSettingsSection(ui: EngineSettingsUi): HTMLElement {
         { class: 'es-rec' },
         el(
           'small',
-          {},
+          { title: def.recommended },
           'Recommended: ',
           el('code', { class: 'es-url' }, def.recommended)
         ),
@@ -276,7 +276,11 @@ export function engineSettingsSection(ui: EngineSettingsUi): HTMLElement {
   );
   const reset = el(
     'button',
-    { type: 'button', class: 'quiet-btn es-reset', 'data-bento-id': 'clear-btn' },
+    {
+      type: 'button',
+      class: 'quiet-btn es-reset',
+      'data-bento-id': 'clear-btn',
+    },
     'Reset to defaults'
   );
 

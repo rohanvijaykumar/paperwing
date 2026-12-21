@@ -2616,6 +2616,48 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 .kbd-none {
   margin: 12px 0;
 }
+/* Preferences: one page of settings at a time, chosen with the segmented
+   switch the Print and Scan dialogs use (.pd-seg), so none has to scroll.
+   The pages share one grid cell, the hidden ones kept in the layout but
+   unseen, so the dialog is as tall as the tallest page and keeps its size
+   as the tabs change; only a small window scrolls. */
+.dlg-prefs {
+  width: min(600px, calc(100vw - 32px));
+}
+/* (more room under the switch than .pd-seg's own margin) */
+.dlg-prefs .prefs-tabs {
+  margin: 4px 0 18px;
+}
+.prefs-panes {
+  display: grid;
+}
+.prefs-pane {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.prefs-pane.is-off {
+  visibility: hidden;
+}
+/* A window too short for the tallest page: it scrolls, the switch staying
+   at the top, and a short page doesn't scroll on into the space a hidden
+   page keeps */
+@media (max-height: 700px) {
+  .dlg-prefs .prefs-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    background: var(--surface);
+    /* (covers what scrolls up between it and the dialog's title) */
+    box-shadow: 0 -4px 0 var(--surface);
+  }
+  .prefs-panes {
+    padding-top: 18px;
+  }
+  .prefs-pane.is-off {
+    display: none;
+  }
+}
 .pref-group {
   margin: 14px 0 6px;
   color: var(--text-2);

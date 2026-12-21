@@ -15,9 +15,9 @@
 .es-engine {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 4px 0 10px;
+  padding: 2px 0 8px;
   border-top: 1px solid var(--border);
 }
 .es-head {
@@ -86,9 +86,13 @@
 }
 .es-rec small {
   min-width: 0;
+  overflow: hidden;
   color: var(--text-3);
   font-size: 12px;
-  overflow-wrap: anywhere;
+  /* (one line, so the Advanced tab fits without scrolling: the copy button
+     beside it copies the whole address, which the tooltip shows) */
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .es-url {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
