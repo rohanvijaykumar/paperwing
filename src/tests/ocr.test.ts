@@ -15,8 +15,12 @@ import {
   PDFRef,
   PDFString,
   StandardFonts,
+  TextRenderingMode,
   degrees,
+  popGraphicsState,
+  pushGraphicsState,
   rgb,
+  setTextRenderingMode,
 } from 'pdf-lib';
 
 const { createConfiguredTesseractWorker, getFontForLanguage, failRender } =
@@ -71,10 +75,16 @@ vi.mock('../js/utils/helpers.js', () => ({
 
 import {
   MIN_PAGE_TEXT_CHARS,
+  MIN_SCAN_TEXT_CHARS,
   hasOwnText,
+  isOwnTextEnough,
+  isOwnTextReadAgain,
+  pageMarksOf,
   performOcr,
+  readsAsPartOf,
   shownToPage,
   textOfItems,
+  textQuadsOf,
 } from '../js/utils/ocr';
 
 const N = PDFName.of;
@@ -112,6 +122,14 @@ const READ = {
   bottom: 0.15,
 };
 
+type HocrWord = { text: string; box: [number, number, number, number] };
+
+/** Words the stand-in Tesseract also reads, for a page drawn w × h pixels
+ *  (a stamp on the scan, read again) */
+const alsoRead: { words: (w: number, h: number) => HocrWord[] } = {
+  words: () => [],
+};
+
 const mockWorker = {
   setParameters: vi.fn(),
   recognize: vi.fn(async (canvas: { width: number; height: number }) => {
@@ -121,12 +139,14 @@ const mockWorker = {
     const left = Math.round(w * READ.left);
     const right = Math.round(w * READ.right);
     const mid = Math.round((left + right) / 2);
+    const extra = alsoRead.words(w, h);
     return {
       data: {
-        text: READ.text,
+        text: [READ.text, ...extra.map((x) => x.text)].join(' '),
         hocr: hocr(w, h, [
           { text: 'Scanned', box: [left, top, mid - 4, bottom] },
           { text: 'words', box: [mid + 4, top, right, bottom] },
+          ...extra,
         ]),
       },
     };
@@ -135,6 +155,10 @@ const mockWorker = {
 };
 
 const TYPED = 'This page was typed and already has its own text.';
+
+/** A PNG one pixel big, for a picture that fills a page (a scan) */
+const PIXEL_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 /**
  * A 4-page document with everything that belongs to the document:
@@ -275,6 +299,7 @@ describe('performOcr', () => {
     mockWorker.recognize.mockClear();
     mockWorker.terminate.mockClear();
     failRender.clear();
+    alsoRead.words = () => [];
 
     document.createElement = ((tagName: string) => {
       if (tagName !== 'canvas') return originalCreateElement(tagName);
@@ -417,7 +442,83 @@ describe('performOcr', () => {
     const parts = result.fullText.split('\n\n');
     expect(parts[2].trim()).toBe(TYPED);
     expect(parts[0]).toBe(READ.text);
-    expect(parts[3]).toBe(READ.text);
+    // (page 4: what was read, then its own page number)
+    expect(parts[3]).toBe(`${READ.text}\n12`);
+  });
+
+  it('reads a scan with a stamp on it, and keeps the stamp once', async () => {
+    // A page that is one picture, with a typed stamp (#116), one with a page
+    // number, and scans read before (text all over one, a line on the
+    // other): Tesseract reads the stamp and the page number again with the
+    // scan's words
+    const STAMP = 'CONFIDENTIAL - ACME CAPITAL 0001234';
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const png = await doc.embedPng(PIXEL_PNG);
+    const stamped = doc.addPage([612, 792]);
+    stamped.drawImage(png, { x: 0, y: 0, width: 612, height: 792 });
+    stamped.drawText(STAMP, { x: 50, y: 30, size: 10, font });
+    const numbered = doc.addPage([612, 792]);
+    numbered.drawImage(png, { x: 0, y: 0, width: 612, height: 792 });
+    numbered.drawText('ACME-0001235', { x: 50, y: 30, size: 10, font });
+    const readBefore = doc.addPage([612, 792]);
+    readBefore.drawImage(png, { x: 0, y: 0, width: 612, height: 792 });
+    for (let line = 0; line < 8; line++)
+      readBefore.drawText(TYPED, { x: 50, y: 700 - 20 * line, size: 12, font });
+    // (a scan with little on it, read before: its text isn't seen)
+    const sparse = doc.addPage([612, 792]);
+    sparse.drawImage(png, { x: 0, y: 0, width: 612, height: 792 });
+    sparse.drawText('Receipt 42, paid in full', {
+      x: 50,
+      y: 700,
+      size: 12,
+      font,
+      opacity: 0,
+    });
+
+    // (the stamp's words, where they're drawn: resolution 2, from the top)
+    const wordsOf = (text: string): HocrWord[] => {
+      const out: HocrWord[] = [];
+      let x = 50;
+      for (const word of text.split(' ')) {
+        const width = font.widthOfTextAtSize(word, 10);
+        out.push({
+          text: word,
+          box: [
+            Math.round(x * 2),
+            Math.round((792 - 30 - 7.2) * 2),
+            Math.round((x + width) * 2),
+            Math.round((792 - 30) * 2),
+          ],
+        });
+        x += width + font.widthOfTextAtSize(' ', 10);
+      }
+      return out;
+    };
+    let page = 0;
+    alsoRead.words = () => {
+      page++;
+      // (the stamp read with a misread letter; the page number as typed)
+      if (page === 1) return wordsOf('CONFIDENTIAL - ACME CAPlTAL 0001234');
+      return wordsOf('ACME-0001235');
+    };
+
+    const result = await performOcr(await doc.save(), options);
+    expect(result.skippedPages).toEqual([3, 4]);
+    expect(mockWorker.recognize).toHaveBeenCalledTimes(2);
+    const pages = await readBack(result.pdfBytes);
+    const first = pages[0].items.map((it) => it.str).join(' ');
+    expect(first).toContain('Scanned');
+    expect(first.split(STAMP)).toHaveLength(2);
+    expect(first).not.toContain('CAPlTAL');
+    expect(first.split('0001234')).toHaveLength(2);
+    const second = pages[1].items.map((it) => it.str).join(' ');
+    expect(second).toContain('Scanned');
+    expect(second.split('ACME-0001235')).toHaveLength(2);
+    // The text of each page: what was read, then its own text, once
+    const parts = result.fullText.split('\n\n');
+    expect(parts[0]).toBe(`${READ.text}\n${STAMP}`);
+    expect(parts[1]).toBe(`${READ.text}\nACME-0001235`);
   });
 
   it('recognises pages that already have text when asked', async () => {
@@ -502,6 +603,134 @@ describe('text a page already has', () => {
     expect(hasOwnText('a'.repeat(19))).toBe(false);
     expect(hasOwnText('a b c d e f g h i j k l m n o p q r s t')).toBe(true);
     expect(hasOwnText(TYPED)).toBe(true);
+  });
+
+  it('on a scan, counts as text only past a stamp or header', async () => {
+    const scan = async () => ({ imageCover: 0.97, hiddenChars: 0 });
+    const typed = async () => ({ imageCover: 0.1, hiddenChars: 0 });
+    const readBefore = async () => ({ imageCover: 0.97, hiddenChars: 40 });
+    const stamp = 'CONFIDENTIAL - ACME CAPITAL 0001234';
+    expect(await isOwnTextEnough('12', scan)).toBe(false);
+    expect(await isOwnTextEnough(stamp, scan)).toBe(false);
+    expect(await isOwnTextEnough(stamp, typed)).toBe(true);
+    // (an earlier OCR's text, never seen, on a scan with little on it)
+    expect(await isOwnTextEnough(`${stamp} ${TYPED}`, readBefore)).toBe(true);
+    const page = 'w'.repeat(MIN_SCAN_TEXT_CHARS);
+    expect(await isOwnTextEnough(page, scan)).toBe(true);
+    // (what the page draws is only looked at when it decides)
+    const never = vi.fn(async () => ({ imageCover: 1, hiddenChars: 0 }));
+    await isOwnTextEnough('12', never);
+    await isOwnTextEnough(page, never);
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  it('measures what a page draws: pictures, and text not seen', async () => {
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const doc = await PDFDocument.create();
+    const png = await doc.embedPng(PIXEL_PNG);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    doc
+      .addPage([600, 800])
+      .drawImage(png, { x: 0, y: 0, width: 600, height: 800 });
+    doc
+      .addPage([600, 800])
+      .drawImage(png, { x: 100, y: 100, width: 300, height: 200 });
+    // (turned, and partly off the page)
+    doc.addPage([600, 800]).drawImage(png, {
+      x: 300,
+      y: 0,
+      width: 800,
+      height: 400,
+      rotate: degrees(90),
+    });
+    // Text: seen, fully transparent (as OCR writes it), invisible (mode 3)
+    const texts = doc.addPage([600, 800]);
+    texts.drawText('Seen text', { x: 50, y: 50, size: 12, font });
+    texts.drawText('Transparent', {
+      x: 50,
+      y: 100,
+      size: 12,
+      font,
+      opacity: 0,
+    });
+    texts.pushOperators(
+      pushGraphicsState(),
+      setTextRenderingMode(TextRenderingMode.Invisible)
+    );
+    texts.drawText('Mode three', { x: 50, y: 150, size: 12, font });
+    texts.pushOperators(popGraphicsState());
+    texts.drawText('Seen again', { x: 50, y: 200, size: 12, font });
+    const pdf = await pdfjs.getDocument({ data: await doc.save() }).promise;
+    const marks = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const p = await pdf.getPage(i);
+      marks.push(pageMarksOf(await p.getOperatorList(), p.view));
+    }
+    await pdf.destroy();
+    expect(marks[0].imageCover).toBeCloseTo(1, 3);
+    expect(marks[1].imageCover).toBeCloseTo((300 * 200) / (600 * 800), 3);
+    // (400 wide turned to the left of x 300, 800 tall clipped to the page)
+    expect(marks[2].imageCover).toBeCloseTo((300 * 800) / (600 * 800), 3);
+    expect(marks[3]).toEqual({
+      imageCover: 0,
+      hiddenChars: 'Transparent'.length + 'Modethree'.length,
+    });
+  });
+});
+
+describe('own text read again', () => {
+  // A stamp along the bottom of a page shown 600 × 800, 10 points tall,
+  // from x 50 to 250, its baseline 30 points from the bottom
+  const quads = textQuadsOf(
+    [
+      {
+        str: 'CONFIDENTIAL 0001234',
+        transform: [10, 0, 0, 10, 50, 30],
+        width: 200,
+        height: 10,
+      },
+    ],
+    (x, y) => [x, 800 - y]
+  );
+  const at = (text: string, x0: number, x1: number) => ({
+    text,
+    bbox: { x0, y0: 762, x1, y1: 771 },
+  });
+
+  it('places the text where it is seen', () => {
+    expect(quads).toEqual([
+      {
+        str: 'CONFIDENTIAL 0001234',
+        origin: [50, 770],
+        along: [200, 0],
+        up: [0, -10],
+      },
+    ]);
+  });
+
+  it('is a word on the text that reads as part of it', () => {
+    expect(isOwnTextReadAgain(at('CONFIDENTIAL', 50, 160), quads)).toBe(true);
+    expect(isOwnTextReadAgain(at('0O01234', 170, 250), quads)).toBe(true);
+    // (stray marks on it)
+    expect(isOwnTextReadAgain(at('—', 160, 168), quads)).toBe(true);
+  });
+
+  it('is not a word of the scan under the text, or away from it', () => {
+    expect(isOwnTextReadAgain(at('agreement', 60, 150), quads)).toBe(false);
+    expect(isOwnTextReadAgain(at('of', 100, 115), quads)).toBe(false);
+    expect(
+      isOwnTextReadAgain(
+        { text: 'CONFIDENTIAL', bbox: { x0: 50, y0: 100, x1: 160, y1: 110 } },
+        quads
+      )
+    ).toBe(false);
+  });
+
+  it('allows a misread letter in three', () => {
+    expect(readsAsPartOf('CAPlTAL', 'ACME CAPITAL 0001234')).toBe(true);
+    expect(readsAsPartOf('Acme-0001234', 'ACME-0001234')).toBe(true);
+    expect(readsAsPartOf('of', 'CONFIDENTIAL')).toBe(false);
+    expect(readsAsPartOf('invoice', 'CONFIDENTIAL')).toBe(false);
   });
 });
 
