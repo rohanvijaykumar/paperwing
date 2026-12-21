@@ -14,7 +14,7 @@ import {
 vi.mock('../acro/thumbnails', () => ({
   loadPdfjs: async () => {
     const lib = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    return { lib, worker: undefined };
+    return { lib, worker: undefined as unknown };
   },
 }));
 
