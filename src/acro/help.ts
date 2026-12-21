@@ -47,7 +47,7 @@ let entries: Promise<ManualEntry[]> | null = null;
 function loadJson<T>(name: string): Promise<T | null> {
   return fetch(base() + name)
     .then((r) => (r.ok ? (r.json() as Promise<T>) : null))
-    .catch(() => null);
+    .catch((): null => null);
 }
 
 /** Marks `el` (a dialog, menu or panel) as the place F1 explains with the

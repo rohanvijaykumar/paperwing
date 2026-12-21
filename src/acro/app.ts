@@ -10940,7 +10940,7 @@ function runShortcut(id: string): boolean {
  * menu, if it has a page; else the tool in the panel (or covering the
  * page), read mode, the open side panel, read aloud, the document, Home.
  */
-function openContextHelp() {
+function openContextHelp(): void {
   const marked = markedHelpContext();
   if (marked)
     return void openHelpFor(
