@@ -62,8 +62,8 @@ menus:
     items:
       - { label: "Update to Paperwing …", text: "Shown when a newer version is out, with its number. On the Windows installer it downloads the new version, then offers to restart Paperwing to install it." }
       - { label: "Download Paperwing …", text: "Shown in place of **Update to Paperwing …** on builds that don't update themselves (macOS, Linux, the portable version): downloads the new version's file for your computer." }
-      - { label: "Paperwing manual", key: help, text: "Opens this manual, in a window of its own (in a web browser, in a new tab). F1 opens it at the page about what you're doing." }
-      - { label: "Manual as a PDF…", text: "Saves the whole manual as one PDF, to read or print. Paperwing asks where to save it, then opens it in a tab." }
+      - { label: "Paperwing manual", inAppHelp: true, key: help, text: "Opens this manual, in a window of its own (in a web browser, in a new tab). F1 opens it at the page about what you're doing." }
+      - { label: "Manual as a PDF…", inAppHelp: true, text: "Saves the whole manual as one PDF, to read or print. Paperwing asks where to save it, then opens it in a tab." }
       - { label: "Report a problem…", text: "Opens a form to tell the developer about something that went wrong. Not shown if your organization has turned reports off." }
       - { label: "Suggest a feature…", text: "Opens the same form, to suggest something new." }
       - { label: "My reports", text: "Lists the reports you've sent, with their status and any replies. Desktop app only." }
@@ -342,8 +342,8 @@ menus:
       - { label: "Report a problem", text: "Opens the form to report a problem." }
       - { label: "Suggest a feature", text: "Opens the form to suggest something new." }
       - { label: "My reports", text: "Lists the reports you've sent (desktop app)." }
-      - { label: "Paperwing manual", text: "Opens this manual." }
-      - { label: "Manual as a PDF", text: "Saves the whole manual as one PDF." }
+      - { label: "Paperwing manual", inAppHelp: true, text: "Opens this manual." }
+      - { label: "Manual as a PDF", inAppHelp: true, text: "Saves the whole manual as one PDF." }
       - { label: "Keyboard shortcuts", text: "Lists every keyboard shortcut." }
       - { label: "What's new in Paperwing", text: "Shows what changed in this version." }
       - { label: "Update to Paperwing …", text: "Shown when a newer version is out: gets it, as the **Help** menu's item does." }
@@ -420,8 +420,8 @@ menus:
     title: "Mac menu bar: Help"
     intro: "macOS adds a search box at the top, to find any menu item."
     items:
-      - { label: "Paperwing Manual", key: help, text: "Opens this manual in a window of its own." }
-      - { label: "Paperwing Manual as a PDF…", text: "Saves the whole manual as one PDF." }
+      - { label: "Paperwing Manual", inAppHelp: true, key: help, text: "Opens this manual in a window of its own." }
+      - { label: "Paperwing Manual as a PDF…", inAppHelp: true, text: "Saves the whole manual as one PDF." }
       - { label: "Report a Problem…", text: "Opens the form to report a problem. Not shown if your organization has turned reports off (nor are the next two)." }
       - { label: "Suggest a Feature…", text: "Opens the form to suggest something new." }
       - { label: "My Reports", text: "Lists the reports you've sent." }

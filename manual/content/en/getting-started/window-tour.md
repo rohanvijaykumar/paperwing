@@ -18,8 +18,8 @@ right.
 3. Tabs: one for each open document or tool.
 4. **Create**: make a new PDF from a scanner, images, Office files, text and
    more.
-5. **Help** {{icon help}}: the manual, what's new, keyboard shortcuts, updates
-   and **Report a problem…**.
+5. **Help** {{icon help}}: what's new, keyboard shortcuts, updates,
+   **Report a problem…** and more.
 6. Panel tabs: **All tools**, **Edit**, **Convert** and **E-Sign** choose
    what the left panel lists.
 7. **Find text or tools**: search the document's text, every tool and every
@@ -55,7 +55,7 @@ The title bar runs across the top of the window.
   the right end. On a Mac, they're at the left, and the Mac's menu bar is at
   the top of the screen as usual.
 
-{{shot menu-help | The Help menu: the manual, what's new, keyboard shortcuts, updates and Report a problem.}}
+{{shot menu-help | The Help menu: what's new, keyboard shortcuts, updates and Report a problem.}}
 
 ## The bar above the document
 

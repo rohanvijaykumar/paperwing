@@ -11,10 +11,12 @@
  *                      (desktop/scripts/build-manual-pdf.mjs)
  *   assets/, images/   styles, script, fonts, screenshots
  *
- *   node manual/scripts/build.mjs [--out <dir>] [--target web]
+ *   node manual/scripts/build.mjs [--out <dir>] [--target web] [--no-in-app-help]
  *
  * --target web: the copy for paperwingapp.com/manual (Ctrl+F stays the
  * browser's own find; in the app's Help window it searches the manual).
+ * --no-in-app-help: leaves out opening the manual from inside the app (F1,
+ * Help ▸ Paperwing manual), for a website copy describing a release without it.
  *
  * desktop/scripts/build-web.mjs runs it after Vite, so every build of the
  * app has the manual of its own version.
@@ -263,9 +265,9 @@ ${body}
 `;
 }
 
-export async function buildManual({ out = resolve(ROOT, 'dist', 'manual'), ref = null, manual = null, quiet = false, target = 'app' } = {}) {
+export async function buildManual({ out = resolve(ROOT, 'dist', 'manual'), ref = null, manual = null, quiet = false, target = 'app', inAppHelp = true } = {}) {
   ref ??= await loadReference();
-  manual ??= await loadManual({ ref });
+  manual ??= await loadManual({ ref, inAppHelp });
   rmSync(out, { recursive: true, force: true });
   mkdirSync(resolve(out, 'assets', 'fonts'), { recursive: true });
   mkdirSync(resolve(out, 'images'), { recursive: true });
@@ -331,5 +333,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     return i > 0 ? process.argv[i + 1] : undefined;
   };
   const out = arg('--out');
-  await buildManual({ ...(out ? { out: resolve(out) } : {}), target: arg('--target') === 'web' ? 'web' : 'app' });
+  await buildManual({ ...(out ? { out: resolve(out) } : {}), target: arg('--target') === 'web' ? 'web' : 'app', inAppHelp: !process.argv.includes('--no-in-app-help') });
 }
