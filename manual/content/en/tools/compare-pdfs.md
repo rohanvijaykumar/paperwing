@@ -88,7 +88,7 @@ The filters also decide what goes in an exported report.
 | Option | Default | What it does |
 |---|---|---|
 | **Changed** (**Choose PDF…**) | None | The PDF to compare the open document with. **Choose another PDF…** swaps it for another; the × removes it. |
-| **Use OCR on scanned pages** | On | Reads pages that have no text with [OCR](glossary:ocr) so scanned pages can be compared word by word. English only. |
+| **Use OCR on scanned pages** | On | Reads scanned pages with [OCR](glossary:ocr) so they can be compared word by word, also scans with only a stamp or page number typed on them. English only. |
 | **Export as** | **Side by side** | The layout of the report: **Side by side** (both pages on one page), **Overlay** (changed over original), **Alternating pages** (original page, then changed page), **Original only** or **Changed only** (one side with its marks). |
 | **View** | **Side by side** | How you see the two files: **Side by side** or **Overlay**. |
 | **Sync scroll** | On | Scrolls both files together. **Side by side** only. |
