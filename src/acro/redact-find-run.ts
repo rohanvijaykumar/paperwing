@@ -18,6 +18,7 @@ import {
   type Partial,
   type Rect,
 } from './redact-find';
+import { hasLittleText } from './unread-scans';
 
 export type FindRequest =
   | { type: 'spec'; spec: CompiledSource }
@@ -279,6 +280,9 @@ export interface SearchResult {
   found: Found[];
   /** Pages with no text to search (scans not recognised yet) */
   textless: number[];
+  /** Pages with only a little text (a stamp or a page number on a scan,
+   *  maybe: unread-scans.ts tells), and that text */
+  littleText: { index: number; text: string }[];
   /** Stopped by the user before the last page */
   stopped: boolean;
   /** More than SEARCH_LIMIT finds: this many weren't listed */
@@ -308,6 +312,7 @@ export async function searchDocument(opts: {
   const out: SearchResult = {
     found: [],
     textless: [],
+    littleText: [],
     stopped: false,
     over: 0,
     capped: [],
@@ -322,6 +327,8 @@ export async function searchDocument(opts: {
       const pt = await readPageText(opts.engine, opts.doc, p);
       if (!pt.text.trim()) out.textless.push(p);
       else {
+        if (hasLittleText(pt.text))
+          out.littleText.push({ index: p, text: pt.text });
         const { hits, capped } = await finder.find(pt.text, p);
         if (capped) out.capped.push(p);
         for (const h of hits) {

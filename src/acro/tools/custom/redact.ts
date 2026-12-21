@@ -70,6 +70,7 @@ import {
   redactHooks,
   type PendingMark,
 } from '../redact-marks';
+import { unreadScansIn } from '../../unread-scans';
 
 type Mode = 'phrase' | 'list' | 'patterns';
 /** What dragging on the page marks: text (or an area, where there's no
@@ -1128,6 +1129,7 @@ class RedactTool {
     let stopped = false;
     let over = 0;
     const textless: string[] = [];
+    const stampedScans: string[] = [];
     const capped: string[] = [];
     let changed = 0;
     const finder = new PageFinder(c.compiled);
@@ -1173,6 +1175,21 @@ class RedactTool {
               ? `${t.name}: ${plural(res.textless.length, 'page')}`
               : plural(res.textless.length, 'page')
           );
+        // (scans with only a stamp or a page number typed on them: their
+        // words can't be found either, #116)
+        if (res.littleText.length && !res.stopped) {
+          const scans = await unreadScansIn(
+            t.ed!,
+            res.littleText,
+            v.password(t.tabId)
+          );
+          if (scans.length)
+            stampedScans.push(
+              all
+                ? `${t.name}: ${plural(scans.length, 'page')}`
+                : plural(scans.length, 'page')
+            );
+        }
         const marked = markedTest(t.tabId);
         for (const f of res.found) {
           const before = marked(f);
@@ -1238,6 +1255,10 @@ class RedactTool {
     if (textless.length)
       this.notes.push(
         `No text to search on ${textless.join(', ')}: scanned pages need Recognize text (OCR) first.`
+      );
+    if (stampedScans.length)
+      this.notes.push(
+        `Only a little typed text to search on ${stampedScans.join(', ')} (a stamp or a page number on a scan): the rest of their words are in the picture, so they need Recognize text (OCR) first.`
       );
     this.drawResults();
   }

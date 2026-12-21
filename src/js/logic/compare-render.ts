@@ -16,6 +16,7 @@ import { extractPageModel } from '../compare/engine/extract-page-model.ts';
 import { comparePageModelsAsync } from '../compare/engine/compare-page-models.ts';
 import { renderVisualDiff } from '../compare/engine/visual-diff.ts';
 import { recognizePageCanvas } from '../compare/engine/ocr-page.ts';
+import { isUnreadScan, pageMarksOf } from '../utils/page-text-check.js';
 import { isLowQualityExtractedText } from '../compare/engine/text-normalization.ts';
 import { COMPARE_RENDER, COMPARE_GEOMETRY } from '../compare/config.ts';
 
@@ -79,8 +80,23 @@ export function getPageModelCacheKey(
   return `${cacheKeyPrefix}-${pageNum}-${scale.toFixed(3)}`;
 }
 
-function shouldUseOcrForModel(model: ComparePageModel) {
-  return !model.hasText || isLowQualityExtractedText(model.plainText);
+/** Whether the page is read with OCR: it has no usable text, or it's a
+ *  scan with only a stamp or a page number typed on it (#116) */
+async function shouldUseOcrForModel(
+  model: ComparePageModel,
+  page: pdfjsLib.PDFPageProxy
+): Promise<boolean> {
+  if (!model.hasText || isLowQualityExtractedText(model.plainText)) return true;
+  return isUnreadScan(model.plainText, async () =>
+    pageMarksOf(await page.getOperatorList(), page.view, pdfjsLib.OPS)
+  ).catch(() => false);
+}
+
+/** The text the page has already, kept beside what OCR reads (none when
+ *  it's unusable), in the pixels of a canvas `k` times the model's size */
+function ownTextFor(model: ComparePageModel, k: number): CompareTextItem[] {
+  if (!model.hasText || isLowQualityExtractedText(model.plainText)) return [];
+  return model.textItems.map((item) => rescaleTextItem(item, k, k));
 }
 
 function rescaleRect(
@@ -269,7 +285,7 @@ export async function renderPage(
 
   let finalModel = model;
 
-  if (!cachedModel && ctx.useOcr && shouldUseOcrForModel(model)) {
+  if (!cachedModel && ctx.useOcr && (await shouldUseOcrForModel(model, page))) {
     const ocrKey = getOcrCacheKey(cacheKeyPrefix, pageNum);
     const cachedOcr = caches.ocrModelCache.get(ocrKey);
     if (cachedOcr) {
@@ -288,11 +304,14 @@ export async function renderPage(
         ctx.ocrLanguage,
         function (status, progress) {
           ctx.showLoader(trText('OCR: {{status}}', { status }), progress * 100);
-        }
+        },
+        ownTextFor(model, canvas.width / Math.max(scaledViewport.width, 1))
       );
       finalModel = {
         ...ocrModel,
         pageNumber: pageNum,
+        annotations: model.annotations,
+        images: model.images,
       };
       caches.ocrModelCache.set(ocrKey, {
         model: finalModel,
@@ -371,7 +390,7 @@ export async function loadComparisonPage(
   }).promise;
 
   let finalModel = extractedModel;
-  if (ctx.useOcr && shouldUseOcrForModel(extractedModel)) {
+  if (ctx.useOcr && (await shouldUseOcrForModel(extractedModel, page))) {
     const ocrKey = getOcrCacheKey(side, pageNum);
     const cachedOcr = caches.ocrModelCache.get(ocrKey);
     if (cachedOcr) {
@@ -384,10 +403,17 @@ export async function loadComparisonPage(
       );
       finalModel.pageNumber = pageNum;
     } else {
-      const ocrModel = await recognizePageCanvas(canvas, ctx.ocrLanguage);
+      const ocrModel = await recognizePageCanvas(
+        canvas,
+        ctx.ocrLanguage,
+        undefined,
+        ownTextFor(extractedModel, 1)
+      );
       finalModel = {
         ...ocrModel,
         pageNumber: pageNum,
+        annotations: extractedModel.annotations,
+        images: extractedModel.images,
       };
       caches.ocrModelCache.set(ocrKey, {
         model: finalModel,

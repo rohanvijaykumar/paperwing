@@ -139,7 +139,7 @@ const SPEC = defineTool({
           kind: 'checkbox',
           key: 'ocr',
           label: 'Use OCR on scanned pages',
-          hint: 'Reads pages that have no text to compare. English only.',
+          hint: 'Reads scanned pages, also ones with only a stamp or page number typed on them. English only.',
           default: true,
         },
       ],

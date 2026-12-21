@@ -21,6 +21,7 @@ import { findPages } from './form-layer';
 import { colorPicker } from './color-picker';
 import { icon } from './icons';
 import { getPrefs, setPrefs } from './prefs';
+import { hasLittleText, unreadScans } from './unread-scans';
 
 export interface ReadAloudHost {
   viewer: Viewer;
@@ -519,6 +520,15 @@ export class ReadAloud {
   private word: { page: number; at: number; length?: number } | null = null;
   /** The highlight follows the reading until the reader scrolls away */
   private following = true;
+  /** This reading's notice of a scan with only a stamp or a page number
+   *  typed on it (#116): the document's bytes to look at its pages, how
+   *  many were looked at, and whether it was said */
+  private scanCheck: {
+    session: Session;
+    bytes: Promise<ArrayBuffer | null>;
+    looked: number;
+    said: boolean;
+  } | null = null;
   private bar: HTMLElement | null = null;
   private status: HTMLElement | null = null;
   private playBtn: HTMLButtonElement | null = null;
@@ -601,6 +611,7 @@ export class ReadAloud {
     }
     const pos = selection && page === first ? selection.from.index : 0;
     this.session = { tabId, page, last, end, pos, paused: false, gen: 0 };
+    void this.noteScan(this.session, page);
     this.following = true;
     this.showBar();
     this.listen();
@@ -666,6 +677,7 @@ export class ReadAloud {
     if (next != null && within(s.page, next)) return this.goTo(s.page, next);
     const page = await this.nextPageWithText(s.tabId, s.page + 1, s.last);
     if (this.session !== s) return;
+    if (page >= 0) void this.noteScan(s, page);
     const first =
       page < 0 ? undefined : (await this.text(s.tabId, page))?.paragraphs[0];
     if (this.session !== s) return;
@@ -754,6 +766,48 @@ export class ReadAloud {
       this.texts.set(key, t);
     }
     return t;
+  }
+
+  /**
+   * Says once a reading that the page it reads is a scan with only a
+   * little typed text on it (a stamp or a page number): only that is read,
+   * the rest of its words being in its picture. Looks at 20 such pages at
+   * most a reading.
+   */
+  private async noteScan(s: Session, page: number): Promise<void> {
+    const text = (await this.text(s.tabId, page))?.spoken ?? '';
+    if (!hasLittleText(text)) return;
+    if (this.scanCheck?.session !== s) {
+      const ed = this.host.viewer.engineDoc(s.tabId);
+      if (!ed) return;
+      this.scanCheck = {
+        session: s,
+        bytes: Promise.resolve(ed.engine.saveAsCopy(ed.doc).toPromise()).catch(
+          (): null => null
+        ),
+        looked: 0,
+        said: false,
+      };
+    }
+    const check = this.scanCheck;
+    if (check.said || check.looked >= 20) return;
+    check.looked++;
+    const bytes = await check.bytes;
+    if (!bytes || this.session !== s || check.said) return;
+    const scans = await unreadScans(
+      bytes,
+      [{ index: page, text }],
+      this.host.viewer.password(s.tabId)
+    );
+    if (!scans.length || this.session !== s || check.said) return;
+    check.said = true;
+    this.host.toast(
+      'This page is a scan with only a little typed text on it (a stamp or a page number), so only that is read. Recognize its text to read the rest.',
+      {
+        label: 'Recognize text',
+        onClick: () => this.host.recognizeText(s.tabId),
+      }
+    );
   }
 
   private async nextPageWithText(

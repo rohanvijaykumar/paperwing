@@ -447,6 +447,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-ocr.mjs
 
+      - name: OCR, Compare, Redact and Read aloud on scans with a stamp or header typed on them
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-ocr-stamps.mjs
+
       - name: The viewer as Paperwing uses it (its parts, what each patch fixes)
         if: ${{ !cancelled() }}
         working-directory: desktop
