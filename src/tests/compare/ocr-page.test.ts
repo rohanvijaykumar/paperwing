@@ -94,4 +94,53 @@ describe('compare OCR page recognition', () => {
 
     expect(mockWorker.terminate).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves out words that are the page’s own text read again, and keeps that text', async () => {
+    // A scan with a stamp typed along its bottom (#116): Tesseract reads the
+    // scan's words and the stamp, one letter misread
+    const canvas = { width: 600, height: 800 } as HTMLCanvasElement;
+    const word = (text: string, x0: number, y0: number, x1: number) => ({
+      text,
+      bbox: { x0, y0, x1, y1: y0 + 20 },
+    });
+    mockWorker.recognize.mockResolvedValue({
+      data: {
+        blocks: [
+          {
+            paragraphs: [
+              {
+                lines: [
+                  {
+                    words: [
+                      word('Quarterly', 50, 100, 150),
+                      word('report', 160, 100, 230),
+                    ],
+                  },
+                  {
+                    words: [
+                      word('CONFIDENTlAL', 50, 760, 200),
+                      word('0001234', 210, 760, 290),
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const stamp = {
+      id: 'stamp',
+      text: 'CONFIDENTIAL 0001234',
+      normalizedText: 'CONFIDENTIAL 0001234',
+      rect: { x: 50, y: 758, width: 240, height: 22 },
+    };
+    const model = await recognizePageCanvas(canvas, 'eng', undefined, [stamp]);
+    const words = model.plainText.split(/\s+/);
+    expect(words.filter((w) => /0001234/.test(w))).toHaveLength(1);
+    expect(model.plainText).toContain('Quarterly report');
+    expect(model.plainText).toContain('CONFIDENTIAL 0001234');
+    expect(model.plainText).not.toContain('CONFIDENTlAL');
+    expect(model.textItems).toContainEqual(stamp);
+  });
 });

@@ -512,6 +512,10 @@ describe('performOcr', () => {
     expect(first.split(STAMP)).toHaveLength(2);
     expect(first).not.toContain('CAPlTAL');
     expect(first.split('0001234')).toHaveLength(2);
+    // The text read goes first on the page, before its own: the viewer's
+    // engine reads it as lines of their own, not run into the stamp
+    expect(pages[0].items[0].str).toBe('Scanned');
+    expect(pages[1].items[0].str).toBe('Scanned');
     const second = pages[1].items.map((it) => it.str).join(' ');
     expect(second).toContain('Scanned');
     expect(second.split('ACME-0001235')).toHaveLength(2);
@@ -664,7 +668,7 @@ describe('text a page already has', () => {
     const marks = [];
     for (let i = 1; i <= pdf.numPages; i++) {
       const p = await pdf.getPage(i);
-      marks.push(pageMarksOf(await p.getOperatorList(), p.view));
+      marks.push(pageMarksOf(await p.getOperatorList(), p.view, pdfjs.OPS));
     }
     await pdf.destroy();
     expect(marks[0].imageCover).toBeCloseTo(1, 3);

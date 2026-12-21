@@ -46,6 +46,7 @@ async function importAll() {
     pdfLib,
     loader,
     decrypt,
+    textCheck,
   ] = await Promise.all([
     import('pdfjs-dist'),
     import('../../../js/utils/setup-pdf-worker.js'),
@@ -63,6 +64,7 @@ async function importAll() {
     import('pdf-lib'),
     import('../../../js/utils/load-pdf-document.js'),
     import('../../../js/utils/pdf-decrypt.js'),
+    import('../../../js/utils/page-text-check.js'),
   ]);
   return {
     pdfjs,
@@ -83,6 +85,8 @@ async function importAll() {
     rgb: pdfLib.rgb,
     loadPdfDocument: loader.loadPdfDocument,
     decryptPdfBytes: decrypt.decryptPdfBytes,
+    isUnreadScan: textCheck.isUnreadScan,
+    pageMarksOf: textCheck.pageMarksOf,
   };
 }
 
@@ -275,10 +279,19 @@ async function loadSide(
     page.render({ canvasContext: context, viewport, canvas }).promise,
   ]);
   let model = extracted;
+  // (a scan with only a stamp or a page number typed on it is read too,
+  // its typed text kept: #116)
+  const stamped = async () =>
+    extracted.hasText &&
+    (await L.isUnreadScan(extracted.plainText, async () =>
+      L.pageMarksOf(await page.getOperatorList(), page.view, L.pdfjs.OPS)
+    ).catch(() => false));
   if (
     !cached &&
     ctx.useOcr &&
-    (!extracted.hasText || L.isLowQualityExtractedText(extracted.plainText))
+    (!extracted.hasText ||
+      L.isLowQualityExtractedText(extracted.plainText) ||
+      (await stamped()))
   ) {
     const ocrKey = `${side}-${pageNum}`;
     const had = ctx.caches.ocrModelCache.get(ocrKey);
@@ -291,15 +304,27 @@ async function loadSide(
         viewport.height
       );
       model.pageNumber = pageNum;
+      model.annotations = extracted.annotations;
+      model.images = extracted.images;
     } else {
       try {
         ctx.onOcr?.(side, pageNum, 0);
+        const ownText = L.isLowQualityExtractedText(extracted.plainText)
+          ? []
+          : extracted.textItems;
         const read = await L.recognizePageCanvas(
           canvas,
           ctx.ocrLanguage,
-          (_status, progress) => ctx.onOcr?.(side, pageNum, progress * 100)
+          (_status, progress) => ctx.onOcr?.(side, pageNum, progress * 100),
+          ownText
         );
-        model = { ...read, pageNumber: pageNum };
+        // (its comments and pictures are still compared)
+        model = {
+          ...read,
+          pageNumber: pageNum,
+          annotations: extracted.annotations,
+          images: extracted.images,
+        };
         ctx.caches.ocrModelCache.set(ocrKey, {
           model,
           width: viewport.width,

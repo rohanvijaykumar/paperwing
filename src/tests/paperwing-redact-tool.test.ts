@@ -119,6 +119,7 @@ function fakeViewer(lines: string[]) {
   const v = {
     docIdOf: (tabId: string) => docs.get(tabId),
     tabOf: () => 't1',
+    password: () => undefined,
     engineDoc: (tabId: string) =>
       docs.get(tabId) ? { engine, doc: { pages: [{ index: 0 }] } } : null,
     onMode: () => () => {},

@@ -825,6 +825,26 @@ describe('readPageText and searchDocument', () => {
     });
     expect(res.textless).toEqual([0]);
   });
+
+  it('lists pages with only a little text, for the scans among them (#116)', async () => {
+    const c = compileSpec({ terms: ['bob'] });
+    if (!c.ok) throw new Error();
+    const little = await searchDocument({
+      engine: fakeEngine(['ACME-0001234']),
+      doc: { pages: [{ index: 0 }] },
+      compiled: c.compiled,
+      finder: new PageFinder(c.compiled, 1000, () => null),
+    });
+    expect(little.littleText).toEqual([{ index: 0, text: 'ACME-0001234' }]);
+    expect(little.textless).toEqual([]);
+    const typed = await searchDocument({
+      engine: fakeEngine(['Bob '.repeat(80)]),
+      doc: { pages: [{ index: 0 }] },
+      compiled: c.compiled,
+      finder: new PageFinder(c.compiled, 1000, () => null),
+    });
+    expect(typed.littleText).toEqual([]);
+  });
 });
 
 /* -- review fixes -------------------------------------------------- */

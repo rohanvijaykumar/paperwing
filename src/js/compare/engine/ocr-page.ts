@@ -6,6 +6,7 @@ import {
   normalizeCompareText,
 } from './text-normalization.ts';
 import { createConfiguredTesseractWorker } from '../../utils/tesseract-runtime.js';
+import { isOwnTextReadAgain, quadOfBox } from '../../utils/page-text-check.js';
 
 type OcrWord = Tesseract.Word;
 type OcrRecognizeResult = Tesseract.RecognizeResult;
@@ -24,10 +25,17 @@ function flattenWords(result: OcrRecognizeResult): OcrWord[] {
   return out;
 }
 
+/**
+ * The page's words as Tesseract reads them from its picture. `ownText`:
+ * the text the page has already (a stamp or a page number on a scan, in
+ * the canvas's pixels); words that are it read again are left out, and it
+ * is kept with the words read.
+ */
 export async function recognizePageCanvas(
   canvas: HTMLCanvasElement,
   language: string,
-  onProgress?: (status: string, progress: number) => void
+  onProgress?: (status: string, progress: number) => void,
+  ownText: readonly CompareTextItem[] = []
 ): Promise<ComparePageModel> {
   const worker = await createConfiguredTesseractWorker(
     language,
@@ -77,7 +85,28 @@ export async function recognizePageCanvas(
     })
     .filter((word): word is CompareTextItem => Boolean(word));
 
-  const mergedItems = mergeIntoLines(sortCompareTextItems(words));
+  const quads = ownText.map((item) => quadOfBox(item.text, item.rect));
+  const read = quads.length
+    ? words.filter(
+        (w) =>
+          !isOwnTextReadAgain(
+            {
+              text: w.text,
+              bbox: {
+                x0: w.rect.x,
+                y0: w.rect.y,
+                x1: w.rect.x + w.rect.width,
+                y1: w.rect.y + w.rect.height,
+              },
+            },
+            quads
+          )
+      )
+    : words;
+  const mergedItems = sortCompareTextItems([
+    ...mergeIntoLines(sortCompareTextItems(read)),
+    ...ownText,
+  ]);
 
   return {
     pageNumber: 0,
