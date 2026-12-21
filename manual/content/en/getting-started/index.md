@@ -45,6 +45,7 @@ Each page covers one task or one tool. Pages about a tool all follow the same
 plan: what the tool does, when to use it, step-by-step instructions, every
 option, its limits, tips and related tools.
 
+<!-- in-app help -->
 You can open the manual from inside Paperwing, at the page you need:
 
 - Press {{kbd F1}} anywhere. The manual opens at the page about what you're
@@ -53,6 +54,7 @@ You can open the manual from inside Paperwing, at the page you need:
   tool's page.
 - Choose **Help ▸ Paperwing manual** to open it at the start, or
   **Help ▸ Manual as a PDF…** to save the whole manual as one PDF.
+<!-- /in-app help -->
 
 Use the search box to find a page by what you want to do. Words in **bold**
 are the words you see in Paperwing: buttons, menus and options. A path such as

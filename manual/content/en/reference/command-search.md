@@ -32,9 +32,11 @@ As you type, the list shows up to four kinds of results:
    **Rotate view clockwise**, **Appearance: Dark**, **Split view** or
    **Check for updates**. Commands with a keyboard shortcut show it beside
    them, so you can learn it.
+<!-- in-app help -->
 4. **Manual**: up to four pages of this manual that match your words (once
    you've typed two letters or more). Choose one to open the manual at that
    page.
+<!-- /in-app help -->
 
 With nothing typed, it shows a few tools and commands to start from. If nothing
 matches, it says **No matches**.

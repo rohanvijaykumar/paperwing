@@ -190,7 +190,15 @@ export function readData(dir, name, fallback) {
  * @param {object} o.ref     loadReference()'s data
  * @param {string} [o.lang]  'en'
  */
-export async function loadManual({ ref, lang = 'en' }) {
+/**
+ * Text about opening the manual from inside the app (F1, Help for this tool,
+ * Help ▸ Paperwing manual) is marked <!-- in-app help --> … <!-- /in-app help -->
+ * in pages, and inAppHelp: true in menus.yml. inAppHelp: false leaves it out,
+ * for a copy of the manual describing a released version that doesn't have it.
+ */
+const IN_APP_HELP = /^<!-- in-app help -->\r?\n([\s\S]*?)^<!-- \/in-app help -->\r?\n/gm;
+
+export async function loadManual({ ref, lang = 'en', inAppHelp = true }) {
   await loadUiIcons();
   const dir = resolve(MANUAL, 'content', lang);
   const data = resolve(MANUAL, 'data', lang);
@@ -220,7 +228,7 @@ export async function loadManual({ ref, lang = 'en' }) {
       help: fm.help ?? [],
       options: fm.options ?? {},
       fm,
-      source: body,
+      source: body.replace(IN_APP_HELP, inAppHelp ? '$1' : ''),
     });
   }
   const toc = [];
@@ -521,7 +529,7 @@ export async function loadManual({ ref, lang = 'en' }) {
       .map(
         (g) =>
           `<h3 id="keys-${slugify(g)}">${esc(g)}</h3><div class="table-wrap"><table class="keys-table"><thead><tr><th>${esc(strings.action ?? 'Action')}</th><th>${esc(strings.keys ?? 'Keys')}</th></tr></thead><tbody>${ref.shortcuts
-            .filter((s) => s.group === g)
+            .filter((s) => s.group === g && (inAppHelp || s.id !== 'help'))
             .map((s) => `<tr><td>${esc(s.label)}</td><td>${keysHtml(s.win, s.mac)}</td></tr>`)
             .join('')}</tbody></table></div>`
       )
@@ -570,6 +578,7 @@ export async function loadManual({ ref, lang = 'en' }) {
       .map(
         (m) =>
           `<h3 id="menu-${slugify(m.id ?? m.title)}">${inline(m.title, env)}</h3>${m.intro ? `<p>${inline(m.intro, env)}</p>` : ''}<div class="table-wrap"><table class="menu-table"><thead><tr><th>${esc(strings.item ?? 'Item')}</th><th>${esc(strings.whatItDoes ?? 'What it does')}</th></tr></thead><tbody>${(m.items ?? [])
+            .filter((it) => inAppHelp || !it.inAppHelp)
             .map((it) => {
               const sc = it.key ? ref.shortcuts.find((s) => s.id === it.key) : null;
               if (it.key && !sc) problem('data/menus.yml', `unknown shortcut ${it.key}`);

@@ -26,7 +26,9 @@ At the top of the panel:
 
 - **Back to tools** {{icon arrowLeft}} goes back to the list of tools.
 - The tool's name.
+<!-- in-app help -->
 - **Help for this tool** {{icon help}} opens this manual at the tool's page.
+<!-- /in-app help -->
 - **Open in full view** {{icon expand}}, if the tool has it, shows the tool
   over the whole document area.
 - In a small window, **Close panel** {{icon close}} puts the panel away so you
