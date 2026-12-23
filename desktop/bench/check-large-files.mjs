@@ -325,7 +325,12 @@ try {
   check(false, 'the bench ran', String(err?.stack ?? err).slice(0, 500));
 } finally {
   await app.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
