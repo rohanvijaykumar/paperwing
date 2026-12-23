@@ -34,7 +34,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import * as L from './scan-bench-lib.mjs';
 import * as P from './scan-pdf-check.mjs';
 import { launch } from './harness.mjs';
@@ -46,13 +46,36 @@ const TMP = process.env.BENCH_TMP || tmpdir();
 const work = mkdtempSync(join(TMP, 'pw-scan-more-'));
 
 /** A 4-page A4 document (pages say their number) */
-async function fixture(name) {
+async function fixture(name, { comment = false } = {}) {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (let n = 1; n <= 4; n++)
     doc
       .addPage([595, 842])
       .drawText(`Fixture page ${n}`, { x: 72, y: 760, size: 28, font });
+  if (comment) {
+    // A red square comment on page 1 (COMMENT_AT, in page points)
+    const ap = doc.context.register(
+      doc.context.stream('1 0 0 rg 0 0 100 100 re f', {
+        Type: 'XObject',
+        Subtype: 'Form',
+        BBox: [0, 0, 100, 100],
+      })
+    );
+    const annot = doc.context.obj({
+      Type: 'Annot',
+      Subtype: 'Square',
+      Rect: [250, 400, 350, 500],
+      F: 4,
+      AP: { N: ap },
+    });
+    doc
+      .getPage(0)
+      .node.set(
+        PDFName.of('Annots'),
+        doc.context.obj([doc.context.register(annot)])
+      );
+  }
   const file = join(work, name);
   writeFileSync(file, await doc.save());
   return file;
@@ -71,6 +94,38 @@ async function docBytes(page) {
     return btoa(s);
   });
   return Buffer.from(b64, 'base64');
+}
+/** Page 1's own content (no comments drawn) at the comment's middle:
+ *  [r, g, b] */
+async function contentAtComment(bytes) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(bytes),
+    isEvalSupported: false,
+  }).promise;
+  const p = await doc.getPage(1);
+  const viewport = p.getViewport({ scale: 1 });
+  const canvas = createCanvas(
+    Math.ceil(viewport.width),
+    Math.ceil(viewport.height)
+  );
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await p.render({
+    canvas,
+    canvasContext: ctx,
+    viewport,
+    annotationMode: pdfjs.AnnotationMode.DISABLE,
+  }).promise;
+  const [x, y] = viewport.convertToViewportPoint(300, 450);
+  const px = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+  const annots = (await p.getAnnotations()).filter(
+    (a) => a.subtype === 'Square'
+  ).length;
+  await doc.destroy();
+  return { rgb: [px[0], px[1], px[2]], annots };
 }
 async function pdfText(bytes) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -191,7 +246,7 @@ const pageSizes = async (page) =>
     d.getPages().map((p) => Math.round(p.getWidth()))
   );
 
-const doc1 = await fixture('Four pages.pdf');
+const doc1 = await fixture('Four pages.pdf', { comment: true });
 const watchDir = join(work, 'scanner app');
 const outDir = join(work, 'out');
 mkdirSync(watchDir);
@@ -972,7 +1027,29 @@ check(
   'it changes the pages, unsaved',
   JSON.stringify(info)
 );
-const changed = (await docBytes(page)).length;
+const enhancedBytes = await docBytes(page);
+const changed = enhancedBytes.length;
+// Its pages had text: it's part of the picture now, and it says so, with
+// Recognize text to make it searchable again
+const textNote = await page.evaluate(() =>
+  [...document.querySelectorAll('#toasts .toast')]
+    .filter((t) => /now part of the picture/.test(t.textContent))
+    .map((t) => t.querySelector('button')?.textContent ?? '')
+);
+check(
+  textNote.length === 1 && textNote[0] === 'Recognize text',
+  'it says the text is part of the picture now, with Recognize text',
+  JSON.stringify(textNote)
+);
+// The comment stays a comment, and isn't drawn into the picture as well
+// (it showed twice, and moving it left a copy behind)
+const atComment = await contentAtComment(enhancedBytes);
+check(
+  atComment.annots === 1 &&
+    !(atComment.rgb[0] > 200 && atComment.rgb[1] < 80 && atComment.rgb[2] < 80),
+  'the comment stays a comment, not also drawn into the picture',
+  JSON.stringify(atComment)
+);
 await L.undo(page);
 await sleep(1500);
 const back = (await docBytes(page)).length;

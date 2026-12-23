@@ -50,11 +50,14 @@ export function enhanceSettings(o: EnhanceOptions): Partial<ScanImageSettings> {
 }
 
 /** The PDF with every page cleaned up (blank ones left out if asked; never
- *  all of them) */
+ *  all of them). `seen.text` turns true when a page had text (typed, or
+ *  recognized before): it becomes part of the picture, so it has to be
+ *  recognized again to be searched or copied. */
 export async function enhancePdf(
   bytes: ArrayBuffer,
   o: EnhanceOptions,
-  progress: (page: number, of: number) => void = () => {}
+  progress: (page: number, of: number) => void = () => {},
+  seen: { text: boolean } = { text: false }
 ): Promise<ArrayBuffer> {
   const { lib, worker } = await loadPdfjs();
   const data = new Uint8Array(bytes.slice(0));
@@ -68,6 +71,10 @@ export async function enhancePdf(
   try {
     const render = async (index: number, dpi: number): Promise<ScanImage> => {
       const page = await doc.getPage(index + 1);
+      if (!seen.text) {
+        const { items } = await page.getTextContent();
+        seen.text = items.some((i) => 'str' in i && i.str.trim() !== '');
+      }
       const viewport = page.getViewport({ scale: dpi / 72 });
       const canvas = document.createElement('canvas');
       canvas.width = Math.ceil(viewport.width);
@@ -75,11 +82,25 @@ export async function enhancePdf(
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      // Comments, links and form fields stay on the page as they are, so
+      // they aren't drawn into the picture as well (they'd show twice, and
+      // a comment moved or deleted would leave its copy behind)
+      await page.render({
+        canvas,
+        canvasContext: ctx,
+        viewport,
+        annotationMode: lib.AnnotationMode.DISABLE,
+      }).promise;
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       canvas.width = canvas.height = 0;
       page.cleanup();
-      return { width: img.width, height: img.height, channels: 4, data: img.data, dpi };
+      return {
+        width: img.width,
+        height: img.height,
+        channels: 4,
+        data: img.data,
+        dpi,
+      };
     };
     const result = await enhancePdfPages(data, enhanceSettings(o), render, {
       encode: { compression: 'jpeg', quality: 0.75 },
@@ -106,9 +127,11 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** Asks which clean-up to do; resolves with what runs it, or null */
-export function showEnhanceDialog(
-  name: string
-): Promise<{ run(bytes: ArrayBuffer): Promise<ArrayBuffer> } | null> {
+export function showEnhanceDialog(name: string): Promise<{
+  run(bytes: ArrayBuffer): Promise<ArrayBuffer>;
+  /** A page had text before (it's part of the picture now) */
+  hadText(): boolean;
+} | null> {
   return new Promise((resolve) => {
     const o = { ...DEFAULT_ENHANCE };
     const check = (
@@ -142,20 +165,50 @@ export function showEnhanceDialog(
       ['medium', 'Medium'],
       ['high', 'High'],
     ];
-    const cancelBtn = el('button', { type: 'button', class: 'pill-btn' }, 'Cancel');
-    const okBtn = el('button', { type: 'button', class: 'accent-btn' }, 'Enhance');
-    const closeBtn = el('button', { type: 'button', class: 'tb-btn', title: 'Close', 'aria-label': 'Close' }, icon('close'));
+    const cancelBtn = el(
+      'button',
+      { type: 'button', class: 'pill-btn' },
+      'Cancel'
+    );
+    const okBtn = el(
+      'button',
+      { type: 'button', class: 'accent-btn' },
+      'Enhance'
+    );
+    const closeBtn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'tb-btn',
+        title: 'Close',
+        'aria-label': 'Close',
+      },
+      icon('close')
+    );
     const backdrop = el(
       'div',
       { class: 'dlg-backdrop' },
       el(
         'div',
-        { class: 'dlg dlg-enhance', role: 'dialog', 'aria-label': 'Enhance scanned pages' },
-        el('div', { class: 'dlg-head' }, el('h2', {}, 'Enhance scanned pages'), closeBtn),
+        {
+          class: 'dlg dlg-enhance',
+          role: 'dialog',
+          'aria-label': 'Enhance scanned pages',
+        },
+        el(
+          'div',
+          { class: 'dlg-head' },
+          el('h2', {}, 'Enhance scanned pages'),
+          closeBtn
+        ),
         el(
           'div',
           { class: 'dlg-body prefs' },
-          el('p', { class: 'muted' }, `Cleans up every page of ${name}. Undo takes it back.`),
+          el(
+            'p',
+            { class: 'muted' },
+            `Cleans up every page of ${name}. Text on the pages becomes part of the picture: recognize text afterwards to search and copy it. Undo takes it back.`
+          ),
           choice('Colour', 'color', [
             ['keep', 'Keep as it is'],
             ['gray', 'Greyscale'],
@@ -172,7 +225,12 @@ export function showEnhanceDialog(
         )
       )
     );
-    const close = (v: { run(bytes: ArrayBuffer): Promise<ArrayBuffer> } | null) => {
+    const close = (
+      v: {
+        run(bytes: ArrayBuffer): Promise<ArrayBuffer>;
+        hadText(): boolean;
+      } | null
+    ) => {
       backdrop.remove();
       document.removeEventListener('keydown', onKey, true);
       resolve(v);
@@ -188,9 +246,13 @@ export function showEnhanceDialog(
     document.addEventListener('keydown', onKey, true);
     cancelBtn.addEventListener('click', () => close(null));
     closeBtn.addEventListener('click', () => close(null));
-    okBtn.addEventListener('click', () =>
-      close({ run: (bytes) => enhancePdf(bytes, { ...o }) })
-    );
+    okBtn.addEventListener('click', () => {
+      const seen = { text: false };
+      close({
+        run: (bytes) => enhancePdf(bytes, { ...o }, undefined, seen),
+        hadText: () => seen.text,
+      });
+    });
     showModal(backdrop);
     okBtn.focus();
   });

@@ -8710,8 +8710,9 @@ async function enhanceScanned(): Promise<void> {
   const choice = await showEnhanceDialog(target.name);
   if (!choice || !tabs.includes(target)) return;
   const busy = statusToast(`Enhancing the pages of ${target.name}…`);
+  let done: boolean;
   try {
-    await changePages(
+    done = await changePages(
       target,
       (b) => choice.run(b),
       target.page.current || 1,
@@ -8720,6 +8721,20 @@ async function enhanceScanned(): Promise<void> {
   } finally {
     busy.close();
   }
+  // The pages' text (typed, or recognized before) is part of the picture
+  // now: searching, copying and reading aloud need it recognized again
+  const ocr = getTool('ocr-pdf');
+  if (done && choice.hadText() && ocr)
+    toast(
+      'The text on the pages is now part of the picture. Recognize text to search and copy it again.',
+      {
+        label: 'Recognize text',
+        onClick: () => {
+          if (tabs.includes(target)) void openToolOnDoc(target, ocr);
+        },
+      },
+      9000
+    );
 }
 
 /* What's new ---------------------------------------------------------- */
