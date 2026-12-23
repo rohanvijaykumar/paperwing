@@ -3,12 +3,14 @@ import { OPS } from 'pdfjs-dist';
 import {
   PDFArray,
   PDFDocument,
+  PDFName,
   PDFPage,
   PDFRef,
   StandardFonts,
   rgb,
   PDFFont,
   degrees,
+  drawLinesOfText,
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { getFontForLanguage } from './font-loader.js';
@@ -78,6 +80,15 @@ export interface OcrOptions {
    *  read again (a stamp on a scan) are left out */
   redoTextPages?: boolean;
   onProgress?: (status: string, progress: number) => void;
+  /** Stops it: performOcr then fails with an AbortError */
+  signal?: AbortSignal;
+  /** Pages read at once (each takes a processor core and 100-300 MB); by
+   *  default as many as this computer can well spare, up to 4 */
+  workers?: number;
+  /** A page being read with no sign of life for this long is given up on */
+  stallTimeoutMs?: number;
+  /** The same for drawing a page */
+  drawTimeoutMs?: number;
 }
 
 export interface OcrWarning {
@@ -188,6 +199,43 @@ function drawOcrTextLayer(
   let droppedWords = 0;
   let droppedSpaces = 0;
   const pageHeight = shown.height;
+  // One entry for each font and one for "not seen", used by every word:
+  // drawText would add its own to the page for each (thousands of them)
+  const fontKeys = new Map<PDFFont, PDFName>();
+  let unseen: PDFName | undefined;
+  const draw = (
+    text: string,
+    font: PDFFont,
+    size: number,
+    x: number,
+    y: number,
+    rotate: ReturnType<typeof degrees>
+  ) => {
+    const encoded = font.encodeText(text);
+    let key = fontKeys.get(font);
+    if (!key) {
+      key = page.node.newFontDictionary(font.name, font.ref);
+      fontKeys.set(font, key);
+    }
+    unseen ??= page.node.newExtGState(
+      'GS',
+      page.doc.context.obj({ Type: 'ExtGState', ca: 0 })
+    );
+    page.pushOperators(
+      ...drawLinesOfText([encoded], {
+        color: rgb(0, 0, 0),
+        font: key,
+        size,
+        rotate,
+        xSkew: degrees(0),
+        ySkew: degrees(0),
+        x,
+        y,
+        lineHeight: size,
+        graphicsState: unseen,
+      })
+    );
+  };
   // (the words are placed on the page as shown, then turned with the page:
   // a word's corner and its angle together)
   const at = (x: number, y: number) =>
@@ -231,14 +279,8 @@ function drawOcrTextLayer(
       if (transform.fontSize <= 0) continue;
 
       try {
-        page.drawText(text, {
-          ...at(transform.x, transform.y),
-          font,
-          size: transform.fontSize,
-          color: rgb(0, 0, 0),
-          opacity: 0,
-          rotate: lineRotation,
-        });
+        const p = at(transform.x, transform.y);
+        draw(text, font, transform.fontSize, p.x, p.y, lineRotation);
       } catch {
         droppedWords++;
       }
@@ -261,14 +303,8 @@ function drawOcrTextLayer(
 
         if (spaceTransform && spaceTransform.horizontalScale > 0.1) {
           try {
-            page.drawText(' ', {
-              ...at(spaceTransform.x, spaceTransform.y),
-              font,
-              size: spaceTransform.fontSize,
-              color: rgb(0, 0, 0),
-              opacity: 0,
-              rotate: lineRotation,
-            });
+            const p = at(spaceTransform.x, spaceTransform.y);
+            draw(' ', font, spaceTransform.fontSize, p.x, p.y, lineRotation);
           } catch {
             droppedSpaces++;
           }
@@ -292,30 +328,127 @@ function engineStatus(status: string): string {
 const DEFAULT_PER_PAGE_TIMEOUT_MS = 5 * 60 * 1000;
 const PDF_CLEANUP_INTERVAL_PAGES = 25;
 
-function recognizeWithTimeout(
-  worker: Tesseract.Worker,
-  canvas: HTMLCanvasElement,
-  timeoutMs: number
-): Promise<Tesseract.RecognizeResult> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      const error = new Error(
-        trText('OCR recognize timed out after {{timeoutMs}}ms', { timeoutMs })
-      );
-      error.name = 'OcrTimeoutError';
-      reject(error);
-    }, timeoutMs);
-    worker
-      .recognize(canvas, {}, { text: true, hocr: true })
-      .then((result) => {
-        clearTimeout(timer);
-        resolve(result);
-      })
-      .catch((err) => {
-        clearTimeout(timer);
+/** Drawing a page for Tesseract takes a second or two (a dense map longer);
+ * past this it has
+ *  stopped */
+const DEFAULT_DRAW_TIMEOUT_MS = 3 * 60 * 1000;
+/** Tesseract says how far it is several times a second; finding the lines
+ *  first, without a word, can take a slow computer some 20 s */
+const DEFAULT_STALL_TIMEOUT_MS = 90 * 1000;
+/** This many pages in a row given up on: the engine isn't coming back */
+const MAX_TIMEOUTS_IN_A_ROW = 3;
+/** No limit (a language's data may take long to download), but stoppable */
+const MAX_WAIT_MS = 2 ** 31 - 1;
+
+const timedOut = (timeoutMs: number) => {
+  const error = new Error(
+    trText('OCR recognize timed out after {{timeoutMs}}ms', { timeoutMs })
+  );
+  error.name = 'OcrTimeoutError';
+  return error;
+};
+const isTimeout = (err: unknown) =>
+  err instanceof Error && err.name === 'OcrTimeoutError';
+
+const stopped = () => {
+  const error = new Error('Text recognition was stopped');
+  error.name = 'AbortError';
+  return error;
+};
+const throwIfStopped = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw stopped();
+};
+
+/**
+ * `work`'s result, unless it's stopped, takes longer than `ms`, or, with
+ * `lastSign` (when it last gave a sign of life), is silent for `stallMs`:
+ * waiting for ever for a drawing or a worker that has stopped lost a
+ * night's scanning (#61).
+ */
+function within<T>(
+  work: Promise<T>,
+  ms: number,
+  signal?: AbortSignal,
+  silence?: { lastSign: () => number; stallMs: number }
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      done();
+      reject(stopped());
+    };
+    const check = () => {
+      const now = Date.now();
+      const left = start + ms - now;
+      const quiet = silence
+        ? Math.max(start, silence.lastSign()) + silence.stallMs - now
+        : Infinity;
+      if (left <= 0 || quiet <= 0) {
+        done();
+        reject(timedOut(left <= 0 ? ms : silence!.stallMs));
+        return;
+      }
+      timer = setTimeout(check, Math.min(left, quiet));
+    };
+    if (signal?.aborted) return reject(stopped());
+    signal?.addEventListener('abort', onAbort);
+    check();
+    work.then(
+      (value) => {
+        done();
+        resolve(value);
+      },
+      (err) => {
+        done();
         reject(err);
-      });
+      }
+    );
   });
+}
+
+/** How many pages to read at once here: half the processor's threads,
+ *  leaving some for the app, fewer with little memory, up to 4 */
+export function ocrWorkerCount(pages: number): number {
+  const nav =
+    typeof navigator === 'undefined'
+      ? undefined
+      : (navigator as Navigator & { deviceMemory?: number });
+  const cores = nav?.hardwareConcurrency || 2;
+  const memory = nav?.deviceMemory ?? 8;
+  const most = memory < 4 ? 1 : memory < 8 ? 2 : 4;
+  // (starting one takes a second or so: not for a page or two)
+  return Math.max(
+    1,
+    Math.min(most, Math.floor(cores / 2), Math.ceil(pages / 2))
+  );
+}
+
+/** One of the engines reading pages, and how far it is */
+interface Reader {
+  worker: Tesseract.Worker | null;
+  /** The page (1-based) it's reading; 0: none */
+  page: number;
+  /** How much of it, 0-1 */
+  part: number;
+  lastSign: number;
+  /** The page is still being drawn for it */
+  drawing: boolean;
+}
+
+/** What was read on a page, to be written on it */
+interface PageRead {
+  text: string;
+  hocr: string;
+  /** The page's size as it was drawn, in points */
+  width: number;
+  height: number;
+  view: readonly number[];
+  rotate: number;
 }
 
 /** The fonts the text layer is written in, for these languages, embedded
@@ -416,6 +549,10 @@ export async function performOcr(
     perPageTimeoutMs,
     redoTextPages,
     onProgress,
+    signal,
+    workers,
+    stallTimeoutMs = DEFAULT_STALL_TIMEOUT_MS,
+    drawTimeoutMs = DEFAULT_DRAW_TIMEOUT_MS,
   } = options;
   const progress = onProgress || (() => {});
   const pageTimeoutMs = perPageTimeoutMs ?? DEFAULT_PER_PAGE_TIMEOUT_MS;
@@ -423,6 +560,7 @@ export async function performOcr(
   const input =
     pdfBytes instanceof Uint8Array ? pdfBytes : new Uint8Array(pdfBytes);
 
+  throwIfStopped(signal);
   const doc = await loadPdfDocument(input);
   // (still encrypted: qpdf couldn't decrypt it. Text added to it would be
   // unreadable, as it isn't encrypted the way the rest is)
@@ -434,10 +572,8 @@ export async function performOcr(
   const pdf = await getPDFDocument({ data: input.slice() }).promise;
   const pageCount = pdf.numPages;
 
-  // The page being read, and how many: a page's recognition reports as
-  // the page of the whole, so the progress goes once from 0 to 100%
-  let pageNow = 0;
-  let worker: Tesseract.Worker | null = null;
+  const readers: Reader[] = [];
+  let ended = false;
   let fullText = '';
   let drawnPages = 0;
   const skippedPages: number[] = [];
@@ -450,181 +586,311 @@ export async function performOcr(
     if (!redoTextPages) {
       progress(trText('Looking for pages that already have text...'), 0);
       for (let i = 1; i <= pageCount; i++) {
-        const page = await pdf.getPage(i);
+        throwIfStopped(signal);
         try {
-          const items = (await page.getTextContent())
-            .items as PlacedTextPiece[];
-          const text = textOfItems(items);
-          const enough = await isOwnTextEnough(text, async () =>
-            pageMarksOf(await page.getOperatorList(), page.view, OPS)
-          );
-          if (enough) {
-            ownText.set(i, text);
-            skippedPages.push(i);
-          } else if (text.trim()) {
-            const viewport = page.getViewport({ scale: 1 });
-            stampText.set(i, {
-              text,
-              quads: textQuadsOf(items, (x, y) =>
-                viewport.convertToViewportPoint(x, y)
-              ),
-            });
+          const page = await within(pdf.getPage(i), drawTimeoutMs, signal);
+          try {
+            const items = (
+              await within(page.getTextContent(), drawTimeoutMs, signal)
+            ).items as PlacedTextPiece[];
+            const text = textOfItems(items);
+            const enough = await isOwnTextEnough(text, async () =>
+              pageMarksOf(
+                await within(page.getOperatorList(), drawTimeoutMs, signal),
+                page.view,
+                OPS
+              )
+            );
+            if (enough) {
+              ownText.set(i, text);
+              skippedPages.push(i);
+            } else if (text.trim()) {
+              const viewport = page.getViewport({ scale: 1 });
+              stampText.set(i, {
+                text,
+                quads: textQuadsOf(items, (x, y) =>
+                  viewport.convertToViewportPoint(x, y)
+                ),
+              });
+            }
+          } finally {
+            page.cleanup();
           }
         } catch {
           // (its text can't be read: it's recognised)
-        } finally {
-          page.cleanup();
+          throwIfStopped(signal);
         }
         if (i % PDF_CLEANUP_INTERVAL_PAGES === 0) pdf.cleanup();
       }
     }
 
-    let fonts: { primaryFont: PDFFont; latinFont: PDFFont } | null = null;
-    if (skippedPages.length < pageCount) {
-      worker = await createConfiguredTesseractWorker(
+    const toRead: number[] = [];
+    for (let i = 1; i <= pageCount; i++) if (!ownText.has(i)) toRead.push(i);
+
+    // A page's recognition counts as a part of the whole, so the progress
+    // goes once from 0 to 100%
+    let finished = skippedPages.length;
+    const report = () => {
+      const under = readers.reduce((n, r) => n + (r.page ? r.part : 0), 0);
+      progress(
+        trText('Processing page {{i}} of {{numPages}}', {
+          i: Math.min(pageCount, finished + 1),
+          numPages: pageCount,
+        }),
+        Math.min(1, (finished + under) / pageCount)
+      );
+    };
+
+    const startEngine = async (reader: Reader) => {
+      const worker = await createConfiguredTesseractWorker(
         language,
         1,
-        function (m: { status: string; progress: number }) {
-          if (m.status === 'recognizing text' && pageNow > 0)
-            progress(
-              trText('Processing page {{i}} of {{numPages}}', {
-                i: pageNow,
-                numPages: pageCount,
-              }),
-              (pageNow - 1 + (m.progress || 0)) / pageCount
-            );
-          else progress(engineStatus(m.status), m.progress || 0);
+        (m: { status: string; progress: number }) => {
+          reader.lastSign = Date.now();
+          if (m.status === 'recognizing text' && reader.page > 0) {
+            reader.part = m.progress || 0;
+            report();
+          } else if (reader === readers[0] && finished === skippedPages.length)
+            progress(engineStatus(m.status), m.progress || 0);
         }
       );
-
+      // (stopped while it was starting)
+      if (ended) {
+        void worker.terminate();
+        throw stopped();
+      }
+      reader.worker = worker;
       await worker.setParameters({
         tessedit_pageseg_mode: psm ?? Tesseract.PSM.AUTO,
       });
+      if (whitelist)
+        await worker.setParameters({ tessedit_char_whitelist: whitelist });
+    };
+    /** An engine that stopped answering is replaced */
+    const restartEngine = async (reader: Reader) => {
+      const old = reader.worker;
+      reader.worker = null;
+      void Promise.resolve(old?.terminate()).catch(() => {});
+      await untilStopped(startEngine(reader));
+    };
+    const untilStopped = <T>(work: Promise<T>) => {
+      // (nobody waits for it once stopped)
+      work.catch(() => {});
+      return within(work, MAX_WAIT_MS, signal);
+    };
 
-      if (whitelist) {
-        await worker.setParameters({
-          tessedit_char_whitelist: whitelist,
-        });
-      }
-
-      progress(trText('Loading fonts...'), 0);
-      fonts = await embedOcrFonts(doc, language, embedFullFonts);
-    }
-
-    for (let i = 1; i <= pageCount; i++) {
-      pageNow = i;
-      progress(
-        trText('Processing page {{i}} of {{numPages}}', {
-          i,
-          numPages: pageCount,
-        }),
-        (i - 1) / pageCount
-      );
-
-      const own = ownText.get(i);
-      if (own !== undefined || !worker || !fonts) {
-        // (left as it is: its own text is the page's text)
-        fullText += (own ?? '') + '\n\n';
-        continue;
-      }
-
-      const pdfJsPage = await pdf.getPage(i);
+    /** The page drawn for Tesseract, and what it read on it */
+    const readPage = async (reader: Reader, i: number): Promise<PageRead> => {
+      reader.drawing = true;
+      const page = await within(pdf.getPage(i), drawTimeoutMs, signal);
+      const canvas = document.createElement('canvas');
       try {
-        const viewport = pdfJsPage.getViewport({ scale: resolution });
-
-        const canvas = document.createElement('canvas');
+        const viewport = page.getViewport({ scale: resolution });
         canvas.width = viewport.width;
         canvas.height = viewport.height;
         const context = canvas.getContext('2d');
         if (!context)
           throw new Error(trText('Failed to create canvas context'));
 
-        await pdfJsPage.render({ canvasContext: context, viewport, canvas })
-          .promise;
-
-        if (binarize) {
-          binarizeCanvas(context);
-        }
-
-        let pageText = '';
-        let pageHocr = '';
+        // As printed: drawn for the screen, PDF.js waits for the screen's
+        // next frame, which never comes while the display is off or locked
+        const drawing = page.render({
+          canvasContext: context,
+          viewport,
+          canvas,
+          intent: 'print',
+        });
         try {
-          const result = await recognizeWithTimeout(
-            worker,
-            canvas,
-            pageTimeoutMs
-          );
-          pageText = result.data.text ?? '';
-          pageHocr = result.data.hocr ?? '';
+          await within(drawing.promise, drawTimeoutMs, signal);
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          warnings.push({
-            page: i,
-            kind:
-              err instanceof Error && err.name === 'OcrTimeoutError'
-                ? 'recognize-timeout'
-                : 'recognize-error',
-            message,
-          });
+          drawing.cancel?.();
+          throw err;
         }
 
+        if (binarize) binarizeCanvas(context);
+        reader.drawing = false;
+
+        const result = await within(
+          reader.worker!.recognize(canvas, {}, { text: true, hocr: true }),
+          pageTimeoutMs,
+          signal,
+          { lastSign: () => reader.lastSign, stallMs: stallTimeoutMs }
+        );
+        return {
+          text: result.data.text ?? '',
+          hocr: result.data.hocr ?? '',
+          width: viewport.width / resolution,
+          height: viewport.height / resolution,
+          view: page.view,
+          rotate: page.rotate,
+        };
+      } finally {
         canvas.width = 0;
         canvas.height = 0;
+        page.cleanup();
+      }
+    };
 
-        if (pageHocr) {
-          const ocrPage = parseHocrDocument(pageHocr);
-          // The page as it was drawn for Tesseract: its view box, turned
-          const shownWidth = viewport.width / resolution;
-          const shownHeight = viewport.height / resolution;
-          scaleOcrPageToPdfPoints(ocrPage, shownWidth, shownHeight);
-          // (a stamp or page number on it is there already: not twice)
-          const stamp = stampText.get(i);
-          if (stamp) {
-            dropOwnTextReadAgain(ocrPage, stamp.quads);
-            const read = ocrPage.lines
-              .map((line) => line.words.map((w) => w.text).join(' '))
-              .join('\n');
-            pageText = [read, stamp.text.trim()].filter(Boolean).join('\n');
-          }
-          const target = doc.getPage(i - 1);
-          const drawStats = drawOcrTextLayer(
-            target,
-            ocrPage,
-            {
-              view: pdfJsPage.view,
-              rotate: pdfJsPage.rotate,
-              height: shownHeight,
-            },
-            fonts.primaryFont,
-            fonts.latinFont
-          );
-          drawnFirst(target);
-          drawnPages++;
-          if (drawStats.droppedWords > 0 || drawStats.droppedSpaces > 0) {
-            warnings.push({
-              page: i,
-              kind: 'draw-error',
-              message: `${drawStats.droppedWords} word(s) and ${drawStats.droppedSpaces} space(s) failed to render in the text layer`,
-            });
-          }
-        }
+    let fonts: { primaryFont: PDFFont; latinFont: PDFFont } | null = null;
+    /** Writes the text on its page; the page's text */
+    const writePage = (i: number, read: PageRead): string => {
+      if (!read.hocr || !fonts) return read.text;
+      let pageText = read.text;
+      const ocrPage = parseHocrDocument(read.hocr);
+      // The page as it was drawn for Tesseract: its view box, turned
+      scaleOcrPageToPdfPoints(ocrPage, read.width, read.height);
+      // (a stamp or page number on it is there already: not twice)
+      const stamp = stampText.get(i);
+      if (stamp) {
+        dropOwnTextReadAgain(ocrPage, stamp.quads);
+        const words = ocrPage.lines
+          .map((line) => line.words.map((w) => w.text).join(' '))
+          .join('\n');
+        pageText = [words, stamp.text.trim()].filter(Boolean).join('\n');
+      }
+      const target = doc.getPage(i - 1);
+      const drawStats = drawOcrTextLayer(
+        target,
+        ocrPage,
+        { view: read.view, rotate: read.rotate, height: read.height },
+        fonts.primaryFont,
+        fonts.latinFont
+      );
+      drawnFirst(target);
+      drawnPages++;
+      if (drawStats.droppedWords > 0 || drawStats.droppedSpaces > 0) {
+        warnings.push({
+          page: i,
+          kind: 'draw-error',
+          message: `${drawStats.droppedWords} word(s) and ${drawStats.droppedSpaces} space(s) failed to render in the text layer`,
+        });
+      }
+      return pageText;
+    };
 
-        fullText += pageText + '\n\n';
-      } catch (err) {
-        // (the page stays in the document as it was)
-        const message = err instanceof Error ? err.message : String(err);
-        warnings.push({ page: i, kind: 'page-error', message });
+    // Several pages are read at once, but written in their order (the file
+    // comes out the same however quick each was)
+    const reads = new Map<number, PageRead | OcrWarning>();
+    let toWrite = 1;
+    const writeReady = () => {
+      for (; toWrite <= pageCount; toWrite++) {
+        const own = ownText.get(toWrite);
+        const read = reads.get(toWrite);
+        if (own === undefined && !read) return;
+        reads.delete(toWrite);
+        if (own !== undefined) fullText += own;
+        else if (read && 'hocr' in read)
+          try {
+            fullText += writePage(toWrite, read);
+          } catch (err) {
+            // (the page stays in the document as it was)
+            const message = err instanceof Error ? err.message : String(err);
+            warnings.push({ page: toWrite, kind: 'page-error', message });
+          }
+        else if (read) warnings.push(read as OcrWarning);
         fullText += '\n\n';
-      } finally {
-        pdfJsPage.cleanup();
       }
+    };
 
-      if (i % PDF_CLEANUP_INTERVAL_PAGES === 0) {
-        pdf.cleanup();
+    let next = 0;
+    let timeoutsInARow = 0;
+    const readPages = async (reader: Reader) => {
+      while (next < toRead.length) {
+        throwIfStopped(signal);
+        const i = toRead[next++];
+        reader.page = i;
+        reader.part = 0;
+        report();
+        let outcome: PageRead | OcrWarning;
+        if (timeoutsInARow >= MAX_TIMEOUTS_IN_A_ROW)
+          // (what was read is kept: the rest stay as they were)
+          outcome = {
+            page: i,
+            kind: 'recognize-timeout',
+            message: 'Text recognition stopped responding',
+          };
+        else
+          try {
+            try {
+              outcome = await readPage(reader, i);
+            } catch (err) {
+              if (!isTimeout(err)) throw err;
+              // The engine (or the drawing) has stopped: once more, with
+              // another engine
+              await restartEngine(reader);
+              reader.part = 0;
+              outcome = await readPage(reader, i);
+            }
+            timeoutsInARow = 0;
+          } catch (err) {
+            throwIfStopped(signal);
+            const timeout = isTimeout(err);
+            if (timeout) timeoutsInARow++;
+            if (timeout || !reader.worker)
+              await restartEngine(reader).catch(() => {
+                throwIfStopped(signal);
+                timeoutsInARow = MAX_TIMEOUTS_IN_A_ROW;
+              });
+            outcome = {
+              page: i,
+              kind: timeout
+                ? 'recognize-timeout'
+                : reader.drawing
+                  ? 'page-error'
+                  : 'recognize-error',
+              message: err instanceof Error ? err.message : String(err),
+            };
+          }
+        reader.page = 0;
+        finished++;
+        reads.set(i, outcome);
+        writeReady();
+        if (finished % PDF_CLEANUP_INTERVAL_PAGES === 0) void pdf.cleanup();
       }
+    };
+
+    if (toRead.length) {
+      const newReader = (): Reader => {
+        const reader: Reader = {
+          worker: null,
+          page: 0,
+          part: 0,
+          lastSign: 0,
+          drawing: false,
+        };
+        readers.push(reader);
+        return reader;
+      };
+      const first = newReader();
+      await untilStopped(startEngine(first));
+      progress(trText('Loading fonts...'), 0);
+      fonts = await untilStopped(embedOcrFonts(doc, language, embedFullFonts));
+
+      const count = Math.min(
+        toRead.length,
+        Math.max(1, workers ?? ocrWorkerCount(toRead.length))
+      );
+      const more = Array.from({ length: count - 1 }, async () => {
+        const reader = newReader();
+        try {
+          await untilStopped(startEngine(reader));
+        } catch (err) {
+          // (no room for another: those there read on)
+          throwIfStopped(signal);
+          console.warn('OCR: reading fewer pages at once', err);
+          return;
+        }
+        await readPages(reader);
+      });
+      await Promise.all([readPages(first), ...more]);
     }
+    writeReady();
+    throwIfStopped(signal);
   } finally {
-    await worker?.terminate();
+    ended = true;
+    await Promise.all(
+      readers.map((r) => Promise.resolve(r.worker?.terminate()).catch(() => {}))
+    );
     void Promise.resolve(pdf.destroy?.()).catch(() => {});
   }
 

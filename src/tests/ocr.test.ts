@@ -23,13 +23,22 @@ import {
   setTextRenderingMode,
 } from 'pdf-lib';
 
-const { createConfiguredTesseractWorker, getFontForLanguage, failRender } =
-  vi.hoisted(() => ({
-    createConfiguredTesseractWorker: vi.fn(),
-    getFontForLanguage: vi.fn(),
-    /** Pages (1-based) whose drawing fails */
-    failRender: new Set<number>(),
-  }));
+const {
+  createConfiguredTesseractWorker,
+  getFontForLanguage,
+  failRender,
+  stuckRender,
+  renders,
+} = vi.hoisted(() => ({
+  createConfiguredTesseractWorker: vi.fn(),
+  getFontForLanguage: vi.fn(),
+  /** Pages (1-based) whose drawing fails */
+  failRender: new Set<number>(),
+  /** Pages whose drawing never ends, and how many times each does so */
+  stuckRender: new Map<number, number>(),
+  /** What each page was asked to be drawn with */
+  renders: [] as { page: number; intent?: string }[],
+}));
 
 vi.mock('../js/utils/tesseract-runtime', () => ({
   createConfiguredTesseractWorker,
@@ -61,11 +70,19 @@ vi.mock('../js/utils/helpers.js', () => ({
       const getPage = doc.getPage.bind(doc);
       doc.getPage = async (n: number) => {
         const page = await getPage(n);
-        page.render = (() => ({
-          promise: failRender.has(n)
-            ? Promise.reject(new Error('could not draw the page'))
-            : Promise.resolve(),
-        })) as unknown as typeof page.render;
+        page.render = ((params: { intent?: string }) => {
+          renders.push({ page: n, intent: params.intent });
+          const stuck = stuckRender.get(n) ?? 0;
+          if (stuck) stuckRender.set(n, stuck - 1);
+          return {
+            cancel: () => {},
+            promise: failRender.has(n)
+              ? Promise.reject(new Error('could not draw the page'))
+              : stuck
+                ? new Promise(() => {})
+                : Promise.resolve(),
+          };
+        }) as unknown as typeof page.render;
         return page;
       };
       return doc;
@@ -299,6 +316,8 @@ describe('performOcr', () => {
     mockWorker.recognize.mockClear();
     mockWorker.terminate.mockClear();
     failRender.clear();
+    stuckRender.clear();
+    renders.length = 0;
     alsoRead.words = () => [];
 
     document.createElement = ((tagName: string) => {
@@ -321,7 +340,10 @@ describe('performOcr', () => {
   });
 
   it('uses the configured Tesseract worker and terminates it after OCR completes', async () => {
-    const result = await performOcr(await makeDocument(), options);
+    const result = await performOcr(await makeDocument(), {
+      ...options,
+      workers: 1,
+    });
 
     expect(createConfiguredTesseractWorker).toHaveBeenCalledWith(
       'eng',
@@ -574,7 +596,10 @@ describe('performOcr', () => {
   it('records a warning and still terminates the worker when OCR fails on a page', async () => {
     mockWorker.recognize.mockRejectedValueOnce(new Error('ocr failed'));
 
-    const result = await performOcr(await makeDocument(), options);
+    const result = await performOcr(await makeDocument(), {
+      ...options,
+      workers: 1,
+    });
 
     expect(mockWorker.terminate).toHaveBeenCalledTimes(1);
     expect(result.warnings).toHaveLength(1);
@@ -585,6 +610,159 @@ describe('performOcr', () => {
     expect(result.warnings[0].message).toContain('ocr failed');
     expect(await PDFDocument.load(result.pdfBytes)).toBeTruthy();
     expect((await PDFDocument.load(result.pdfBytes)).getPageCount()).toBe(4);
+  });
+
+  /** A document of `n` scans */
+  async function scans(n: number): Promise<Uint8Array> {
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < n; i++)
+      doc
+        .addPage([600, 800])
+        .drawRectangle({ x: 40, y: 40, width: 200, height: 120 });
+    return doc.save();
+  }
+  /** An engine of its own each time: `read(k)` for the k-th page read */
+  function engines(read: (k: number) => Promise<string>) {
+    let k = 0;
+    const made: { terminate: ReturnType<typeof vi.fn> }[] = [];
+    createConfiguredTesseractWorker.mockImplementation(async () => {
+      const engine = {
+        setParameters: vi.fn(),
+        terminate: vi.fn(),
+        recognize: async (canvas: { width: number; height: number }) => {
+          const text = await read(++k);
+          const { width: w, height: h } = canvas;
+          return {
+            data: {
+              text,
+              hocr: hocr(w, h, [{ text, box: [40, 40, 160, 80] }]),
+            },
+          };
+        },
+      };
+      made.push(engine);
+      return engine;
+    });
+    return made;
+  }
+  const never = () => new Promise<never>(() => {});
+  const after = <T>(ms: number, value: T) =>
+    new Promise<T>((r) => setTimeout(() => r(value), ms));
+  const wordsOf = async (bytes: Uint8Array) =>
+    (await readBack(bytes)).map((p) => p.items.map((it) => it.str).join(''));
+
+  it('reads several pages at once, and writes them in their order', async () => {
+    let now = 0;
+    let most = 0;
+    // (the first ones take longest)
+    const made = engines(async (k) => {
+      most = Math.max(most, ++now);
+      await after(60 - k * 8, null);
+      now--;
+      return `page${k}`;
+    });
+    const steps: number[] = [];
+    const result = await performOcr(await scans(6), {
+      ...options,
+      workers: 3,
+      onProgress: (_s, value) => steps.push(value),
+    });
+    expect(most).toBe(3);
+    expect(made).toHaveLength(3);
+    for (const e of made) expect(e.terminate).toHaveBeenCalledTimes(1);
+    const all = [1, 2, 3, 4, 5, 6].map((k) => `page${k}`);
+    expect(await wordsOf(result.pdfBytes)).toEqual(all);
+    expect(result.fullText.trim().split(/\s+/)).toEqual(all);
+    expect(Math.max(...steps)).toBeLessThanOrEqual(1);
+  });
+
+  it('starts another engine when one stops answering, and reads the page again', async () => {
+    const made = engines((k) =>
+      k === 2 ? never() : Promise.resolve(`read${k}`)
+    );
+    const result = await performOcr(await scans(3), {
+      ...options,
+      workers: 1,
+      stallTimeoutMs: 40,
+    });
+    expect(result.warnings).toEqual([]);
+    expect(await wordsOf(result.pdfBytes)).toEqual(['read1', 'read3', 'read4']);
+    expect(made).toHaveLength(2);
+    expect(made[0].terminate).toHaveBeenCalled();
+  });
+
+  it('draws without waiting for the screen, and again if that stops', async () => {
+    engines(async (k) => `read${k}`);
+    stuckRender.set(2, 1);
+    const result = await performOcr(await scans(2), {
+      ...options,
+      workers: 1,
+      drawTimeoutMs: 40,
+    });
+    expect(result.warnings).toEqual([]);
+    expect(await wordsOf(result.pdfBytes)).toEqual(['read1', 'read2']);
+    expect(renders.map((r) => r.page)).toEqual([1, 2, 2]);
+    expect(renders.every((r) => r.intent === 'print')).toBe(true);
+  });
+
+  it('gives up on an engine that never comes back, keeping what was read', async () => {
+    engines((k) => (k > 2 ? never() : Promise.resolve(`read${k}`)));
+    const result = await performOcr(await scans(9), {
+      ...options,
+      workers: 1,
+      stallTimeoutMs: 20,
+    });
+    expect((await wordsOf(result.pdfBytes)).slice(0, 3)).toEqual([
+      'read1',
+      'read2',
+      '',
+    ]);
+    expect(result.warnings.map((w) => w.page)).toEqual([3, 4, 5, 6, 7, 8, 9]);
+    expect(result.warnings.every((w) => w.kind === 'recognize-timeout')).toBe(
+      true
+    );
+  });
+
+  it('reads on with the engines there are when another cannot start', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    engines(async (k) => `read${k}`);
+    const make = createConfiguredTesseractWorker.getMockImplementation()!;
+    let n = 0;
+    createConfiguredTesseractWorker.mockImplementation(async (...a) => {
+      if (++n > 1) throw new Error('out of memory');
+      return make(...a);
+    });
+    const result = await performOcr(await scans(4), { ...options, workers: 3 });
+    expect(result.warnings).toEqual([]);
+    expect((await wordsOf(result.pdfBytes)).every(Boolean)).toBe(true);
+  });
+
+  it('stops when told to, at once, with its engines', async () => {
+    const made = engines(never);
+    const stop = new AbortController();
+    const run = performOcr(await scans(4), {
+      ...options,
+      workers: 2,
+      signal: stop.signal,
+    });
+    setTimeout(() => stop.abort(), 60);
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(made).toHaveLength(2);
+    for (const e of made) expect(e.terminate).toHaveBeenCalled();
+    // (already stopped: nothing is started)
+    createConfiguredTesseractWorker.mockClear();
+    await expect(
+      performOcr(await scans(1), { ...options, signal: stop.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(createConfiguredTesseractWorker).not.toHaveBeenCalled();
+  });
+
+  it('adds one font and one graphics state to a page, not one a word', async () => {
+    const result = await performOcr(await makeDocument(), options);
+    const doc = await PDFDocument.load(result.pdfBytes);
+    const { Font, ExtGState } = doc.getPage(0).node.normalizedEntries();
+    expect(Font.keys()).toHaveLength(1);
+    expect(ExtGState.keys()).toHaveLength(1);
   });
 });
 

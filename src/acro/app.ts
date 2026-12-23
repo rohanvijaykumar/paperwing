@@ -8604,8 +8604,13 @@ async function scanToPdf(
         const p = (await pickFiles()).find((x) => isPdf(x.file));
         return p ? { name: p.file.name, path: p.path, file: p.file } : null;
       },
-      recognize: async (pdf, language, progress) =>
-        (await import('./scan-finish')).recognizeText(pdf, language, progress),
+      recognize: async (pdf, language, progress, signal) =>
+        (await import('./scan-finish')).recognizeText(
+          pdf,
+          language,
+          progress,
+          signal
+        ),
       detectOrientation: async (image) =>
         (await import('./scan-finish')).detectOrientation(image),
       languages: tesseractLanguages,
@@ -8626,6 +8631,12 @@ async function whenLoaded(tab: Tab | undefined): Promise<Tab | undefined> {
 
 async function placeScan(result: ScanOutcome, into?: Tab) {
   const pageWord = result.pages === 1 ? 'page' : 'pages';
+  if (result.unread)
+    toast(
+      `The text of ${result.unread} scanned ${result.unread === 1 ? 'page' : 'pages'} couldn’t be recognized. To try again, use Scan & OCR.`,
+      undefined,
+      10000
+    );
   if (result.output === 'multiple') {
     const n = result.saved.length;
     toast(
@@ -8639,12 +8650,12 @@ async function placeScan(result: ScanOutcome, into?: Tab) {
     );
     return;
   }
-  const scanned = result.pdf.slice().buffer;
+  const pages = result.pdf;
   const add = async (tab: Tab, after: number, done: string) => {
     activate(tab.id);
     await changePages(
       tab,
-      (b) => insertPagesFrom(b, after, scanned),
+      (b) => insertPagesFrom(b, after, pages.slice().buffer),
       after + 2,
       done
     );

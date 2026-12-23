@@ -598,7 +598,7 @@ export interface DesktopBridge {
   /** Saves new PDFs into a chosen folder (never over a file) */
   saveFiles?(
     dir: string,
-    files: { name: string; data: Uint8Array }[]
+    files: { name: string; data: Handed }[]
   ): Promise<{ path: string; name: string }[] | null>;
   /** Batch actions' files and folders (desktop/batch.cjs) */
   batch?: BatchBridge;
