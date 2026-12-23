@@ -4900,7 +4900,10 @@ function renderDocChrome(tab: Tab) {
     : 'Pick a tool, or open a PDF to work on';
   // (a tool that makes a PDF from other files works on no PDF: its files are
   // added in its panel, not opened here)
-  const makesPdf = !!openTool && nativeSpec(openTool.id)?.input === 'none';
+  const makesPdf =
+    !!openTool &&
+    (nativeSpec(openTool.id)?.input === 'none' ||
+      openTool.id === 'markdown-to-pdf');
   $('#doc-empty .de-sub').textContent = !openTool
     ? 'Search every tool in the panel on the left, or drop files anywhere.'
     : makesPdf
