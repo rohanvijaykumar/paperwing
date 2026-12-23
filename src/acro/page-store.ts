@@ -8,6 +8,9 @@
 /** Smaller ones stay in memory */
 const SMALL = 256 * 1024;
 const FOLDER = 'scan-pages';
+/** The folders in use: a scan's pages may still be needed while the next one
+ *  has begun (its dialog closes before its last page is cleaned up) */
+const inUse = new Set<string>();
 
 export interface PageStore {
   /** The same picture, on disk (or as it is, if it can't be written) */
@@ -20,15 +23,22 @@ export function createPageStore(
   root: () => Promise<FileSystemDirectoryHandle> = () =>
     navigator.storage.getDirectory()
 ): PageStore {
+  const own = crypto.randomUUID();
   let n = 0;
   let disposed = false;
-  /** This scan's folder; anything there from before (a crash) goes first */
+  /** This scan's own folder; what a crash left of others goes first */
   let folder: Promise<FileSystemDirectoryHandle | null> | undefined;
   const open = async () => {
     try {
       const top = await root();
-      await top.removeEntry(FOLDER, { recursive: true }).catch(() => {});
-      return await top.getDirectoryHandle(FOLDER, { create: true });
+      const all = await top.getDirectoryHandle(FOLDER, { create: true });
+      inUse.add(own);
+      // (TypeScript doesn't know a folder can be listed)
+      const names = all as unknown as { keys(): AsyncIterable<string> };
+      for await (const name of names.keys())
+        if (!inUse.has(name))
+          await all.removeEntry(name, { recursive: true }).catch(() => {});
+      return await all.getDirectoryHandle(own, { create: true });
     } catch {
       return null;
     }
@@ -63,8 +73,10 @@ export function createPageStore(
       disposed = true;
       if (!(await folder)) return;
       await root()
-        .then((top) => top.removeEntry(FOLDER, { recursive: true }))
+        .then((top) => top.getDirectoryHandle(FOLDER))
+        .then((all) => all.removeEntry(own, { recursive: true }))
         .catch(() => {});
+      inUse.delete(own);
     },
   };
 }

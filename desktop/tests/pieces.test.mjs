@@ -97,6 +97,8 @@ test('a read-only target is said before anything is sent', async () => {
 test('small contents go as they are; anything else is refused', async () => {
   const bytes = new Uint8Array([1, 2, 3]);
   assert.equal(pieces.given(bytes), bytes);
+  // (an ArrayBuffer as well, as before there were pieces)
+  assert.deepEqual(pieces.given(bytes.slice().buffer), new Uint8Array(bytes));
   for (const bad of [
     null,
     undefined,

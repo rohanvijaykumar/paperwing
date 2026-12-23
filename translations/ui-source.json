@@ -6396,6 +6396,12 @@
     ],
     "fileCount": 1
   },
+  "Page {{page}} couldn't be read, so it has no text.": {
+    "files": [
+      "logic/ocr-pdf-page.ts"
+    ],
+    "fileCount": 1
+  },
   "Pages": {
     "files": [
       "workflow/nodes/delete-pages-node.ts",
@@ -6449,6 +6455,12 @@
   "Pages to PDF": {
     "files": [
       "workflow/nodes/registry.ts"
+    ],
+    "fileCount": 1
+  },
+  "Pages {{pages}} couldn't be read, so they have no text.": {
+    "files": [
+      "logic/ocr-pdf-page.ts"
     ],
     "fileCount": 1
   },
@@ -10086,6 +10098,12 @@
   "{{count}} nodes": {
     "files": [
       "logic/pdf-workflow-page.ts"
+    ],
+    "fileCount": 1
+  },
+  "{{count}} pages couldn't be read, so they have no text.": {
+    "files": [
+      "logic/ocr-pdf-page.ts"
     ],
     "fileCount": 1
   },

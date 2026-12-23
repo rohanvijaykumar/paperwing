@@ -1,5 +1,10 @@
 import Tesseract from 'tesseract.js';
 import { OPS } from 'pdfjs-dist';
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+
+type OptionalContentConfig = Awaited<
+  ReturnType<PDFDocumentProxy['getOptionalContentConfig']>
+>;
 import {
   PDFArray,
   PDFDocument,
@@ -335,6 +340,9 @@ const DEFAULT_DRAW_TIMEOUT_MS = 3 * 60 * 1000;
 /** Tesseract says how far it is several times a second; finding the lines
  *  first, without a word, can take a slow computer some 20 s */
 const DEFAULT_STALL_TIMEOUT_MS = 90 * 1000;
+/** A page with more pixels than this (A4 at 300 dpi has 8.7 million) gets
+ *  that much longer */
+const STALL_PIXELS = 9e6;
 /** This many pages in a row given up on: the engine isn't coming back */
 const MAX_TIMEOUTS_IN_A_ROW = 3;
 /** No limit (a language's data may take long to download), but stoppable */
@@ -427,6 +435,32 @@ export function ocrWorkerCount(pages: number): number {
     Math.min(most, Math.floor(cores / 2), Math.ceil(pages / 2))
   );
 }
+
+/** Which layers show on the screen, for a page drawn as printed (a layer can
+ *  be shown in one and not in the other); undefined: the same in both */
+async function layersAsShown(
+  pdf: PDFDocumentProxy
+): Promise<OptionalContentConfig | undefined> {
+  try {
+    const [shown, printed] = await Promise.all([
+      pdf.getOptionalContentConfig({ intent: 'display' }),
+      pdf.getOptionalContentConfig({ intent: 'print' }),
+    ]);
+    let same = true;
+    for (const id of layerIds(printed)) {
+      const show = shown.getGroup(id)?.visible;
+      if (show === undefined || show === printed.getGroup(id)?.visible)
+        continue;
+      printed.setVisibility(id, show, false);
+      same = false;
+    }
+    return same ? undefined : printed;
+  } catch {
+    return undefined;
+  }
+}
+const layerIds = (layers: OptionalContentConfig): string[] =>
+  [...(layers as unknown as Iterable<[string, unknown]>)].map(([id]) => id);
 
 /** One of the engines reading pages, and how far it is */
 interface Reader {
@@ -620,7 +654,12 @@ export async function performOcr(
           // (its text can't be read: it's recognised)
           throwIfStopped(signal);
         }
-        if (i % PDF_CLEANUP_INTERVAL_PAGES === 0) pdf.cleanup();
+        if (i % PDF_CLEANUP_INTERVAL_PAGES === 0)
+          await within(
+            Promise.resolve(pdf.cleanup()),
+            drawTimeoutMs,
+            signal
+          ).catch(() => throwIfStopped(signal));
       }
     }
 
@@ -679,12 +718,36 @@ export async function performOcr(
       return within(work, MAX_WAIT_MS, signal);
     };
 
+    // PDF.js lets go of the pages' pictures and fonts now and then, but not
+    // while it's drawing one: that page would lose the fonts it's drawn with
+    let drawing = 0;
+    let cleanupDue = false;
+    let cleaning: Promise<void> | null = null;
+    const cleanUpIfIdle = () => {
+      if (!cleanupDue || drawing > 0 || cleaning) return;
+      cleanupDue = false;
+      cleaning = within(Promise.resolve(pdf.cleanup()), drawTimeoutMs, signal)
+        .catch(() => {})
+        .finally(() => (cleaning = null));
+    };
+    const layers = await layersAsShown(pdf);
+
     /** The page drawn for Tesseract, and what it read on it */
     const readPage = async (reader: Reader, i: number): Promise<PageRead> => {
       reader.drawing = true;
-      const page = await within(pdf.getPage(i), drawTimeoutMs, signal);
+      while (cleaning) await cleaning;
+      drawing++;
+      let drawn = false;
+      const doneDrawing = () => {
+        if (drawn) return;
+        drawn = true;
+        drawing--;
+        cleanUpIfIdle();
+      };
+      let page: PDFPageProxy | undefined;
       const canvas = document.createElement('canvas');
       try {
+        page = await within(pdf.getPage(i), drawTimeoutMs, signal);
         const viewport = page.getViewport({ scale: resolution });
         canvas.width = viewport.width;
         canvas.height = viewport.height;
@@ -694,27 +757,36 @@ export async function performOcr(
 
         // As printed: drawn for the screen, PDF.js waits for the screen's
         // next frame, which never comes while the display is off or locked
-        const drawing = page.render({
+        const task = page.render({
           canvasContext: context,
           viewport,
           canvas,
           intent: 'print',
+          ...(layers && {
+            optionalContentConfigPromise: Promise.resolve(layers),
+          }),
         });
         try {
-          await within(drawing.promise, drawTimeoutMs, signal);
+          await within(task.promise, drawTimeoutMs, signal);
         } catch (err) {
-          drawing.cancel?.();
+          task.cancel?.();
           throw err;
         }
 
         if (binarize) binarizeCanvas(context);
         reader.drawing = false;
+        doneDrawing();
 
+        // (a poster's lines take far longer to find than a letter's)
+        const large = Math.max(
+          1,
+          (canvas.width * canvas.height) / STALL_PIXELS || 1
+        );
         const result = await within(
           reader.worker!.recognize(canvas, {}, { text: true, hocr: true }),
           pageTimeoutMs,
           signal,
-          { lastSign: () => reader.lastSign, stallMs: stallTimeoutMs }
+          { lastSign: () => reader.lastSign, stallMs: stallTimeoutMs * large }
         );
         return {
           text: result.data.text ?? '',
@@ -727,7 +799,8 @@ export async function performOcr(
       } finally {
         canvas.width = 0;
         canvas.height = 0;
-        page.cleanup();
+        page?.cleanup();
+        doneDrawing();
       }
     };
 
@@ -845,7 +918,10 @@ export async function performOcr(
         finished++;
         reads.set(i, outcome);
         writeReady();
-        if (finished % PDF_CLEANUP_INTERVAL_PAGES === 0) void pdf.cleanup();
+        if (finished % PDF_CLEANUP_INTERVAL_PAGES === 0) {
+          cleanupDue = true;
+          cleanUpIfIdle();
+        }
       }
     };
 
