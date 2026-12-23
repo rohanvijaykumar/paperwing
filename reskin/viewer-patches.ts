@@ -879,6 +879,126 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // The engine's memory can't grow past 2 GB, and an open document was
+    // copied into it whole; saving put two more copies there (what PDFium
+    // wrote, then a copy of that, read out a byte at a time). A PDF over
+    // about 500 MB couldn't be saved with a change (#61), and saving any
+    // large one was slow. PDFium can read a document, and write one,
+    // through callbacks: the file now stays in the worker's own memory, the
+    // engine asks for the pieces it needs, and what it writes goes straight
+    // out. pwFiles holds each open document's bytes by the address of its
+    // FPDF_FILEACCESS, which is freed when the document closes or doesn't
+    // open. Worker engine source: no single quotes, backslashes or regular
+    // expressions.
+    name: 'files stay outside the engine',
+    edits: [
+      [
+        '    const filePtr = this.memoryManager.malloc(length);\\n' +
+          '    this.pdfiumModule.pdfium.HEAPU8.set(array, filePtr);\\n' +
+          '    const docPtr = this.pdfiumModule.FPDF_LoadMemDocument(filePtr, length, (options == null ? void 0 : options.password) ?? "");',
+        '    const filePtr = this.pwFile(array);\\n' +
+          '    const docPtr = this.pdfiumModule.FPDF_LoadCustomDocument(filePtr, (options == null ? void 0 : options.password) ?? "");',
+        1,
+      ],
+      [
+        '  free(ptr) {\\n    const allocation = this.allocations.get(ptr);',
+        '  free(ptr) {\\n' +
+          '    this.pdfiumModule.pdfium.pwFiles?.delete(ptr);\\n' +
+          '    const allocation = this.allocations.get(ptr);',
+        1,
+      ],
+      [
+        '  saveDocument(docPtr) {\\n' +
+          '    const writerPtr = this.pdfiumModule.PDFiumExt_OpenFileWriter();\\n' +
+          '    this.pdfiumModule.PDFiumExt_SaveAsCopy(docPtr, writerPtr);\\n' +
+          '    const size = this.pdfiumModule.PDFiumExt_GetFileWriterSize(writerPtr);\\n' +
+          '    const dataPtr = this.memoryManager.malloc(size);\\n' +
+          '    this.pdfiumModule.PDFiumExt_GetFileWriterData(writerPtr, dataPtr, size);\\n' +
+          '    const buffer = new ArrayBuffer(size);\\n' +
+          '    const view = new DataView(buffer);\\n' +
+          '    for (let i = 0; i < size; i++) {\\n' +
+          '      view.setInt8(i, this.pdfiumModule.pdfium.getValue(dataPtr + i, "i8"));\\n' +
+          '    }\\n' +
+          '    this.memoryManager.free(dataPtr);\\n' +
+          '    this.pdfiumModule.PDFiumExt_CloseFileWriter(writerPtr);\\n' +
+          '    return buffer;\\n' +
+          '  }',
+        '  pwFile(bytes) {\\n' +
+          '    const m = this.pdfiumModule.pdfium;\\n' +
+          '    const files = m.pwFiles ??= new Map();\\n' +
+          '    m.pwRead ??= m.addFunction((id, at, to, size) => {\\n' +
+          '      const file = files.get(id);\\n' +
+          '      at >>>= 0;\\n' +
+          '      size >>>= 0;\\n' +
+          '      if (!file || at + size > file.length) return 0;\\n' +
+          '      m.HEAPU8.set(file.subarray(at, at + size), to >>> 0);\\n' +
+          '      return 1;\\n' +
+          '    }, "iiiii");\\n' +
+          '    const ptr = this.memoryManager.malloc(12);\\n' +
+          '    m.setValue(ptr, bytes.length, "i32");\\n' +
+          '    m.setValue(ptr + 4, m.pwRead, "i32");\\n' +
+          '    m.setValue(ptr + 8, ptr, "i32");\\n' +
+          '    files.set(ptr, bytes);\\n' +
+          '    return ptr;\\n' +
+          '  }\\n' +
+          '  saveDocument(docPtr) {\\n' +
+          '    const m = this.pdfiumModule.pdfium;\\n' +
+          '    const step = 8388608;\\n' +
+          '    const parts = [];\\n' +
+          '    let part = null, used = 0, size = 0, failed = null;\\n' +
+          '    const write = m.addFunction((self2, from, count) => {\\n' +
+          '      try {\\n' +
+          '        from >>>= 0;\\n' +
+          '        count >>>= 0;\\n' +
+          '        size += count;\\n' +
+          '        while (count > 0) {\\n' +
+          '          if (!part || used === step) {\\n' +
+          '            parts.push(part = new Uint8Array(step));\\n' +
+          '            used = 0;\\n' +
+          '          }\\n' +
+          '          const n = Math.min(count, step - used);\\n' +
+          '          part.set(m.HEAPU8.subarray(from, from + n), used);\\n' +
+          '          used += n;\\n' +
+          '          from += n;\\n' +
+          '          count -= n;\\n' +
+          '        }\\n' +
+          '        return 1;\\n' +
+          '      } catch (err) {\\n' +
+          '        failed = err;\\n' +
+          '        return 0;\\n' +
+          '      }\\n' +
+          '    }, "iiii");\\n' +
+          '    const writer = this.memoryManager.malloc(8);\\n' +
+          '    try {\\n' +
+          '      m.setValue(writer, 1, "i32");\\n' +
+          '      m.setValue(writer + 4, write, "i32");\\n' +
+          '      const ok = this.pdfiumModule.FPDF_SaveAsCopy(docPtr, writer, 0);\\n' +
+          '      if (failed) throw failed;\\n' +
+          '      if (!ok) throw new Error("The document could not be written");\\n' +
+          '    } finally {\\n' +
+          '      this.memoryManager.free(writer);\\n' +
+          '      m.removeFunction(write);\\n' +
+          '    }\\n' +
+          '    part = null;\\n' +
+          '    const out = new Uint8Array(size);\\n' +
+          '    for (let i = 0; i < parts.length; i++) {\\n' +
+          '      const at = i * step;\\n' +
+          '      out.set(size - at < step ? parts[i].subarray(0, size - at) : parts[i], at);\\n' +
+          '      parts[i] = null;\\n' +
+          '    }\\n' +
+          '    return out.buffer;\\n' +
+          '  }',
+        1,
+      ],
+      // (a file it answers with is handed over to the page, not copied)
+      [
+        'this.logger.debug(LOG_SOURCE, LOG_CATEGORY, "Sending response:", response.type);\\n    self.postMessage(response);',
+        'this.logger.debug(LOG_SOURCE, LOG_CATEGORY, "Sending response:", response.type);\\n    self.postMessage(response, response.data instanceof ArrayBuffer ? [response.data] : []);',
+        1,
+      ],
+    ],
+  },
   ...MEASURE_PATCHES,
 ];
 
