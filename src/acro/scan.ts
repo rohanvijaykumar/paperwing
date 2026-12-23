@@ -66,7 +66,7 @@ import {
   buildPdf,
   createPageProcessor,
   decode,
-  encodePage,
+  encodePages,
   type PdfPart,
   type ProcessedPage,
 } from './scan-process';
@@ -2089,32 +2089,35 @@ export function showScanDialog(
       list: Page[],
       progress: (k: number) => void
     ): Promise<PdfPart[]> {
-      const parts: PdfPart[] = [];
-      for (const [k, p] of list.entries()) {
-        making?.signal.throwIfAborted();
-        progress(k);
-        if (p.source.kind === 'pdf')
-          parts.push({
-            kind: 'pdf',
-            bytes: p.source.bytes,
-            index: p.source.index,
-            rotation: p.rotation,
-          });
-        else if (p.source.processed)
-          parts.push({
-            kind: 'image',
-            page: await encodePage(p.source.processed, settings),
-            rotation: p.rotation,
-          });
-      }
-      return parts;
+      const processed = list.flatMap((p) =>
+        p.source.kind === 'scan' && p.source.processed
+          ? [p.source.processed]
+          : []
+      );
+      const encoded = await encodePages(
+        processed,
+        settings,
+        progress,
+        making?.signal
+      );
+      let k = 0;
+      return list.flatMap((p): PdfPart[] => {
+        const { rotation, source } = p;
+        if (source.kind === 'pdf')
+          return [
+            { kind: 'pdf', bytes: source.bytes, index: source.index, rotation },
+          ];
+        return source.processed
+          ? [{ kind: 'image', page: encoded[k++], rotation }]
+          : [];
+      });
     }
 
     async function makePdf(list: Page[], label: string): Promise<Uint8Array> {
       const parts = await partsFor(
         list,
         (k) =>
-          (status.textContent = `Making ${label}… page ${k + 1} of ${list.length}`)
+          (status.textContent = `Making ${label}… page ${k} of ${list.length}`)
       );
       const signal = (making ??= new AbortController()).signal;
       const pdf = await buildPdf(parts, signal);

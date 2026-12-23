@@ -442,6 +442,11 @@ jobs:
         timeout-minutes: 30
         run: node bench/check-background-work.mjs
 
+      - name: PDFs of more than 500 MB (open, highlight, save, recover)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-large-files.mjs
+
       - name: OCR keeps the document and skips pages that already have text
         if: ${{ !cancelled() }}
         working-directory: desktop

@@ -5,6 +5,7 @@
  * PDFium's (Viewer.setFormValue); here only fields that scripts show
  * formatted get their typed values back when saved (unformat).
  */
+import { ownBuffer } from './pieces';
 import {
   PDFAcroText,
   PDFButton,
@@ -224,8 +225,5 @@ export async function unformat(
   }
   if (!changed) return bytes;
   const out = await doc.save({ updateFieldAppearances: false });
-  return out.buffer.slice(
-    out.byteOffset,
-    out.byteOffset + out.byteLength
-  ) as ArrayBuffer;
+  return ownBuffer(out);
 }

@@ -6,6 +6,7 @@
  * Page numbers here are 0-based. Page labels, the form, bookmarks and
  * links follow the pages (page-structure.ts).
  */
+import { ownBuffer } from './pieces';
 import { PDFDocument, degrees } from 'pdf-lib';
 import {
   copyPagesFrom,
@@ -22,10 +23,7 @@ async function load(bytes: ArrayBuffer | Uint8Array) {
 
 async function save(doc: PDFDocument): Promise<ArrayBuffer> {
   const out = await doc.save();
-  return out.buffer.slice(
-    out.byteOffset,
-    out.byteOffset + out.byteLength
-  ) as ArrayBuffer;
+  return ownBuffer(out);
 }
 
 /** How many pages a PDF has */
