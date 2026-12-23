@@ -164,6 +164,11 @@ check(await panelShown(), '... and the next document opens with the panel');
 
 await app.close();
 rmSync(dir, { recursive: true, force: true });
-rmSync(profile, { recursive: true, force: true });
+rmSync(profile, {
+  recursive: true,
+  force: true,
+  maxRetries: 10,
+  retryDelay: 200,
+});
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);

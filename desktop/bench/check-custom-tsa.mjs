@@ -1009,7 +1009,12 @@ try {
 } finally {
   await u.app.close();
   tsa.close();
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
