@@ -67,6 +67,9 @@ export function createReview(actions: ReviewActions) {
     return b;
   };
 
+  /** Each page's card as last made, and what it was made from: a new page
+   *  adds one card, rather than making them all anew (#61) */
+  let cards = new Map<number, { made: string; item: HTMLElement }>();
   function card(p: ReviewPage, k: number) {
     const n = k + 1;
     const left = p.blank && !p.keep;
@@ -233,7 +236,29 @@ export function createReview(actions: ReviewActions) {
         ?.getAttribute('data-id');
       const scroll = list.scrollTop;
       pages = next;
-      list.replaceChildren(...pages.map(card));
+      const kept: typeof cards = new Map();
+      let at = list.firstChild;
+      pages.forEach((p, k) => {
+        const made = JSON.stringify([k, p]);
+        const had = cards.get(p.id);
+        let item = had?.item;
+        if (!item || had?.made !== made) {
+          item = card(p, k);
+          if (at && at === had?.item) at = item;
+          // (in the old one's place)
+          had?.item.replaceWith(item);
+        }
+        kept.set(p.id, { made, item });
+        if (item === at) at = at.nextSibling;
+        else list.insertBefore(item, at);
+      });
+      // (what's left is gone, or was made anew)
+      while (at) {
+        const after: ChildNode | null = at.nextSibling;
+        at.remove();
+        at = after;
+      }
+      cards = kept;
       list.scrollTop = scroll;
       empty.textContent = emptyText;
       empty.hidden = pages.length > 0;

@@ -18,6 +18,7 @@ import {
   encodePage as encodeScanPage,
   type EncodedPage,
 } from './scan-pdf';
+import type { PageStore } from './page-store';
 import type { ProcessPlan, ScanSettings } from './scan-settings';
 
 /** A page as the scanner (or a scanner's app) sent it */
@@ -132,8 +133,12 @@ function bitmapData(b: Bitmap, scale: number): ImageData {
 
 const THUMB = 240;
 
-/** Cleans up pages off the main thread; one per scan dialog */
-export function createPageProcessor(detectOrientation?: OrientationDetector) {
+/** Cleans up pages off the main thread; one per scan dialog. With `store`,
+ *  their pictures are kept on disk */
+export function createPageProcessor(
+  detectOrientation?: OrientationDetector,
+  store?: PageStore
+) {
   const client = createScanImageClient({ detectOrientation });
 
   async function process(
@@ -141,11 +146,11 @@ export function createPageProcessor(detectOrientation?: OrientationDetector) {
     plan: ProcessPlan,
     flip = false
   ): Promise<ProcessedPage> {
-    const image = await decode(
+    const scanned = await decode(
       new Blob([page.data as BlobPart], { type: page.mime }),
       page.dpi
     );
-    const done = await client.processPage(image, imageSettings(plan, flip), {
+    const done = await client.processPage(scanned, imageSettings(plan, flip), {
       transfer: true,
     });
     const { width, height, dpi } = done;
@@ -177,13 +182,14 @@ export function createPageProcessor(detectOrientation?: OrientationDetector) {
     );
     small.getContext('2d')!.drawImage(full, 0, 0, small.width, small.height);
     full.width = full.height = 0;
+    const image = store ? await store.keep(png) : png;
     return {
       kind: done.kind,
       width,
       height,
       dpi,
       blank,
-      image: png,
+      image,
       bitmap: null,
       thumb: await toBlob(small, 'image/jpeg'),
     };
@@ -208,7 +214,10 @@ export function createPageProcessor(detectOrientation?: OrientationDetector) {
    *  brightness, contrast and invert (Autodetect shows it as it is) */
   async function look(
     preview: ScanImage,
-    plan: Pick<ProcessPlan, 'color' | 'threshold' | 'brightness' | 'contrast' | 'invert'>
+    plan: Pick<
+      ProcessPlan,
+      'color' | 'threshold' | 'brightness' | 'contrast' | 'invert'
+    >
   ): Promise<ImageData> {
     const done = await client.processPage(preview, {
       colorMode: plan.color === 'auto' ? 'color' : plan.color,
@@ -218,7 +227,9 @@ export function createPageProcessor(detectOrientation?: OrientationDetector) {
       invert: plan.invert,
       deskew: false,
     });
-    return done.kind === 'bw' ? bitmapData(done.bitmap, 1) : imageData(done.image);
+    return done.kind === 'bw'
+      ? bitmapData(done.bitmap, 1)
+      : imageData(done.image);
   }
 
   return {
@@ -248,7 +259,10 @@ export async function encodePage(
     crop: null as Rect | null,
   };
   if (page.kind === 'bw' && page.bitmap)
-    return encodeScanPage({ ...info, kind: 'bw', bitmap: page.bitmap }, opts(s));
+    return encodeScanPage(
+      { ...info, kind: 'bw', bitmap: page.bitmap },
+      opts(s)
+    );
   const rgba = await decode(page.image!, page.dpi);
   // Gray pages as one channel (smaller lossless files)
   const image: ScanImage =
@@ -290,7 +304,10 @@ export type PdfPart =
   | { kind: 'pdf'; bytes: Uint8Array; index: number; rotation: number };
 
 /** One PDF page per part, images at their real size (from their resolution) */
-export async function buildPdf(parts: PdfPart[]): Promise<Uint8Array> {
+export async function buildPdf(
+  parts: PdfPart[],
+  signal?: AbortSignal
+): Promise<Uint8Array> {
   // (pdf-lib would name itself the producer when saving)
   const doc = await PDFDocument.create({ updateMetadata: false });
   const now = new Date();
@@ -300,6 +317,7 @@ export async function buildPdf(parts: PdfPart[]): Promise<Uint8Array> {
   doc.setModificationDate(now);
   const sources = new Map<Uint8Array, PDFDocument>();
   for (const part of parts) {
+    signal?.throwIfAborted();
     if (part.kind === 'pdf') {
       let src = sources.get(part.bytes);
       if (!src) {

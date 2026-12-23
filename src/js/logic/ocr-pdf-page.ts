@@ -177,18 +177,39 @@ async function runOCR() {
     // Pages that already had text were left as they are: said before the
     // result shows (the desktop app reads it as the run's message)
     const skipped = result.skippedPages.length;
-    if (skipped > 0) {
-      showAlert(
-        'OCR complete',
+    const said: string[] = [];
+    if (skipped > 0)
+      said.push(
         skipped === result.pageCount
           ? 'Every page already has text, so no text was added.'
           : skipped === 1
             ? 'Skipped 1 page that already has text.'
             : trText('Skipped {{count}} pages that already have text.', {
                 count: skipped,
-              }),
-        'success'
+              })
       );
+    // Pages that couldn't be read are as they were too
+    const unread = result.warnings
+      .filter((w) => w.kind !== 'draw-error')
+      .map((w) => w.page);
+    if (unread.length > 0)
+      said.push(
+        unread.length === 1
+          ? trText("Page {{page}} couldn't be read, so it has no text.", {
+              page: unread[0],
+            })
+          : unread.length <= 10
+            ? trText(
+                "Pages {{pages}} couldn't be read, so they have no text.",
+                { pages: unread.join(', ') }
+              )
+            : trText(
+                "{{count}} pages couldn't be read, so they have no text.",
+                { count: unread.length }
+              )
+      );
+    if (said.length > 0) {
+      showAlert('OCR complete', said.join(' '), 'success');
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
 

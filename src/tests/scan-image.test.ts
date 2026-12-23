@@ -92,6 +92,26 @@ describe('deskew', () => {
     expect((await processPage(photo, { colorMode: 'gray' })).skew).toBe(0);
   });
 
+  // Points taken from solid areas at even steps lined up by themselves, at
+  // 14.04 degrees (a slope of 1/4) and others, and the page was turned by that
+  it.each([
+    ['text over a solid picture', true, 820, 0, 900],
+    ['text over a bar chart', true, 40, 30, 700],
+    ['a solid picture alone', false, 820, 0, 700],
+    ['a bar chart alone', false, 110, 40, 900],
+  ])(
+    'leaves a straight page straight: %s (#61)',
+    async (_what, text, bar, gap, from) => {
+      const page = gray(W, H, DPI, 245);
+      if (text) drawText(page, textLayout(2550, 3300, {}).inkAt, {});
+      for (let y = from; y < 1250; y++)
+        for (let x = 100; x < 920; x++)
+          set(page, x, y, (x - 100) % (bar + gap) < bar ? 60 : 245);
+      const { skew } = await processPage(page, { colorMode: 'gray' });
+      expect(Math.abs(skew)).toBeLessThanOrEqual(0.2);
+    }
+  );
+
   it('leaves a logo alone (curves and slanted edges are not lines of text)', async () => {
     // A crescent and an arrowhead, like a logo boxed on the preview
     const img = gray(360, 300, 120, 250);
@@ -102,7 +122,9 @@ describe('deskew', () => {
         const head = x > 220 && x < 340 && Math.abs(y - 200) < (340 - x) * 0.6;
         if ((inA && !inB) || head) set(img, x, y, 60);
       }
-    expect((await processPage(img, { colorMode: 'gray', deskew: true })).skew).toBe(0);
+    expect(
+      (await processPage(img, { colorMode: 'gray', deskew: true })).skew
+    ).toBe(0);
   });
 
   it('straightens color pages and keeps them in color', async () => {
@@ -629,19 +651,27 @@ describe('text sharpening', () => {
     expect(high).toBeGreaterThan(low);
   });
 
-  it.each([75, 100, 150])('does something at %s dpi too (every level)', async (dpi) => {
-    // (the blur it compares with used to round away below about 150 dpi)
-    const img = gray(120, 40, dpi, 240);
-    for (let y = 0; y < 40; y++)
-      for (let x = 60; x < 120; x++) set(img, x, y, Math.max(40, 240 - (x - 60) * 70));
-    const edge = (i: ScanImage) => at(i, 60, 20) - at(i, 63, 20);
-    for (const level of ['low', 'medium', 'high'] as const) {
-      const out = imageOf(
-        await processPage(img, { ...OFF, colorMode: 'gray', textSharpening: level })
-      );
-      expect(edge(out), level).toBeGreaterThan(edge(img));
+  it.each([75, 100, 150])(
+    'does something at %s dpi too (every level)',
+    async (dpi) => {
+      // (the blur it compares with used to round away below about 150 dpi)
+      const img = gray(120, 40, dpi, 240);
+      for (let y = 0; y < 40; y++)
+        for (let x = 60; x < 120; x++)
+          set(img, x, y, Math.max(40, 240 - (x - 60) * 70));
+      const edge = (i: ScanImage) => at(i, 60, 20) - at(i, 63, 20);
+      for (const level of ['low', 'medium', 'high'] as const) {
+        const out = imageOf(
+          await processPage(img, {
+            ...OFF,
+            colorMode: 'gray',
+            textSharpening: level,
+          })
+        );
+        expect(edge(out), level).toBeGreaterThan(edge(img));
+      }
     }
-  });
+  );
 });
 
 describe('orientation', () => {

@@ -7,12 +7,14 @@
 import type { OrientationResult, ScanImage } from './scan-image';
 import type { TesseractWorker } from '../js/utils/tesseract-runtime';
 
-/** A searchable PDF: the scanned pages with their text under them */
+/** A searchable PDF: the scanned pages with their text under them, and the
+ *  pages (1-based) that couldn't be read */
 export async function recognizeText(
   pdf: Uint8Array,
   language: string,
-  progress: (text: string) => void
-): Promise<Uint8Array> {
+  progress: (text: string) => void,
+  signal?: AbortSignal
+): Promise<{ pdf: Uint8Array; unread: number[] }> {
   // (PDF.js's worker, which OCR reads the pages with)
   await import('../js/utils/setup-pdf-worker.js');
   const { performOcr } = await import('../js/utils/ocr.js');
@@ -22,12 +24,19 @@ export async function recognizeText(
     resolution: 2,
     binarize: false,
     whitelist: '',
+    signal,
     onProgress: (status, value) =>
       progress(
         /recogni/i.test(status) ? `${Math.round(value * 100)}%` : status
       ),
   });
-  return result.pdfBytes;
+  return {
+    pdf: result.pdfBytes,
+    // (a few words that couldn't be written don't make a page unread)
+    unread: result.warnings
+      .filter((w) => w.kind !== 'draw-error')
+      .map((w) => w.page),
+  };
 }
 
 /** The PDF made PDF/A-2b compliant */
@@ -50,9 +59,8 @@ let reader: Promise<TesseractWorker> | null = null;
 export async function detectOrientation(
   page: ScanImage
 ): Promise<OrientationResult | null> {
-  const { createConfiguredTesseractWorker } = await import(
-    '../js/utils/tesseract-runtime.js'
-  );
+  const { createConfiguredTesseractWorker } =
+    await import('../js/utils/tesseract-runtime.js');
   reader ??= createConfiguredTesseractWorker('eng', 1);
   const worker = await reader;
   const scale = Math.min(1, 1200 / Math.max(page.width, page.height));
@@ -79,7 +87,13 @@ export async function detectOrientation(
     const ctx = c.getContext('2d')!;
     ctx.translate(w / 2, h / 2);
     ctx.rotate((turn * Math.PI) / 180);
-    ctx.drawImage(src, (-page.width * scale) / 2, (-page.height * scale) / 2, page.width * scale, page.height * scale);
+    ctx.drawImage(
+      src,
+      (-page.width * scale) / 2,
+      (-page.height * scale) / 2,
+      page.width * scale,
+      page.height * scale
+    );
     const r = await worker.recognize(c);
     scores.push(r.data.confidence ?? 0);
   }

@@ -24,6 +24,8 @@ import type {
 import { isLinux } from './desktop';
 import { icon } from './icons';
 import { showModal } from './modal';
+import { createPageStore } from './page-store';
+import { handOver } from './pieces';
 import { getPrefs, setPrefs } from './prefs';
 import {
   BUILTIN_PRESETS,
@@ -89,7 +91,8 @@ export type ScanBridge = Required<
     | 'chooseFolder'
     | 'saveFiles'
   >
->;
+> &
+  Pick<DesktopBridge, 'pieces'>;
 
 /** A PDF on disk chosen with Browse… (opened with the pages added) */
 export interface PickedFile {
@@ -115,12 +118,14 @@ export interface ScanDialogOptions {
   ocr?: boolean;
   /** Browse… for a PDF that isn't open */
   browse(): Promise<PickedFile | null>;
-  /** Makes the text searchable (the app's OCR engine) */
+  /** Makes the text searchable (the app's OCR engine); `unread`: the pages
+   *  (1-based) it couldn't read */
   recognize(
     pdf: Uint8Array,
     language: string,
-    progress: (text: string) => void
-  ): Promise<Uint8Array>;
+    progress: (text: string) => void,
+    signal: AbortSignal
+  ): Promise<{ pdf: Uint8Array; unread: number[] }>;
   /** OCR languages: code -> name */
   languages: Record<string, string>;
   /** Which way up a page is (Auto-rotate pages) */
@@ -172,7 +177,8 @@ const REORDERS: { how: Reorder; label: string; hint: string; done: string }[] =
     },
   ];
 
-export type ScanOutcome =
+/** `unread`: how many pages' text couldn't be recognized */
+export type ScanOutcome = { unread?: number } & (
   | {
       output: 'new';
       pdf: Uint8Array;
@@ -193,7 +199,8 @@ export type ScanOutcome =
       saved: { path: string; name: string }[];
       folder: string;
       pages: number;
-    };
+    }
+);
 
 /** Scanning's remembered choices (prefs.ts holds them) */
 interface ScanPrefs {
@@ -475,6 +482,8 @@ export function showScanDialog(
     let device: ScanDevice | undefined;
     let caps: ScanCaps | null = null;
     let busy: '' | 'list' | 'caps' | 'preview' | 'scan' | 'finish' = '';
+    /** The PDF being made (Stop and Escape abort it, the pages kept) */
+    let making: AbortController | null = null;
     /** Counts capability requests, so only the latest one's answer is used */
     let capsRequest = 0;
     let closed = false;
@@ -484,7 +493,8 @@ export function showScanDialog(
       null;
     let watching = '';
     /** Cleans up the pages, in a worker */
-    const processor = createPageProcessor(options.detectOrientation);
+    const store = createPageStore();
+    const processor = createPageProcessor(options.detectOrientation, store);
     let watchFolder = '';
     /** A resolution typed in (a scanner with a range), not one listed */
     let dpiCustom = false;
@@ -1444,7 +1454,8 @@ export function showScanDialog(
       previewBtn.disabled = working || !ready || settings.source === 'feeder';
       moreBtn.disabled = reverseBtn.disabled = working || !ready;
       doneBtn.disabled = working || !included().length;
-      if (busy === 'scan' || busy === 'preview') cancelBtn.textContent = 'Stop';
+      if (busy === 'scan' || busy === 'preview' || making)
+        cancelBtn.textContent = 'Stop';
       else if (!confirmDiscard) {
         cancelBtn.textContent = 'Cancel';
         cancelBtn.className = 'pill-btn';
@@ -2051,12 +2062,36 @@ export function showScanDialog(
     }
 
     /* Finishing --------------------------------------------------------------- */
+    /** The text couldn't be recognized, and the PDF is wanted without it */
+    let withoutText = false;
+    let unread = 0;
+
+    /** OCR failed: the pages are fine, so the PDF can be made all the same */
+    const makeWithoutText = (n: number) =>
+      new Promise<boolean>((resolve) =>
+        smallDialog(
+          'The text couldn’t be recognized',
+          el(
+            'p',
+            {},
+            `${n === 1 ? 'The scanned page is' : `All ${n} scanned pages are`} fine. Make the PDF without text? You can recognize its text later with Scan & OCR.`
+          ),
+          'Make PDF without text',
+          () => {
+            resolve(true);
+            return true;
+          },
+          () => resolve(false)
+        )
+      );
+
     async function partsFor(
       list: Page[],
       progress: (k: number) => void
     ): Promise<PdfPart[]> {
       const parts: PdfPart[] = [];
       for (const [k, p] of list.entries()) {
+        making?.signal.throwIfAborted();
         progress(k);
         if (p.source.kind === 'pdf')
           parts.push({
@@ -2081,16 +2116,34 @@ export function showScanDialog(
         (k) =>
           (status.textContent = `Making ${label}… page ${k + 1} of ${list.length}`)
       );
-      let pdf = await buildPdf(parts);
-      if (settings.ocr) {
-        status.textContent = 'Recognizing text…';
-        pdf = await options.recognize(
+      const signal = (making ??= new AbortController()).signal;
+      const pdf = await buildPdf(parts, signal);
+      // (as large as the PDF: not needed while its text is recognized)
+      parts.length = 0;
+      signal.throwIfAborted();
+      if (!settings.ocr || withoutText) return pdf;
+      status.textContent = 'Recognizing text…';
+      try {
+        const read = await options.recognize(
           pdf,
           settings.ocrLanguage,
-          (text) => (status.textContent = `Recognizing text: ${text}`)
+          (text) => {
+            if (!signal.aborted)
+              status.textContent = `Recognizing text: ${text}`;
+          },
+          signal
         );
+        unread += read.unread.length;
+        return read.pdf;
+      } catch (err) {
+        signal.throwIfAborted();
+        console.error(err);
+        status.textContent = `The text couldn’t be recognized: ${(err as Error)?.message ?? err}`;
+        if (!(await makeWithoutText(list.length))) making?.abort();
+        signal.throwIfAborted();
+        withoutText = true;
+        return pdf;
       }
-      return pdf;
     }
 
     async function finish() {
@@ -2114,6 +2167,9 @@ export function showScanDialog(
       }
       remember();
       busy = 'finish';
+      making = new AbortController();
+      withoutText = false;
+      unread = 0;
       enable();
       try {
         if (options.mode === 'insert') {
@@ -2126,6 +2182,7 @@ export function showScanDialog(
           return close({
             output: 'insert',
             pdf,
+            unread,
             pages: list.length,
             after: insertAfter(at, options.insert?.total ?? 1),
           });
@@ -2138,21 +2195,39 @@ export function showScanDialog(
           }
           const groups = splitIntoFiles(list.length, settings.perFile);
           const names = fileNames(settings.prefix, groups.length);
-          const files: { name: string; data: Uint8Array }[] = [];
+          // (each kept out of memory until they're all made)
+          const files: { name: string; data: Blob }[] = [];
           for (const [k, g] of groups.entries())
             files.push({
               name: names[k],
-              data: await makePdf(
-                g.map((i) => list[i]),
-                `file ${k + 1} of ${groups.length}`
-              ),
+              data: new Blob([
+                (await makePdf(
+                  g.map((i) => list[i]),
+                  `file ${k + 1} of ${groups.length}`
+                )) as BlobPart,
+              ]),
             });
-          status.textContent = 'Saving…';
-          const saved = await bridge.saveFiles(saveFolder.path, files);
-          if (!saved?.length)
+          // (not to be stopped half-way)
+          making = null;
+          enable();
+          const saved: { path: string; name: string }[] = [];
+          for (const [k, { name, data }] of files.entries()) {
+            status.textContent =
+              files.length === 1
+                ? 'Saving…'
+                : `Saving file ${k + 1} of ${files.length}…`;
+            const dir = saveFolder.path;
+            saved.push(
+              ...((await handOver(bridge, data, (d) =>
+                bridge.saveFiles(dir, [{ name, data: d }])
+              )) ?? [])
+            );
+          }
+          if (!saved.length)
             throw new Error("the files couldn't be saved there");
           return close({
             output: 'multiple',
+            unread,
             saved,
             folder: saveFolder.path,
             pages: list.length,
@@ -2170,20 +2245,30 @@ export function showScanDialog(
             return;
           }
           const pdf = await makePdf(list, 'the pages');
-          return close({ output: 'append', pdf, pages: list.length, to });
+          return close({
+            output: 'append',
+            pdf,
+            unread,
+            pages: list.length,
+            to,
+          });
         }
         const pdf = await makePdf(list, 'the PDF');
         close({
           output: 'new',
           pdf,
+          unread,
           pages: list.length,
           pdfa: settings.pdfa,
           metadata: settings.metadata,
           compress: settings.compressAfter && settings.output === 'new',
         });
       } catch (err) {
-        status.textContent = `The PDF couldn't be made: ${(err as Error)?.message ?? err}`;
+        status.textContent = making?.signal.aborted
+          ? 'Stopped. Your scanned pages are still here: select Scan is complete to make the PDF.'
+          : `The PDF couldn't be made: ${(err as Error)?.message ?? err}`;
       } finally {
+        making = null;
         if (!closed) {
           busy = '';
           enable();
@@ -2200,7 +2285,12 @@ export function showScanDialog(
       }
       // (looking for scanners or getting one ready doesn't keep the dialog
       // open: a stuck driver would; its late answer is ignored once closed)
-      if (busy === 'finish') return;
+      if (busy === 'finish') {
+        if (!making || making.signal.aborted) return;
+        status.textContent = 'Stopping…';
+        making.abort();
+        return;
+      }
       // Scanned pages aren't thrown away on one click
       if (pages.length && !confirmDiscard) {
         confirmDiscard = true;
@@ -2224,7 +2314,10 @@ export function showScanDialog(
       backdrop.remove();
       for (const u of urls) URL.revokeObjectURL(u);
       // (after anything still being cleaned up)
-      void processing.then(() => processor.dispose());
+      void processing.then(() => {
+        processor.dispose();
+        void store.dispose();
+      });
       resolve(outcome);
     }
 
@@ -2245,7 +2338,8 @@ export function showScanDialog(
       heading: string,
       body: HTMLElement,
       okText: string,
-      onOk: () => Promise<boolean> | boolean
+      onOk: () => Promise<boolean> | boolean,
+      onCancel?: () => void
     ) {
       const err = el('p', { class: 'muted sd-status', role: 'status' });
       const cancelB = el(
@@ -2280,10 +2374,14 @@ export function showScanDialog(
         if (all[all.length - 1] !== layer) return;
         e.preventDefault();
         e.stopImmediatePropagation();
+        cancelled();
+      };
+      const cancelled = () => {
         shut();
+        onCancel?.();
       };
       document.addEventListener('keydown', esc, true);
-      cancelB.addEventListener('click', shut);
+      cancelB.addEventListener('click', cancelled);
       const ok = async () => {
         okB.disabled = true;
         try {

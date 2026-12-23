@@ -154,16 +154,27 @@ export default defineTool({
     then: '#download-searchable-pdf',
   },
   result: 'apply',
-  // (the page says how many pages it skipped: they already had text)
+  // (the page says how many pages it skipped: they already had text; and
+  // which it couldn't read)
   done: (_v, run) => {
     const said = run.messages.map((m) => m.text).join(' ');
     if (/every page already has text/i.test(said))
       return 'Every page already has text, so no text was added';
     const n = Number(/skipped (\d+) pages?/i.exec(said)?.[1] ?? 0);
-    if (n === 1) return 'Recognised text. Skipped 1 page that already has text';
-    if (n > 1)
-      return `Recognised text. Skipped ${n} pages that already have text`;
-    return 'Recognised text';
+    const unread = /pages? [\d, ]+ couldn't be read|\d+ pages couldn't be read/i
+      .exec(said)?.[0]
+      .replace(/^p/, 'P');
+    return [
+      'Recognised text',
+      n === 1
+        ? 'Skipped 1 page that already has text'
+        : n > 1
+          ? `Skipped ${n} pages that already have text`
+          : '',
+      unread ?? '',
+    ]
+      .filter(Boolean)
+      .join('. ');
   },
   // The recognised text, shown in the panel with Copy and Save as…
   info: '#ocr-text-output',

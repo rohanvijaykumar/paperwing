@@ -635,15 +635,13 @@ function otsu(hist: ArrayLike<number>): number {
   return t;
 }
 
-/** Only peaks this much above the median score count: text gives several
- *  times, photos and blank pages about 1 */
-/** Lines of text give a profile far sharper at their angle than at others
- * (the best angle scores 25-60 times the median, 15-60 times the angles a
- * degree away); a logo or a photo's edges give 2-4 times, and turning them
- * by up to 15 degrees ruined them (the TWAIN sample's logo page was turned
- * by 14) */
-const SKEW_MIN_CONFIDENCE = 6;
-const SKEW_MIN_PEAK = 2.5;
+/** Lines of text give a profile far sharper at their angle than at others:
+ * the best angle scores 10-60 times the median, and twice or more the angles
+ * a degree away, on straight and crooked pages of one to three columns, with
+ * photos and charts among them. A logo or a photo's edges give less, and
+ * turning those by up to 15 degrees ruined them. */
+const SKEW_MIN_CONFIDENCE = 8;
+const SKEW_MIN_PEAK = 2;
 const SKEW_MAX = 15;
 
 /** Skew of the text lines in degrees (positive: sloping down to the right),
@@ -656,22 +654,46 @@ function findSkew(A: Analysis, b: Bands, paper: number): number {
   const area = Math.max(1, (r.x1 - r.x0) * (r.y1 - r.y0));
   const t = Math.min(otsu(hist), paper - 40);
   if (t < 20) return 0;
+  let dark = 0;
+  for (let v = 0; v < t; v++) dark += hist[v];
+  if (dark < 150 || dark > area * 0.4) return 0;
+  // Only the tops and bottoms of what's dark: that's where lines of text
+  // show, and a photo's or a chart's solid areas say nothing of the angle
+  const { w } = A;
+  const edge = (i: number) =>
+    A.L[i] < t &&
+    ((i >= w && A.L[i - w] >= t) || (i + w < A.L.length && A.L[i + w] >= t));
   let n = 0;
-  for (let v = 0; v < t; v++) n += hist[v];
-  if (n < 150 || n > area * 0.4) return 0;
+  for (let y = r.y0; y < r.y1; y++)
+    for (let x = r.x0; x < r.x1; x++) if (edge(y * w + x)) n++;
+  if (n < 100) return 0;
   // at most ~150k points: plenty for 0.05 degrees
   const step = Math.max(1, Math.ceil(n / 150000));
   const cx = A.w / 2;
   const cy = A.h / 2;
-  const xs = new Float32Array(Math.ceil(n / step) + 1);
+  const xs = new Float32Array(Math.ceil((n / step) * 1.05) + 100);
   const ys = new Float32Array(xs.length);
   let m = 0;
-  let k = 0;
+  // Which points, and where in their pixel, by chance (the same each time):
+  // every n-th one at its middle is a lattice, and a chart's solid areas
+  // then line up at some angle by themselves (at 14.04 degrees, a slope of
+  // 1/4), which turned straight pages (#61)
+  let seed = 0x9e3779b9;
+  const chance = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 2 ** 32;
+  };
   for (let y = r.y0; y < r.y1; y++)
     for (let x = r.x0; x < r.x1; x++)
-      if (A.L[y * A.w + x] < t && k++ % step === 0 && m < xs.length) {
-        xs[m] = x - cx;
-        ys[m] = y - cy;
+      if (
+        edge(y * w + x) &&
+        (step === 1 || chance() * step < 1) &&
+        m < xs.length
+      ) {
+        xs[m] = x - cx + chance() - 0.5;
+        ys[m] = y - cy + chance() - 0.5;
         m++;
       }
   const offset = Math.ceil(Math.hypot(A.w, A.h) / 2) + 2;
