@@ -160,12 +160,14 @@ function createSharing({
     );
   }
 
-  /** A copy of the document's bytes to share, named after it */
+  /** A copy of the document to share, named after it: its bytes, or a
+   *  large one's `{ file }` (pieces.cjs) */
   async function writeCopy(name, data) {
     const dir = path.join(root, crypto.randomUUID());
     await fsp.mkdir(dir, { recursive: true });
     const file = path.join(dir, copyName(name));
-    await fsp.writeFile(file, Buffer.from(data));
+    if (data.file) await fsp.copyFile(data.file, file);
+    else await fsp.writeFile(file, Buffer.from(data));
     void sweep();
     return file;
   }

@@ -37,6 +37,15 @@ contextBridge.exposeInMainWorld('paperwing', {
   setTheme: (pref) => ipcRenderer.invoke('paperwing:set-theme', pref),
   openDialog: () => ipcRenderer.invoke('paperwing:open-dialog'),
   readFile: (path) => ipcRenderer.invoke('paperwing:read-file', path),
+  pieces: {
+    begin: (target) => ipcRenderer.invoke('paperwing:pieces-begin', target),
+    add: (id, piece) => ipcRenderer.invoke('paperwing:pieces-add', id, piece),
+    end: (id) => ipcRenderer.invoke('paperwing:pieces-end', id),
+    drop: (id) => ipcRenderer.invoke('paperwing:pieces-drop', id),
+    read: (id, at, length) =>
+      ipcRenderer.invoke('paperwing:pieces-read', id, at, length),
+    closeFile: (id) => ipcRenderer.invoke('paperwing:pieces-close', id),
+  },
   readPreview: (path) => ipcRenderer.invoke('paperwing:read-preview', path),
   /** Path on disk of a dropped file ('' if it has none, e.g. from a browser) */
   pathForFile: (file) => webUtils.getPathForFile(file),
@@ -86,6 +95,8 @@ contextBridge.exposeInMainWorld('paperwing', {
     ipcRenderer.invoke('paperwing:write-file', path, data),
   saveAs: (name, data, near) =>
     ipcRenderer.invoke('paperwing:save-as', name, data, near),
+  pickSave: (name, near) =>
+    ipcRenderer.invoke('paperwing:pick-save', name, near),
   printers: () => ipcRenderer.invoke('paperwing:printers'),
   printPages: (data, request) =>
     ipcRenderer.invoke('paperwing:print-pages', data, request),

@@ -41,7 +41,8 @@ const { createSharing, sharePath } = require('./share.cjs');
 const { readPolicies } = require('./policy.cjs');
 const { registerBatch } = require('./batch.cjs');
 const { createTsaLogins } = require('./tsa-logins.cjs');
-const { writeAtomic } = require('./save-file.cjs');
+const { writeAtomic, SaveError } = require('./save-file.cjs');
+const { createPieces } = require('./pieces.cjs');
 const { execFile } = require('node:child_process');
 
 /** PAPERWING_TRACE=1 prints startup timings (ms since the process started) */
@@ -405,7 +406,7 @@ async function sendFile(filePath) {
     return;
   }
   try {
-    const data = await fsp.readFile(filePath);
+    const data = await contentsOf(filePath);
     openedPath(filePath);
     givenPaths.add(filePath);
     mainWindow.webContents.send('paperwing:open-file', {
@@ -1034,6 +1035,7 @@ function createWindow() {
   });
   mainWindow.on('closed', () => {
     watchFiles([]);
+    void pieces?.abandon();
     mainWindow = null;
     rendererReady = false;
     allowClose = false;
@@ -1064,6 +1066,7 @@ function createWindow() {
   // A crashed page can't answer the unsaved-changes check: let it close
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     rendererReady = false;
+    void pieces?.abandon();
     // Next start, the page offers to report it
     if (!policies.DisableReportProblem) getReporting().noteCrash(details);
   });
@@ -1191,10 +1194,60 @@ ipcMain.handle('paperwing:confirm-close', (e) => {
   mainWindow.close();
 });
 
+/* Large files go to and from the page a piece at a time (pieces.cjs) ---- */
+
+/** Larger than this in pieces (as in src/acro/pieces.ts) */
+const LARGE_BYTES = 64 * 1024 * 1024;
+let pieces = null;
+const getPieces = () =>
+  (pieces ??= createPieces({
+    // (not the temporary folder: on Linux that's often in memory)
+    dir: path.join(app.getPath('userData'), 'In transit'),
+  }));
+
+/** A file for the page: its bytes, or, if it's large, what to read it by */
+async function contentsOf(filePath) {
+  const { size } = await fsp.stat(filePath);
+  return size > LARGE_BYTES
+    ? getPieces().openFile(filePath)
+    : fsp.readFile(filePath);
+}
+
+/** What the page handed over, as writeAtomic takes it */
+function handed(data, target) {
+  const given = getPieces().given(data, target);
+  if (!given) throw new SaveError('failed');
+  return given;
+}
+
+for (const [channel, method, refused] of [
+  ['add', 'add', false],
+  ['end', 'end', null],
+  ['drop', 'drop', undefined],
+  ['read', 'read', null],
+  ['close', 'closeFile', null],
+])
+  ipcMain.handle(`paperwing:pieces-${channel}`, (e, ...args) =>
+    senderIsApp(e) ? getPieces()[method](...args) : refused
+  );
+
+/** Files picked in Save As that are still to be written */
+const pickedSaves = new Set();
+const mayWrite = (filePath) =>
+  typeof filePath === 'string' &&
+  (knownPaths.has(pathKey(filePath)) || pickedSaves.has(filePath));
+
+// (null: Paperwing doesn't write to that file; Save As asks where to)
+ipcMain.handle('paperwing:pieces-begin', (e, target) => {
+  if (!senderIsApp(e)) return null;
+  if (target === undefined) return getPieces().begin();
+  return mayWrite(target) ? getPieces().begin(target) : null;
+});
+
 // Reopening a recent file or the last session
 ipcMain.handle('paperwing:read-file', async (e, filePath) => {
   if (!senderIsApp(e) || !isPdfPath(filePath)) return null;
-  const data = await fsp.readFile(filePath);
+  const data = await contentsOf(filePath);
   openedPath(filePath);
   return data;
 });
@@ -1211,9 +1264,9 @@ ipcMain.handle('paperwing:read-preview', async (e, filePath) => {
 
 // "Save" back to a file the user opened
 ipcMain.handle('paperwing:write-file', async (e, filePath, data) => {
-  if (!senderIsApp(e) || typeof filePath !== 'string') return false;
-  if (!knownPaths.has(pathKey(filePath))) return false;
-  await writeAtomic(filePath, data);
+  if (!senderIsApp(e) || !mayWrite(filePath)) return false;
+  await writeAtomic(filePath, handed(data, filePath));
+  if (pickedSaves.delete(filePath)) savedAs(filePath);
   return true;
 });
 
@@ -1268,8 +1321,15 @@ function showSaveDialog(win, options) {
   return dialog.showSaveDialog(win, options);
 }
 
-ipcMain.handle('paperwing:save-as', async (e, suggestedName, data, near) => {
-  if (!senderIsApp(e)) return null;
+/** A file saved with Save As is one the user opened, from then on */
+function savedAs(filePath) {
+  openedPath(filePath);
+  givenPaths.add(filePath);
+  rememberFolder(filePath);
+}
+
+/** Save As's dialog: the file picked, or null */
+async function pickSave(suggestedName, near) {
   const own =
     typeof near === 'string' ? await folderThere(path.dirname(near)) : null;
   const start = own ?? (await lastFolder()) ?? app.getPath('documents');
@@ -1277,11 +1337,25 @@ ipcMain.handle('paperwing:save-as', async (e, suggestedName, data, near) => {
     defaultPath: path.join(start, suggestedName),
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
   });
-  if (canceled || !filePath) return null;
-  await writeAtomic(filePath, data);
-  openedPath(filePath);
-  givenPaths.add(filePath);
-  rememberFolder(filePath);
+  return canceled || !filePath ? null : filePath;
+}
+
+ipcMain.handle('paperwing:save-as', async (e, suggestedName, data, near) => {
+  if (!senderIsApp(e)) return null;
+  const filePath = await pickSave(suggestedName, near);
+  if (!filePath) return null;
+  await writeAtomic(filePath, handed(data));
+  savedAs(filePath);
+  return { path: filePath, name: path.basename(filePath) };
+});
+
+// A large document's Save As: where first, then its pieces go there
+// (pieces-begin) and write-file makes them the file
+ipcMain.handle('paperwing:pick-save', async (e, suggestedName, near) => {
+  if (!senderIsApp(e)) return null;
+  const filePath = await pickSave(suggestedName, near);
+  if (!filePath) return null;
+  pickedSaves.add(filePath);
   return { path: filePath, name: path.basename(filePath) };
 });
 
@@ -1310,7 +1384,7 @@ ipcMain.handle('paperwing:open-dialog', async (e) => {
     filePaths.map(async (p) => {
       openedPath(p);
       givenPaths.add(p);
-      return { path: p, name: path.basename(p), data: await fsp.readFile(p) };
+      return { path: p, name: path.basename(p), data: await contentsOf(p) };
     })
   );
 });
@@ -1336,7 +1410,12 @@ ipcMain.handle('paperwing:printers', (e) => {
 
 ipcMain.handle('paperwing:print-pages', (e, data, request) => {
   if (!senderIsApp(e)) return { ok: false, error: 'invalid' };
-  return getPrinting().run(e.sender, mainWindow, data, request);
+  return getPrinting().run(
+    e.sender,
+    mainWindow,
+    getPieces().given(data),
+    request
+  );
 });
 
 // A tool's print-styled page (Markdown to PDF) made into a PDF document
@@ -1617,13 +1696,14 @@ ipcMain.handle('paperwing:save-files', async (e, dir, files) => {
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
       .replace(/^[.\s]+|[.\s]+$/g, '')
       .slice(0, 150);
-    if (!clean || !(f.data instanceof Uint8Array)) continue;
+    const data = getPieces().given(f?.data);
+    if (!clean || !data) continue;
     const name = await freeName(
       dir,
       /\.pdf$/i.test(clean) ? clean : `${clean}.pdf`
     );
     const full = path.join(dir, name);
-    await writeAtomic(full, f.data);
+    await writeAtomic(full, data);
     openedPath(full);
     givenPaths.add(full);
     saved.push({ path: full, name });
@@ -1766,7 +1846,12 @@ ipcMain.handle('paperwing:recovery-save', async (e, id, name, data) => {
   if (!senderIsApp(e) || !isRecoveryId(id) || typeof name !== 'string')
     return false;
   await fsp.mkdir(RECOVERY_DIR(), { recursive: true });
-  await writeAtomic(recoveryFile(id, 'pdf'), data);
+  const given = handed(data);
+  // (both folders are the user data's own: moved, not copied)
+  await writeAtomic(
+    recoveryFile(id, 'pdf'),
+    given.file ? { ...given, move: true } : given
+  );
   await fsp.writeFile(
     recoveryFile(id, 'json'),
     JSON.stringify({ name: name.slice(0, 255), savedAt: Date.now() })
@@ -1800,7 +1885,7 @@ ipcMain.handle('paperwing:recovery-list', async (e) => {
 
 ipcMain.handle('paperwing:recovery-read', async (e, id) => {
   if (!senderIsApp(e) || !isRecoveryId(id)) return null;
-  return fsp.readFile(recoveryFile(id, 'pdf')).catch(() => null);
+  return contentsOf(recoveryFile(id, 'pdf')).catch(() => null);
 });
 
 ipcMain.handle('paperwing:recovery-delete', async (e, id) => {
@@ -1952,12 +2037,9 @@ ipcMain.handle('paperwing:share', async (e, action, doc, at) => {
     file = doc.path;
   } else if (action === 'reveal') {
     return { ok: false, code: 'bad-request' };
-  } else if (
-    doc.data instanceof Uint8Array ||
-    doc.data instanceof ArrayBuffer
-  ) {
+  } else if (getPieces().given(doc.data)) {
     try {
-      file = await share.writeCopy(doc.name, doc.data);
+      file = await share.writeCopy(doc.name, getPieces().given(doc.data));
     } catch {
       return { ok: false, code: 'no-copy' };
     }
@@ -2328,6 +2410,8 @@ app.whenReady().then(async () => {
   if (Object.keys(policies).length)
     trace(`policies ${JSON.stringify(policies)}`);
   registerProtocol();
+  // (documents on their way as it crashed)
+  void getPieces().clear();
   buildMenu();
   // Recent files that were moved or deleted since leave the jump list (not
   // while the window is starting up)

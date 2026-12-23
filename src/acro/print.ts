@@ -24,6 +24,7 @@ import type {
 } from './comment-summary';
 import { icon } from './icons';
 import { showModal } from './modal';
+import { handOver } from './pieces';
 import { openPreview, type PrintPreview } from './print-preview';
 import {
   PAPERS,
@@ -39,7 +40,8 @@ import {
 
 export type PrintBridge = Required<
   Pick<DesktopBridge, 'printers' | 'printPages'>
->;
+> &
+  Pick<DesktopBridge, 'pieces'>;
 
 export type PrintOutcome = 'printed' | 'saved' | 'cancelled';
 
@@ -853,7 +855,9 @@ export async function showPrintDialog(
       enable();
       cancelBtn.disabled = true;
       try {
-        return await bridge.printPages(laid!.pdf, request);
+        return await handOver(bridge, laid!.pdf, (data) =>
+          bridge.printPages(data, request)
+        );
       } catch (err) {
         return { ok: false, message: String((err as Error)?.message ?? err) };
       } finally {

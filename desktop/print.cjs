@@ -103,10 +103,29 @@ const microns = ({ width, height }) => ({
   height: Math.round((Math.max(width, height) / 72) * 25400),
 });
 
-const isPdf = (data) =>
-  data instanceof Uint8Array &&
-  data.length > 5 &&
-  Buffer.from(data.subarray(0, 1024)).includes('%PDF-');
+/** A document's bytes, or a large one's `{ file }` (pieces.cjs) */
+async function isPdf(data) {
+  let start = data;
+  if (data?.file) {
+    const handle = await fsp.open(data.file, 'r');
+    try {
+      const { buffer, bytesRead } = await handle.read(
+        Buffer.alloc(1024),
+        0,
+        1024,
+        0
+      );
+      start = buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  }
+  return (
+    start instanceof Uint8Array &&
+    start.length > 5 &&
+    Buffer.from(start.subarray(0, 1024)).includes('%PDF-')
+  );
+}
 
 /** Resolves once Chromium's PDF viewer in `wc` has opened the document
  *  (printing earlier prints a blank page); rejects if it can't */
@@ -193,7 +212,8 @@ function createPrinting({
     const file = path.join(dir, 'document.pdf');
     let win = null;
     try {
-      await fsp.writeFile(file, data);
+      if (data.file) await fsp.copyFile(data.file, file);
+      else await fsp.writeFile(file, data);
       win = new BrowserWindow({
         show: false,
         webPreferences: {
@@ -295,7 +315,7 @@ function createPrinting({
     if (busy) return { ok: false, error: 'busy', message: 'Already printing' };
     busy = true;
     try {
-      if (!isPdf(data)) throw new TypeError('Not a PDF document');
+      if (!(await isPdf(data))) throw new TypeError('Not a PDF document');
       if (request?.destination === 'pdf')
         return await savePdf(parent, data, request.name);
       if (request?.destination !== 'printer')
