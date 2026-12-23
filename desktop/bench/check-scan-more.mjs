@@ -487,6 +487,14 @@ await press(page, 'Scan');
 await L.waitIdle(page);
 await press(page, 'Scan is complete');
 await until(page, () => !document.querySelector('.dlg-scan'), undefined, 30000);
+// (now: it's gone after four seconds, and reading the files can take longer)
+const saidWhere = await until(
+  page,
+  () =>
+    /Saved 3 files/.test(document.querySelector('#toasts')?.textContent ?? ''),
+  undefined,
+  4000
+);
 const files = readdirSync(outDir).sort();
 check(
   JSON.stringify(files) ===
@@ -521,7 +529,7 @@ check(
   'each file has its two pages, in order',
   inFiles.join(' | ')
 );
-check(/Saved 3 files/.test(await L.toasts(page)), 'and the notice says where');
+check(saidWhere, 'and the notice says where');
 await app.close();
 
 /* Insert pages at page N; append to a PDF that isn't open ----------------- */
