@@ -55,9 +55,11 @@ What each setting does is explained in more detail in
 - *Every page becomes a picture.* Each page is drawn as an image, cleaned up
   and put back as that image. Real text on the page, and any text added by
   OCR before, becomes part of the picture: run [OCR PDF](tool:ocr-pdf)
-  again afterwards to make it searchable. Use the tool on scanned PDFs, not
+  again afterwards to make it searchable. Paperwing says so when a page had
+  text, with a **Recognize text** button. Use the tool on scanned PDFs, not
   on PDFs made on a computer.
-- The page size, links and comments stay, but the page is saved again as a
+- The page size, links, comments and form fields stay as they are (they
+  aren't drawn into the picture), but the page is saved again as a
   JPEG picture (black and white pages in a lossless format), so very fine
   detail can soften.
 - It doesn't crop to the paper or turn upside-down pages. Use
