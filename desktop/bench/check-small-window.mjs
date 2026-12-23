@@ -63,7 +63,12 @@ async function start(width, height) {
     page,
     done: async () => {
       await app.close();
-      rmSync(profile, { recursive: true, force: true });
+      rmSync(profile, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
     },
   };
 }

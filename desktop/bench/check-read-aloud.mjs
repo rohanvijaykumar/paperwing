@@ -251,7 +251,12 @@ if (!voices) {
   console.log('skip the rest: no voices on this computer');
   await app.close();
   rmSync(dir, { recursive: true, force: true });
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
   console.log(
     failures ? `\n${failures} check(s) failed` : '\nall checks passed'
   );
@@ -303,7 +308,12 @@ if (speaks !== 'ok') {
   console.log('skip the rest: voices on this computer can’t speak');
   await app.close();
   rmSync(dir, { recursive: true, force: true });
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
   console.log(
     failures ? `\n${failures} check(s) failed` : '\nall checks passed'
   );
@@ -1296,6 +1306,11 @@ check(
 
 await app.close();
 rmSync(dir, { recursive: true, force: true });
-rmSync(profile, { recursive: true, force: true });
+rmSync(profile, {
+  recursive: true,
+  force: true,
+  maxRetries: 10,
+  retryDelay: 200,
+});
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

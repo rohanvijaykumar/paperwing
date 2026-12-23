@@ -1405,7 +1405,12 @@ if (part('4')) {
     JSON.stringify(card)
   );
   await app.close();
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
 }
 
 /* 5. Leaders, labels, comments, read-outs, snapping, position, rulers --- */
