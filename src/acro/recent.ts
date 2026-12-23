@@ -1,4 +1,5 @@
 import { desktop } from './desktop';
+import { fromDisk } from './pieces';
 import type { PageLayoutMode } from './page-display';
 
 /**
@@ -71,7 +72,8 @@ export async function listRecent(): Promise<RecentFile[]> {
 
 /** Record that a file was opened; returns the entry id */
 export async function rememberFile(
-  file: File,
+  /** (a large document just saved to `path`: its name and size will do) */
+  file: File | { name: string; size: number },
   source: { handle?: FileSystemFileHandle; path?: string } = {}
 ): Promise<string | undefined> {
   const { handle, path } = source;
@@ -107,7 +109,10 @@ export async function rememberFile(
       starred: existing?.starred ?? false,
       handle,
       path,
-      data: !handle && !path && file.size <= MAX_COPY_BYTES ? file : undefined,
+      data:
+        file instanceof File && !handle && !path && file.size <= MAX_COPY_BYTES
+          ? file
+          : undefined,
       thumb: existing?.thumb,
       thumbAt: existing?.thumbAt,
       view: existing?.view,
@@ -155,9 +160,7 @@ export async function reopenRecent(entry: RecentFile): Promise<{
     const data = await desktop.readFile(entry.path);
     if (data) {
       return {
-        file: new File([new Uint8Array(data)], entry.name, {
-          type: 'application/pdf',
-        }),
+        file: await fromDisk(desktop, data, entry.name),
         path: entry.path,
       };
     }

@@ -45,8 +45,21 @@ import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
 import { SplitView } from './split-view';
 import { hasTour, launchNotice, updatedFrom } from './tour-deck';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
-import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
-import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
+import { desktop, isLinux, isMac, key, revealLabel } from './desktop';
+import {
+  contains,
+  fingerprint,
+  fromDisk,
+  handOver,
+  LARGE_BYTES,
+  saveTo,
+} from './pieces';
+import type {
+  DesktopFile,
+  ShareAbilities,
+  ShareAction,
+  ShareResult,
+} from './desktop';
 import type { FormInfo } from './forms';
 import {
   FormLayer,
@@ -374,16 +387,20 @@ const isPdf = (f: { name: string; type?: string }) =>
  *  - form: a form field filled in
  *  - doc: one version of the document for another (a page change, applied
  *    redactions, or viewer and form steps made before one of those) */
+/** The document at some point: a large one as a Blob, which needn't stay in
+ *  memory */
+type Version = ArrayBuffer | Blob;
+
 interface EditStep {
   kind: 'viewer' | 'form' | 'doc';
   name: string;
   /** viewer, form: the document just after this step, copied soon after
    *  it (keepUndoCopy). If the document is replaced, it lets this step
    *  become a version of its own (freezeLiveSteps) */
-  snap?: ArrayBuffer;
+  snap?: Version;
   /** doc: the document before and after it */
-  before?: ArrayBuffer;
-  after?: ArrayBuffer;
+  before?: Version;
+  after?: Version;
   /** doc: the pages are the same in both (where the document was scrolled
    *  to stays) */
   samePages?: boolean;
@@ -610,7 +627,7 @@ function toast(
   message: string,
   action?: { label: string; onClick: () => void },
   showFor = 4200
-) {
+): HTMLElement {
   const el = h(
     'div',
     { class: 'toast', role: 'status' },
@@ -632,6 +649,7 @@ function toast(
   watchToasts();
   setTimeout(() => el.classList.add('is-leaving'), showFor);
   setTimeout(() => el.remove(), showFor + 400);
+  return el;
 }
 
 /**
@@ -1422,8 +1440,13 @@ interface FileSource {
 
 async function pickFiles(): Promise<({ file: File } & FileSource)[]> {
   if (desktop) {
-    const picked = await desktop.openDialog();
-    return picked.map((f) => ({ file: toFile(f), path: f.path }));
+    const files: ({ file: File } & FileSource)[] = [];
+    for (const f of await desktop.openDialog())
+      files.push({
+        file: await fromDisk(desktop, f.data, f.name),
+        path: f.path,
+      });
+    return files;
   }
   const picker = (window as any).showOpenFilePicker;
   if (picker) {
@@ -1589,9 +1612,8 @@ async function openDocument(
     // result in a new tab): a signed document keeps the bytes it came as,
     // for saving and the signature tools (docBytesAsIs)
     const version = tab.version;
-    void file.arrayBuffer().then((data) => {
-      if (tabs.includes(tab) && hasSignatures(new Uint8Array(data)))
-        tab.asOpened ??= { version, file };
+    void contains(file, SIGNED).then((signed) => {
+      if (tabs.includes(tab) && signed) tab.asOpened ??= { version, file };
     });
   }
   tab.loading = false;
@@ -1608,12 +1630,9 @@ async function openDocument(
   if (unsaved) {
     tab.savedVersion = -1; // shows as unsaved; closing asks first
     renderTabs();
-    // (writing a signed document anew would break its signatures)
-    const version = tab.version;
-    void file.arrayBuffer().then((data) => {
-      if (tabs.includes(tab) && hasSignatures(new Uint8Array(data)))
-        tab.asOpened = { version, file };
-    });
+    // Unchanged, it's saved as it came: writing it anew would break any
+    // signatures in it, and take long for a large scan
+    tab.asOpened = { version: tab.version, file };
     tab.recoveryId ??= await keepRecoveryCopy(file);
     return tab;
   }
@@ -1629,19 +1648,6 @@ async function openDocument(
     renderTabs();
   }
   return tab;
-}
-
-/** SHA-256 of a file's contents; undefined if it can't be read */
-async function fingerprint(
-  data: Blob | Uint8Array<ArrayBuffer>
-): Promise<string | undefined> {
-  try {
-    const bytes = data instanceof Blob ? await data.arrayBuffer() : data;
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-    return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -1914,7 +1920,7 @@ async function startDigitalSign(tab: Tab): Promise<void> {
     },
     save: async (signed, name) => {
       if (!desktop) return false;
-      const saved = await desktop.saveAs(name, signed, tab.path);
+      const saved = await saveTo(desktop, signed, { name, near: tab.path });
       if (!saved) return false;
       await showSignedVersion(tab, signed, saved);
       return true;
@@ -2759,10 +2765,7 @@ async function reloadFromDisk(tab: Tab): Promise<void> {
     renderDiskBar();
     return;
   }
-  const file = new File([new Uint8Array(data)], tab.name, {
-    type: 'application/pdf',
-  });
-  await refreshIfChanged(tab, file);
+  await refreshIfChanged(tab, await fromDisk(desktop, data, tab.name));
 }
 
 /** Before saving over a tab's file: if another app saved it since this tab
@@ -2842,8 +2845,10 @@ async function keepRecoveryCopy(file: File): Promise<string | undefined> {
   if (!recovery) return undefined;
   try {
     const id = crypto.randomUUID();
-    const data = new Uint8Array(await file.arrayBuffer());
-    return (await recovery.save(id, file.name, data)) ? id : undefined;
+    const kept = await handOver(desktop!, file, (data) =>
+      recovery.save(id, file.name, data)
+    );
+    return kept ? id : undefined;
   } catch {
     return undefined;
   }
@@ -2856,6 +2861,9 @@ async function keepRecoveryCopy(file: File): Promise<string | undefined> {
  * discarding the document deletes its copy (saveDoc, closeTab).
  */
 const RECOVERY_DELAY_MS = 4000;
+/** (a large document's copy takes seconds to make: not after every change) */
+const recoveryDelay = (tab: Tab) =>
+  Math.min(60000, Math.max(1, baseSize(tab) / LARGE_BYTES) * RECOVERY_DELAY_MS);
 const recoveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function scheduleRecoveryCopy(tab: Tab) {
@@ -2863,7 +2871,7 @@ function scheduleRecoveryCopy(tab: Tab) {
   clearTimeout(recoveryTimers.get(tab.id));
   recoveryTimers.set(
     tab.id,
-    setTimeout(() => void writeRecoveryCopy(tab), RECOVERY_DELAY_MS)
+    setTimeout(() => void writeRecoveryCopy(tab), recoveryDelay(tab))
   );
 }
 
@@ -2890,7 +2898,9 @@ async function writeRecoveryCopy(tab: Tab) {
   const id = (tab.recoveryId ??= crypto.randomUUID());
   // A file from disk comes back beside the original, not over it
   const name = tab.path || tab.handle ? recoveredName(tab.name) : tab.name;
-  await recovery.save(id, name, new Uint8Array(bytes)).catch(() => false);
+  await handOver(desktop!, bytes, (data) =>
+    recovery.save(id, name, data)
+  ).catch(() => false);
   // Saved or closed while it was being copied: the copy isn't wanted
   if (!tabs.includes(tab) || tab.recoveryId !== id || !isDirty(tab))
     void recovery.delete(id);
@@ -2910,9 +2920,8 @@ async function recoverUnsaved() {
       void recovery.delete(r.id);
       continue;
     }
-    const file = new File([new Uint8Array(data)], r.name, {
-      type: 'application/pdf',
-    });
+    const file = await fromDisk(desktop!, data, r.name).catch((): null => null);
+    if (!file) continue;
     const tab = await openDocument(file, {}, undefined, undefined, {
       recoveryId: r.id,
     });
@@ -2924,6 +2933,22 @@ async function recoverUnsaved() {
         ? 'Recovered 1 document with unsaved changes'
         : `Recovered ${reopened} documents with unsaved changes`
     );
+}
+
+/** A file the shell sent (opened from the system, or with a second start) */
+async function openReceived(f: DesktopFile) {
+  let file: File;
+  try {
+    file = await fromDisk(desktop!, f.data, f.name);
+  } catch (err) {
+    console.error(err);
+    errorToast(
+      `Couldn't open ${f.name}`,
+      `Couldn't open a document: ${(err as Error)?.message ?? err}`
+    );
+    return;
+  }
+  await openDocument(file, { path: f.path });
 }
 
 async function openFiles(files: File[]) {
@@ -5571,12 +5596,15 @@ async function changePages(
   if (tab.loading || tab.blank || tab.fullTool || tab.pageBusy) return false;
   tab.pageBusy = true;
   try {
-    const before = asIs
+    const bytes = asIs
       ? await docBytesAsIs(tab, 'change')
       : await viewer.exportBytes(tab.id);
-    if (!before) throw new Error('the document is still loading');
-    // (a copy: a tool may hand the buffer on to a worker)
-    const after = await change(before.slice(0));
+    if (!bytes) throw new Error('the document is still loading');
+    const before = keepVersion(bytes);
+    // (a copy, unless the one kept is: a tool may hand the buffer on to a
+    // worker)
+    const changed = await change(before === bytes ? bytes.slice(0) : bytes);
+    const after = keepVersion(changed);
     // Pages that moved or went away: the selection no longer fits them
     if (!keepSelection) setPageSelection(tab, null);
     // The viewer's steps go with the document it holds: they become
@@ -5613,7 +5641,7 @@ async function changePages(
  *  the open panel, and marks it changed */
 async function showPageVersion(
   tab: Tab,
-  bytes: ArrayBuffer,
+  bytes: Version,
   page: number,
   /** Keep this scroll position (the pages didn't move) */
   scroll?: DocView['scroll']
@@ -5621,12 +5649,15 @@ async function showPageVersion(
   const panel = viewer.activePanel(tab.id);
   const zoom = viewer.zoom(tab.id) ?? undefined;
   // (copies: the viewer may take the buffer, and Undo keeps this one)
-  const shown = bytes.slice(0);
+  const copy = () =>
+    bytes instanceof Blob ? bytes.arrayBuffer() : bytes.slice(0);
+  // (a very large file isn't read a second time for a form)
+  const shown = versionSize(bytes) > INSPECT_MAX_BYTES ? null : await copy();
   // The fields on the page are the old version's: they go until the new
   // version's are read (inspectDoc)
   closeForm(tab);
   readAloud.documentChanged(tab.id);
-  await viewer.replace(tab.id, bytes.slice(0), {
+  await viewer.replace(tab.id, await copy(), {
     page,
     zoom: zoom ?? 1,
     scroll,
@@ -5684,10 +5715,14 @@ const lastUndoCopy = new WeakMap<
   { version: number; bytes: ArrayBuffer }
 >();
 
+const versionSize = (v: Version) => (v instanceof Blob ? v.size : v.byteLength);
+/** To be kept for undo: a large document not in memory */
+const keepVersion = (bytes: ArrayBuffer): Version =>
+  bytes.byteLength > LARGE_BYTES ? new Blob([bytes]) : bytes;
+
 /** The document's size, from where its undo starts */
 function baseSize(tab: Tab): number {
-  const b = tab.base;
-  return b instanceof Blob ? b.size : (b?.byteLength ?? 0);
+  return tab.base ? versionSize(tab.base) : 0;
 }
 
 /** A new step: Redo's list is over */
@@ -5749,13 +5784,14 @@ function trimUndo(tab: Tab) {
   const log = (tab.edits ??= []);
   const redo = (tab.editsRedo ??= []);
   const size = () => {
-    const seen = new Set<ArrayBuffer>();
+    const seen = new Set<Version>();
     let n = 0;
     for (const st of [...log, ...redo])
       for (const b of [st.snap, st.before, st.after])
         if (b && !seen.has(b)) {
           seen.add(b);
-          n += b.byteLength;
+          // (a Blob is mostly on disk)
+          n += versionSize(b) / (b instanceof Blob ? 4 : 1);
         }
     return n;
   };
@@ -5787,7 +5823,7 @@ function groupName(names: string[]): string {
  * document as it is now, if the caller has it. The undo list's live steps
  * run from `base`; Redo's (undone in the viewer) from `current`.
  */
-async function freezeLiveSteps(tab: Tab, current?: ArrayBuffer | null) {
+async function freezeLiveSteps(tab: Tab, current?: Version | null) {
   const log = (tab.edits ??= []);
   const redo = (tab.editsRedo ??= []);
   let i = log.length;
@@ -5798,11 +5834,11 @@ async function freezeLiveSteps(tab: Tab, current?: ArrayBuffer | null) {
   // (the next to redo first)
   const liveRedo = redo.slice(r).reverse();
   if (!live.length && !liveRedo.length) return;
-  current ??= await viewer.exportBytes(tab.id).catch((): null => null);
-  const base =
-    tab.base instanceof Blob
-      ? (tab.base = await tab.base.arrayBuffer())
-      : tab.base;
+  if (!current) {
+    const bytes = await viewer.exportBytes(tab.id).catch((): null => null);
+    current = bytes && keepVersion(bytes);
+  }
+  const base = tab.base;
   log.splice(i);
   redo.splice(r);
   // Nothing to compare with: these steps can't be taken back on their own
@@ -7015,8 +7051,11 @@ viewer.onPage((tabId, info) => {
 
 async function docBlob(tab: Tab): Promise<Blob | null> {
   // Unchanged, it's saved byte for byte: its signatures stay valid
-  const bytes = await docBytesAsIs(tab, 'save');
-  return bytes ? new Blob([bytes], { type: 'application/pdf' }) : null;
+  const now = await docAsIs(tab, 'save');
+  if (!now) return null;
+  return now instanceof Blob
+    ? now
+    : new Blob([now], { type: 'application/pdf' });
 }
 
 /** Tools that check or add to a document's signatures: they need its
@@ -7033,22 +7072,28 @@ const SIGNATURE_TOOLS = new Set([
  * whole file anew, which breaks the signatures in it: validating them, or
  * signing again, needs the very bytes that were signed.
  */
+async function docAsIs(tab: Tab, doing: string): Promise<Version | null> {
+  await settleForms([tab]);
+  if (tab.asOpened?.version === tab.version) return tab.asOpened.file;
+  // (gone or unreadable: what's shown)
+  return (await unchangedOnDisk(tab)) ?? exportDoc(tab, doing);
+}
+
 async function docBytesAsIs(
   tab: Tab,
   doing: string
 ): Promise<ArrayBuffer | null> {
-  await settleForms([tab]);
-  if (tab.asOpened?.version === tab.version)
-    return tab.asOpened.file.arrayBuffer();
-  if (!isDirty(tab) && tab.diskHash) {
-    // (gone or unreadable: what's shown)
-    const bytes = await bytesOnDisk(tab);
-    if (bytes) {
-      const [was, now] = await Promise.all([tab.diskHash, fingerprint(bytes)]);
-      if (was && was === now) return bytes.buffer;
-    }
-  }
-  return exportDoc(tab, doing);
+  const now = await docAsIs(tab, doing);
+  return now instanceof Blob ? now.arrayBuffer() : now;
+}
+
+/** The document's file, if what's on disk is what's shown (else null) */
+async function unchangedOnDisk(tab: Tab): Promise<File | null> {
+  if (isDirty(tab) || !tab.diskHash) return null;
+  const file = await fileOnDisk(tab);
+  if (!file) return null;
+  const [was, now] = await Promise.all([tab.diskHash, fingerprint(file)]);
+  return was && was === now ? file : null;
 }
 
 /** The document as shown (with its edits), or null, saying why, if it
@@ -7067,33 +7112,21 @@ async function exportDoc(tab: Tab, doing: string): Promise<ArrayBuffer | null> {
 }
 
 /** The file as it is on disk (or null) */
-async function bytesOnDisk(tab: Tab): Promise<Uint8Array<ArrayBuffer> | null> {
+async function fileOnDisk(tab: Tab): Promise<File | null> {
   try {
     if (tab.path) {
       const data = await desktop?.readFile(tab.path);
-      return data ? new Uint8Array(data) : null;
+      return data ? await fromDisk(desktop!, data, tab.name) : null;
     }
-    if (tab.handle)
-      return new Uint8Array(await (await tab.handle.getFile()).arrayBuffer());
+    if (tab.handle) return await tab.handle.getFile();
   } catch {
     // (gone or unreadable)
   }
   return null;
 }
 
-/** A signature dictionary's byte range is in the file */
-function hasSignatures(bytes: Uint8Array): boolean {
-  const marker = [...'/ByteRange'].map((c) => c.charCodeAt(0));
-  outer: for (let i = bytes.indexOf(marker[0]); i >= 0; ) {
-    for (let k = 1; k < marker.length; k++)
-      if (bytes[i + k] !== marker[k]) {
-        i = bytes.indexOf(marker[0], i + 1);
-        continue outer;
-      }
-    return true;
-  }
-  return false;
-}
+/** In a file with signatures: a signature dictionary's byte range */
+const SIGNED = '/ByteRange';
 
 /**
  * Changes to a signed document are saved by writing it anew, which leaves
@@ -7108,10 +7141,8 @@ async function mayDropSignatures(
 ): Promise<boolean | 'copy'> {
   if (!isDirty(tab) || tab.signaturesDropped) return true;
   if (tab.asOpened?.version === tab.version) return true; // (saved as it came)
-  const original = tab.asOpened
-    ? new Uint8Array(await tab.asOpened.file.arrayBuffer())
-    : await bytesOnDisk(tab);
-  if (!original || !hasSignatures(original)) return true;
+  const original = tab.asOpened?.file ?? (await fileOnDisk(tab));
+  if (!original || !(await contains(original, SIGNED))) return true;
   if (activeId !== tab.id) activate(tab.id);
   const choice = await askDialog<'go' | 'copy' | 'cancel'>(
     doing === 'sign'
@@ -7192,19 +7223,19 @@ async function saveDoc(
   )
     return false;
   const version = tab.version;
-  let blob = await docBlob(tab);
-  if (!blob) return false;
+  let contents = await docAsIs(tab, 'save');
+  if (!contents) return false;
   // Edited with Annotate & draw: saved as BentoPDF's editor saves (free
   // text becomes page text, its fonts embedded, redacted text cleaned)
   if (annotatedTabs.has(tab.id) && tab.id === activeId) {
     const out = await prepareAnnotatedSave(
       viewer,
-      await blob.arrayBuffer(),
+      contents instanceof Blob ? await contents.arrayBuffer() : contents,
       toolAsk,
       (m) => errorToast(m, `save: ${m}`)
     );
     if (!out) return false;
-    blob = new Blob([out], { type: 'application/pdf' });
+    contents = new Blob([out], { type: 'application/pdf' });
   }
   const done = (name: string) => {
     tab.savedVersion = version;
@@ -7228,21 +7259,25 @@ async function saveDoc(
   };
 
   if (desktop && !tab.handle) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const hash = fingerprint(bytes);
+    const size = versionSize(contents);
+    let saying: HTMLElement | undefined;
     try {
-      if (!saveAs && tab.path && (await desktop.writeFile(tab.path, bytes))) {
-        tab.diskHash = hash;
-        return done(tab.name);
-      }
-      const saved = await desktop.saveAs(tab.name, bytes, tab.path);
+      const saved = await saveTo(desktop, contents, {
+        path: saveAs ? undefined : tab.path,
+        name: tab.name,
+        near: tab.path,
+        writing: (name) =>
+          (saying = toast(`Saving ${name}…`, undefined, 10 * 60000)),
+      }).finally(() => saying?.remove());
       if (!saved) return false;
+      tab.diskHash = saved.hash;
+      if (!saved.picked) return done(tab.name);
       tab.path = saved.path;
-      tab.diskHash = hash;
       tab.recentId =
-        (await rememberFile(new File([blob], saved.name), {
-          path: saved.path,
-        })) ?? tab.recentId;
+        (await rememberFile(
+          { name: saved.name, size },
+          { path: saved.path }
+        )) ?? tab.recentId;
       return done(saved.name);
     } catch (e) {
       console.error(e);
@@ -7271,6 +7306,10 @@ async function saveDoc(
     }
   }
 
+  const blob =
+    contents instanceof Blob
+      ? contents
+      : new Blob([contents], { type: 'application/pdf' });
   let handle = saveAs ? undefined : tab.handle;
   const savePicker = (window as any).showSaveFilePicker;
   try {
@@ -7445,16 +7484,10 @@ let sharing = false;
  *  it is now, edits and form values included */
 async function shareSource(
   tab: Tab
-): Promise<{ path: string } | { name: string; data: ArrayBuffer } | null> {
+): Promise<{ path: string } | { name: string; data: Version } | null> {
   await settleForms([tab]);
-  if (tab.path && !isDirty(tab) && tab.diskHash) {
-    const bytes = await bytesOnDisk(tab);
-    if (bytes) {
-      const [was, now] = await Promise.all([tab.diskHash, fingerprint(bytes)]);
-      if (was && was === now) return { path: tab.path };
-    }
-  }
-  const data = await docBytesAsIs(tab, 'share');
+  if (tab.path && (await unchangedOnDisk(tab))) return { path: tab.path };
+  const data = await docAsIs(tab, 'share');
   return data ? { name: tab.name, data } : null;
 }
 
@@ -7534,7 +7567,15 @@ async function shareDoc(
     const at = { x: r.left, y: r.bottom + 4 };
     if (action === 'email')
       toast(`Opening an email with ${tab.name} attached…`);
-    let res = await desktop.share.run(action, source, at);
+    const share = desktop.share;
+    const send = (data: Version) =>
+      handOver(desktop!, data, (d) =>
+        share.run(action, { name: tab.name, data: d }, at)
+      );
+    let res =
+      'path' in source
+        ? await share.run(action, source, at)
+        : await send(source.data);
     // (a file Paperwing can't vouch for any more: its bytes instead)
     if (
       !res.ok &&
@@ -7542,9 +7583,8 @@ async function shareDoc(
       'path' in source &&
       action !== 'reveal'
     ) {
-      const data = await docBytesAsIs(tab, 'share');
-      if (data)
-        res = await desktop.share.run(action, { name: tab.name, data }, at);
+      const data = await docAsIs(tab, 'share');
+      if (data) res = await send(data);
     }
     shareFeedback(tab, action, res);
   } catch (err) {
@@ -10959,7 +10999,7 @@ if (desktop) {
   desktop.onOpenFile((f) => {
     performance.mark('pw:file-received');
     if (restoring) launchPath = f.path;
-    void openDocument(toFile(f), { path: f.path });
+    void openReceived(f);
   });
   desktop.onMenuCommand?.((command) => {
     // Like shortcut keys, menu commands wait while a dialog is open

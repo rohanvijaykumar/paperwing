@@ -23,6 +23,7 @@ files:
   - tsa-logins.cjs
   - policy.cjs
   - save-file.cjs
+  - pieces.cjs
   - engines.json
   - package.json
 

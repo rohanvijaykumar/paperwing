@@ -74,14 +74,21 @@ function reasonFor(err) {
   }
 }
 
+/** A temporary file's name, beside the file it's to replace */
+const besideName = (filePath) =>
+  `${filePath}.paperwing-${process.pid}-${crypto
+    .randomBytes(4)
+    .toString('hex')}.tmp`;
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Writes to the same file one after another (two saves in a row) */
 const writing = new Map();
 
 /**
- * Writes `data` to `filePath` whole or not at all. Rejects with a
- * SaveError. `options.fs` and `options.delays` are for tests.
+ * Writes `data` to `filePath` whole or not at all: bytes, or `{ file }` with
+ * the same contents (a large document, pieces.cjs). That one is copied, or,
+ * with `move`, takes the file's place itself. Rejects with a SaveError. `options.fs` and `options.delays` are for tests.
  */
 function writeAtomic(filePath, data, options = {}) {
   const fs = options.fs ?? fsp;
@@ -93,14 +100,20 @@ function writeAtomic(filePath, data, options = {}) {
     // A read-only file stays as it is (on macOS and Linux the rename would
     // replace it, as the folder allows it)
     if (!(await writable(filePath, fs))) throw new SaveError('read-only');
-    const tmp = `${filePath}.paperwing-${process.pid}-${crypto
-      .randomBytes(4)
-      .toString('hex')}.tmp`;
+    const from = data instanceof Uint8Array ? null : data?.file;
+    const move = !!from && data.move === true;
+    const tmp = move ? from : besideName(filePath);
     let written = false;
     try {
-      const handle = await fs.open(tmp, 'w');
+      if (from && !move) await fs.copyFile(from, tmp);
+      const handle = await fs.open(tmp, from ? 'r+' : 'w');
       try {
-        await handle.writeFile(Buffer.from(data));
+        if (!from)
+          await handle.writeFile(
+            data instanceof Uint8Array
+              ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+              : Buffer.from(data)
+          );
         await handle.sync();
       } finally {
         await handle.close();
@@ -138,4 +151,11 @@ function writeAtomic(filePath, data, options = {}) {
   return next;
 }
 
-module.exports = { writeAtomic, SaveError, RETRY_DELAYS };
+module.exports = {
+  writeAtomic,
+  besideName,
+  writable,
+  SaveError,
+  reasonFor,
+  RETRY_DELAYS,
+};

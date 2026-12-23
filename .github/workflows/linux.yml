@@ -75,7 +75,7 @@ jobs:
           node --test desktop/tests/sane.test.mjs
           node --test desktop/tests/packaging.test.mjs
           node --test desktop/tests/batch.test.mjs
-          node --test desktop/tests/save-file.test.mjs
+          node --test desktop/tests/save-file.test.mjs desktop/tests/pieces.test.mjs
 
       - name: Scanning for real (SANE's test scanner)
         if: ${{ !cancelled() }}

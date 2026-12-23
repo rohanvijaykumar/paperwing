@@ -25,10 +25,18 @@ export interface ShareResult {
   file?: string;
 }
 
+/** A file the shell read: its bytes, or, for a large one, what to read it
+ *  by, a piece at a time (pieces.ts) */
+export type DiskContents = Uint8Array | { id: string; size: number };
+
+/** Contents for the shell: the bytes, or, for a large document, the name of
+ *  the file it was put in, a piece at a time (pieces.ts) */
+export type Handed = Uint8Array | { staged: string };
+
 export interface DesktopFile {
   path: string;
   name: string;
-  data: Uint8Array;
+  data: DiskContents;
 }
 
 export interface Printer {
@@ -436,7 +444,18 @@ export interface DesktopBridge {
   ready(): Promise<void>;
   setTheme(pref: 'system' | 'light' | 'dark'): Promise<void>;
   openDialog(): Promise<DesktopFile[]>;
-  readFile(path: string): Promise<Uint8Array | null>;
+  readFile(path: string): Promise<DiskContents | null>;
+  /** Large files, a piece at a time (desktop/pieces.cjs; use pieces.ts) */
+  pieces?: {
+    /** `target`: the file it's to be saved as (null: not one of ours) */
+    begin(target?: string): Promise<string | null>;
+    add(id: string, piece: Uint8Array): Promise<boolean>;
+    end(id: string): Promise<{ hash: string; size: number } | null>;
+    drop(id: string): Promise<void>;
+    read(id: string, at: number, length: number): Promise<Uint8Array | null>;
+    /** The SHA-256 of what was read, if that was all of it, in order */
+    closeFile(id: string): Promise<string | null>;
+  };
   /** Read a recent file for its Home preview (doesn't allow writing it) */
   readPreview?(path: string): Promise<Uint8Array | null>;
   /** Path on disk of a dropped file ('' if it has none) */
@@ -450,7 +469,7 @@ export interface DesktopBridge {
     abilities(): Promise<ShareAbilities | null>;
     run(
       action: ShareAction,
-      doc: { path: string } | { name: string; data: ArrayBuffer | Uint8Array },
+      doc: { path: string } | { name: string; data: Handed },
       at?: { x: number; y: number }
     ): Promise<ShareResult>;
   };
@@ -496,27 +515,33 @@ export interface DesktopBridge {
   onFullScreen?(callback: (on: boolean) => void): () => void;
   /** Recovery copies of unsaved documents (see main.cjs) */
   recovery?: {
-    save(id: string, name: string, data: Uint8Array): Promise<boolean>;
+    save(id: string, name: string, data: Handed): Promise<boolean>;
     list(): Promise<{ id: string; name: string; savedAt: number }[]>;
-    read(id: string): Promise<Uint8Array | null>;
+    read(id: string): Promise<DiskContents | null>;
     delete(id: string): Promise<void>;
   };
   /** Save back to a file the user opened (false: not one). Whole or not at
    *  all; a failure's message starts with why, "[save:in-use]",
    *  "[save:read-only]"… (desktop/save-file.cjs), as Save As's does */
-  writeFile(path: string, data: Uint8Array): Promise<boolean>;
+  writeFile(path: string, data: Handed): Promise<boolean>;
   /** Save As, starting in the folder of `near` (the document's own file)
    *  or else the last folder used */
   saveAs(
     name: string,
-    data: Uint8Array,
+    data: Handed,
+    near?: string
+  ): Promise<{ path: string; name: string } | null>;
+  /** Save As's dialog alone: writeFile then takes that path (for a large
+   *  document: use saveTo in pieces.ts) */
+  pickSave?(
+    name: string,
     near?: string
   ): Promise<{ path: string; name: string } | null>;
   /** Printers to print to, and the one to preselect (the last one used,
    *  else the system default) */
   printers?(): Promise<{ printers: Printer[]; selected: string | null }>;
   /** Print a document (one at a time), or save it as a PDF file */
-  printPages?(data: Uint8Array, request: PrintRequest): Promise<PrintResult>;
+  printPages?(data: Handed, request: PrintRequest): Promise<PrintResult>;
   /** A complete HTML document, styled for print, made into a PDF by the
    *  print engine (scripts don't run) */
   htmlToPdf?(html: string): Promise<{
@@ -700,9 +725,3 @@ export const key = (combo: string) =>
         .replace(/Ctrl\+/g, '⌘')
         .replace(/Alt\+/g, '⌥')
     : combo;
-
-export function toFile(f: DesktopFile): File {
-  return new File([new Uint8Array(f.data)], f.name, {
-    type: 'application/pdf',
-  });
-}

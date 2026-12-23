@@ -100,7 +100,7 @@ jobs:
 
       - name: Saving files (a file in use or read-only)
         if: ${{ !cancelled() }}
-        run: node --test desktop/tests/save-file.test.mjs
+        run: node --test desktop/tests/save-file.test.mjs desktop/tests/pieces.test.mjs
 
       - name: Test IDs in a keychain
         if: ${{ !cancelled() }}
