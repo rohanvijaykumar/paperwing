@@ -181,9 +181,9 @@ async function runOCR() {
     if (skipped > 0)
       said.push(
         skipped === result.pageCount
-          ? 'Every page already has text, so no text was added.'
+          ? trText('Every page already has text, so no text was added.')
           : skipped === 1
-            ? 'Skipped 1 page that already has text.'
+            ? trText('Skipped 1 page that already has text.')
             : trText('Skipped {{count}} pages that already have text.', {
                 count: skipped,
               })

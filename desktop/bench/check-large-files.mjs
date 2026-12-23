@@ -8,6 +8,7 @@
 import {
   closeSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readSync,
@@ -22,10 +23,9 @@ import { launch, sleep } from './harness.mjs';
 
 const MB = Number(process.argv[2]) || 560;
 const TMP = process.env.BENCH_TMP || tmpdir();
-const root = join(TMP, 'large-files');
+const root = mkdtempSync(join(TMP, 'large-files-'));
 const out = join(root, 'out');
 const profile = join(root, 'profile');
-rmSync(root, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 mkdirSync(profile, { recursive: true });
 const file = join(root, 'Large.pdf');

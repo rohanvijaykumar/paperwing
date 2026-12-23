@@ -29,6 +29,7 @@ const {
   failRender,
   stuckRender,
   renders,
+  draws,
 } = vi.hoisted(() => ({
   createConfiguredTesseractWorker: vi.fn(),
   getFontForLanguage: vi.fn(),
@@ -37,7 +38,10 @@ const {
   /** Pages whose drawing never ends, and how many times each does so */
   stuckRender: new Map<number, number>(),
   /** What each page was asked to be drawn with */
-  renders: [] as { page: number; intent?: string }[],
+  renders: [] as { page: number; intent?: string; layers?: unknown }[],
+  /** Pages being drawn now, how often PDF.js cleaned up, and how often it
+   *  did with a page being drawn; a drawing takes `ms` */
+  draws: { now: 0, ms: 0, cleanups: 0, atOnce: 0 },
 }));
 
 vi.mock('../js/utils/tesseract-runtime', () => ({
@@ -68,10 +72,24 @@ vi.mock('../js/utils/helpers.js', () => ({
       const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
       const doc = await pdfjs.getDocument({ data: src.data }).promise;
       const getPage = doc.getPage.bind(doc);
+      const cleanup = doc.cleanup.bind(doc);
+      doc.cleanup = async (keep?: boolean) => {
+        draws.cleanups++;
+        if (draws.now) draws.atOnce++;
+        await cleanup(keep);
+        if (draws.now) draws.atOnce++;
+      };
       doc.getPage = async (n: number) => {
         const page = await getPage(n);
-        page.render = ((params: { intent?: string }) => {
-          renders.push({ page: n, intent: params.intent });
+        page.render = ((params: {
+          intent?: string;
+          optionalContentConfigPromise?: unknown;
+        }) => {
+          renders.push({
+            page: n,
+            intent: params.intent,
+            layers: params.optionalContentConfigPromise,
+          });
           const stuck = stuckRender.get(n) ?? 0;
           if (stuck) stuckRender.set(n, stuck - 1);
           return {
@@ -79,8 +97,13 @@ vi.mock('../js/utils/helpers.js', () => ({
             promise: failRender.has(n)
               ? Promise.reject(new Error('could not draw the page'))
               : stuck
-                ? new Promise(() => {})
-                : Promise.resolve(),
+                ? new Promise<void>(() => {})
+                : draws.ms
+                  ? (draws.now++,
+                    new Promise<void>((r) =>
+                      setTimeout(r, draws.ms)
+                    ).then<void>(() => void draws.now--))
+                  : Promise.resolve(),
           };
         }) as unknown as typeof page.render;
         return page;
@@ -703,6 +726,75 @@ describe('performOcr', () => {
     expect(await wordsOf(result.pdfBytes)).toEqual(['read1', 'read2']);
     expect(renders.map((r) => r.page)).toEqual([1, 2, 2]);
     expect(renders.every((r) => r.intent === 'print')).toBe(true);
+  });
+
+  it('cleans up after many pages, but never while one is being drawn', async () => {
+    engines(async (k) => after(k % 3, `read${k}`));
+    Object.assign(draws, { ms: 3, now: 0, cleanups: 0, atOnce: 0 });
+    try {
+      const result = await performOcr(await scans(60), {
+        ...options,
+        workers: 4,
+      });
+      expect(result.warnings).toEqual([]);
+      expect((await wordsOf(result.pdfBytes)).every(Boolean)).toBe(true);
+    } finally {
+      draws.ms = 0;
+    }
+    // (twice looking for text, twice reading)
+    expect(draws.cleanups).toBe(4);
+    expect(draws.atOnce).toBe(0);
+  });
+
+  it('gives a very large page longer before giving up on it', async () => {
+    const large = async (k: number) => after(150, `read${k}`);
+    const doc = await PDFDocument.create();
+    doc.addPage([4000, 6000]);
+    engines(large);
+    const poster = await performOcr(await doc.save(), {
+      ...options,
+      workers: 1,
+      stallTimeoutMs: 100,
+    });
+    expect(poster.warnings).toEqual([]);
+    engines(large);
+    const letter = await performOcr(await scans(1), {
+      ...options,
+      workers: 1,
+      stallTimeoutMs: 100,
+    });
+    expect(letter.warnings.map((w) => w.kind)).toEqual(['recognize-timeout']);
+  });
+
+  it('reads the layers that show on the screen, not those that print', async () => {
+    const doc = await PDFDocument.load(await scans(1));
+    const group = (name: string, view: string, print: string) =>
+      doc.context.register(
+        doc.context.obj({
+          Type: 'OCG',
+          Name: PDFString.of(name),
+          Usage: {
+            View: { ViewState: view },
+            Print: { PrintState: print },
+          },
+        })
+      );
+    const screen = group('Screen', 'ON', 'OFF');
+    const paper = group('Paper', 'OFF', 'ON');
+    doc.catalog.set(
+      PDFName.of('OCProperties'),
+      doc.context.obj({
+        OCGs: [screen, paper],
+        D: { BaseState: 'ON', Order: [screen, paper] },
+      })
+    );
+    engines(async (k) => `read${k}`);
+    await performOcr(await doc.save(), { ...options, workers: 1 });
+    const layers = (await renders[0].layers) as {
+      getGroup(id: string): { visible: boolean };
+    };
+    expect(layers.getGroup(`${screen.objectNumber}R`).visible).toBe(true);
+    expect(layers.getGroup(`${paper.objectNumber}R`).visible).toBe(false);
   });
 
   it('gives up on an engine that never comes back, keeping what was read', async () => {

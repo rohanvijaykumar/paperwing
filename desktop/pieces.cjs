@@ -112,6 +112,7 @@ function createPieces({ dir }) {
    *  if it's neither */
   function given(data, target) {
     if (data instanceof Uint8Array) return data;
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
     const f = typeof data?.staged === 'string' && incoming.get(data.staged);
     if (!f || !f.done) return null;
     return { file: f.file, move: !!target && f.target === target };
