@@ -301,7 +301,7 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-tools.mjs "$RUNNER_TEMP/tools-deb" | tee "$RUNNER_TEMP/tools-deb.txt"
           node bench/tools-summary.mjs "$RUNNER_TEMP/tools-deb/report.json"
-          ! grep -q 'WORKSPACE CRASHED\|WORKSPACE RELOADED' "$RUNNER_TEMP/tools-deb.txt"
+          ! grep -q '^FAIL\|WORKSPACE CRASHED\|WORKSPACE RELOADED' "$RUNNER_TEMP/tools-deb.txt"
 
       # Wayland (GNOME and KDE use it by default): the installed app on a
       # Wayland compositor, with no X server at all
