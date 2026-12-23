@@ -425,9 +425,17 @@ jobs:
               docker exec pw sh -c '
                 dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth /packages/*-x86_64.rpm' ;;
             zypper)
+              # (openSUSE's download servers time out or refuse a file now
+              # and then: try again before giving up. A repository that
+              # still won't refresh is skipped; the install says if it
+              # needed it)
               docker exec pw sh -c '
-                zypper --non-interactive refresh &&
-                zypper --non-interactive install --allow-unsigned-rpm xvfb-run /packages/*-x86_64.rpm' ;;
+                for n in 1 2 3; do zypper --non-interactive refresh && break; sleep 30; done
+                for n in 1 2 3; do
+                  zypper --non-interactive install --allow-unsigned-rpm xvfb-run /packages/*-x86_64.rpm && exit 0
+                  sleep 30
+                done
+                exit 1' ;;
             appimage)
               # (what a desktop has already: GTK, NSS, sound, X)
               docker exec pw sh -c '
