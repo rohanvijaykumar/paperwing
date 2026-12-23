@@ -537,7 +537,12 @@ try {
   console.log(`FAIL ${e?.stack ?? e}`);
 } finally {
   await app.close();
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 200,
+  });
   rmSync(root, { recursive: true, force: true });
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
