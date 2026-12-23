@@ -213,3 +213,13 @@ export async function contains(
   }
   return false;
 }
+
+/** An array's bytes as a buffer: its own when it fills it (a copy of a very
+ *  large file is hundreds of MB more) */
+export function ownBuffer(bytes: Uint8Array): ArrayBuffer {
+  return (
+    bytes.byteLength === bytes.buffer.byteLength
+      ? bytes.buffer
+      : bytes.slice().buffer
+  ) as ArrayBuffer;
+}

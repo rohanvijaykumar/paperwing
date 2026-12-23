@@ -738,16 +738,34 @@ check(
 await choose(page, 'Language', 'English');
 await press(page, 'Scan');
 await L.waitIdle(page);
+const recognizing = () =>
+  until(
+    page,
+    () =>
+      /Recognizing/.test(
+        document.querySelector('.dlg-scan .sd-status')?.textContent ?? ''
+      ),
+    undefined,
+    15000
+  );
 await press(page, 'Scan is complete');
-await until(
-  page,
-  () =>
-    /Recognizing/.test(
-      document.querySelector('.dlg-scan .sd-status')?.textContent ?? ''
-    ),
-  undefined,
-  15000
+await recognizing();
+// Stop while it's recognized: it stops, the page stays, and it can go on
+await press(page, 'Stop');
+check(
+  await until(
+    page,
+    () =>
+      /^Stopped/.test(
+        document.querySelector('.dlg-scan .sd-status')?.textContent ?? ''
+      ) && document.querySelectorAll('.dlg-scan .sr-page').length === 1,
+    undefined,
+    5000
+  ),
+  'Stop while recognizing text stops it, and the scanned page stays'
 );
+await press(page, 'Scan is complete');
+await recognizing();
 await until(
   page,
   () => !document.querySelector('.dlg-scan'),

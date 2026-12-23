@@ -6,6 +6,7 @@
  * it, and the answer goes back.
  */
 import type {
+  Bitmap,
   OrientationDetector,
   OrientationResult,
   ProcessedPage,
@@ -13,7 +14,22 @@ import type {
   ScanImage,
   ScanImageSettings,
 } from './scan-image';
-import type { EncodeOptions, PreparedScan, ScanFile } from './scan-pdf';
+import type {
+  EncodedPage,
+  EncodeOptions,
+  PreparedScan,
+  ScanFile,
+} from './scan-pdf';
+
+/** A cleaned-up page as it's kept: its picture, or 1 bit a pixel */
+export interface KeptPage {
+  kind: 'color' | 'gray' | 'bw';
+  width: number;
+  height: number;
+  dpi: number;
+  image: Blob | null;
+  bitmap: Bitmap | null;
+}
 
 export type ScanWorkerRequest =
   | {
@@ -32,6 +48,7 @@ export type ScanWorkerRequest =
       orient: boolean;
     }
   | { id: number; type: 'detect'; input: ScanImage | ScanFile }
+  | { id: number; type: 'encode'; page: KeptPage; encode: EncodeOptions }
   | { type: 'orientation'; ask: number; result: OrientationResult | null };
 
 export type ScanWorkerReply =
@@ -76,6 +93,8 @@ export interface ScanImageClient {
     input: ScanImage | ScanFile,
     options?: CallOptions
   ): Promise<Rect>;
+  /** a page that was cleaned up and kept, in the PDF's encoding */
+  encodePage(page: KeptPage, encode: EncodeOptions): Promise<EncodedPage>;
   /** stops the worker; calls still waiting fail */
   dispose(): void;
 }
@@ -150,14 +169,14 @@ export function createScanImageClient(
 
   function call<T>(
     message: WithoutId<Extract<ScanWorkerRequest, { id: number }>>,
-    input: ScanImage | ScanFile,
-    opts: CallOptions | undefined
+    input: ScanImage | ScanFile | null,
+    opts?: CallOptions
   ): Promise<T> {
     const w = get();
     const id = nextId++;
     return new Promise<T>((resolve, reject) => {
       jobs.set(id, { resolve: resolve as (v: unknown) => void, reject });
-      const buffer = bufferOf(input);
+      const buffer = input && bufferOf(input);
       w.postMessage(
         { ...message, id },
         opts?.transfer && buffer instanceof ArrayBuffer ? [buffer] : []
@@ -173,6 +192,12 @@ export function createScanImageClient(
       call({ type: 'prepare', input, settings, encode, orient }, input, opts),
     detectDocument: (input, opts) =>
       call({ type: 'detect', input }, input, opts),
+    encodePage: (page, encode) => {
+      const { kind, width, height, dpi, image, bitmap } = page;
+      // (only what it needs: the page kept has more to it)
+      const kept = { kind, width, height, dpi, image, bitmap };
+      return call({ type: 'encode', page: kept, encode }, null);
+    },
     dispose() {
       if (worker) fail(worker, new Error('The scan worker was stopped'));
     },

@@ -13,11 +13,7 @@ import type {
   ScanImageSettings,
 } from './scan-image';
 import { createScanImageClient } from './scan-image-client';
-import {
-  addScanPage,
-  encodePage as encodeScanPage,
-  type EncodedPage,
-} from './scan-pdf';
+import { addScanPage, type EncodedPage } from './scan-pdf';
 import type { PageStore } from './page-store';
 import type { ProcessPlan, ScanSettings } from './scan-settings';
 
@@ -244,48 +240,47 @@ export function createPageProcessor(
 
 export type PageProcessor = ReturnType<typeof createPageProcessor>;
 
-/** A cleaned-up page in the PDF's encoding, at the chosen file size */
-export async function encodePage(
-  page: ProcessedPage,
-  s: Pick<ScanSettings, 'quality' | 'compression'>
-): Promise<EncodedPage> {
-  const info = {
-    width: page.width,
-    height: page.height,
-    dpi: page.dpi,
-    blank: page.blank,
-    rotation: 0 as const,
-    skew: 0,
-    crop: null as Rect | null,
-  };
-  if (page.kind === 'bw' && page.bitmap)
-    return encodeScanPage(
-      { ...info, kind: 'bw', bitmap: page.bitmap },
-      opts(s)
-    );
-  const rgba = await decode(page.image!, page.dpi);
-  // Gray pages as one channel (smaller lossless files)
-  const image: ScanImage =
-    page.kind === 'gray'
-      ? {
-          ...rgba,
-          channels: 1,
-          data: Uint8Array.from(
-            { length: rgba.width * rgba.height },
-            (_, i) => rgba.data[i * 4]
-          ),
-        }
-      : rgba;
-  return encodeScanPage(
-    {
-      ...info,
-      width: rgba.width,
-      height: rgba.height,
-      kind: page.kind === 'gray' ? 'gray' : 'color',
-      image,
-    },
-    opts(s)
+/** How many pages to encode at once: half the processor's threads, up to 4
+ *  (each takes some 50 MB) */
+const encoders = (pages: number) =>
+  Math.max(
+    1,
+    Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2), pages)
   );
+
+/** Cleaned-up pages in the PDF's encoding, at the chosen file size, in
+ *  their order; off the main thread, several at once */
+export async function encodePages(
+  pages: ProcessedPage[],
+  s: Pick<ScanSettings, 'quality' | 'compression'>,
+  progress: (done: number) => void,
+  signal?: AbortSignal
+): Promise<EncodedPage[]> {
+  const out: EncodedPage[] = [];
+  let next = 0;
+  let done = 0;
+  let failed = false;
+  await Promise.all(
+    Array.from({ length: encoders(pages.length) }, async () => {
+      const client = createScanImageClient();
+      try {
+        while (next < pages.length && !failed) {
+          signal?.throwIfAborted();
+          const k = next++;
+          out[k] = await client.encodePage(pages[k], opts(s));
+          progress(++done);
+        }
+      } catch (err) {
+        // (the others needn't go on)
+        failed = true;
+        throw err;
+      } finally {
+        client.dispose();
+      }
+    })
+  );
+  signal?.throwIfAborted();
+  return out;
 }
 
 /** JPEG quality from the Small size ↔ High quality slider */

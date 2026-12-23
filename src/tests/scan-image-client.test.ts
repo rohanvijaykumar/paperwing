@@ -106,6 +106,35 @@ describe('scan clean-up worker client', () => {
     expect(spy.mock.calls[1][1]).toEqual([img.data.buffer]);
   });
 
+  it('encodes a page kept after its clean-up', async () => {
+    const { w, sent } = fakeWorker();
+    const client = createScanImageClient({ createWorker: () => w });
+    const done = await client.processPage(marked(), { colorMode: 'bw' });
+    if (done.kind !== 'bw') throw new Error('black and white was asked for');
+    const kept = {
+      kind: done.kind,
+      width: done.width,
+      height: done.height,
+      dpi: done.dpi,
+      image: null as Blob | null,
+      bitmap: done.bitmap,
+      // (more than the encoder needs: it isn't sent along)
+      thumb: 'a picture',
+    };
+    const page = await client.encodePage(kept, {
+      compression: 'jpeg',
+      quality: 0.6,
+    });
+    expect(page).toMatchObject({
+      kind: 'g4',
+      width: done.width,
+      height: done.height,
+      dpi: done.dpi,
+    });
+    expect(page.bytes.length).toBeGreaterThan(0);
+    expect(sent.at(-1)).not.toHaveProperty('page.thumb');
+  });
+
   it('reports errors, and fails waiting calls when the worker dies', async () => {
     const { w } = fakeWorker();
     let made = 0;
