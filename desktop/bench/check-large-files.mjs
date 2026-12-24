@@ -248,9 +248,21 @@ try {
     )),
     'after a crash it comes back'
   );
+  // (a Mac runner has 7 GB of memory: it can take a while)
+  const all = await until(async () => (await highlights(page)) === 3, 180000);
   check(
-    (await until(async () => (await highlights(page)) === 3, 60000)) === true,
-    'with all three highlights'
+    all === true,
+    'with all three highlights',
+    all
+      ? ''
+      : JSON.stringify({
+          highlights: await highlights(page).catch((e) => String(e)),
+          pages: await pagesOf(page),
+          loading: await page.evaluate(
+            () => !!document.querySelector('#doc-stage.is-loading')
+          ),
+          said: await toasts(page),
+        })
   );
 } catch (err) {
   check(false, 'the bench ran', String(err?.stack ?? err).slice(0, 500));
