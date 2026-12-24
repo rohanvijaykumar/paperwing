@@ -423,6 +423,17 @@ for (const c of COMBOS) {
       CAL
     );
     check(!!shown, `${combo} Calibrate: asks for the real length`);
+    // (its field takes the focus, and what it's over is put away, a frame
+    // or so later: a slow Mac was measured before that)
+    await until(
+      () =>
+        window.__acro.viewer
+          .shadow()
+          .activeElement?.getAttribute('aria-label') === 'Real length',
+      undefined,
+      3000
+    );
+    await sleep(150);
     const m2 = await page.evaluate(measure, CAL);
     looks(`${combo} Calibrate, real length`, m2, { short: true });
     if (m2) {

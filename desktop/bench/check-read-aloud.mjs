@@ -25,11 +25,11 @@
  * Shortcuts use ⌘ on macOS, Ctrl elsewhere.
  *   node bench/check-read-aloud.mjs
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launch, sleep } from './harness.mjs';
+import { launch, sleep, tidy } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -250,13 +250,8 @@ if (!voices) {
   );
   console.log('skip the rest: no voices on this computer');
   await app.close();
-  rmSync(dir, { recursive: true, force: true });
-  rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
+  await tidy(dir);
+  await tidy(profile);
   console.log(
     failures ? `\n${failures} check(s) failed` : '\nall checks passed'
   );
@@ -307,13 +302,8 @@ if (speaks !== 'ok') {
   );
   console.log('skip the rest: voices on this computer can’t speak');
   await app.close();
-  rmSync(dir, { recursive: true, force: true });
-  rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
+  await tidy(dir);
+  await tidy(profile);
   console.log(
     failures ? `\n${failures} check(s) failed` : '\nall checks passed'
   );
@@ -1305,12 +1295,7 @@ check(
 );
 
 await app.close();
-rmSync(dir, { recursive: true, force: true });
-rmSync(profile, {
-  recursive: true,
-  force: true,
-  maxRetries: 10,
-  retryDelay: 200,
-});
+await tidy(dir);
+await tidy(profile);
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

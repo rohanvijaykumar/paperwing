@@ -12,12 +12,11 @@ import {
   openSync,
   readdirSync,
   readSync,
-  rmSync,
   statSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { launch, sleep } from './harness.mjs';
+import { launch, sleep, tidy } from './harness.mjs';
 import { makeLargePdf } from './large-pdf.mjs';
 
 const MB = Number(process.argv[2]) || 560;
@@ -268,12 +267,7 @@ try {
   check(false, 'the bench ran', String(err?.stack ?? err).slice(0, 500));
 } finally {
   await app.close();
-  rmSync(root, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
+  await tidy(root);
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

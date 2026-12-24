@@ -41,13 +41,12 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { launch, sleep } from './harness.mjs';
+import { launch, sleep, tidy } from './harness.mjs';
 import {
   DRAWING,
   GEO,
@@ -1405,12 +1404,7 @@ if (part('4')) {
     JSON.stringify(card)
   );
   await app.close();
-  rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
+  await tidy(profile);
 }
 
 /* 5. Leaders, labels, comments, read-outs, snapping, position, rulers --- */
@@ -1970,6 +1964,6 @@ if (part('5')) {
   await app2.close();
 }
 
-rmSync(dir, { recursive: true, force: true });
+await tidy(dir);
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

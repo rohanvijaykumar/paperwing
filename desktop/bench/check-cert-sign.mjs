@@ -122,6 +122,30 @@ try {
   );
   await shot('01-use-a-certificate', '#doc-stage');
 
+  /** Configure new Digital ID…, once the list of IDs is in: the dialog
+   *  grows with it, and its buttons move from under the mouse */
+  async function configure() {
+    await until(() => visible('#cid-dialog'));
+    let was = '';
+    await until(async () => {
+      const now = await page.evaluate(() => {
+        const list = document.querySelector('#cid-dialog .cid-list');
+        const r = document
+          .querySelector('#cid-configure')
+          .getBoundingClientRect();
+        return /Looking for/.test(list.textContent)
+          ? ''
+          : JSON.stringify([r.x, r.y, r.width]);
+      });
+      const still = !!now && now === was;
+      was = now;
+      return still;
+    });
+    await page.click('#cid-configure');
+    if (!(await until(() => visible('#cfg-dialog'))))
+      throw new Error('Configure new Digital ID… opened nothing');
+  }
+
   async function drawBox(fy0, fy1) {
     await page.click('#cb-sign');
     check(
@@ -282,9 +306,7 @@ try {
 
   // A second signature, with a new self-signed ID (saved as a .pfx)
   await drawBox(0.78, 0.88);
-  await until(() => visible('#cid-dialog'));
-  await page.click('#cid-configure');
-  await until(() => visible('#cfg-dialog'));
+  await configure();
   await shot('08-configure', '#cfg-dialog');
   await page.click('#cfg-dialog input[value="create"]');
   // (the Mac runner can take a moment to draw the dialog's buttons)
@@ -330,9 +352,7 @@ try {
 
   // An ID file with the wrong password
   await drawBox(0.3, 0.38);
-  await until(() => visible('#cid-dialog'));
-  await page.click('#cid-configure');
-  await until(() => visible('#cfg-dialog'));
+  await configure();
   // (the Mac runner can take a moment to draw the dialog's buttons)
   await page.waitForSelector('#cfg-continue', {
     visible: true,
@@ -362,9 +382,7 @@ try {
 
   // A third, with the ID file (Use a file) and Lock document after signing
   await drawBox(0.4, 0.5);
-  await until(() => visible('#cid-dialog'));
-  await page.click('#cid-configure');
-  await until(() => visible('#cfg-dialog'));
+  await configure();
   // (the Mac runner can take a moment to draw the dialog's buttons)
   await page.waitForSelector('#cfg-continue', {
     visible: true,
