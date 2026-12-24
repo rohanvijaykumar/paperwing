@@ -7,10 +7,10 @@
  *  - Preferences shows the same choice, and changing it there is followed
  *   node bench/check-tools-panel.mjs
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { launch, sleep } from './harness.mjs';
+import { launch, sleep, tidy } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const { PDFDocument, StandardFonts } = require('../../node_modules/pdf-lib');
@@ -163,12 +163,7 @@ await open(5);
 check(await panelShown(), '... and the next document opens with the panel');
 
 await app.close();
-rmSync(dir, { recursive: true, force: true });
-rmSync(profile, {
-  recursive: true,
-  force: true,
-  maxRetries: 10,
-  retryDelay: 200,
-});
+await tidy(dir);
+await tidy(profile);
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);

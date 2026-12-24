@@ -12,11 +12,11 @@
  *   node bench/check-edit-zoom.mjs
  *   DSF=1 MODES=fit-width node bench/check-edit-zoom.mjs
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { launch, sleep } from './harness.mjs';
+import { launch, sleep, tidy } from './harness.mjs';
 
 const require = createRequire(new URL('../../package.json', import.meta.url));
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
@@ -537,13 +537,8 @@ try {
   console.log(`FAIL ${e?.stack ?? e}`);
 } finally {
   await app.close();
-  rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
-  rmSync(root, { recursive: true, force: true });
+  await tidy(profile);
+  await tidy(root);
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

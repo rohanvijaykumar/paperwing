@@ -29,14 +29,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, sleep } from './harness.mjs';
+import { launch, sleep, tidy } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,7 +50,7 @@ const forge = require(join(root, 'node_modules/node-forge'));
 const TMP = process.env.BENCH_TMP || 'D:/tmp/paperwing-bench';
 const OUT = join(TMP, 'custom-tsa');
 const SCREENS = process.env.PW_SCREENS;
-rmSync(OUT, { recursive: true, force: true });
+await tidy(OUT);
 mkdirSync(OUT, { recursive: true });
 if (SCREENS) mkdirSync(SCREENS, { recursive: true });
 
@@ -1009,12 +1008,7 @@ try {
 } finally {
   await u.app.close();
   tsa.close();
-  rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
+  await tidy(profile);
 }
 
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');

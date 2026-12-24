@@ -56,6 +56,21 @@ function profileEnv(userData) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Deletes a bench's own folder. A helper process of the app that just quit
+ *  can still write to it for a while (seen on Linux, where Node's own
+ *  retries weren't enough); one that stays doesn't fail the bench */
+async function tidy(folder) {
+  for (let i = 0; i < 20; i++) {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+      return;
+    } catch {
+      await sleep(250);
+    }
+  }
+  console.log(`     (left behind: ${folder})`);
+}
+
 /** Profiles and Chromium temp files go here (BENCH_TMP overrides the OS temp dir) */
 const TMP_ROOT = process.env.BENCH_TMP || tmpdir();
 
@@ -303,4 +318,4 @@ export function stats(values) {
   };
 }
 
-export { sleep };
+export { sleep, tidy };

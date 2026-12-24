@@ -17,11 +17,11 @@
  * Sizes are real windows (from the remembered window size), not emulated.
  *   node bench/check-small-window.mjs
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, sleep } from './harness.mjs';
+import { launch, sleep, tidy } from './harness.mjs';
 
 const mac = process.platform === 'darwin';
 let failures = 0;
@@ -63,12 +63,7 @@ async function start(width, height) {
     page,
     done: async () => {
       await app.close();
-      rmSync(profile, {
-        recursive: true,
-        force: true,
-        maxRetries: 10,
-        retryDelay: 200,
-      });
+      await tidy(profile);
     },
   };
 }
