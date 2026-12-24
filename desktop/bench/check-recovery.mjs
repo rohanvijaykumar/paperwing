@@ -102,6 +102,7 @@ const whileLoading = (then) =>
           );
           if (tab && document.querySelector('#doc-stage.is-loading')) {
             if (then === 'close') tab.querySelector('.tab-close').click();
+            if (then === 'quit') void window.paperwing.requestClose();
             return done(true);
           }
           if (Date.now() > end) return done(false);
@@ -189,19 +190,33 @@ try {
   );
   await app.close();
 
-  // The app quits while it loads
+  // The app quits while it loads (or, if it's just open by then, asks about
+  // the unsaved changes, as it should: a fast load on a Mac)
   app = await launch({ profile });
-  check(await whileLoading('nothing'), 'loading again, and the app quits');
-  const gone = Promise.race([
-    new Promise((r) => app.child.once('exit', r)),
-    new Promise((r) => app.page.once('close', r)), // (macOS: the window)
-  ]).then(() => true);
-  await app.page
-    .evaluate(() => window.paperwing.requestClose())
-    .catch(() => {});
+  let gone = false;
+  app.child.once('exit', () => (gone = true));
+  app.page.once('close', () => (gone = true)); // (macOS: the window)
   check(
-    !!(await Promise.race([gone, sleep(30000).then(() => false)])),
-    'without asking anything'
+    (await whileLoading('quit').catch(() => gone)) || gone,
+    'loading again, and the app quits'
+  );
+  const asked = () =>
+    app.page.evaluate(
+      () =>
+        document.querySelector('.dlg[role="alertdialog"]')?.textContent ?? ''
+    );
+  let question = '';
+  await until(async () => {
+    if (gone) return true;
+    question = await asked();
+    return !!question;
+  }, 30000);
+  check(
+    gone || /Save changes to .*\(Recovered\)/.test(question),
+    question && !gone
+      ? 'just open by then: it asks about the changes'
+      : 'without asking anything',
+    gone ? '' : question || JSON.stringify(await state().catch(String))
   );
   await app.close();
   await sleep(1000);
