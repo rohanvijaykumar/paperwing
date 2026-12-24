@@ -227,6 +227,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-form-actions.mjs
 
+      - name: Quitting by its shortcut (the app, not only its window; unsaved work asked about; #125)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-quit.mjs
+
       - name: Full screen, What's new and keyboard layouts
         if: ${{ !cancelled() }}
         working-directory: desktop

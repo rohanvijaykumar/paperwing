@@ -610,8 +610,12 @@ export interface DesktopBridge {
   /** The window is about to close; call confirmClose() to let it */
   onCloseRequested?(callback: () => void): () => void;
   confirmClose(): Promise<void>;
+  /** The user chose to keep the window open */
+  cancelClose(): Promise<void>;
   /** Close the window as if its close button was clicked */
   requestClose(): Promise<void>;
+  /** Quit the app (on a Mac, closing the window doesn't) */
+  requestQuit(): Promise<void>;
   /** Application-menu commands (macOS menu bar) */
   onMenuCommand?(callback: (command: string) => void): () => void;
   /** First-use download of the Office conversion engine */
