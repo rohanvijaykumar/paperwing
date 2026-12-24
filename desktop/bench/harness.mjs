@@ -205,7 +205,11 @@ export async function launch({
 
   async function close({ keepProfile = false } = {}) {
     // Quit like a user would (so storage is flushed), killing it if it hangs
-    const exited = new Promise((r) => child.once('exit', r));
+    // (a bench may have had it quit already: its 'exit' won't come again)
+    const exited =
+      child.exitCode !== null || child.signalCode !== null
+        ? Promise.resolve()
+        : new Promise((r) => child.once('exit', r));
     try {
       await page.evaluate(() => window.paperwing?.requestClose());
     } catch {}
