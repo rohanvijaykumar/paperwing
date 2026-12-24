@@ -45,15 +45,7 @@ import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
 import { SplitView } from './split-view';
 import { hasTour, launchNotice, updatedFrom } from './tour-deck';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
-import {
-  desktop,
-  isLinux,
-  isMac,
-  keepSoon,
-  key,
-  revealLabel,
-  toFile,
-} from './desktop';
+import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
@@ -97,6 +89,7 @@ import {
   togglePinned,
   type Prefs,
 } from './prefs';
+import { keepSoon } from './keep-storage';
 import {
   applyTheme,
   getThemePref,
