@@ -1,5 +1,5 @@
 /** User preferences (stored locally; there is no account or cloud sync). */
-import { keepSoon } from './desktop';
+import { keepSoon } from './keep-storage';
 
 export interface Prefs {
   /** Single-key tool accelerators (H, V, S, U, D, X...) */
