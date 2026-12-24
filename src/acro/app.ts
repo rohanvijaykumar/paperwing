@@ -9787,8 +9787,17 @@ async function prepareToQuit(): Promise<boolean> {
   return true;
 }
 
+let askingToClose = false;
 desktop?.onCloseRequested?.(async () => {
-  if (await prepareToQuit()) void desktop!.confirmClose();
+  // (asked again while its question is up: that one stands)
+  if (askingToClose && document.querySelector('.dlg-backdrop')) return;
+  askingToClose = true;
+  try {
+    if (await prepareToQuit()) void desktop!.confirmClose();
+    else void desktop!.cancelClose();
+  } finally {
+    askingToClose = false;
+  }
 });
 
 /* Session restore ------------------------------------------------------ */
@@ -10736,7 +10745,7 @@ function runShortcut(id: string): boolean {
       showPreferences();
       return true;
     case 'quit':
-      if (desktop) void desktop.requestClose();
+      if (desktop) void desktop.requestQuit();
       else window.close();
       return true;
     case 'undo':
