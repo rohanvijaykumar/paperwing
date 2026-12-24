@@ -6,6 +6,10 @@
  * - as the file opens (looked at again and again for 4 s): each markup
  *   on the screen is where PDFium draws it, never somewhere else first
  *   and then gone
+ * - a page's pictures asked for before its markups are read: each still
+ *   goes to its markup
+ * - opened with the markups' pictures slow to load: the viewer's own
+ *   drawing of each stays until its picture is there, also while zooming
  * - every page: each markup where PDFium draws it, as its appearance
  *   stream draws it; Hidden and NoView ones not at all
  * - saved: every markup still there, its /Rect and its picture untouched
@@ -573,6 +577,145 @@ for (let i = 0; i < pages.length; i++) {
   await sleep(2500);
   await checkShown(i, 'reopened');
 }
+
+/* Their pictures asked for before the markups are read ---------------- */
+// (a busy computer.) Markups without a UUID for a name got no picture, or
+// one under another name, until the next zoom
+const named = await page.evaluate(
+  async (data) => {
+    const engine = window.__acro.viewer.pdfEngine();
+    const doc = await engine
+      .openDocumentBuffer(
+        {
+          id: `pw-named-${crypto.randomUUID()}`,
+          content: new Uint8Array(data).buffer,
+        },
+        { normalizeRotation: true }
+      )
+      .toPromise();
+    try {
+      const p = doc.pages[0];
+      const pictures = await engine
+        .renderPageAnnotations(doc, p, { scaleFactor: 1, dpr: 1 })
+        .toPromise();
+      const ids = (await engine.getPageAnnotations(doc, p).toPromise()).map(
+        (m) => m.id
+      );
+      const names = Object.keys(pictures);
+      return {
+        pictures: names.length,
+        lost: names.filter((n) => !ids.includes(n)).length,
+      };
+    } finally {
+      engine.closeDocument(doc);
+    }
+  },
+  [...bytes]
+);
+check(
+  named.pictures >= 20 && !named.lost,
+  "pictures asked for before the markups are read are the markups' own",
+  `${named.pictures} pictures, ${named.lost} of no markup`
+);
+
+/* Opened with their pictures slow to load ----------------------------- */
+// The viewer draws a markup itself until it has the file's picture of it.
+// It took its own drawing away before the picture had loaded, so on a slow
+// computer every markup blinked off. Here each picture takes 1.5 s
+await page.evaluate((hold) => {
+  const src = Object.getOwnPropertyDescriptor(
+    HTMLImageElement.prototype,
+    'src'
+  );
+  window.__pwHeld = { waiting: 0, loaded: 0 };
+  Object.defineProperty(HTMLImageElement.prototype, 'src', {
+    ...src,
+    set(url) {
+      // (once its styles are set: a markup's picture, not a page's)
+      queueMicrotask(() => {
+        const { userSelect, pointerEvents, position } = this.style;
+        if (
+          !String(url).startsWith('blob:') ||
+          userSelect !== 'none' ||
+          pointerEvents !== 'none' ||
+          position !== 'absolute'
+        )
+          return src.set.call(this, url);
+        window.__pwHeld.waiting++;
+        setTimeout(() => {
+          window.__pwHeld.waiting--;
+          window.__pwHeld.loaded++;
+          src.set.call(this, url);
+        }, hold);
+      });
+    },
+  });
+}, 1500);
+const slowFile = join(dir, 'drawing markups (slow pictures).pdf');
+writeFileSync(slowFile, bytes);
+const last = await page.evaluate(() => window.__acro.viewer.current);
+await app.openFile(slowFile);
+check(
+  !!(await until(
+    page,
+    (old) => window.__acro.viewer.current !== old && !!window.__pwPage(0),
+    last
+  )),
+  'the file opens, its pictures slow to load'
+);
+/** Page 1 looked at until its pictures have loaded: the markups in their
+ *  place while they're awaited, and those that left it */
+async function watchHeld(what) {
+  const start = Date.now();
+  const held = () => page.evaluate(() => ({ ...window.__pwHeld }));
+  const were = new Set();
+  const left = new Map();
+  let most = 0;
+  let looks = 0;
+  let done = 0;
+  while (Date.now() - start < 30000 && done < 2) {
+    const a = await held();
+    const { states, seen, bad } = await checkPage(0, what, {
+      assert: false,
+      quiet: true,
+    });
+    const b = await held();
+    const ms = Date.now() - start;
+    if (a.waiting && b.waiting) {
+      looks++;
+      most = Math.max(most, seen - bad.length);
+    }
+    for (const [label, s] of states) {
+      if (s === 'ok') were.add(label);
+      else if (were.has(label) && !left.has(label))
+        left.set(label, `${label} (${s} at ${(ms / 1000).toFixed(1)} s)`);
+    }
+    if (a.loaded && !a.waiting) done++;
+  }
+  check(looks > 0, `${what}: looked at while pictures load`, `${looks} times`);
+  // (the viewer draws a few of them a little differently)
+  check(
+    most >= 18,
+    `${what}: markups on the screen meanwhile`,
+    `${most} in place`
+  );
+  check(
+    !left.size,
+    `${what}: no markup blinks off`,
+    [...left.values()].join('; ')
+  );
+}
+await watchHeld('slow pictures, as it opens');
+await checkShown(0, 'slow pictures, then');
+// (drawn anew for the new size: the pictures shown stay until then)
+await page.evaluate(() => {
+  const v = window.__acro.viewer;
+  window.__pwHeld.loaded = 0;
+  v.setZoom(v.current, v.zoom(v.current) * 0.8);
+});
+await until(page, () => window.__pwHeld.waiting > 0);
+await watchHeld('slow pictures, zoomed out');
+await checkShown(0, 'slow pictures, zoomed out, then');
 
 console.log(`\n(${Math.round((Date.now() - t0) / 1000)} s)`);
 await app.close();

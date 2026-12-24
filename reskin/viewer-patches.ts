@@ -999,6 +999,87 @@ export const VIEWER_PATCHES: CodePatch[] = [
       ],
     ],
   },
+  {
+    // The viewer draws each markup itself at first, then shows the picture
+    // the file has for it (its appearance, drawn by PDFium) instead. It took
+    // its own drawing away as soon as it had the picture's data, but the
+    // picture only appears once the browser has loaded it: on a slow or busy
+    // computer every markup of the page blinked off for up to half a second
+    // as a PDF opened. Its own drawing now stays until the picture can take
+    // its place (and for good, if the picture can't be loaded).
+    name: 'markups kept until their pictures load',
+    edits: [
+      [
+        'function Vm({appearance:e,style:t}){const[n,o]=Pe(null),i=Ee(null);',
+        'function Vm({appearance:e,style:t,pwLoaded:pwL}){const[n,o]=Pe(null),i=Ee(null);ze(()=>()=>pwL(!1),[]);',
+        1,
+      ],
+      [
+        'onLoad:()=>{i.current&&(URL.revokeObjectURL(i.current),i.current=null)},style:{position:"absolute",width:"100%",height:"100%",display:"block",pointerEvents:"none",userSelect:"none",...t}',
+        'decoding:"sync",onLoad:()=>{i.current&&(URL.revokeObjectURL(i.current),i.current=null),pwL(!0)},onError:()=>pwL(!1),style:{position:"absolute",width:"100%",height:"100%",display:"block",pointerEvents:"none",userSelect:"none",...t}',
+        1,
+      ],
+      [
+        'const[_,H]=Pe(a.object)',
+        'const[pwPic,pwSetPic]=Pe(!1),[_,H]=Pe(a.object)',
+        1,
+      ],
+      ['||W||c||a.dictMode)', '||!pwPic||W||c||a.dictMode)', 1],
+      [
+        'Ge(Vm,{appearance:C.normal,',
+        'Ge(Vm,{pwLoaded:pwSetPic,appearance:C.normal,',
+        1,
+      ],
+    ],
+  },
+  {
+    // Markups are matched to their pictures by name (/NM, a UUID). Files
+    // from other apps have other names, or none: the engine gives each a
+    // UUID as it reads the page's markups. When a page's pictures were asked
+    // for before that (a busy computer), its markups without a name got no
+    // picture, and the others' pictures went by their old names, matching
+    // nothing: until the next zoom the viewer showed its own drawing of
+    // each, for some markups unlike the file's. Whichever comes first names
+    // them now. (Worker source: written without single quotes or
+    // backslashes, as part of that string.)
+    name: 'markup pictures found by name',
+    edits: [
+      [
+        '  readPageAnnotation(doc, docPtr, page, annotationPtr, pageCtx) {\\n',
+        '  pwNameOf(annotPtr) {\\n' +
+          '    let nm = this.getAnnotString(annotPtr, "NM");\\n' +
+          '    if (!nm || !isUuidV4(nm)) {\\n' +
+          '      nm = uuidV4();\\n' +
+          '      this.setAnnotString(annotPtr, "NM", nm);\\n' +
+          '    }\\n' +
+          '    return nm;\\n' +
+          '  }\\n' +
+          '  readPageAnnotation(doc, docPtr, page, annotationPtr, pageCtx) {\\n',
+        1,
+      ],
+      [
+        'const nm = this.getAnnotString(annotPtr, "NM");\\n        if (!nm) continue;\\n        const extRotation',
+        'const nm = this.pwNameOf(annotPtr);\\n        if (!nm) continue;\\n        const extRotation',
+        1,
+      ],
+    ],
+  },
+  {
+    // ... and in the engine's other build (without a worker), minified
+    name: 'markup pictures found by name, direct engine',
+    edits: [
+      [
+        'readPageAnnotation(e,t,n,r,u){let s=this.getAnnotString(r,"NM");s&&o(s)||(s=a(),this.setAnnotString(r,"NM",s));',
+        'pwNameOf(e){let s=this.getAnnotString(e,"NM");return s&&o(s)||(s=a(),this.setAnnotString(e,"NM",s)),s}readPageAnnotation(e,t,n,r,u){let s=this.pwNameOf(r);',
+        1,
+      ],
+      [
+        'const t=this.getAnnotString(n,"NM");if(!t)continue;if(0!==this.getAnnotExtendedRotation(n))',
+        'const t=this.pwNameOf(n);if(!t)continue;if(0!==this.getAnnotExtendedRotation(n))',
+        1,
+      ],
+    ],
+  },
   ...MEASURE_PATCHES,
 ];
 
