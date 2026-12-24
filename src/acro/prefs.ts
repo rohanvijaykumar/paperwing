@@ -1,4 +1,5 @@
 /** User preferences (stored locally; there is no account or cloud sync). */
+import { keepSoon } from './desktop';
 
 export interface Prefs {
   /** Single-key tool accelerators (H, V, S, U, D, X...) */
@@ -120,6 +121,7 @@ export function setPrefs(patch: Partial<Prefs>): Prefs {
   cache = { ...getPrefs(), ...patch };
   try {
     localStorage.setItem(KEY, JSON.stringify(cache));
+    keepSoon();
   } catch {
     /* storage unavailable: keep for this session */
   }
