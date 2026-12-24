@@ -721,18 +721,34 @@ export async function performOcr(
         .catch(() => {})
         .finally(() => (cleaning = null));
     };
+    let whenDrawn: (() => void)[] = [];
+    /** Counts a page as being drawn, once PDF.js has cleaned up if that's
+     *  due: with several drawn at once there might never be a moment
+     *  without one */
+    const startDrawing = async () => {
+      for (;;) {
+        cleanUpIfIdle();
+        if (cleaning) await cleaning;
+        else if (cleanupDue) await new Promise<void>((r) => whenDrawn.push(r));
+        else break;
+      }
+      drawing++;
+    };
 
     /** The page drawn for Tesseract, and what it read on it */
     const readPage = async (reader: Reader, i: number): Promise<PageRead> => {
       reader.drawing = true;
-      while (cleaning) await cleaning;
-      drawing++;
+      await startDrawing();
       let drawn = false;
       const doneDrawing = () => {
         if (drawn) return;
         drawn = true;
         drawing--;
         cleanUpIfIdle();
+        if (drawing === 0) {
+          for (const go of whenDrawn) go();
+          whenDrawn = [];
+        }
       };
       let page: PDFPageProxy | undefined;
       const canvas = document.createElement('canvas');

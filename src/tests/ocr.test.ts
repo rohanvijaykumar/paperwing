@@ -752,6 +752,20 @@ describe('performOcr', () => {
     expect(draws.atOnce).toBe(0);
   });
 
+  it('cleans up even if some page is always being drawn', async () => {
+    // (reading takes no time: each reader draws one page after another)
+    engines((k) => Promise.resolve(`read${k}`));
+    Object.assign(draws, { ms: 8, now: 0, cleanups: 0, atOnce: 0 });
+    try {
+      await performOcr(await scans(110), { ...options, workers: 4 });
+    } finally {
+      draws.ms = 0;
+    }
+    // (every 25 pages, looking for text and reading)
+    expect(draws.cleanups).toBe(8);
+    expect(draws.atOnce).toBe(0);
+  });
+
   it('gives a very large page longer before giving up on it', async () => {
     const large = async (k: number) => after(150, `read${k}`);
     const doc = await PDFDocument.create();
