@@ -45,7 +45,15 @@ import { LAYOUTS, LAYOUT_NAMES, twoUp } from './page-display';
 import { SplitView } from './split-view';
 import { hasTour, launchNotice, updatedFrom } from './tour-deck';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
-import { desktop, isLinux, isMac, key, revealLabel, toFile } from './desktop';
+import {
+  desktop,
+  isLinux,
+  isMac,
+  keepSoon,
+  key,
+  revealLabel,
+  toFile,
+} from './desktop';
 import type { ShareAbilities, ShareAction, ShareResult } from './desktop';
 import type { FormInfo } from './forms';
 import {
@@ -9619,6 +9627,7 @@ function persistSession() {
   const active = activeDoc()?.recentId ?? null;
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify({ docs, active }));
+    keepSoon();
   } catch {
     /* storage unavailable */
   }

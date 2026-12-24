@@ -1174,6 +1174,12 @@ ipcMain.handle('paperwing:set-theme', (e, pref) => {
   nativeTheme.themeSource = ['light', 'dark'].includes(pref) ? pref : 'system';
 });
 
+// What the page keeps in localStorage (the open tabs, Preferences) is on disk
+// only some time after it's set: up to a minute and more, lost in a crash
+ipcMain.on('paperwing:keep-storage', (e) => {
+  if (senderIsApp(e)) e.sender.session.flushStorageData();
+});
+
 // Same path as the window's close button (so unsaved work is checked)
 ipcMain.handle('paperwing:request-close', (e) => {
   if (senderIsApp(e)) mainWindow?.close();

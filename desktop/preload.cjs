@@ -226,6 +226,7 @@ contextBridge.exposeInMainWorld('paperwing', {
         ipcRenderer.removeListener('paperwing:report-sent', listener);
     },
   },
+  keepStorage: () => ipcRenderer.send('paperwing:keep-storage'),
   confirmClose: () => ipcRenderer.invoke('paperwing:confirm-close'),
   requestClose: () => ipcRenderer.invoke('paperwing:request-close'),
   onCloseRequested: (callback) => {

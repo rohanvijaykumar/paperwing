@@ -3,7 +3,7 @@
  * launch with the file, as Explorer and "Open with" do). Each file must come
  * to the front in its own tab, including files with the same name in
  * different folders and files that are already open. Also files dragged
- * in from Explorer.
+ * in from Explorer, and a crash just after one was opened.
  *   node bench/check-open-running.mjs
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -332,6 +332,57 @@ check(
 }
 
 await app.close();
+
+// Opened, then the app is gone at once (a crash): the next start has it
+// again, in front, and Preferences as they were just set
+{
+  const profile = join(root, 'profile');
+  mkdirSync(profile, { recursive: true });
+  let run = await launch({ profile, args: [files[0]] });
+  // (what was stored first goes to disk at once by itself, later changes
+  // much later)
+  await sleep(9000);
+  await run.openFile(files[3]);
+  const names = () =>
+    run.page.evaluate(() =>
+      [...document.querySelectorAll('#tabs .tab')].map(
+        (t) =>
+          t.querySelector('.tab-label')?.textContent.trim() +
+          (t.classList.contains('is-active') ? '*' : '')
+      )
+    );
+  const want = ['Resume.pdf', 'Cover letter.pdf*'].join();
+  for (let i = 0; i < 100 && (await names()).join() !== want; i++)
+    await sleep(100);
+  const panel = () =>
+    run.page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem('paperwing:prefs') || '{}').toolsPanel
+    );
+  const before = await panel();
+  await run.page.evaluate(() =>
+    document.querySelector('.lp-head [aria-label="Close panel"]')?.click()
+  );
+  await sleep(300);
+  const set = await panel();
+  await sleep(1500);
+  run.child.kill('SIGKILL');
+  await sleep(1500);
+  run = await launch({ profile });
+  let back;
+  for (let i = 0; i < 50; i++) {
+    back = (await names()).join();
+    if (back === want) break;
+    await sleep(200);
+  }
+  check(back === want, 'after a crash, what was just opened is back', back);
+  check(
+    set !== before && (await panel()) === set,
+    'and a preference is as it was just set',
+    `Tools panel ${before} → ${set}, now ${await panel()}`
+  );
+  await run.close();
+}
 rmSync(root, { recursive: true, force: true });
 console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
 process.exit(failed ? 1 : 0);
