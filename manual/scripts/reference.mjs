@@ -504,11 +504,13 @@ async function readStrings() {
     };
     visit(src);
   }
-  const html = readFileSync(resolve(ROOT, 'app.html'), 'utf8')
-    .replace(/<script[\s\S]*?<\/script>/g, '')
-    .replace(/<style[\s\S]*?<\/style>/g, '');
-  for (const m of html.matchAll(/(?:title|aria-label|placeholder)="([^"]+)"/g)) add(m[1]);
-  for (const m of html.matchAll(/>([^<>]+)</g)) add(m[1]);
+  const { JSDOM } = await import('jsdom');
+  const { document, NodeFilter } = new JSDOM(readFileSync(resolve(ROOT, 'app.html'), 'utf8')).window;
+  for (const el of document.querySelectorAll('script, style')) el.remove();
+  for (const name of ['title', 'aria-label', 'placeholder'])
+    for (const el of document.querySelectorAll(`[${name}]`)) add(el.getAttribute(name));
+  const texts = document.createTreeWalker(document, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) add(texts.currentNode.data);
   return set;
 }
 
