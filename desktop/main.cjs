@@ -1188,6 +1188,20 @@ ipcMain.handle('paperwing:request-close', (e) => {
   if (senderIsApp(e)) mainWindow?.close();
 });
 
+// Quit, by its shortcut (the page has the key before the menu does). A Mac
+// app outlives its window, so closing that isn't quitting (#125)
+ipcMain.handle('paperwing:request-quit', (e) => {
+  if (!senderIsApp(e)) return;
+  if (IS_MAC) app.quit();
+  else mainWindow?.close();
+});
+
+// The user kept the window open (Cancel): it isn't quitting any more, so
+// closing the window later only closes it
+ipcMain.handle('paperwing:cancel-close', (e) => {
+  if (senderIsApp(e)) quitting = false;
+});
+
 ipcMain.handle('paperwing:confirm-close', (e) => {
   if (!senderIsApp(e) || !mainWindow) return;
   allowClose = true;
@@ -2222,6 +2236,7 @@ ipcMain.handle('paperwing:update-install', (e) => {
     () => {
       updater.removeListener('error', onError);
       allowClose = false;
+      quitting = false;
       if (!mainWindow || mainWindow.isDestroyed()) return;
       void dialog.showMessageBox(mainWindow, {
         type: 'warning',
@@ -2480,8 +2495,11 @@ app.whenReady().then(async () => {
 // closed, finish quitting
 app.on('before-quit', () => {
   quitting = true;
-  reporting?.dispose();
+  reporting?.stopRecording('closed');
 });
+// (only now is it sure to quit: Cancel keeps the app, and what it does in
+// the background, going)
+app.on('will-quit', () => reporting?.dispose());
 
 app.on('window-all-closed', () => {
   if (!IS_MAC) app.quit();
