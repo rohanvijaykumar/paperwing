@@ -344,7 +344,7 @@ try {
   /* More than 2 GB: it says so at once, with nothing read */
   const huge = join(docs, 'Huge.pdf');
   writeFileSync(huge, '%PDF-1.7\n');
-  truncateSync(huge, 2.2 * 2 ** 30);
+  truncateSync(huge, 2300 * 2 ** 20);
   await page.evaluate(() => void window.__said.splice(0));
   await app.openFile(huge);
   text = await said(/Huge/, 10000);
