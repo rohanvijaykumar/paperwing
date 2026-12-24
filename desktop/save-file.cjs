@@ -80,6 +80,12 @@ const besideName = (filePath) =>
     .randomBytes(4)
     .toString('hex')}.tmp`;
 
+/** Whether a path is one of those (and nothing else) */
+const isBesideName = (file) =>
+  typeof file === 'string' &&
+  path.isAbsolute(file) &&
+  /\.paperwing-\d+-[0-9a-f]{8}\.tmp$/.test(file);
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Writes to the same file one after another (two saves in a row) */
@@ -154,6 +160,7 @@ function writeAtomic(filePath, data, options = {}) {
 module.exports = {
   writeAtomic,
   besideName,
+  isBesideName,
   writable,
   SaveError,
   reasonFor,

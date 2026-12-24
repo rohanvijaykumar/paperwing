@@ -29,7 +29,9 @@ test.after(() => rmSync(root, { recursive: true, force: true }));
 const dir = join(root, 'In transit');
 const pieces = createPieces({ dir });
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const inTransit = () => (existsSync(dir) ? readdirSync(dir) : []);
+/** (without its note of files made beside documents) */
+const inTransit = () =>
+  existsSync(dir) ? readdirSync(dir).filter((f) => f !== 'beside.txt') : [];
 
 const body = randomBytes(3_000_001);
 const PIECE = 1_000_000;
@@ -164,4 +166,30 @@ test('nothing is left when the page goes away, or after a crash', async () => {
   writeFileSync(join(dir, 'left.part'), 'x');
   await pieces.clear();
   assert.deepEqual(inTransit(), []);
+});
+
+test('a save cut off by a crash leaves nothing beside the document', async () => {
+  const target = join(root, 'Crashed.pdf');
+  writeFileSync(target, 'as it was');
+  await handOver(body, target);
+  const beside = () =>
+    readdirSync(root).filter((f) => f.startsWith('Crashed.pdf.'));
+  assert.equal(beside().length, 1);
+  // (whatever else is in the note, only such files are deleted)
+  writeFileSync(
+    join(dir, 'beside.txt'),
+    `${JSON.stringify(target)}\nnot json\n`,
+    { flag: 'a' }
+  );
+  // The next start, and a save begun at once waits for its clean-up
+  const next = createPieces({ dir });
+  void next.clear();
+  const id = await next.begin();
+  assert.deepEqual(beside(), []);
+  assert.equal(readFileSync(target, 'utf8'), 'as it was');
+  assert.equal(await next.add(id, new Uint8Array(3)), true);
+  await next.end(id);
+  assert.ok(existsSync(next.given({ staged: id }).file));
+  await next.abandon();
+  await pieces.abandon();
 });

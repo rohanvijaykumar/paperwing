@@ -8,6 +8,16 @@ import type { DesktopBridge, DiskContents, Handed } from './desktop';
 /** Larger than this goes in pieces (as in desktop/main.cjs) */
 export const LARGE_BYTES = 64 * 1024 * 1024;
 const PIECE_BYTES = 32 * 1024 * 1024;
+/** A larger file fits neither in a buffer nor in the PDF engine's memory */
+export const MAX_OPEN_BYTES = 2 ** 31 - 2 ** 21;
+
+/** A PDF of more than 2 GB */
+export class TooLarge extends Error {
+  constructor() {
+    super('This file is larger than 2 GB');
+    this.name = 'TooLarge';
+  }
+}
 
 type Contents = Blob | ArrayBuffer | Uint8Array;
 
@@ -65,6 +75,7 @@ export async function fromDisk(
   let hash: string | null;
   const parts: Blob[] = [];
   try {
+    if (data.size > MAX_OPEN_BYTES) throw new TooLarge();
     for (let at = 0; at < data.size; at += PIECE_BYTES) {
       const piece = await pieces.read(
         data.id,
