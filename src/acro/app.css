@@ -1928,6 +1928,10 @@ kbd {
 .toast.is-leaving {
   opacity: 0;
 }
+/* ("Saving…" while a dialog asks about it) */
+body:has(.dlg-backdrop) .toast.is-working {
+  display: none;
+}
 .toast button {
   flex-shrink: 0;
   color: var(--toast-link);
