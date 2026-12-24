@@ -5,6 +5,7 @@
 // as they are unless asked. Tesseract is a stand-in that "reads" a word or
 // two on each page; PDF.js is the real one (its drawing aside), so where
 // the words land is read back as a reader sees them.
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PDFArray,
@@ -38,7 +39,14 @@ const {
   /** Pages whose drawing never ends, and how many times each does so */
   stuckRender: new Map<number, number>(),
   /** What each page was asked to be drawn with */
-  renders: [] as { page: number; intent?: string; layers?: unknown }[],
+  renders: [] as {
+    page: number;
+    params: Record<string, unknown>;
+    task: {
+      onContinue?: unknown;
+      _internalRenderTask: { _useRequestAnimationFrame: boolean };
+    };
+  }[],
   /** Pages being drawn now, how often PDF.js cleaned up, and how often it
    *  did with a page being drawn; a drawing takes `ms` */
   draws: { now: 0, ms: 0, cleanups: 0, atOnce: 0 },
@@ -81,18 +89,11 @@ vi.mock('../js/utils/helpers.js', () => ({
       };
       doc.getPage = async (n: number) => {
         const page = await getPage(n);
-        page.render = ((params: {
-          intent?: string;
-          optionalContentConfigPromise?: unknown;
-        }) => {
-          renders.push({
-            page: n,
-            intent: params.intent,
-            layers: params.optionalContentConfigPromise,
-          });
+        page.render = ((params: Record<string, unknown>) => {
           const stuck = stuckRender.get(n) ?? 0;
           if (stuck) stuckRender.set(n, stuck - 1);
-          return {
+          const task = {
+            _internalRenderTask: { _useRequestAnimationFrame: true },
             cancel: () => {},
             promise: failRender.has(n)
               ? Promise.reject(new Error('could not draw the page'))
@@ -105,6 +106,8 @@ vi.mock('../js/utils/helpers.js', () => ({
                     ).then<void>(() => void draws.now--))
                   : Promise.resolve(),
           };
+          renders.push({ page: n, params, task });
+          return task;
         }) as unknown as typeof page.render;
         return page;
       };
@@ -725,7 +728,10 @@ describe('performOcr', () => {
     expect(result.warnings).toEqual([]);
     expect(await wordsOf(result.pdfBytes)).toEqual(['read1', 'read2']);
     expect(renders.map((r) => r.page)).toEqual([1, 2, 2]);
-    expect(renders.every((r) => r.intent === 'print')).toBe(true);
+    for (const { task } of renders) {
+      expect(task._internalRenderTask._useRequestAnimationFrame).toBe(false);
+      expect(task.onContinue).toBeTypeOf('function');
+    }
   });
 
   it('cleans up after many pages, but never while one is being drawn', async () => {
@@ -766,35 +772,21 @@ describe('performOcr', () => {
     expect(letter.warnings.map((w) => w.kind)).toEqual(['recognize-timeout']);
   });
 
-  it('reads the layers that show on the screen, not those that print', async () => {
-    const doc = await PDFDocument.load(await scans(1));
-    const group = (name: string, view: string, print: string) =>
-      doc.context.register(
-        doc.context.obj({
-          Type: 'OCG',
-          Name: PDFString.of(name),
-          Usage: {
-            View: { ViewState: view },
-            Print: { PrintState: print },
-          },
-        })
-      );
-    const screen = group('Screen', 'ON', 'OFF');
-    const paper = group('Paper', 'OFF', 'ON');
-    doc.catalog.set(
-      PDFName.of('OCProperties'),
-      doc.context.obj({
-        OCGs: [screen, paper],
-        D: { BaseState: 'ON', Order: [screen, paper] },
-      })
-    );
+  it('draws a page as it shows on the screen, not as it prints', async () => {
     engines(async (k) => `read${k}`);
-    await performOcr(await doc.save(), { ...options, workers: 1 });
-    const layers = (await renders[0].layers) as {
-      getGroup(id: string): { visible: boolean };
-    };
-    expect(layers.getGroup(`${screen.objectNumber}R`).visible).toBe(true);
-    expect(layers.getGroup(`${paper.objectNumber}R`).visible).toBe(false);
+    await performOcr(await scans(1), { ...options, workers: 1 });
+    // (a layer or a stamp can be on one and not on the other)
+    expect(renders[0].params).not.toHaveProperty('intent');
+    expect(renders[0].params).not.toHaveProperty('annotationMode');
+  });
+
+  it('PDF.js still has the switch for waiting for the screen', async () => {
+    const pdfjs = await readFile('node_modules/pdfjs-dist/build/pdf.mjs', {
+      encoding: 'utf8',
+    });
+    expect(pdfjs).toContain('_internalRenderTask = null;');
+    expect(pdfjs).toMatch(/if \(this\._useRequestAnimationFrame\) \{/);
+    expect(pdfjs).toContain('this.task.onContinue(this._scheduleNextBound)');
   });
 
   it('gives up on an engine that never comes back, keeping what was read', async () => {

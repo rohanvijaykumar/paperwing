@@ -34,6 +34,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import * as L from './scan-bench-lib.mjs';
 import * as P from './scan-pdf-check.mjs';
@@ -78,6 +79,30 @@ async function fixture(name, { comment = false } = {}) {
   }
   const file = join(work, name);
   writeFileSync(file, await doc.save());
+  return file;
+}
+/** A picture of a page with these lines printed on it, for the glass */
+async function printedPage(lines) {
+  const { createCanvas, GlobalFonts } = await import('@napi-rs/canvas');
+  GlobalFonts.registerFromPath(
+    fileURLToPath(
+      new URL(
+        '../../src/acro/fonts/fallback/LiberationSans-Regular.ttf',
+        import.meta.url
+      )
+    ),
+    'Printed'
+  );
+  // (the stand-in's paper is 6 in wide)
+  const canvas = createCanvas(1800, 2400);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 1800, 2400);
+  ctx.fillStyle = '#111';
+  ctx.font = '58px Printed';
+  lines.forEach((line, k) => ctx.fillText(line, 200, 400 + k * 110));
+  const file = join(work, 'printed.png');
+  writeFileSync(file, canvas.toBuffer('image/png'));
   return file;
 }
 const sha = (file) =>
@@ -730,7 +755,18 @@ await app.close();
 // instead of using the open document, it gets this one, and the check below
 // fails; never a real file dialog)
 const decoy = await fixture('Picked instead.pdf');
-app = await L.start({ PAPERWING_TEST_OPEN: decoy });
+// (printed words on the glass: the stand-in's own blocky letters are read
+// by luck)
+const PRINTED = [
+  'The quick brown fox jumps over the lazy dog',
+  'while the harbour office counts the parcels',
+  'that arrived on Monday from the northern islands.',
+];
+app = await L.start({
+  PAPERWING_TEST_OPEN: decoy,
+  PAPERWING_SCAN_TEST_GLASS: await printedPage(PRINTED),
+  PAPERWING_SCAN_TEST_MAX_DPI: '200',
+});
 page = app.page;
 await L.openDialog(page);
 await choose(page, 'Scanner', 'Paperwing Test Scanner');
@@ -787,9 +823,11 @@ await until(page, () =>
 );
 await sleep(1500);
 const text = await pdfText(await docBytes(page));
-// (the stand-in's blocky letters read a little differently on each OS)
+const unread = PRINTED.join(' ')
+  .match(/\w+/g)
+  .filter((w) => !new RegExp(`\\b${w}\\b`).test(text));
 check(
-  (text.match(/SHEET|TEST|LAZY|DOG|QUICK|PAGE|OVER|SCAN/gi) ?? []).length >= 3,
+  unread.length === 0,
   'the new document has the scanned text in it',
   text.slice(0, 120).replace(/\s+/g, ' ')
 );

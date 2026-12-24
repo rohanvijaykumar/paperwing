@@ -5,7 +5,9 @@ import {
   fromDisk,
   handOver,
   LARGE_BYTES,
+  MAX_OPEN_BYTES,
   saveTo,
+  TooLarge,
 } from '../acro/pieces';
 import type { DesktopBridge } from '../acro/desktop';
 
@@ -32,6 +34,15 @@ function shell(cut = false) {
   };
   return { desktop: { pieces } as Pick<DesktopBridge, 'pieces'>, pieces, got };
 }
+
+it('refuses a file over 2 GB before reading any of it', async () => {
+  const { desktop, pieces } = shell();
+  await expect(
+    fromDisk(desktop, { id: 'x', size: MAX_OPEN_BYTES + 1 }, 'huge.pdf')
+  ).rejects.toBeInstanceOf(TooLarge);
+  expect(pieces.read).not.toHaveBeenCalled();
+  expect(pieces.closeFile).toHaveBeenCalledWith('x');
+});
 
 describe('documents to the desktop shell', () => {
   it('sends a small one whole', async () => {

@@ -348,6 +348,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-large-files.mjs
 
+      - name: Large PDFs saved every way (cancelled, twice, in use, cut off)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-large-save.mjs
+
       - name: OCR keeps the document and skips pages that already have text
         if: ${{ !cancelled() }}
         working-directory: desktop

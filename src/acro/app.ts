@@ -49,6 +49,8 @@ import { desktop, isLinux, isMac, key, revealLabel } from './desktop';
 import {
   contains,
   fingerprint,
+  MAX_OPEN_BYTES,
+  TooLarge,
   fromDisk,
   handOver,
   LARGE_BYTES,
@@ -1442,10 +1444,15 @@ async function pickFiles(): Promise<({ file: File } & FileSource)[]> {
   if (desktop) {
     const files: ({ file: File } & FileSource)[] = [];
     for (const f of await desktop.openDialog())
-      files.push({
-        file: await fromDisk(desktop, f.data, f.name),
-        path: f.path,
-      });
+      try {
+        files.push({
+          file: await fromDisk(desktop, f.data, f.name),
+          path: f.path,
+        });
+      } catch (err) {
+        // (the others open)
+        couldntOpen(f.name, err);
+      }
     return files;
   }
   const picker = (window as any).showOpenFilePicker;
@@ -1474,6 +1481,19 @@ async function pickFiles(): Promise<({ file: File } & FileSource)[]> {
       resolve(Array.from(input.files ?? []).map((file) => ({ file })));
     input.click();
   });
+}
+
+/** Says a document can't be opened, and why if there's nothing to report */
+function couldntOpen(name: string, err: unknown) {
+  if (err instanceof TooLarge) {
+    toast(`Couldn't open ${name}: it's larger than 2 GB.`, undefined, 8000);
+    return;
+  }
+  console.error(err);
+  errorToast(
+    `Couldn't open ${name}`,
+    `Couldn't open a document: ${(err as Error)?.message ?? err}`
+  );
 }
 
 async function openFromDialog() {
@@ -1586,18 +1606,13 @@ async function openDocument(
   try {
     performance.mark('pw:open-start');
     const view = unsaved ? undefined : await lastView(source, recentId);
+    if (file.size > MAX_OPEN_BYTES) throw new TooLarge();
     await viewer.open(id, await file.arrayBuffer(), view);
     tab.base = file;
     performance.mark('pw:doc-opened');
   } catch (err) {
     if (tabs.includes(tab)) {
-      if (!(err instanceof OpenCancelled)) {
-        console.error(err);
-        errorToast(
-          `Couldn't open ${file.name}`,
-          `Couldn't open a document: ${(err as Error)?.message ?? err}`
-        );
-      }
+      if (!(err instanceof OpenCancelled)) couldntOpen(file.name, err);
       closeTab(id);
     }
     return undefined;
@@ -2941,11 +2956,7 @@ async function openReceived(f: DesktopFile) {
   try {
     file = await fromDisk(desktop!, f.data, f.name);
   } catch (err) {
-    console.error(err);
-    errorToast(
-      `Couldn't open ${f.name}`,
-      `Couldn't open a document: ${(err as Error)?.message ?? err}`
-    );
+    couldntOpen(f.name, err);
     return;
   }
   await openDocument(file, { path: f.path });
@@ -7202,6 +7213,32 @@ async function saveDoc(
   saveAs = false,
   quiet = false
 ): Promise<boolean> {
+  // One save of a document at a time, in the order they were asked for: a
+  // large one takes a while, and an older version mustn't be written last
+  const before = saving.get(tab);
+  const save = (async () => {
+    if (before) {
+      const saved = await before.catch(() => false);
+      if (!tabs.includes(tab)) return saved;
+      // (Save pressed twice: the first did it)
+      if (saved && !saveAs && !isDirty(tab)) return true;
+    }
+    return saveDocNow(tab, saveAs, quiet);
+  })();
+  saving.set(tab, save);
+  try {
+    return await save;
+  } finally {
+    if (saving.get(tab) === save) saving.delete(tab);
+  }
+}
+const saving = new Map<Tab, Promise<boolean>>();
+
+async function saveDocNow(
+  tab: Tab,
+  saveAs: boolean,
+  quiet: boolean
+): Promise<boolean> {
   tab.saveFailed = undefined;
   await settleForms([tab]);
   const signed = await mayDropSignatures(tab, saveAs ? 'save-as' : 'save');
@@ -7211,7 +7248,7 @@ async function saveDoc(
   if (!saveAs && (tab.path || tab.handle)) {
     const choice = await confirmOverwrite(tab);
     if (choice === 'cancel') return false;
-    if (choice === 'copy') return saveDoc(tab, true);
+    if (choice === 'copy') return saveDocNow(tab, true, false);
   }
   // Redaction marks not applied yet: the text under them would still be in
   // the file (BentoPDF's editor asks, then applies them)

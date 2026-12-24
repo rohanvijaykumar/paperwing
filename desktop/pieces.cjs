@@ -15,6 +15,7 @@ const crypto = require('node:crypto');
 const {
   SaveError,
   besideName,
+  isBesideName,
   reasonFor,
   writable,
 } = require('./save-file.cjs');
@@ -29,9 +30,25 @@ function createPieces({ dir }) {
   /** id -> { handle, size, hash, read: how much was read in order } */
   const outgoing = new Map();
 
+  /** The files being made beside documents: a crash would leave them there */
+  const besideList = path.join(dir, 'beside.txt');
+  let clearing = Promise.resolve();
+
   /** Files left by a crash (at launch, before any are made) */
-  async function clear() {
-    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  function clear() {
+    clearing = (async () => {
+      const list = await fsp.readFile(besideList, 'utf8').catch(() => '');
+      for (const line of list.split('\n').filter(Boolean)) {
+        try {
+          const file = JSON.parse(line);
+          if (isBesideName(file)) await fsp.rm(file, { force: true });
+        } catch {
+          // (cut short, or still in use)
+        }
+      }
+      await fsp.rm(dir, { recursive: true, force: true });
+    })().catch(() => {});
+    return clearing;
   }
 
   /**
@@ -46,7 +63,14 @@ function createPieces({ dir }) {
     if (target && !(await writable(target, fsp)))
       throw new SaveError('read-only');
     try {
-      if (!target) await fsp.mkdir(dir, { recursive: true });
+      await clearing;
+      const noted = fsp.mkdir(dir, { recursive: true });
+      // (a note for after a crash: saving can do without)
+      if (target)
+        await noted
+          .then(() => fsp.appendFile(besideList, `${JSON.stringify(file)}\n`))
+          .catch(() => {});
+      else await noted;
       const handle = await fsp.open(file, 'wx', target ? 0o666 : 0o600);
       incoming.set(id, {
         file,

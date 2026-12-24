@@ -1,10 +1,6 @@
 import Tesseract from 'tesseract.js';
 import { OPS } from 'pdfjs-dist';
-import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
-
-type OptionalContentConfig = Awaited<
-  ReturnType<PDFDocumentProxy['getOptionalContentConfig']>
->;
+import type { PDFPageProxy } from 'pdfjs-dist';
 import {
   PDFArray,
   PDFDocument,
@@ -436,31 +432,26 @@ export function ocrWorkerCount(pages: number): number {
   );
 }
 
-/** Which layers show on the screen, for a page drawn as printed (a layer can
- *  be shown in one and not in the other); undefined: the same in both */
-async function layersAsShown(
-  pdf: PDFDocumentProxy
-): Promise<OptionalContentConfig | undefined> {
-  try {
-    const [shown, printed] = await Promise.all([
-      pdf.getOptionalContentConfig({ intent: 'display' }),
-      pdf.getOptionalContentConfig({ intent: 'print' }),
-    ]);
-    let same = true;
-    for (const id of layerIds(printed)) {
-      const show = shown.getGroup(id)?.visible;
-      if (show === undefined || show === printed.getGroup(id)?.visible)
-        continue;
-      printed.setVisibility(id, show, false);
-      same = false;
+/**
+ * Has a page drawn without waiting for the screen: PDF.js draws its next
+ * part in the screen's next frame, which never comes while the display is
+ * off or locked (#61). Drawing it as printed doesn't wait either, but leaves
+ * out what's only on the screen (layers, and stamps that don't print), which
+ * is there to be read too.
+ */
+function drawnUnseen(task: ReturnType<PDFPageProxy['render']>) {
+  const inner = (
+    task as unknown as {
+      _internalRenderTask?: { _useRequestAnimationFrame: boolean };
     }
-    return same ? undefined : printed;
-  } catch {
-    return undefined;
-  }
+  )._internalRenderTask;
+  if (inner) inner._useRequestAnimationFrame = false;
+  // (the app gets a turn between two parts)
+  task.onContinue = (go: () => void): void => {
+    setTimeout(go);
+  };
+  return task;
 }
-const layerIds = (layers: OptionalContentConfig): string[] =>
-  [...(layers as unknown as Iterable<[string, unknown]>)].map(([id]) => id);
 
 /** One of the engines reading pages, and how far it is */
 interface Reader {
@@ -730,7 +721,6 @@ export async function performOcr(
         .catch(() => {})
         .finally(() => (cleaning = null));
     };
-    const layers = await layersAsShown(pdf);
 
     /** The page drawn for Tesseract, and what it read on it */
     const readPage = async (reader: Reader, i: number): Promise<PageRead> => {
@@ -755,17 +745,9 @@ export async function performOcr(
         if (!context)
           throw new Error(trText('Failed to create canvas context'));
 
-        // As printed: drawn for the screen, PDF.js waits for the screen's
-        // next frame, which never comes while the display is off or locked
-        const task = page.render({
-          canvasContext: context,
-          viewport,
-          canvas,
-          intent: 'print',
-          ...(layers && {
-            optionalContentConfigPromise: Promise.resolve(layers),
-          }),
-        });
+        const task = drawnUnseen(
+          page.render({ canvasContext: context, viewport, canvas })
+        );
         try {
           await within(task.promise, drawTimeoutMs, signal);
         } catch (err) {
