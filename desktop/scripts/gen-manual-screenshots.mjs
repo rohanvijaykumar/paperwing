@@ -115,13 +115,6 @@ async function boxOf(page, target) {
   );
 }
 
-/** By its text: the first visible element matching `sel` whose text starts
- *  with `text` */
-const byText = (sel, text) =>
-  new Function(
-    `return () => [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getClientRects().length && e.textContent.trim().startsWith(${JSON.stringify(text)}))`
-  )();
-
 /** The open dialog (the last one) or menu */
 const openDialog = () =>
   [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], #popover-layer .popover, #popover-layer .menu, #popover-layer [role="menu"]')]

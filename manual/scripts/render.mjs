@@ -46,10 +46,13 @@ const TOOL_SHORTCUTS = {
   toolCrop: 'crop-pdf',
 };
 
+/** What the manual's own HTML says, without its tags */
+const withoutTags = (html, between = '') => html.split(/<[^>]+>/).join(between);
+
+const ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"' };
+
 export function slugify(text) {
-  return String(text)
-    .toLowerCase()
-    .replace(/<[^>]+>/g, '')
+  return withoutTags(String(text).toLowerCase())
     .replace(/&[a-z]+;/g, '')
     .replace(/[‘’'"“”`]/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, '-')
@@ -792,14 +795,9 @@ export async function loadManual({ ref, lang = 'en', inAppHelp = true }) {
     page.html = (lead ? `${lead}\n` : '') + rowShots(md.render(src, env));
     page.env = env;
     page.headings = env.headings;
-    page.text = page.html
-      .replace(/<svg[\s\S]*?<\/svg>/g, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
+    // (each entity once: "&amp;lt;" is the text "&lt;")
+    page.text = withoutTags(page.html.replace(/<svg[\s\S]*?<\/svg>/g, ' '), ' ')
+      .replace(/&(nbsp|amp|lt|gt|quot);/g, (_, name) => ENTITIES[name])
       .replace(/\s+/g, ' ')
       .trim();
     page.ids = env.ids;
