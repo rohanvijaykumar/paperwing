@@ -457,6 +457,36 @@ jobs:
         working-directory: desktop
         run: node bench/check-recovery.mjs
 
+      - name: The basics with two PDFs open (large, from other apps, forms, signed, scanned), changed, saved and reopened (#122)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-everyday.mjs
+
+      - name: Copy, paste and duplicate comments, shapes and stamps (#96)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-copy-comments.mjs
+
+      - name: Copy, paste and duplicate in Edit text & images (#96)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-copy-objects.mjs
+
+      - name: Page labels, saved and read by other readers (#92)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-labels.mjs
+
+      - name: Saving while the file is in use or read-only (#96)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-save-locked.mjs
+
+      - name: A tool that never finishes can be stopped
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-stuck-run.mjs
+
       - name: OCR keeps the document and skips pages that already have text
         if: ${{ !cancelled() }}
         working-directory: desktop

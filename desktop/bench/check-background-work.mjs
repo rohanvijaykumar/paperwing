@@ -205,6 +205,9 @@ try {
   const ticks = (frame) => frame.evaluate(() => window.pwTicks);
   const stopTicks = (frame) =>
     frame.evaluate(() => (window.pwTicking = false)).catch(() => {});
+  // (after a run the tool gets a fresh page, which takes a moment to load)
+  await until(async () => !!engine());
+  await sleep(1500);
   const frames = {
     'the tool’s page': engine(),
     'the workspace': page.mainFrame(),

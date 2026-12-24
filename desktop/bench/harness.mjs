@@ -164,8 +164,9 @@ export async function launch({
     }),
   ]);
 
+  // (a busy CI computer took more than 5 s to answer)
   let browser;
-  for (let i = 0; i < 50 && !browser; i++) {
+  for (const end = Date.now() + 30000; !browser && Date.now() < end; ) {
     try {
       browser = await puppeteer.connect({
         browserURL: `http://127.0.0.1:${debugPort}`,
@@ -175,6 +176,10 @@ export async function launch({
     } catch {
       await sleep(100);
     }
+  }
+  if (!browser) {
+    child.kill();
+    throw new Error("the app started, but couldn't be connected to in 30 s");
   }
   // What a test saves (a tool's ZIP or image result…) goes into its
   // profile, never the computer's Downloads folder

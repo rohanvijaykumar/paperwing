@@ -654,6 +654,20 @@ function toast(
   return el;
 }
 
+/** Says what's being done, once it has taken a moment; the function returned
+ *  takes it away. (Out of sight while a dialog asks something: app.css) */
+function sayWhile(message: string, after = 600): () => void {
+  let el: HTMLElement | undefined;
+  const timer = setTimeout(() => {
+    el = toast(message, undefined, 10 * 60000);
+    el.classList.add('is-working');
+  }, after);
+  return () => {
+    clearTimeout(timer);
+    el?.remove();
+  };
+}
+
 /**
  * Toasts keep clear of open menus: under them (app.css), and at the top of
  * the window while a menu would cover them at the bottom (a small window:
@@ -7241,7 +7255,14 @@ async function saveDoc(
       // (Save pressed twice: the first did it)
       if (saved && !saveAs && !isDirty(tab)) return true;
     }
-    return saveDocNow(tab, saveAs, quiet);
+    // (a large file is looked through for signatures and for changes by
+    // other apps first, which takes a while too)
+    const hush = saveAs ? () => {} : sayWhile(`Saving ${tab.name}…`);
+    try {
+      return await saveDocNow(tab, saveAs, quiet, hush);
+    } finally {
+      hush();
+    }
   })();
   saving.set(tab, save);
   try {
@@ -7255,18 +7276,23 @@ const saving = new Map<Tab, Promise<boolean>>();
 async function saveDocNow(
   tab: Tab,
   saveAs: boolean,
-  quiet: boolean
+  quiet: boolean,
+  hush: () => void
 ): Promise<boolean> {
   tab.saveFailed = undefined;
   await settleForms([tab]);
   const signed = await mayDropSignatures(tab, saveAs ? 'save-as' : 'save');
   if (!signed) return false;
   if (signed === 'copy') saveAs = true;
+  if (saveAs) hush();
   // Saving over a file another app has saved since: ask first
   if (!saveAs && (tab.path || tab.handle)) {
     const choice = await confirmOverwrite(tab);
     if (choice === 'cancel') return false;
-    if (choice === 'copy') return saveDocNow(tab, true, false);
+    if (choice === 'copy') {
+      hush();
+      return saveDocNow(tab, true, false, hush);
+    }
   }
   // Redaction marks not applied yet: the text under them would still be in
   // the file (BentoPDF's editor asks, then applies them)
@@ -7321,8 +7347,10 @@ async function saveDocNow(
         path: saveAs ? undefined : tab.path,
         name: tab.name,
         near: tab.path,
-        writing: (name) =>
-          (saying = toast(`Saving ${name}…`, undefined, 10 * 60000)),
+        writing: (name) => {
+          hush();
+          saying = toast(`Saving ${name}…`, undefined, 10 * 60000);
+        },
       }).finally(() => saying?.remove());
       if (!saved) return false;
       tab.diskHash = saved.hash;
