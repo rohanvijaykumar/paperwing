@@ -452,6 +452,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-large-save.mjs
 
+      - name: Unsaved changes after a crash are never lost (can't open, closed or quit while loading)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-recovery.mjs
+
       - name: OCR keeps the document and skips pages that already have text
         if: ${{ !cancelled() }}
         working-directory: desktop

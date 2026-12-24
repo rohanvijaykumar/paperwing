@@ -1484,14 +1484,16 @@ async function pickFiles(): Promise<({ file: File } & FileSource)[]> {
 }
 
 /** Says a document can't be opened, and why if there's nothing to report */
-function couldntOpen(name: string, err: unknown) {
+function couldntOpen(name: string, err: unknown, recovered = false) {
   if (err instanceof TooLarge) {
     toast(`Couldn't open ${name}: it's larger than 2 GB.`, undefined, 8000);
     return;
   }
   console.error(err);
   errorToast(
-    `Couldn't open ${name}`,
+    recovered
+      ? `Couldn't open ${name}. Its changes are kept, and Paperwing tries again the next time it starts.`
+      : `Couldn't open ${name}`,
     `Couldn't open a document: ${(err as Error)?.message ?? err}`
   );
 }
@@ -1599,7 +1601,8 @@ async function openDocument(
   tab.handle = source.handle;
   tab.path = source.path;
   tab.recentId = recentId;
-  tab.recoveryId = unsaved?.recoveryId;
+  // (a recovery copy becomes this tab's once it's open: until then, closing
+  // the tab, quitting or failing to open it must leave the copy there)
   const id = tab.id;
   activate(id);
 
@@ -1612,7 +1615,8 @@ async function openDocument(
     performance.mark('pw:doc-opened');
   } catch (err) {
     if (tabs.includes(tab)) {
-      if (!(err instanceof OpenCancelled)) couldntOpen(file.name, err);
+      if (!(err instanceof OpenCancelled))
+        couldntOpen(file.name, err, !!unsaved?.recoveryId);
       closeTab(id);
     }
     return undefined;
@@ -1648,7 +1652,7 @@ async function openDocument(
     // Unchanged, it's saved as it came: writing it anew would break any
     // signatures in it, and take long for a large scan
     tab.asOpened = { version: tab.version, file };
-    tab.recoveryId ??= await keepRecoveryCopy(file);
+    tab.recoveryId = unsaved.recoveryId ?? (await keepRecoveryCopy(file));
     return tab;
   }
 
@@ -2921,20 +2925,18 @@ async function writeRecoveryCopy(tab: Tab) {
     void recovery.delete(id);
 }
 
-/** Unsaved documents left by a crash: reopen them, still unsaved */
-async function recoverUnsaved() {
+/** Unsaved documents left by a crash: reopen them, still unsaved. One that
+ *  can't be read or opened now keeps its copy for the next start (the shell
+ *  removes old ones). Returns how many came back. */
+async function recoverUnsaved(
+  found: { id: string; name: string }[]
+): Promise<number> {
   const recovery = desktop?.recovery;
-  if (!recovery) return;
-  const found = await recovery
-    .list()
-    .catch((): { id: string; name: string }[] => []);
+  if (!recovery) return 0;
   let reopened = 0;
   for (const r of found) {
     const data = await recovery.read(r.id).catch((): null => null);
-    if (!data) {
-      void recovery.delete(r.id);
-      continue;
-    }
+    if (!data) continue;
     const file = await fromDisk(desktop!, data, r.name).catch((): null => null);
     if (!file) continue;
     const tab = await openDocument(file, {}, undefined, undefined, {
@@ -2948,6 +2950,22 @@ async function recoverUnsaved() {
         ? 'Recovered 1 document with unsaved changes'
         : `Recovered ${reopened} documents with unsaved changes`
     );
+  return reopened;
+}
+
+/** The last session's tabs, then unsaved documents left by a crash. Those
+ *  end up in front, so the session's own front tab doesn't load meanwhile:
+ *  it's often the same file, and two of 500 MB at once can take all the
+ *  memory there is. */
+async function comeBack() {
+  const found =
+    (await desktop?.recovery
+      ?.list()
+      .catch((): { id: string; name: string }[] => [])) ?? [];
+  const waiting = await restoreSession(found.length > 0);
+  const reopened = await recoverUnsaved(found);
+  if (waiting && !reopened && activeId === 'home' && tabs.includes(waiting))
+    activate(waiting.id);
 }
 
 /** A file the shell sent (opened from the system, or with a second start) */
@@ -9764,15 +9782,16 @@ function persistSession() {
   }
 }
 
-async function restoreSession() {
-  if (!getPrefs().restoreSession) return;
+/** `hold`: the tab to show in front isn't loaded yet but returned */
+async function restoreSession(hold = false): Promise<Tab | undefined> {
+  if (!getPrefs().restoreSession) return undefined;
   let saved: { docs: string[]; active: string | null } | null = null;
   try {
     saved = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
   } catch {
     saved = null;
   }
-  if (!saved?.docs?.length) return;
+  if (!saved?.docs?.length) return undefined;
   // Tabs come back at once; only the one in front loads its document now,
   // the rest when they're first shown (see loadPending)
   restoring = true;
@@ -9800,10 +9819,15 @@ async function restoreSession() {
     ? tabs.find((t) => t.path === launchPath)
     : (restored.find((t) => t.recentId === saved!.active) ?? restored.at(-1));
   launchPath = undefined;
+  if (hold && front?.pending) {
+    renderTabs(); // (the saved session stays as it is)
+    return front;
+  }
   if (front && (activeId === 'home' || front.id !== activeId))
     activate(front.id);
   else renderTabs();
   persistSession();
+  return undefined;
 }
 
 /** A tab restored from the last session loads its document on first view */
@@ -11168,7 +11192,7 @@ document.documentElement.dataset.ready = '';
 // The first screen is drawn: the desktop shell can show the window now, and
 // hands over any file the OS asked it to open
 void desktop?.ready();
-void restoreSession().then(recoverUnsaved);
+void comeBack();
 // Start the PDF engine straight away (it compiles in a worker), so the first
 // document doesn't wait for it
 void viewer.warmUp().then(() =>
