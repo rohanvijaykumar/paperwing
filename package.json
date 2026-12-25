@@ -22,6 +22,7 @@
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest watch",
+    "build:sign": "vite build --config sign/vite.config.ts",
     "build:docker": "vite build",
     "format": "prettier --write .",
     "release": "node scripts/release.js patch",
