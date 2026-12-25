@@ -263,6 +263,7 @@ import {
   noteError,
   openReport,
   showMyReports,
+  tickReplies,
 } from './report/dialog';
 import { MANAGED, anyManaged, reportsOff, updatesManaged } from './policy';
 import {
@@ -430,6 +431,8 @@ interface MenuItem {
   toggle?: boolean;
   /** What it does, in a line under the label (read as its description) */
   hint?: string;
+  /** Something new behind it ("2 new"), after the label */
+  badge?: string;
   onClick?: () => void;
 }
 let menuHints = 0;
@@ -584,6 +587,7 @@ function showMenu(
               h('span', { class: 'mi-hint', id: hintId }, it.hint)
             )
           : h('span', { class: 'mi-label' }, it.label),
+        it.badge && h('span', { class: 'mi-badge' }, it.badge),
         it.shortcut && h('span', { class: 'mi-key' }, it.shortcut),
         choice &&
           !leftTick &&
@@ -871,12 +875,23 @@ function downloadUpdate(update: AvailableUpdate) {
   );
 }
 
-/** Until this build is updated, Help shows a dot and an Update/Download
- *  entry */
-function showUpdateMarker(update: AvailableUpdate) {
+/** What Help's dot stands for: a newer version (until this build is
+ *  updated; the menu has an Update/Download entry) and the maintainer's
+ *  replies (until they're read in My reports) */
+const helpNews = { version: '', replies: 0 };
+function showHelpNews(news: Partial<typeof helpNews>) {
+  Object.assign(helpNews, news);
+  const { version, replies } = helpNews;
   const help = $('#help-btn');
-  help.classList.add('has-update');
-  const label = `Help · Paperwing ${update.version} is available`;
+  help.classList.toggle('has-update', !!version);
+  help.classList.toggle('has-replies', replies > 0);
+  const label = [
+    'Help',
+    version && `Paperwing ${version} is available`,
+    replies && `${replies} new ${replies === 1 ? 'reply' : 'replies'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   help.setAttribute('aria-label', label);
   // (the tooltip takes its text from title, or data-tip once it has moved it)
   help.setAttribute(help.hasAttribute('title') ? 'title' : 'data-tip', label);
@@ -4758,7 +4773,11 @@ function renderLeftPanel(tab: Tab) {
         renderLeftPanel(tab);
       }),
       h('span', { class: 'lp-title' }, t.name),
-      iconBtn('help', 'Help for this tool', () => void openHelpFor({ tool: t.id })),
+      iconBtn(
+        'help',
+        'Help for this tool',
+        () => void openHelpFor({ tool: t.id })
+      ),
       // (a native tool is Paperwing's own: it has no page to show full)
       !('native' in tab.panelTool) &&
         iconBtn('expand', 'Open in full view', () => {
@@ -8456,6 +8475,9 @@ $('#help-btn').addEventListener('click', (e) => {
             ? [
                 {
                   label: 'My reports',
+                  badge: helpNews.replies
+                    ? `${helpNews.replies} new`
+                    : undefined,
                   onClick: (): void => void showMyReports(),
                 },
               ]
@@ -10208,7 +10230,7 @@ function showPreferences() {
           'Check for updates',
           updatesManaged
             ? MANAGED
-            : 'Looks for new versions on GitHub when Paperwing starts and every two hours. Nothing else is sent.',
+            : 'Looks for new versions on GitHub when Paperwing starts and every two hours, and for replies to problems you reported. Nothing else is sent.',
           prefs.checkUpdates && !updatesManaged,
           (v) => setPrefs({ checkUpdates: v }),
           updatesManaged
@@ -11053,10 +11075,7 @@ window.addEventListener(
   (e) => {
     if (e.isComposing) return;
     // F1: the manual's page for what's open, a dialog included
-    if (
-      e.key === 'F1' &&
-      !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)
-    ) {
+    if (e.key === 'F1' && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) {
       e.preventDefault();
       e.stopPropagation();
       openContextHelp();
@@ -11282,7 +11301,7 @@ if (desktop) {
   // A newer version: a notice when it's found (until "Later"), and the
   // Help marker until this build is updated
   onUpdateAvailable((update, fresh) => {
-    showUpdateMarker(update);
+    showHelpNews({ version: update.version });
     if (fresh && !isRemindLater(update.version) && !updateProgress)
       updateAvailableToast(update);
   });
@@ -11326,6 +11345,8 @@ declare const __PAPERWING_REPO__: string;
       ? (findPages(root, layout).find((p) => p.index === index)?.page ?? null)
       : null;
   },
+  /** Looks whether it's time to ask about replies (tests set the clock) */
+  tickReplies,
 };
 
 setTimeout(noteUpdated, 1500);
@@ -11343,6 +11364,8 @@ initReports({
   version: __PAPERWING_VERSION__,
   repo: __PAPERWING_REPO__,
   mayCheckOnline: () => getPrefs().checkUpdates && !updatesManaged,
+  presenting: () => !!presenting,
+  unreadReplies: (replies) => showHelpNews({ replies }),
 });
 
 hydrateIcons();

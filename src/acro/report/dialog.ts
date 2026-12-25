@@ -52,6 +52,7 @@ import {
   replyNotice,
   repliesToNotify,
   scrubError,
+  unseenCount,
   unseenReplies,
   wasEdited,
   type Draft,
@@ -59,6 +60,7 @@ import {
   type ReportReply,
 } from './logic';
 import { editPicture } from './markup';
+import { createReplyWatch } from './reply-watch';
 import { reportsOff } from '../policy';
 import {
   issuePoster,
@@ -82,6 +84,11 @@ export interface ReportContext {
   /** The user lets Paperwing check online (Preferences ▸ updates): the
    *  status of their reports is checked only then */
   mayCheckOnline(): boolean;
+  /** A presentation is on: nothing pops up over it */
+  presenting(): boolean;
+  /** How many of the maintainer's replies haven't been read (Help's dot,
+   *  and the count by My reports) */
+  unreadReplies(count: number): void;
 }
 
 export interface OpenOptions {
@@ -1584,6 +1591,8 @@ export async function showMyReports(options: { open?: string[] } = {}) {
       const statuses = await bridge.status([
         ...new Set(sent.map((r) => r.issue)),
       ]);
+      replyWatch.checked(!!statuses);
+      void refreshUnread();
       for (const [n, cells] of statusCells) {
         const d = describeStatus(statuses?.[n] ?? undefined, ctx.version);
         for (const c of cells) {
@@ -1701,7 +1710,7 @@ function repliesBlock(
     if (marked || !unseen.size) return;
     marked = true;
     badge?.remove();
-    void bridge?.markSeen(r.reportId);
+    void seen(r.reportId);
   };
   details.addEventListener('toggle', () => {
     onToggle(details.open);
@@ -1917,11 +1926,12 @@ function sentRow(
     statusCell,
     iconButton('externalLink', `Open #${r.issue} on GitHub`, () => {
       // (the replies are read there)
-      if (unseenReplies(r).length) void bridge!.markSeen(r.reportId);
+      if (unseenReplies(r).length) void seen(r.reportId);
       window.open(r.url, '_blank', 'noopener');
     }),
     iconButton('trash', 'Remove from this list', async () => {
       await bridge!.forget(r.reportId);
+      void refreshUnread();
       await rerender();
     })
   );
@@ -1963,6 +1973,25 @@ function waitingRow(w: WaitingReport, rerender: () => Promise<void>) {
   );
 }
 
+/* Replies not read yet ------------------------------------------------------ */
+
+let unreadAsked = 0;
+/** Tells the app how many replies wait to be read (from the list kept on
+ *  this computer: nothing is asked online) */
+async function refreshUnread() {
+  if (!bridge) return;
+  const mine = ++unreadAsked;
+  const list = await bridge.history().catch((): null => null);
+  // (a later count is on its way: that one tells)
+  if (list && mine === unreadAsked) ctx.unreadReplies(unseenCount(list));
+}
+
+/** The user read a report's replies */
+async function seen(reportId: string) {
+  await bridge?.markSeen(reportId).catch(() => {});
+  await refreshUnread();
+}
+
 /* Start-up: errors, crashes, waiting reports, "it's fixed", replies --------- */
 
 /** An error the user saw (it goes in the next report's recent errors) */
@@ -1998,7 +2027,11 @@ export function initReports(context: ReportContext) {
   );
   window.addEventListener('online', () => void bridge.sendOutbox());
 
-  setTimeout(() => void startupChecks(), 4000);
+  void refreshUnread();
+  setTimeout(() => {
+    void startupChecks().finally(() => void replyWatch.tick());
+  }, 4000);
+  replyWatch.start();
 }
 
 async function startupChecks() {
@@ -2010,7 +2043,7 @@ async function startupChecks() {
       { label: 'Report', onClick: () => openReport({ category: 'crash' }) },
       15000
     );
-    return;
+    // (and on: a reply may be waiting too, and toasts stack)
   }
   const waiting = await bridge.outbox();
   const old = waiting.filter(
@@ -2024,20 +2057,31 @@ async function startupChecks() {
       { label: 'Show', onClick: () => void showMyReports() },
       12000
     );
-    // (and on to the status and replies: toasts stack)
   }
-  if (!ctx.mayCheckOnline()) return;
+}
+
+/** What became of the reports, and the maintainer's replies: at start and
+ *  every few hours after (reply-watch.ts) */
+const replyWatch = createReplyWatch(async () => {
+  if (!bridge || !ctx.mayCheckOnline() || ctx.presenting()) return null;
   const before = await bridge.history();
-  if (!before.length) return;
+  if (!before.length) return null;
   const statuses = await bridge.status(
     [...new Set(before.map((r) => r.issue))].slice(0, 20)
   );
-  if (!statuses) return;
+  if (!statuses) return false;
   // (read again: the status check kept the replies it found)
   const sent = await bridge.history();
+  void refreshUnread();
+  // (a presentation began meanwhile: told about after it)
+  if (ctx.presenting()) return null;
   notifyFixed(sent, statuses);
   await notifyReplies(sent);
-}
+  return true;
+});
+
+/** Asks now if it's time to (the app checks drive the clock) */
+export const tickReplies = () => replyWatch.tick();
 
 /** "It's fixed in this version", once per issue */
 function notifyFixed(

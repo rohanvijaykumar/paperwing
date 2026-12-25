@@ -14,6 +14,10 @@
  *    edited reply is updated, marked "edited", and isn't new again
  *  - the relay down, failing or older: the replies known stay; an issue
  *    deleted from GitHub: "No longer on GitHub", replies as they were
+ *  - Help has a dot, and My reports in its menu a count, until the replies
+ *    are read (or their report is removed); kept over a restart, offline too
+ *  - asked again about every three hours (the clock is moved), half an hour
+ *    after a failure, not during a presentation; after a crash as well
  *  - the online check off: no request at all, and My reports says why
  *  - the reporter replies (Reply, "Add details" before any reply): sent
  *    with the report's token, shown as "You" in the conversation; a draft
@@ -38,6 +42,9 @@ const check = (ok, what, detail = '') => {
 };
 const sample = fileURLToPath(
   new URL('../../src/tests/fixtures/sample.pdf', import.meta.url)
+);
+const { version } = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8')
 );
 const REPO = 'https://github.com/rohanvijaykumar/paperwing/issues';
 
@@ -254,6 +261,46 @@ const toastText = () =>
       .filter((t) => t.includes('replied'))
   );
 
+/** Help's dot, what the button is called, and the count in its menu */
+async function helpNews() {
+  await page.click('#help-btn');
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll('#popover-layer .menu-item')].some((b) =>
+        b.textContent.includes('My reports')
+      ),
+    { timeout: 5000 }
+  );
+  const news = await page.evaluate(() => {
+    const help = document.querySelector('#help-btn');
+    const dot = getComputedStyle(help, '::after');
+    const item = [...document.querySelectorAll('.menu-item')].find((b) =>
+      b.textContent.includes('My reports')
+    );
+    const badge = item.querySelector('.mi-badge');
+    const box = badge?.getBoundingClientRect();
+    return {
+      dot: dot.content !== 'none' && dot.width === '8px',
+      label: help.getAttribute('aria-label'),
+      tip: help.getAttribute('data-tip') ?? help.getAttribute('title'),
+      badge: badge?.textContent ?? '',
+      fits: !box || (box.left >= 0 && box.right <= innerWidth),
+    };
+  });
+  await page.keyboard.press('Escape');
+  await sleep(200);
+  return news;
+}
+const noNews = (n) => !n.dot && n.badge === '' && n.label === 'Help';
+/** Moves the page's clock on, and lets the app look at it */
+const later = (minutes) =>
+  page.evaluate(async (m) => {
+    const real = (window.__realNow ??= Date.now.bind(Date));
+    const skew = (window.__skew = (window.__skew ?? 0) + m * 60000);
+    Date.now = () => real() + skew;
+    await window.__acro.tickReplies();
+  }, minutes);
+
 /** Clicks the button whose text is `text` (inside `scope`) */
 async function press(text, scope = 'body', timeout = 10000) {
   await page.waitForFunction(
@@ -377,6 +424,24 @@ check(
   '…or after its comment by the comment’s id'
 );
 
+let news = await helpNews();
+check(
+  news.dot &&
+    news.badge === '5 new' &&
+    news.label === 'Help · 5 new replies' &&
+    news.tip === news.label,
+  'Help has a dot, My reports says "5 new" (a reply on two reports is one)',
+  JSON.stringify(news)
+);
+if (process.env.REPLIES_SHOT) {
+  await page.click('#help-btn');
+  await sleep(300);
+  await page.screenshot({
+    path: join(process.env.REPLIES_SHOT, 'replies-help.png'),
+  });
+  await page.keyboard.press('Escape');
+}
+
 await press('View', '.toast');
 await waitTitle('My reports');
 await checked();
@@ -452,6 +517,8 @@ check(
   'opened reports are marked seen in the reports list'
 );
 await close();
+news = await helpNews();
+check(noNews(news), 'all read: the dot and the count go', JSON.stringify(news));
 
 /* 2. A reply comes in while the app is open: "New reply" until opened ---------- */
 
@@ -854,6 +921,116 @@ check(
 );
 await close();
 
+/* 5c. Asked again while the app is open; the dot until read --------------------- */
+
+await sleep(300);
+news = await helpNews();
+check(
+  news.dot && news.badge === '1 new' && news.label === 'Help · 1 new reply',
+  'one reply not opened yet (the last restart): the dot is there',
+  JSON.stringify(news)
+);
+const before5c = relay.asked.length;
+relay.issues[101].replies.push(
+  reply(102, 'Try 2.2.1, please.', '2026-12-10T08:00:00Z')
+);
+await later(170);
+check(
+  relay.asked.length === before5c,
+  'under three hours after the last look: nothing is asked'
+);
+// (a presentation, without the window going full screen)
+await page.evaluate(() => {
+  document.documentElement.requestFullscreen = () => Promise.resolve();
+});
+await page.keyboard.down('Control');
+await page.keyboard.press('KeyL');
+await page.keyboard.up('Control');
+await page.waitForFunction(
+  () => document.body.classList.contains('is-reading'),
+  { timeout: 10000 }
+);
+await sleep(1000);
+await later(20);
+check(
+  relay.asked.length === before5c && (await toastText()).length === 0,
+  'three hours, but a presentation is on: not now'
+);
+await page.keyboard.press('Escape');
+await page.waitForFunction(
+  () => !document.body.classList.contains('is-reading'),
+  { timeout: 10000 }
+);
+relay.mode = 'down';
+await later(10);
+check(relay.asked.length > before5c, 'after it: asked (the relay is down)');
+let failed5c = relay.asked.length;
+relay.mode = 'ok';
+await later(20);
+check(relay.asked.length === failed5c, 'a failure: not again at once');
+await later(10);
+await sleep(500);
+notices = await toastText();
+check(
+  relay.asked.length === failed5c + 1 &&
+    notices.length === 1 &&
+    notices[0].startsWith('The maintainer replied to your report.'),
+  'half an hour later it is: the new reply is told about, with no restart',
+  JSON.stringify(notices)
+);
+news = await helpNews();
+check(
+  news.dot && news.badge === '2 new',
+  'and counted on Help',
+  JSON.stringify(news)
+);
+await openMyReports();
+await checked();
+check(
+  (await shown('r-bench1')).badge === 'New reply',
+  'My reports shows which one'
+);
+await page.click('.rp-item[data-report="r-bench1"] .rp-replies > summary');
+await sleep(500);
+await close();
+news = await helpNews();
+check(news.badge === '1 new', 'opened: one fewer', JSON.stringify(news));
+// After a crash the app still asks, and offers to report the crash
+relay.issues[101].replies.push(
+  reply(103, 'Did that help?', '2026-12-11T08:00:00Z')
+);
+await app.close({ keepProfile: true });
+writeFileSync(
+  join(profile, 'last-crash.json'),
+  JSON.stringify({ reason: 'crashed', exitCode: 1, at: Date.now(), version })
+);
+before = relay.asked.length;
+await start();
+check(await startupAsked(before), 'after a crash, replies are asked about too');
+const both = await page.evaluate(() =>
+  [...document.querySelectorAll('.toast')].map((t) => t.textContent)
+);
+check(
+  both.some((t) => t.includes('closed unexpectedly')) &&
+    both.some((t) => t.includes('replied')),
+  'both are said: the crash and the reply',
+  JSON.stringify(both)
+);
+// A report removed from the list takes its replies with it
+await openMyReports();
+await checked();
+await page.click(
+  '.rp-item[data-report="r-bench1"] button[aria-label="Remove from this list"]'
+);
+await page.waitForFunction(
+  () => !document.querySelector('.rp-item[data-report="r-bench1"]'),
+  { timeout: 10000 }
+);
+await sleep(300);
+await close();
+news = await helpNews();
+check(news.badge === '1 new', 'its report removed: not counted', news.badge);
+
 /* 6. The online check off: no requests, and My reports says why -------------- */
 
 await page.evaluate(() => {
@@ -873,6 +1050,8 @@ check(
   'online check off: nothing is asked, at start or in My reports',
   `${relay.asked.length - before} requests`
 );
+await later(200);
+check(relay.asked.length === before, '…nor hours later');
 const note = await page.evaluate(
   () => document.querySelector('.rp-offline-note')?.textContent ?? ''
 );
@@ -886,6 +1065,12 @@ check(
   'the replies known still show'
 );
 await close();
+news = await helpNews();
+check(
+  news.dot && news.badge === '1 new',
+  'a reply not read yet keeps its dot, offline and after a restart',
+  JSON.stringify(news)
+);
 
 /* 7. Dark theme, a 360×280 window: the notice and the replies fit -------------- */
 
@@ -909,6 +1094,12 @@ await restart({ width: 360, height: 280 });
 await startupAsked(before);
 notices = await toastText();
 check(notices.length === 1, 'small window: the notice shows');
+news = await helpNews();
+check(
+  news.dot && news.badge === '2 new' && news.fits,
+  'small window: the dot, and the count fits in the menu',
+  JSON.stringify(news)
+);
 await press('View', '.toast');
 await waitTitle('My reports');
 await checked();

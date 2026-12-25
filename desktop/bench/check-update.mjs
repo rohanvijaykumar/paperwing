@@ -4,6 +4,7 @@
  * downloads nothing until Update is chosen, then downloads it, checks its
  * SHA-512 and offers a restart; Help ▸ Check for updates reports it.
  * In this test mode (PAPERWING_UPDATE_TEST_FEED) nothing is ever installed.
+ * A reply to a report waits too: Help's one dot stands for both.
  *   node bench/check-update.mjs
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -74,8 +75,40 @@ const cache = mkdtempSync(
 // to XDG_CACHE_HOME)
 const appImage = join(cache, 'Paperwing-old.AppImage');
 if (linux) writeFileSync(appImage, randomBytes(64 * 1024));
+// A report sent earlier, with a reply not read yet (the feed's server
+// stands in for the relay and knows nothing of it: what's kept stays)
+const profile = mkdtempSync(
+  join(process.env.BENCH_TMP || tmpdir(), 'pw-update-')
+);
+const at = '2026-12-06T09:00:00.000Z';
+writeFileSync(
+  join(profile, 'reports.json'),
+  JSON.stringify([
+    {
+      issue: 101,
+      url: 'https://github.com/rohanvijaykumar/paperwing/issues/101',
+      reportId: 'r-update1',
+      comment: false,
+      summary: 'Bench: a reply not read yet',
+      category: 'broken',
+      sentAt: Date.parse('2026-12-05T12:00:00Z'),
+      replies: [
+        {
+          id: 201,
+          author: 'rohanvijaykumar',
+          createdAt: at,
+          updatedAt: at,
+          text: 'Fixed in the next version.',
+          url: 'https://github.com/rohanvijaykumar/paperwing/issues/101#issuecomment-201',
+        },
+      ],
+    },
+  ])
+);
 const app = await launch({
+  profile,
   env: {
+    PAPERWING_REPORT_URL: feed.replace(/\/$/, ''),
     PAPERWING_UPDATE_TEST_FEED: feed,
     LOCALAPPDATA: cache,
     ...(linux ? { APPIMAGE: appImage, XDG_CACHE_HOME: cache } : {}),
@@ -121,6 +154,42 @@ check(
   ),
   'Help shows the update'
 );
+const helpLabel = () =>
+  page.evaluate(() =>
+    document.querySelector('#help-btn').getAttribute('aria-label')
+  );
+check(
+  (await helpLabel()) === 'Help · Paperwing 9.9.9 is available · 1 new reply',
+  `and the reply not read yet: "${await helpLabel()}"`
+);
+await page.evaluate(() => window.paperwing.report.markSeen('r-update1'));
+await page.evaluate(() => document.querySelector('#help-btn').click());
+await page.waitForFunction(() =>
+  [...document.querySelectorAll('.menu-item')].some((b) =>
+    b.textContent.includes('My reports')
+  )
+);
+await page.evaluate(() =>
+  [...document.querySelectorAll('.menu-item')]
+    .find((b) => b.textContent.includes('My reports'))
+    .click()
+);
+await page
+  .waitForFunction(
+    () =>
+      document.querySelector('#help-btn').getAttribute('aria-label') ===
+        'Help · Paperwing 9.9.9 is available' &&
+      document.querySelector('#help-btn').classList.contains('has-update'),
+    { timeout: 10000 }
+  )
+  .then(() => check(true, 'the reply read: the dot stays for the update'))
+  .catch(async () =>
+    check(
+      false,
+      `the reply read: the dot stays for the update ("${await helpLabel()}")`
+    )
+  );
+await page.keyboard.press('Escape');
 // Update: downloads (with progress), then offers the restart
 await page.evaluate(() =>
   [...document.querySelectorAll('#update-toast button')]
@@ -171,6 +240,12 @@ if (failures || process.env.VERBOSE) {
   console.log('updater:', updaterLog.join(' || '));
 }
 await app.close();
+rmSync(profile, {
+  recursive: true,
+  force: true,
+  maxRetries: 10,
+  retryDelay: 200,
+});
 server.close();
 try {
   rmSync(cache, {
