@@ -1243,6 +1243,14 @@ await until(
   30000
 );
 await sleep(6000); // (the recovery copy is written a few seconds in)
+const kept = () => {
+  try {
+    return readdirSync(join(profile, 'Unsaved'));
+  } catch (e) {
+    return e.code;
+  }
+};
+const keptBefore = kept();
 app.child.kill('SIGKILL');
 await new Promise((r) => app.child.once('exit', r));
 app = await launch({ profile, env: { PAPERWING_SCAN_TEST: '1' } });
@@ -1259,10 +1267,20 @@ const recovered = await until(
 const names = await page.evaluate(() =>
   [...document.querySelectorAll('#tabs .tab')].map((t) => t.textContent.trim())
 );
+const came = !!recovered && names.some((n) => /^Scan \d{4}/.test(n));
 check(
-  !!recovered && names.some((n) => /^Scan \d{4}/.test(n)),
+  came,
   'after a crash, the unsaved scans come back',
-  JSON.stringify(names)
+  JSON.stringify(
+    came
+      ? names
+      : {
+          names,
+          keptBefore,
+          keptAfter: kept(),
+          said: await page.$eval('#toasts', (t) => t.textContent),
+        }
+  )
 );
 await app.close();
 

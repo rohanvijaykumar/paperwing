@@ -513,7 +513,7 @@ jobs:
         run: node bench/check-viewer.mjs
 
       # The app as it's packaged: what it tells macOS it can open
-      - name: Paperwing can be the default PDF app (Finder's Open with)
+      - name: macOS offers Paperwing for PDFs (Finder's Open with)
         if: ${{ !cancelled() }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
