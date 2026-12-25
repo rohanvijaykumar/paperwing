@@ -204,6 +204,7 @@ test('Linux: a default that didn’t change is a failure', async () => {
 
 test('awkward paths are escaped as .desktop files ask', () => {
   assert.equal(execArg('/a/100% "x"$y'), '"/a/100%% \\\\"x\\\\"\\\\$y"');
+  assert.equal(execArg('/a\\b'), '"/a\\\\\\\\b"');
 });
 
 test('macOS, and Linux from source: not offered', async () => {
