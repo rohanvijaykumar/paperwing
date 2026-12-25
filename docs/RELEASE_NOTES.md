@@ -31,6 +31,8 @@ everything new in 2.2.1, 2.2, 2.1 and 2.0 is listed below too.
 - **⌘Q quits Paperwing on a Mac.** It only closed the window.
 - **After a crash,** tabs you had just opened and preferences you had just changed are kept, and your
   unsaved changes stay until you have them open again.
+- **On Windows, Paperwing is in the list of apps** in Settings ▸ Apps ▸ Default apps, so you can find
+  it there to open your PDFs. Before, you had to search for .pdf.
 - **Markups no longer blink off** for a moment as a PDF opens on a slow or busy computer.
 - **Enhance scanned pages** no longer shows comments twice, and says when a page's text became part of
   the picture.

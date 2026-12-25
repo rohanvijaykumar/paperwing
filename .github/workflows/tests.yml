@@ -448,6 +448,45 @@ jobs:
 
   # Scanning in the desktop shell (desktop/scan.cjs) and network scanners
   # (desktop/escl.cjs, against a pretend eSCL scanner), on Windows
+  # The Windows installer, run as a user and an administrator would: what it
+  # registers with Windows (Default apps, the PDF file type), an update, and
+  # that uninstalling leaves none of it
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      HUSKY: 0
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          npm ci
+          npm ci --prefix desktop
+
+      - name: Build the web app
+        working-directory: desktop
+        run: npm run build:web
+
+      - name: Make the installer
+        working-directory: desktop
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Install, update and uninstall it
+        shell: powershell
+        run: desktop/tests/win-installer.ps1 -Setup (Get-ChildItem desktop/release/*Setup*.exe).FullName
+
   windows-scanner:
     runs-on: windows-latest
     steps:

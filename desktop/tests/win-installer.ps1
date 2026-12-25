@@ -1,0 +1,89 @@
+<#
+  The Windows installer, really run (CI only: it installs Paperwing on this
+  computer). For the current user, then for everyone (/allusers):
+
+  - installs, and Windows has Paperwing in Default apps' list of apps
+    (RegisteredApplications), with a PDF file type that starts it
+  - an update from a version without that registration adds it
+  - uninstalling takes all of it away
+
+    win-installer.ps1 -Setup desktop\release\Paperwing-Setup-2.2.2-x64.exe
+#>
+param([Parameter(Mandatory)][string]$Setup)
+$ErrorActionPreference = 'Stop'
+if (-not $env:CI) { throw 'This installs and removes Paperwing: it runs in CI only.' }
+$script:failed = 0
+
+function Test-That([bool]$Ok, [string]$What, $Detail = '') {
+  if (-not $Ok) { $script:failed++ }
+  $mark = if ($Ok) { 'ok  ' } else { 'FAIL' }
+  $more = if ($Detail) { ": $Detail" } else { '' }
+  Write-Host "$mark $What$more"
+}
+
+function Get-Value([string]$Key, [string]$Name) {
+  if (-not (Test-Path -LiteralPath $Key)) { return $null }
+  return (Get-Item -LiteralPath $Key).GetValue($Name)
+}
+
+function Wait-Until([scriptblock]$Is, [int]$Seconds = 120) {
+  $end = (Get-Date).AddSeconds($Seconds)
+  while ((Get-Date) -lt $end) {
+    if (& $Is) { return $true }
+    Start-Sleep -Milliseconds 500
+  }
+  return $false
+}
+
+function Invoke-Setup([string[]]$Arguments) {
+  $p = Start-Process -FilePath $Setup -ArgumentList $Arguments -Wait -PassThru
+  return $p.ExitCode
+}
+
+function Test-Registered([string]$Hive, [string]$Label) {
+  $at = Get-Value "${Hive}:\Software\RegisteredApplications" 'Paperwing'
+  Test-That ($at -eq 'Software\Paperwing\Capabilities') "${Label}: in Default apps' list of apps" $at
+  if (-not $at) { return $null }
+  $name = Get-Value "${Hive}:\$at" 'ApplicationName'
+  Test-That ($name -eq 'Paperwing') "${Label}: under its name" $name
+  $icon = (Get-Value "${Hive}:\$at" 'ApplicationIcon') -replace ',0$', ''
+  Test-That ([bool]$icon -and (Test-Path -LiteralPath $icon)) "${Label}: with its icon" $icon
+  $type = Get-Value "${Hive}:\$at\FileAssociations" '.pdf'
+  $command = Get-Value "${Hive}:\Software\Classes\$type\shell\open\command" ''
+  $exe = if ($command -match '^"?(.+?\.exe)"?\s') { $Matches[1] } else { '' }
+  Test-That ([bool]$exe -and (Test-Path -LiteralPath $exe)) "${Label}: its PDF file type starts it" $command
+  $offered = Test-Path -LiteralPath "${Hive}:\Software\Classes\.pdf\OpenWithProgids"
+  if ($offered) { $offered = (Get-Item -LiteralPath "${Hive}:\Software\Classes\.pdf\OpenWithProgids").Property -contains $type }
+  Test-That $offered "${Label}: offered for .pdf"
+  return $exe
+}
+
+foreach ($case in @(
+    @{ Label = 'for one user'; Hive = 'HKCU'; Mode = '/currentuser' },
+    @{ Label = 'for everyone'; Hive = 'HKLM'; Mode = '/allusers' })) {
+  $label = $case.Label
+  $hive = $case.Hive
+  Write-Host "== $label"
+  $code = Invoke-Setup @('/S', $case.Mode)
+  Test-That ($code -eq 0) "${label}: installs" "exit code $code"
+  $exe = Test-Registered $hive $label
+
+  # An older version, without the registration, updates itself
+  if (Test-Path -LiteralPath "${hive}:\Software\Paperwing") { Remove-Item -LiteralPath "${hive}:\Software\Paperwing" -Recurse }
+  Remove-ItemProperty -LiteralPath "${hive}:\Software\RegisteredApplications" -Name 'Paperwing' -ErrorAction SilentlyContinue
+  $code = Invoke-Setup @('--updated', '/S', $case.Mode)
+  Test-That ($code -eq 0) "$label, updated: installs" "exit code $code"
+  $exe = Test-Registered $hive "$label, updated"
+
+  if (-not $exe) { continue }
+  $uninstall = Join-Path (Split-Path $exe) 'Uninstall Paperwing.exe'
+  # (it carries on from a copy of itself in the temp folder)
+  Start-Process -FilePath $uninstall -ArgumentList @('/S', $case.Mode) -Wait
+  Test-That (Wait-Until { -not (Test-Path -LiteralPath $exe) }) "${label}: uninstalls"
+  Test-That (Wait-Until { -not (Get-Value "${hive}:\Software\RegisteredApplications" 'Paperwing') } 20) "${label}: gone from Default apps' list"
+  Test-That (-not (Test-Path -LiteralPath "${hive}:\Software\Paperwing")) "${label}: nothing left of its registration"
+  Test-That (Wait-Until { -not (Test-Path -LiteralPath "${hive}:\Software\Classes\PDF Document") } 20) "${label}: its PDF file type is gone"
+}
+
+if ($script:failed) { Write-Host "$($script:failed) check(s) failed"; exit 1 }
+Write-Host 'The installer registers Paperwing with Windows, and takes it all away.'
