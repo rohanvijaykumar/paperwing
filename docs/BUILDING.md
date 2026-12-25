@@ -167,24 +167,18 @@ final test.
 
 ## Screenshots
 
-The README screenshots (`docs/screenshots/*.png`) are taken from the real interface, using the
-sample documents in `docs/screenshots/samples/`. After a design change, rebuild and regenerate them:
+The README's screenshots (`docs/screenshots/*.webp`) are taken from the real desktop app, off the
+screen, with the made-up documents in `docs/screenshots/samples/`. After a design change, rebuild
+and take them again:
 
 ```bash
-cd desktop && npm run build:web
-cd .. && npx vite preview --port 4173      # leave it running
-cd desktop && PAPERWING_URL=http://localhost:4173 npm run docs:screenshots   # or only some: hero home
+cd desktop && npm run build:web && npm run docs:screenshots   # or only some: hero organize
 ```
 
-`hero-dark` (in `npm run docs:screenshots:desktop`) also makes `social-preview.png`, the image GitHub shows when the repository is shared. GitHub
-uses it only once it's uploaded in the repository's **Settings ▸ General ▸ Social preview**.
+`hero-dark` also makes `social-preview.png`, the image GitHub shows when the repository is shared.
+GitHub uses it only once it's uploaded in the repository's **Settings ▸ General ▸ Social preview**.
 
-`forms`, `print` and `full-screen` show what only the desktop app has (the print dialog is the
-desktop shell's), so they come from the real app instead:
-
-```bash
-cd desktop && npm run build:web && npm run docs:screenshots:desktop   # or only some: forms print
-```
+`desktop/scripts/gen-screenshots.mjs` takes the website's, from the web build.
 
 ## Packaging
 
