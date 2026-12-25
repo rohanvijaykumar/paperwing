@@ -719,6 +719,11 @@ describe('long-term validation (DSS)', () => {
 });
 
 describe('placement on rotated and cropped pages', () => {
+  // (loading pdf.js alone took over the first test's 10 s on a slow runner)
+  beforeAll(async () => {
+    await import('pdfjs-dist/legacy/build/pdf.mjs');
+  }, 60000);
+
   /** A page with this rotation, CropBox (and MediaBox) */
   async function page(rotate: number, media: number[], crop: number[]) {
     const doc = await PDFDocument.create();
