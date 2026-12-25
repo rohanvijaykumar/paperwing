@@ -176,8 +176,10 @@ async function pair(what, kindA, kindB) {
   page.on('pageerror', (e) => wrong.push(String(e?.message ?? e)));
   page.on('console', (m) => {
     // (a thumbnail drawn again before its last picture had loaded drops that
-    // one; turn() checks that they all come)
-    if (m.location()?.url?.startsWith('blob:')) return;
+    // one; turn() checks that they all come. And GitHub refuses the update
+    // check now and then on a busy CI runner)
+    if (/^(blob:|https:\/\/api\.github\.com\/)/.test(m.location()?.url ?? ''))
+      return;
     if (m.type() === 'error' && !/Content.Security/.test(m.text()))
       wrong.push(m.text().slice(0, 200));
   });
@@ -306,13 +308,15 @@ async function pair(what, kindA, kindB) {
       })
     );
     if (at) await page.mouse.click(at.x, at.y, { button: 'right' });
-    const steps = () =>
-      page.evaluate(
-        () =>
-          window.__acro.undoState(window.__acro.viewer.current)?.undo.length ??
-          0
-      );
-    const n = await steps();
+    // (how the document shown has page 1. The undo list isn't counted: edits
+    // made quickly become one step as a page is turned)
+    const way = () =>
+      page.evaluate(() => {
+        const v = window.__acro.viewer;
+        const { documents } = v.registry.getStore().getState().core;
+        return documents[v.docIds.get(v.current)]?.document?.pages[0].rotation;
+      });
+    const before = await way();
     const chosen = await until(
       () =>
         page.evaluate(() => {
@@ -324,15 +328,29 @@ async function pair(what, kindA, kindB) {
         }),
       5000
     );
-    check(
+    const turned =
       chosen &&
-        (await until(
-          async () => (await steps()) > n && !(await shown()).busy,
-          90000
-        )),
+      (await until(
+        async () => (await way()) === (before + 1) % 4 && !(await shown()).busy,
+        90000
+      ));
+    // (what was there, to tell why)
+    check(
+      turned,
       `${d.name}: page 1 turned`,
-      await toasts()
+      turned
+        ? ''
+        : JSON.stringify({
+            at,
+            chosen,
+            before,
+            after: await way(),
+            ...(await shown()),
+            said: await toasts(),
+          })
     );
+    // (the panel's rows are columns: a comment on the page looks the same
+    // otherwise)
     const drawn = await until(() =>
       page.evaluate(() => {
         const pictures = [];
@@ -341,6 +359,7 @@ async function pair(what, kindA, kindB) {
             if (el.shadowRoot) walk(el.shadowRoot);
             if (
               el.style?.position === 'absolute' &&
+              el.style.flexDirection === 'column' &&
               el.querySelector(':scope > div > span') &&
               el.getClientRects().length
             )
@@ -355,7 +374,42 @@ async function pair(what, kindA, kindB) {
         );
       })
     );
-    check(drawn, `${d.name}: its thumbnails are all drawn`, `${drawn}`);
+    // (which aren't, and what became of their drawing, to tell why)
+    const missing = () =>
+      page.evaluate(() => {
+        const v = window.__acro.viewer;
+        const id = v.docIds.get(v.current);
+        const tasks = v.registry.getPlugin('thumbnail').taskCaches.get(id);
+        const list = [];
+        const walk = (root) => {
+          for (const el of root.querySelectorAll('*')) {
+            if (el.shadowRoot) walk(el.shadowRoot);
+            if (
+              el.style?.position !== 'absolute' ||
+              el.style.flexDirection !== 'column' ||
+              !el.querySelector(':scope > div > span') ||
+              !el.getClientRects().length
+            )
+              continue;
+            const i = el.querySelector(':scope > div > img');
+            if (i?.complete && i.naturalWidth > 0) continue;
+            const p = v.thumbPage(v.current, parseFloat(el.style.top));
+            const task = tasks?.get(p);
+            list.push({
+              page: p,
+              picture: i ? { src: i.src, complete: i.complete } : null,
+              task: task ? { ...task.state, result: undefined } : null,
+            });
+          }
+        };
+        walk(document);
+        return JSON.stringify(list);
+      });
+    check(
+      drawn,
+      `${d.name}: its thumbnails are all drawn`,
+      drawn ? `${drawn}` : await missing()
+    );
     d.turned = true;
   };
   /** Edit bookmarks opened, and left again (it reads the whole document) */
