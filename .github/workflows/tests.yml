@@ -553,7 +553,7 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           foreach ($name in $installers.Keys) {
             $msi = Join-Path $dir $name
-            Invoke-WebRequest "https://github.com/twain/twain-samples/raw/$commit/releases/Twain_Ds_sample01_02040100/$name" -OutFile $msi
+            Invoke-WebRequest "https://github.com/twain/twain-samples/raw/$commit/releases/Twain_Ds_sample01_02040100/$name" -OutFile $msi -MaximumRetryCount 5 -RetryIntervalSec 15
             $id = (git hash-object $msi).Trim()
             if ($id -ne $installers[$name]) { throw "$name doesn't match: $id" }
             $log = Join-Path $dir "$name.log"
