@@ -25,7 +25,8 @@ portable version that runs without installing.
 3. Choose where to install and finish the setup.
 
 The installer adds Start-menu and desktop shortcuts and offers Paperwing as an app for opening PDFs.
-To make it your default PDF app: **Settings ▸ Apps ▸ Default apps**, search for `.pdf` and choose Paperwing.
+To make it your default PDF app: **Settings ▸ Apps ▸ Default apps**, search for `.pdf` and choose Paperwing,
+or find Paperwing in the list of apps there.
 
 ### Portable (.zip)
 

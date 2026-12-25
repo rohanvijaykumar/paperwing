@@ -57,6 +57,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - **After a crash:** open tabs and preferences changed shortly before it are kept, and the copy of
   unsaved changes stays until the recovered document is open. What a crash leaves half-written
   beside a document is removed at the next start.
+- **Windows: Paperwing is in the list of apps** in Settings ▸ Apps ▸ Default apps, where it can be
+  made the default for PDFs. Before, it was only offered when `.pdf` was searched for there.
 - **Markups blinked off** for up to half a second as a PDF opened on a slow or busy computer, and some
   from other apps looked unlike the file until the next zoom.
 - **Markdown to PDF** no longer asks for a PDF on an empty workspace.
@@ -67,6 +69,7 @@ All notable changes to Paperwing are documented here. Paperwing follows
   check-large-files, check-recovery, check-ocr-stamps, check-quit and check-manual. CI also runs
   copying comments and objects, page labels, saving a file in use, a stuck tool, and scanning with
   signing.
+- CI installs, updates and uninstalls the Windows app, for one user and for everyone.
 - Each package has the manual's PDF; a release build without it stops.
 - `CLAUDE.md` and a verify skill, for working on Paperwing with Claude Code.
 

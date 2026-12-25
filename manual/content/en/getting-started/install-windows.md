@@ -1,16 +1,32 @@
 ---
 title: Install on Windows
 summary: Download Paperwing for Windows, install it or run it without installing, get past the first-run warning, and make it your PDF app.
-keywords: [install, setup, download, windows 10, windows 11, exe, installer, smartscreen, windows protected your pc, run anyway, default pdf app, open pdfs with paperwing, portable, zip]
+keywords:
+  [
+    install,
+    setup,
+    download,
+    windows 10,
+    windows 11,
+    exe,
+    installer,
+    smartscreen,
+    windows protected your pc,
+    run anyway,
+    default pdf app,
+    open pdfs with paperwing,
+    portable,
+    zip,
+  ]
 ---
 
 Paperwing runs on Windows 10 and Windows 11, 64-bit. There are two versions
 with exactly the same features:
 
-| Version | File | Use it when |
-| --- | --- | --- |
-| Installer (recommended) | `Paperwing-Setup-<version>-x64.exe` | You want Paperwing in the Start menu, opening your PDFs and updating itself. |
-| Portable | `Paperwing-Portable-<version>-win-x64.zip` | You can't install software, or want Paperwing on a USB stick. See [Portable mode](page:getting-started/portable). |
+| Version                 | File                                       | Use it when                                                                                                       |
+| ----------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Installer (recommended) | `Paperwing-Setup-<version>-x64.exe`        | You want Paperwing in the Start menu, opening your PDFs and updating itself.                                      |
+| Portable                | `Paperwing-Portable-<version>-win-x64.zip` | You can't install software, or want Paperwing on a USB stick. See [Portable mode](page:getting-started/portable). |
 
 Download either from [paperwingapp.com](https://paperwingapp.com/#download),
 which picks the right file for your computer, or from the
@@ -57,8 +73,7 @@ releases. A copy from anywhere else could have been changed.
 So that PDFs open in Paperwing when you double-click them:
 
 1. Open Windows **Settings**, then **Apps ▸ Default apps**.
-2. Search for `.pdf`.
-3. Choose **Paperwing**.
+2. Search for `.pdf` and choose **Paperwing**, or find **Paperwing** in the list of apps, click it and choose it for `.pdf`.
 
 Or right-click any PDF in File Explorer, choose **Open with ▸ Choose another app**, pick **Paperwing** and select **Always**.
 
