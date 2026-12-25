@@ -170,7 +170,9 @@ jobs:
         shell: bash
         run: node desktop/tests/openssl-verify.mjs "$RUNNER_TEMP/signed"
 
+      # (after a failed test too: without it, every check below fails)
       - name: Build the web app
+        if: ${{ !cancelled() }}
         working-directory: desktop
         run: npm run build:web
 
