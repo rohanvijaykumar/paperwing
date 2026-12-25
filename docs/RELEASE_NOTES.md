@@ -16,6 +16,8 @@ everything new in 2.2.1, 2.2, 2.1 and 2.0 is listed below too.
   about every three hours while it's open, only while "Check for updates" is on.
 - **Your pinned tools come first on Home,** under Your tools, with common tools filling the rest of
   the row.
+- **Make Paperwing your default PDF app** from Preferences, on Windows and Linux. It works for the
+  Windows portable version and the AppImage too, which weren't offered for opening PDFs before.
 - **Preferences in three tabs:** General, Documents and Advanced, so there's no long page to scroll.
 
 ### Fixed in 2.2.2
@@ -32,7 +34,8 @@ everything new in 2.2.1, 2.2, 2.1 and 2.0 is listed below too.
 - **After a crash,** tabs you had just opened and preferences you had just changed are kept, and your
   unsaved changes stay until you have them open again.
 - **On Windows, Paperwing is in the list of apps** in Settings ▸ Apps ▸ Default apps, so you can find
-  it there to open your PDFs. Before, you had to search for .pdf.
+  it there to open your PDFs. Before, you had to search for .pdf. It also stays in Open with when
+  another PDF app is installed or removed.
 - **Markups no longer blink off** for a moment as a PDF opens on a slow or busy computer.
 - **Enhance scanned pages** no longer shows comments twice, and says when a page's text became part of
   the picture.

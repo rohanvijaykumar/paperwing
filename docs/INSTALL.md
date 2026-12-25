@@ -25,8 +25,11 @@ portable version that runs without installing.
 3. Choose where to install and finish the setup.
 
 The installer adds Start-menu and desktop shortcuts and offers Paperwing as an app for opening PDFs.
-To make it your default PDF app: **Settings ▸ Apps ▸ Default apps**, search for `.pdf` and choose Paperwing,
-or find Paperwing in the list of apps there.
+
+To make it your default PDF app, choose **Menu ▸ Preferences…** in Paperwing and click **Make default**.
+Windows Settings opens: choose Paperwing for `.pdf` there. On Windows 10 it's under **Set defaults by app ▸
+Paperwing ▸ Manage**. Or right-click any PDF ▸ **Open with ▸ Choose another app** ▸ **Paperwing**, then
+**Always** (Windows 11) or **Always use this app to open .pdf files** and **OK** (Windows 10).
 
 ### Portable (.zip)
 
@@ -39,6 +42,8 @@ a computer where you can't install software.
 Settings, recent files and downloaded engines are kept in a **Paperwing Data** folder inside it, so
 the whole folder can move between computers. (If the folder isn't writable, for example under
 `C:\Program Files`, Paperwing uses your user profile instead.)
+
+Windows doesn't list it for opening PDFs until you click **Make default** in its Preferences.
 
 ### First Office conversion
 
@@ -109,6 +114,9 @@ voices) need.
 2. Make it runnable: right-click ▸ **Properties** ▸ **Allow executing file as program**, or
    `chmod +x Paperwing-linux-x86_64.AppImage`.
 3. Double-click it.
+
+To open PDFs with it by default, and to have it in your apps menu, choose **Menu ▸ Preferences…** and click
+**Make default**.
 
 It needs nothing installed (not even libfuse2). Keep it in a folder you can write to, such as
 `~/Applications`, so it can update itself. Some systems (Ubuntu 24.04 and later) don't let an

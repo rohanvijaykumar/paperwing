@@ -72,6 +72,7 @@ jobs:
           node --test desktop/tests/jpeg.test.mjs
           node --test desktop/tests/print.test.mjs
           node --test desktop/tests/share.test.mjs
+          node --test desktop/tests/default-app.test.mjs
           node --test desktop/tests/sane.test.mjs
           node --test desktop/tests/packaging.test.mjs
           node --test desktop/tests/batch.test.mjs
@@ -116,7 +117,7 @@ jobs:
                    measure measure-use viewer-popups edit-arrange edit-zoom \
                    ui-sweep background-work sign-image ocr drag-select \
                    large-files large-save recovery everyday copy-comments \
-                   copy-objects page-labels save-locked stuck-run; do
+                   copy-objects page-labels save-locked stuck-run default-app; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }
@@ -287,6 +288,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-linux-app.mjs --sandbox=on release/*-x86_64.AppImage
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          # Preferences ▸ Default PDF app: it isn't installed, so it gets a
+          # menu entry of its own, and PDFs open in it
+          sudo apt-get install -y xdg-utils desktop-file-utils libglib2.0-bin shared-mime-info
+          BENCH_APP="$(ls "$PWD"/release/*-x86_64.AppImage)" xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-default-app.mjs --real
+          desktop-file-validate ~/.local/share/applications/paperwing-appimage.desktop && echo "its menu entry: valid"
+          gio mime application/pdf | grep -q 'paperwing-appimage.desktop' && echo "Open With: offers the AppImage"
+          rm ~/.local/share/applications/paperwing-appimage.desktop
 
       # Installed like any app on Ubuntu 24.04 (restricted user namespaces):
       # its AppArmor profile lets Chromium's sandbox run; the menu entry
@@ -308,7 +316,7 @@ jobs:
           # Open With offers it for PDFs, and it can be made the default
           sudo apt-get install -y libglib2.0-bin shared-mime-info
           gio mime application/pdf | grep -q 'paperwing.desktop' && echo "Open With: offers Paperwing"
-          xdg-mime default paperwing.desktop application/pdf
+          BENCH_APP=/opt/Paperwing/paperwing xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-default-app.mjs --real
           test "$(xdg-mime query default application/pdf)" = paperwing.desktop && echo "default PDF app: Paperwing"
           test "$(gio mime application/pdf | head -1 | grep -c 'paperwing.desktop')" = 1 && echo "default in the file manager: Paperwing"
           xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-linux-app.mjs --sandbox=on --package=deb --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port}

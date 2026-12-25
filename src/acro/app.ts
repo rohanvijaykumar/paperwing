@@ -10154,6 +10154,55 @@ type PrefsTab = 'general' | 'documents' | 'advanced';
 /** The tab Preferences opens at: the one shown last */
 let lastPrefsTab: PrefsTab = 'general';
 
+/** Default PDF app: a button, and what to do next once it's pressed */
+function defaultAppRow(): HTMLElement[] {
+  const make = desktop?.makeDefaultApp;
+  if (!make) return [];
+  const linux = desktop?.platform === 'linux';
+  const hint = h(
+    'small',
+    { role: 'status' },
+    linux
+      ? 'PDFs you double-click open in Paperwing.'
+      : 'Opens Windows Settings, where you choose Paperwing for PDFs.'
+  );
+  const button = h(
+    'button',
+    {
+      type: 'button',
+      class: 'pill-btn',
+      'aria-label': 'Make Paperwing the default PDF app',
+    },
+    'Make default'
+  ) as HTMLButtonElement;
+  button.addEventListener('click', () => {
+    button.disabled = true;
+    void make()
+      .catch((): Awaited<ReturnType<typeof make>> => ({ ok: false }))
+      .then((r) => {
+        button.disabled = false;
+        hint.textContent = !r.ok
+          ? linux
+            ? "That didn't work. Right-click a PDF, open its Properties and choose Paperwing under Open With."
+            : "That didn't work. Right-click a PDF and choose Open with ▸ Choose another app."
+          : r.next === 'windows-11'
+            ? 'In Windows Settings, click the app next to .pdf and choose Paperwing.'
+            : r.next === 'windows-10'
+              ? 'In Windows Settings, click Set defaults by app ▸ Paperwing ▸ Manage, then choose Paperwing for .pdf.'
+              : 'Done: PDFs now open in Paperwing.';
+      });
+  });
+  return [
+    h('div', { class: 'pref-group' }, 'PDF files'),
+    h(
+      'div',
+      { class: 'pref-row pref-default-app' },
+      h('span', {}, h('b', {}, 'Default PDF app'), hint),
+      button
+    ),
+  ];
+}
+
 function showPreferences() {
   const prefs = getPrefs();
   const toggle = (
@@ -10213,6 +10262,7 @@ function showPreferences() {
           prefs.singleKey,
           (v) => setPrefs({ singleKey: v })
         ),
+        ...defaultAppRow(),
         h('div', { class: 'pref-group' }, 'Startup'),
         toggle(
           'Reopen documents from last session',

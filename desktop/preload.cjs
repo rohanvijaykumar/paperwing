@@ -56,6 +56,10 @@ contextBridge.exposeInMainWorld('paperwing', {
     run: (action, doc, at) =>
       ipcRenderer.invoke('paperwing:share', action, doc, at),
   },
+  /** Where Paperwing can help make itself the default PDF app */
+  makeDefaultApp: process.argv.includes('--paperwing-default-app')
+    ? () => ipcRenderer.invoke('paperwing:default-app')
+    : undefined,
   fileHash: (path) => ipcRenderer.invoke('paperwing:file-hash', path),
   watchFiles: (paths) => ipcRenderer.invoke('paperwing:watch-files', paths),
   onFileChanged: (callback) => {

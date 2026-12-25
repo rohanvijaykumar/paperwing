@@ -38,6 +38,7 @@ const dns = require('node:dns/promises');
 const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
 const { createSharing, sharePath } = require('./share.cjs');
+const { createDefaultApp } = require('./default-app.cjs');
 const { readPolicies } = require('./policy.cjs');
 const { registerBatch } = require('./batch.cjs');
 const { createTsaLogins } = require('./tsa-logins.cjs');
@@ -58,17 +59,20 @@ const pkg = require('./package.json');
    the first window on. Development only: PAPERWING_POLICY_TEST names a JSON
    file to use instead (bench/check-policy.mjs). */
 let policies = {};
+/** Runs a system program: its exit code (null if it couldn't run) and what
+ *  it printed */
+const runProgram = (cmd, args, opts) =>
+  new Promise((done) =>
+    execFile(cmd, args, opts, (err, stdout) =>
+      done({
+        status: err ? (typeof err.code === 'number' ? err.code : null) : 0,
+        stdout: String(stdout ?? ''),
+      })
+    )
+  );
 const policiesRead = readPolicies({
   platform: process.platform,
-  run: (cmd, args, opts) =>
-    new Promise((done) =>
-      execFile(cmd, args, opts, (err, stdout) =>
-        done({
-          status: err ? (typeof err.code === 'number' ? err.code : null) : 0,
-          stdout: String(stdout ?? ''),
-        })
-      )
-    ),
+  run: runProgram,
   readFile: (file) => fs.readFileSync(file, 'utf8'),
   exists: (file) => fs.existsSync(file),
   env: process.env,
@@ -225,6 +229,25 @@ const linuxPackage = (() => {
  *  the .deb brings one) */
 const linuxUnsandboxed =
   linuxPackage === 'AppImage' && app.commandLine.hasSwitch('no-sandbox');
+
+/** Preferences ▸ Default PDF app. The packaged app only: in development
+ *  the program is Electron's own. Development and benchmarks: with
+ *  PAPERWING_DEFAULT_APP_TEST the setting is there, and its answer is that
+ *  JSON; nothing on the computer changes */
+const defaultAppTest =
+  !app.isPackaged && process.env.PAPERWING_DEFAULT_APP_TEST;
+const defaultApp = defaultAppTest
+  ? { available: true, make: async () => JSON.parse(defaultAppTest) }
+  : app.isPackaged
+    ? createDefaultApp({
+        exe: process.execPath,
+        linuxPackage,
+        appImage: process.env.APPIMAGE,
+        iconFile: path.join(__dirname, 'build', 'icon-linux.png'),
+        run: runProgram,
+        openExternal: (url) => shell.openExternal(url),
+      })
+    : { available: false, make: async () => ({ ok: false }) };
 
 const isPdfPath = (p) =>
   typeof p === 'string' && /\.pdf$/i.test(p) && fs.existsSync(p);
@@ -1031,10 +1054,13 @@ function createWindow() {
       // Linux AppImage started without Chromium's sandbox (the page says
       // so once: see linuxUnsandboxed), and the policies in force, for the
       // page to follow (main.cjs enforces them too)
-      ...(linuxUnsandboxed || Object.keys(policies).length
+      ...(linuxUnsandboxed ||
+      defaultApp.available ||
+      Object.keys(policies).length
         ? {
             additionalArguments: [
               ...(linuxUnsandboxed ? ['--paperwing-unsandboxed'] : []),
+              ...(defaultApp.available ? ['--paperwing-default-app'] : []),
               ...(Object.keys(policies).length
                 ? [
                     `--paperwing-policies=${encodeURIComponent(JSON.stringify(policies))}`,
@@ -2210,6 +2236,11 @@ function getSharing() {
   });
   return sharing;
 }
+
+// Preferences ▸ Default PDF app
+ipcMain.handle('paperwing:default-app', (e) =>
+  senderIsApp(e) ? defaultApp.make() : { ok: false }
+);
 
 // What the Share menu can offer here
 ipcMain.handle('paperwing:share-abilities', (e) =>

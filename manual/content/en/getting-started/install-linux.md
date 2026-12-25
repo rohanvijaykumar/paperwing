@@ -66,7 +66,11 @@ like the sandbox, use the `.deb` or `.rpm` instead.
 
 ## Make Paperwing your default PDF app
 
-Most desktops let you choose in their settings, under **Default applications**. Or right-click a PDF in your file manager, choose **Open With…** (or **Properties ▸ Open With**), pick **Paperwing** and set it as the
+In Paperwing, choose **Menu ▸ Preferences…**. Next to **Default PDF app**,
+click **Make default**. With the AppImage, this also adds Paperwing to your
+apps menu and to **Open With**. If you move the AppImage, click it again.
+
+Most desktops also let you choose in their settings, under **Default applications**. Or right-click a PDF in your file manager, choose **Open With…** (or **Properties ▸ Open With**), pick **Paperwing** and set it as the
 default.
 
 ## Scanning and read aloud

@@ -72,10 +72,18 @@ releases. A copy from anywhere else could have been changed.
 
 So that PDFs open in Paperwing when you double-click them:
 
-1. Open Windows **Settings**, then **Apps ▸ Default apps**.
-2. Search for `.pdf` and choose **Paperwing**, or find **Paperwing** in the list of apps, click it and choose it for `.pdf`.
+1. In Paperwing, choose **Menu ▸ Preferences…**. Next to **Default PDF app**,
+   click **Make default**. Windows Settings opens.
+2. Choose Paperwing there:
+   - **Windows 11:** click the app shown next to `.pdf`, choose **Paperwing**, then click **Set default**.
+   - **Windows 10:** click **Set defaults by app**, then **Paperwing**, then **Manage**. Click the app next to `.pdf` and choose **Paperwing**.
 
-Or right-click any PDF in File Explorer, choose **Open with ▸ Choose another app**, pick **Paperwing** and select **Always**.
+You can also do it from any PDF in File Explorer. Right-click it and choose **Open with ▸ Choose another app**, then:
+
+- **Windows 11:** choose **Paperwing** and click **Always**.
+- **Windows 10:** choose **Paperwing** (it may be under **More apps**), select **Always use this app to open .pdf files** and click **OK**.
+
+The [portable version](page:getting-started/portable) isn't in these lists until you click **Make default** in it once.
 
 While Paperwing is your default PDF app, File Explorer shows the first page of
 each PDF as its thumbnail, filled-in form fields included. Your recent files

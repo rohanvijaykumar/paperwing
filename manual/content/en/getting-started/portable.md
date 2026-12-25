@@ -56,6 +56,17 @@ works, but the settings stay on that computer.
 If you make a **Paperwing Data** folder yourself beside `Paperwing.exe`,
 Paperwing always uses it.
 
+## Make it your default PDF app
+
+The portable version isn't in Windows' lists of apps, because nothing was
+installed. To add it:
+
+1. Choose **Menu ▸ Preferences…**. Next to **Default PDF app**, click **Make default**.
+2. Windows Settings opens. [Choose Paperwing there](page:getting-started/install-windows#make-paperwing-your-default-pdf-app).
+
+This adds Paperwing to **Open with** and **Default apps** for your user
+account on this computer. If you move the folder, click **Make default** again.
+
 ## Updating the portable version
 
 The portable version doesn't update itself. When there's a new version,
@@ -71,4 +82,5 @@ Paperwing tells you and offers **Download**:
 ## Removing it
 
 Close Paperwing and delete the folder. That removes Paperwing and all of its
-settings.
+settings. If you had made it your default PDF app, choose another one in
+Windows Settings; its name may stay in **Open with**, where it does nothing.
