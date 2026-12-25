@@ -327,4 +327,12 @@ export function stats(values) {
   };
 }
 
+/** What ⌘C, ⌘V, ⌘X and ⌘A do on a Mac comes from its Edit menu, which keys
+ *  sent to the page don't reach: they're sent with the command itself */
+const EDIT_COMMANDS = { a: 'SelectAll', c: 'Copy', v: 'Paste', x: 'Cut' };
+export const editCommands = (key) =>
+  process.platform === 'darwin' && EDIT_COMMANDS[key]
+    ? { commands: [EDIT_COMMANDS[key]] }
+    : {};
+
 export { sleep, tidy };
