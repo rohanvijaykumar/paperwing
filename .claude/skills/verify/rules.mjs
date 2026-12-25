@@ -89,7 +89,11 @@ export const FILES = [
     EDIT,
   ],
   [/^src\/acro\/tools\/custom\/crop/, ['crop-undo', 'page-ops']],
-  [/^src\/acro\/tools\/custom\/sign-pdf/, ['sign-image', 'signatures']],
+  [
+    /^src\/acro\/tools\/custom\/sign-pdf/,
+    ['sign-image', 'signatures', 'sign-page'],
+  ],
+  [/^(src\/)?sign\/|sign-request|^src\/acro\/form-layer/, ['sign-page']],
   [/^src\/acro\/(tools\/)?(custom\/)?redact|redactions/, ['redact-find']],
   [/bates/, ['bates-files']],
   [/ocr|tesseract/i, OCR],

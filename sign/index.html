@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- %CSP% -->
+    <meta name="referrer" content="no-referrer" />
+    <title>Sign a PDF · Paperwing</title>
+    <meta
+      name="description"
+      content="Fill in and sign a PDF someone sent you, in your browser. Nothing is uploaded."
+    />
+    <link rel="icon" href="../public/paperwing.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../src/sign/sign.css" />
+  </head>
+  <body class="sp">
+    <header class="sp-top">
+      <span class="sp-brand">
+        <img src="../public/paperwing.svg" alt="" width="26" height="26" />
+        <span>Paperwing</span>
+      </span>
+      <span class="sp-doc" id="sp-doc"></span>
+      <button type="button" class="quiet-btn" id="sp-other" hidden>
+        Open another PDF
+      </button>
+    </header>
+    <main id="sp-main" tabindex="-1">
+      <noscript>
+        <p class="sp-noscript">
+          This page needs JavaScript to open your PDF. It runs in your browser,
+          and nothing is uploaded.
+        </p>
+      </noscript>
+    </main>
+    <div id="popover-layer"></div>
+    <div id="sp-live" class="fs-sr" role="status" aria-live="polite"></div>
+    <script type="module" src="../src/sign/main.ts"></script>
+  </body>
+</html>

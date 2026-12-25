@@ -47,6 +47,7 @@ PAPERWING_URL=http://localhost:4173 npm run test:e2e   # with `npx vite preview 
 | `app.html`, `src/acro/`            | The workspace: `app.ts` (tabs, menus, saving), `viewer.ts` (the viewer around the PDF engine), `keymap.ts` (every shortcut)                           |
 | `src/acro/tools/`                  | Native tools: `specs/` describe a tool's options, `custom/` have their own interface, `registry.ts` lists them, `engine.ts` runs the hidden tool page |
 | `src/reskin/`, `reskin/`           | What joins Paperwing to BentoPDF: styles and scripts for tool pages; build-time patches to the viewer and signer, names and wording                   |
+| `sign/`, `src/sign/`               | The signing page, paperwingapp.com/sign: a page of its own that fills in and signs a request in the browser (`sign/README.md`)                        |
 | `desktop/`                         | Electron: `main.cjs`, `preload.cjs`, and a file each for printing, scanning, certificates, sharing, reports, policies                                 |
 | `relay/`                           | The Cloudflare Worker behind Help ▸ Report a problem                                                                                                  |
 | `manual/`                          | The user manual's source                                                                                                                              |

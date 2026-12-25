@@ -10,6 +10,7 @@ export default [
   {
     ignores: [
       'dist/**',
+      'dist-sign/**',
       'coverage/**',
       'node_modules/**',
       '**/.vitepress/cache/**',
