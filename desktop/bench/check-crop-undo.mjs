@@ -319,6 +319,14 @@ const dlg = await until(page, () =>
   document.querySelector('.dlg .kbd-search input')
 );
 check(!!dlg, 'Keyboard shortcuts has a search');
+// The search takes the focus a frame after the dialog opens: typed before
+// that, "redo" loses its first letter, and "edo" is in "PageDown" too
+check(
+  !!(await until(page, () =>
+    document.activeElement?.matches('.dlg .kbd-search input')
+  )),
+  'the search has the focus'
+);
 await page.keyboard.type('redo');
 await sleep(300);
 const rows = await page.evaluate(() =>
