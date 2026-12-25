@@ -1,13 +1,14 @@
 // Finder's Open with, and Get Info ▸ Change All: macOS offers Paperwing for
-// PDFs, and it can be made the default. Run on the packaged app (CI only: it
-// changes which app opens PDFs).
+// PDFs. Making it the default is left out: macOS asks first (Use "Paperwing"
+// or Keep "Preview"), and nobody is there to answer. Run on the packaged app
+// (CI only: it registers that app).
 //
 //   swift desktop/tests/mac-default-app.swift desktop/release/mac-arm64/Paperwing.app
 import AppKit
 import UniformTypeIdentifiers
 
 guard ProcessInfo.processInfo.environment["CI"] != nil else {
-  print("This changes the default PDF app: it runs in CI only.")
+  print("This registers the packaged app: it runs in CI only.")
   exit(2)
 }
 let app = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
@@ -47,15 +48,6 @@ check(
   workspace.urlsForApplications(toOpen: file).contains(where: isPaperwing),
   "Open with offers it for a PDF")
 
-var answer: String?
-workspace.setDefaultApplication(at: app, toOpen: UTType.pdf) { error in
-  answer = error.map { $0.localizedDescription } ?? ""
-}
-check(until(30) { answer != nil } && answer == "", "it can be made the default", answer ?? "no answer")
-check(
-  until(30) { isPaperwing(workspace.urlForApplication(toOpen: file)) },
-  "then a PDF opens in it", workspace.urlForApplication(toOpen: file)?.path ?? "nothing")
-
 try? FileManager.default.removeItem(at: folder)
-print(failed == 0 ? "Paperwing can be the default PDF app on a Mac." : "\(failed) check(s) failed")
+print(failed == 0 ? "macOS offers Paperwing for PDFs." : "\(failed) check(s) failed")
 exit(failed == 0 ? 0 : 1)
