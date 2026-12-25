@@ -3,7 +3,7 @@
 // (file-id.ts) and certificate reading (x509.ts): structure, attributes,
 // digests, RSA and ECDSA, checked with pkijs, Web Crypto and (when it's
 // installed, as on CI) OpenSSL.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import forge from 'node-forge';
@@ -609,6 +609,21 @@ describe('Digital ID files', () => {
       await expect(
         readPem(pem(certDer) + encPem, wrong)
       ).rejects.toBeInstanceOf(PasswordError);
+    // (about once in 256 the bytes happen to read as something else)
+    const a = forge.asn1;
+    for (const other of [
+      a.create(a.Class.UNIVERSAL, a.Type.INTEGER, false, '\x05'),
+      a.create(a.Class.UNIVERSAL, a.Type.SEQUENCE, true, []),
+      a.create(a.Class.CONTEXT_SPECIFIC, 3, true, []),
+    ]) {
+      const decrypt = vi
+        .spyOn(forge.pki, 'decryptPrivateKeyInfo')
+        .mockReturnValueOnce(other);
+      await expect(
+        readPem(pem(certDer) + encPem, 'nope')
+      ).rejects.toBeInstanceOf(PasswordError);
+      decrypt.mockRestore();
+    }
     expect((await readPem(pem(certDer) + encPem, 'secret')).keyAlg).toBe('ec');
     expect(
       (

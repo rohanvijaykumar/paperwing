@@ -62,6 +62,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - **Markups blinked off** for up to half a second as a PDF opened on a slow or busy computer, and some
   from other apps looked unlike the file until the next zoom.
 - **Markdown to PDF** no longer asks for a PDF on an empty workspace.
+- A wrong password for a Digital ID in a PEM file could, rarely, be reported as a file Paperwing
+  can't read.
 
 ### Tests and build
 

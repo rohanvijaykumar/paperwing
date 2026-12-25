@@ -61,6 +61,22 @@ const CURVE_BY_OID: Record<string, Curve> = {
   '1.3.132.0.35': 'P-521',
 };
 
+/** Does this read as a PKCS#8 PrivateKeyInfo (version, algorithm, key)?
+ *  What a wrong password decrypts to can be valid ASN.1 by chance */
+function isPrivateKeyInfo(info: forge.asn1.Asn1): boolean {
+  const { Type } = forge.asn1;
+  const parts = info.type === Type.SEQUENCE && info.value;
+  if (!Array.isArray(parts)) return false;
+  const [version, alg, key] = parts;
+  return (
+    version?.type === Type.INTEGER &&
+    alg?.type === Type.SEQUENCE &&
+    Array.isArray(alg.value) &&
+    alg.value[0]?.type === Type.OID &&
+    key?.type === Type.OCTETSTRING
+  );
+}
+
 /** The key's algorithm from its PKCS#8 PrivateKeyInfo */
 function pkcs8Alg(keyDer: Uint8Array): { keyAlg: KeyAlg; curve: Curve | null } {
   const info = forge.asn1.fromDer(toBinary(keyDer));
@@ -325,7 +341,7 @@ export async function readPem(text: string, password = ''): Promise<FileId> {
         // (a wrong password often decrypts to bytes that aren't a key)
         info = null;
       }
-      if (!info) throw new PasswordError();
+      if (!info || !isPrivateKeyInfo(info)) throw new PasswordError();
       keyDer = asn1ToDer(info);
     } else if (label === 'RSA PRIVATE KEY') {
       let key: forge.pki.rsa.PrivateKey | null;
