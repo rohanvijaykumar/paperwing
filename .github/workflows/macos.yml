@@ -507,6 +507,15 @@ jobs:
         working-directory: desktop
         run: node bench/check-viewer.mjs
 
+      # The app as it's packaged: what it tells macOS it can open
+      - name: Paperwing can be the default PDF app (Finder's Open with)
+        if: ${{ !cancelled() }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          (cd desktop && npx electron-builder --mac dir --arm64 --publish never)
+          swift desktop/tests/mac-default-app.swift desktop/release/mac-arm64/Paperwing.app
+
       - name: Keep read aloud's screenshots (when a check failed)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

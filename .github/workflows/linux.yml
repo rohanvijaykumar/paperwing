@@ -305,6 +305,12 @@ jobs:
           command -v paperwing
           sudo apt-get install -y desktop-file-utils
           desktop-file-validate /usr/share/applications/paperwing.desktop && echo "desktop file: valid"
+          # Open With offers it for PDFs, and it can be made the default
+          sudo apt-get install -y libglib2.0-bin shared-mime-info
+          gio mime application/pdf | grep -q 'paperwing.desktop' && echo "Open With: offers Paperwing"
+          xdg-mime default paperwing.desktop application/pdf
+          test "$(xdg-mime query default application/pdf)" = paperwing.desktop && echo "default PDF app: Paperwing"
+          test "$(gio mime application/pdf | head -1 | grep -c 'paperwing.desktop')" = 1 && echo "default in the file manager: Paperwing"
           xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-linux-app.mjs --sandbox=on --package=deb --shots="$RUNNER_TEMP/linux-screens" -- paperwing --remote-debugging-port={port}
 
       # Every tool, in the installed app (its engines, workers and files as
@@ -467,6 +473,8 @@ jobs:
             app="/opt/Paperwing.AppImage --appimage-extract-and-run"; pkg=""
           else
             app="paperwing"; pkg="--package=${{ matrix.kind == 'zypper' && 'rpm' || matrix.kind }}"
+            # (the file manager's Open With, and the default PDF app)
+            docker exec pw grep '^MimeType=.*application/pdf' /usr/share/applications/paperwing.desktop
           fi
           node desktop/bench/check-linux-app.mjs --sandbox=skip $pkg \
             --shots="$RUNNER_TEMP/screens" -- \
