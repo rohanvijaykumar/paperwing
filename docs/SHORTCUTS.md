@@ -11,7 +11,7 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 
 ## File
 
-| Action                 | Windows                                          | macOS                            |
+| Action                 | Windows and Linux                                | macOS                            |
 | ---------------------- | ------------------------------------------------ | -------------------------------- |
 | Open a file            | <kbd>Ctrl+O</kbd>                                | <kbd>⌘O</kbd>                    |
 | Create a PDF           | <kbd>Ctrl+N</kbd>                                | <kbd>⌘N</kbd>                    |
@@ -25,16 +25,22 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 | Preferences            | <kbd>Ctrl+K</kbd> or <kbd>Ctrl+,</kbd>           | <kbd>⌘K</kbd> or <kbd>⌘,</kbd>   |
 | Quit                   | <kbd>Ctrl+Q</kbd>                                | <kbd>⌘Q</kbd>                    |
 
+## Help
+
+| Action                     | Windows and Linux | macOS         |
+| -------------------------- | ----------------- | ------------- |
+| Help for what you're doing | <kbd>F1</kbd>     | <kbd>F1</kbd> |
+
 ## Edit
 
-| Action | Windows                 | macOS          |
+| Action | Windows and Linux       | macOS          |
 | ------ | ----------------------- | -------------- |
 | Undo   | <kbd>Ctrl+Z</kbd>       | <kbd>⌘Z</kbd>  |
 | Redo   | <kbd>Shift+Ctrl+Z</kbd> | <kbd>⇧⌘Z</kbd> |
 
 ## Find
 
-| Action                  | Windows                                        | macOS                            |
+| Action                  | Windows and Linux                              | macOS                            |
 | ----------------------- | ---------------------------------------------- | -------------------------------- |
 | Find text               | <kbd>Ctrl+F</kbd>                              | <kbd>⌘F</kbd>                    |
 | Advanced search         | <kbd>Shift+Ctrl+F</kbd>                        | <kbd>⇧⌘F</kbd>                   |
@@ -44,7 +50,7 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 
 ## Navigation
 
-| Action            | Windows                                               | macOS                                     |
+| Action            | Windows and Linux                                     | macOS                                     |
 | ----------------- | ----------------------------------------------------- | ----------------------------------------- |
 | Next page         | <kbd>Right</kbd> or <kbd>Ctrl+Page Down</kbd>         | <kbd>Right</kbd> or <kbd>⌘Page Down</kbd> |
 | Previous page     | <kbd>Left</kbd> or <kbd>Ctrl+Page Up</kbd>            | <kbd>Left</kbd> or <kbd>⌘Page Up</kbd>    |
@@ -56,7 +62,7 @@ with the command palette (<kbd>Shift+Ctrl+P</kbd>).
 
 ## View
 
-| Action                       | Windows                 | macOS          |
+| Action                       | Windows and Linux       | macOS          |
 | ---------------------------- | ----------------------- | -------------- |
 | Zoom in                      | <kbd>Ctrl++</kbd>       | <kbd>⌘+</kbd>  |
 | Zoom out                     | <kbd>Ctrl+−</kbd>       | <kbd>⌘−</kbd>  |
@@ -86,7 +92,7 @@ it. While reading, click a word to read on from there.
 
 ## Tools
 
-| Action                          | Windows            | macOS         |
+| Action                          | Windows and Linux  | macOS         |
 | ------------------------------- | ------------------ | ------------- |
 | Hand tool                       | <kbd>H</kbd>       | <kbd>H</kbd>  |
 | Select tool                     | <kbd>V</kbd>       | <kbd>V</kbd>  |
