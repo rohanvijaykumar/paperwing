@@ -19,7 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { launch, sleep } from './harness.mjs';
+import { editCommands, launch, sleep } from './harness.mjs';
 import { makeForeignMarkups } from './foreign-markups.mjs';
 
 const require = createRequire(import.meta.url);
@@ -71,6 +71,7 @@ const key = async (k, { shift = false, mod = true, wait = 1200 } = {}) => {
       windowsVirtualKeyCode:
         k === 'Escape' ? 27 : k.toUpperCase().charCodeAt(0),
       modifiers: (mod ? (mac ? 4 : 2) : 0) | (shift ? 8 : 0),
+      ...(mod && !shift && type === 'rawKeyDown' ? editCommands(k) : {}),
     });
   await sleep(wait);
 };

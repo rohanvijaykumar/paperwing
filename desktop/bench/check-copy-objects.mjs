@@ -17,7 +17,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
 import { join } from 'node:path';
-import { launch, sleep } from './harness.mjs';
+import { editCommands, launch, sleep } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -156,6 +156,7 @@ const key = async (k, { shift = false, wait = 1200 } = {}) => {
       code: `Key${k.toUpperCase()}`,
       windowsVirtualKeyCode: k.toUpperCase().charCodeAt(0),
       modifiers: (process.platform === 'darwin' ? 4 : 2) | (shift ? 8 : 0),
+      ...(!shift && type === 'rawKeyDown' ? editCommands(k) : {}),
     });
   await sleep(wait);
 };

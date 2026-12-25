@@ -29,7 +29,7 @@ import {
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, sleep } from './harness.mjs';
+import { editCommands, launch, sleep } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -667,7 +667,7 @@ for (let k = 0; k < 5 && !/Delete 1 page/.test(runLabel); k++) {
     // (the field starts with the pages selected in the last tool: replaced)
     await pagesBox.asElement().click();
     await page.keyboard.down(MOD);
-    await page.keyboard.press('a');
+    await page.keyboard.press('a', editCommands('a'));
     await page.keyboard.up(MOD);
     await page.keyboard.type('2');
   }
