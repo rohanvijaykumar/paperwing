@@ -86,7 +86,16 @@ jobs:
       - name: Build the web app
         if: ${{ !cancelled() }}
         working-directory: desktop
+        env:
+          PAPERWING_MANUAL_PDF: '1'
         run: npm run build:web
+
+      # Help ▸ Manual as a PDF… saves it (printed with the Chrome that GitHub's
+      # computers have)
+      - name: The manual as a PDF
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node scripts/build-manual-pdf.mjs
 
       - name: Bench checks
         if: ${{ !cancelled() }}
@@ -136,7 +145,7 @@ jobs:
 
       # Scanning in the real app with the stand-in scanners (as SANE and
       # network devices: scan-test.cjs), each bench run even if one fails
-      - name: 'Manual: Help, F1, the ? in tools, command search'
+      - name: 'Manual: Help, F1, the ? in tools, command search, as a PDF'
         if: ${{ !cancelled() }}
         working-directory: desktop
         run: xvfb-run -a -s '-screen 0 1600x1000x24' node bench/check-manual.mjs

@@ -64,7 +64,16 @@ jobs:
 
       - name: Build web app
         working-directory: desktop
+        env:
+          # (the manual's pages link to its PDF, made next)
+          PAPERWING_MANUAL_PDF: '1'
         run: npm run build:web
+
+      # Help ▸ Manual as a PDF… saves it (printed with the Chrome that GitHub's
+      # computers have)
+      - name: The manual as a PDF
+        working-directory: desktop
+        run: node scripts/build-manual-pdf.mjs
 
       - name: Build the File Explorer thumbnail provider
         if: matrix.name == 'Windows'
@@ -113,6 +122,7 @@ jobs:
         env:
           PAPERWING_REQUIRE_THUMBNAILS: ${{ matrix.name == 'Windows' && '1' || '' }}
           PAPERWING_REQUIRE_CERTS: '1'
+          PAPERWING_REQUIRE_MANUAL_PDF: '1'
           PAPERWING_REQUIRE_SCANNER: '1'
           PAPERWING_REQUIRE_SHARE: ${{ matrix.name == 'Windows' && '1' || '' }}
         run: npx electron-builder ${{ matrix.target }} --publish never

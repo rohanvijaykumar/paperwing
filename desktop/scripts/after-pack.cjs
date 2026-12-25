@@ -18,6 +18,9 @@
  * - Windows: checks the scanner helpers built by native/win-scanner/build.mjs
  *   are in resources/scanner (electron-builder.yml copies them).
  *   Release builds set PAPERWING_REQUIRE_SCANNER=1 so neither can be left out.
+ * - checks the manual's PDF (scripts/build-manual-pdf.mjs) is in the web app,
+ *   for Help ▸ Manual as a PDF…. Release builds set
+ *   PAPERWING_REQUIRE_MANUAL_PDF=1.
  */
 const {
   chmodSync,
@@ -130,6 +133,20 @@ function checkWindowsScanner(appOutDir) {
   console.warn(`  • ${msg}; packaging without them`);
 }
 
+function checkManualPdf(appOutDir, platform, productName) {
+  const resources =
+    platform === 'darwin'
+      ? join(appOutDir, `${productName}.app`, 'Contents', 'Resources')
+      : join(appOutDir, 'resources');
+  if (existsSync(join(resources, 'web', 'manual', 'paperwing-manual.pdf'))) {
+    console.log("  • the manual's PDF is in");
+    return;
+  }
+  const msg = "The manual's PDF isn't built (run scripts/build-manual-pdf.mjs)";
+  if (process.env.PAPERWING_REQUIRE_MANUAL_PDF) throw new Error(msg);
+  console.warn(`  • ${msg}; packaging without it`);
+}
+
 const UNUSED = {
   win32: ['dxcompiler.dll', 'dxil.dll'],
 };
@@ -152,6 +169,11 @@ exports.default = async function afterPack({
       electronPlatformName,
       packager.appInfo.productFilename
     );
+  checkManualPdf(
+    appOutDir,
+    electronPlatformName,
+    packager.appInfo.productFilename
+  );
   let saved = 0;
   for (const name of UNUSED[electronPlatformName] ?? []) {
     const p = join(appOutDir, name);
