@@ -6,12 +6,69 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+## [2.2.2] — 2026-12-25
+
 ### Added
 
+- **The user manual, in the app.** Help ▸ Paperwing manual opens it in a window of its own, offline.
+  F1 opens the page for what you're doing, the ? in a tool's panel opens that tool's page, and the
+  command search finds manual pages. Help ▸ Manual as a PDF… saves the whole manual. It covers every
+  tool and option, and the same manual is on the website.
 - **New replies to your reports are easier to notice.** Help has a dot until you've read the
   maintainer's replies, and My reports in its menu says how many are new. Paperwing now looks for
   them about every three hours while it's open, not only when it starts, and also in a session that
   follows a crash.
+- **Home shows your pinned tools first**, under Your tools, with the common tools filling the rest of
+  the row. A card's pin pins or unpins the tool.
+
+### Changed
+
+- **Preferences has three tabs**, General, Documents and Advanced, instead of one long page. It opens
+  at the tab shown last.
+- **Text recognition is faster:** up to 4 pages are read at once (a 10-page scan in 24 s instead of
+  80 s).
+- **"Saving…" shows from the start** when a large file is saved.
+- A large document that wasn't changed is saved as it is, byte for byte, without going through the
+  PDF engine.
+
+### Fixed
+
+- **PDFs over about 500 MB could be opened but not saved**
+  ([#61](https://github.com/rohanvijaykumar/paperwing/issues/61)), nor could two large ones open together
+  ([#122](https://github.com/rohanvijaykumar/paperwing/issues/122)): saving failed with "Aborted()". The
+  PDF engine, limited to 2 GB of memory, held several copies of the file. It now reads the open file
+  and writes the saved one a piece at a time, so the limit is the computer's memory. A PDF over 2 GB
+  is refused at once, saying so.
+- **Scanning hundreds of pages** ([#61](https://github.com/rohanvijaykumar/paperwing/issues/61)):
+  recognizing text can't hang on one page (it's tried again, then left without text and named), Stop
+  and Escape work while the PDF is made, with the scanned pages kept, and the PDF can be made without
+  text if recognition fails. Scanned pages are kept on disk instead of in memory.
+- **Straightening** no longer turns straight two-column pages, or pages with charts or photos, by
+  10 to 14 degrees.
+- **OCR skipped scans with a stamp, Bates number, header or footer typed on them**
+  ([#116](https://github.com/rohanvijaykumar/paperwing/issues/116)). They're read now, and the typed text
+  isn't added twice. Compare reads such scans too, and Redact and Read aloud say when a page is one.
+- **Enhance scanned pages** drew comments, links and form fields into the picture as well as keeping
+  them, so they showed twice. It says when a page's text became part of the picture, and offers to
+  recognize it.
+- **⌘Q quits Paperwing on a Mac** ([#125](https://github.com/rohanvijaykumar/paperwing/issues/125)); it closed
+  only the window. Cancel at the unsaved-changes question calls the quit off, and the question is
+  asked once.
+- **After a crash:** open tabs and preferences changed shortly before it are kept, and the copy of
+  unsaved changes stays until the recovered document is open. What a crash leaves half-written
+  beside a document is removed at the next start.
+- **Markups blinked off** for up to half a second as a PDF opened on a slow or busy computer, and some
+  from other apps looked unlike the file until the next zoom.
+- **Markdown to PDF** no longer asks for a PDF on an empty workspace.
+
+### Tests and build
+
+- New benches: check-everyday (two PDFs open, changed, saved and reopened), check-large-save,
+  check-large-files, check-recovery, check-ocr-stamps, check-quit and check-manual. CI also runs
+  copying comments and objects, page labels, saving a file in use, a stuck tool, and scanning with
+  signing.
+- Each package has the manual's PDF; a release build without it stops.
+- `CLAUDE.md` and a verify skill, for working on Paperwing with Claude Code.
 
 ## [2.2.1] — 2026-12-20
 
@@ -1026,7 +1083,8 @@ First public release, built on BentoPDF 2.8.8.
 - Tool pages run on their own origin, isolated from the workspace and its file bridge (see [SECURITY.md](SECURITY.md))
 - Unit tests for the shell and an end-to-end UI test suite
 
-[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.2.2...HEAD
+[2.2.2]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.2
 [2.2.1]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.1
 [2.2.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.0
 [2.1.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.1.0

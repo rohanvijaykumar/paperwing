@@ -1,10 +1,39 @@
-## Paperwing 2.2.1
+## Paperwing 2.2.2
 
-This update makes the tools much faster, opens long documents at once, makes selecting text with
-the pointer dependable, and fixes the problems you reported: OCR that lost a document's bookmarks
-and forms, blurry imported signatures, page labels, and more. Shapes and comments can now be
-copied and pasted. If you're coming from an older version, everything new in 2.2, 2.1 and 2.0 is
-listed below too.
+This update brings the user manual into the app, saves very large PDFs, reads long scans without
+getting stuck, and fixes the problems you reported: ⌘Q on the Mac, stamped scans that text
+recognition skipped, and PDFs that couldn't be saved. If you're coming from an older version,
+everything new in 2.2.1, 2.2, 2.1 and 2.0 is listed below too.
+
+### New in 2.2.2
+
+- **The Paperwing manual.** Help ▸ Paperwing manual opens it in its own window, with no internet
+  needed. Press F1 for the page about what you're doing, or the ? in a tool's panel for that tool's
+  page. The command search finds manual pages too, and Help ▸ Manual as a PDF… saves the whole
+  manual to read or print.
+- **Replies are easier to notice.** When the maintainer replies to a problem you reported, Help has a
+  dot until you've read it, and My reports says how many replies are new. Paperwing looks for replies
+  about every three hours while it's open, only while "Check for updates" is on.
+- **Your pinned tools come first on Home,** under Your tools, with common tools filling the rest of
+  the row.
+- **Preferences in three tabs:** General, Documents and Advanced, so there's no long page to scroll.
+
+### Fixed in 2.2.2
+
+- **Very large PDFs save.** A PDF over about 500 MB, or two large ones open together, could be opened
+  and changed but not saved. How large a file can be now depends on your computer's memory, up to
+  2 GB. "Saving…" shows from the start.
+- **Scanning hundreds of pages** no longer gets stuck while recognizing text, and Stop works at any
+  time, with your scanned pages kept. Text recognition is faster too: a 10-page scan takes 24 s
+  instead of 80 s. Straight pages with columns, charts or photos are no longer tilted.
+- **OCR reads scans that have a stamp, Bates number, header or footer typed on them.** It used to skip
+  them. Compare reads them too, and Redact and Read aloud tell you when a page is one.
+- **⌘Q quits Paperwing on a Mac.** It only closed the window.
+- **After a crash,** tabs you had just opened and preferences you had just changed are kept, and your
+  unsaved changes stay until you have them open again.
+- **Markups no longer blink off** for a moment as a PDF opens on a slow or busy computer.
+- **Enhance scanned pages** no longer shows comments twice, and says when a page's text became part of
+  the picture.
 
 ### New in 2.2.1
 
@@ -226,7 +255,7 @@ listed below too.
 <!-- end of the notes shown in the app -->
 
 On Windows, Paperwing 1.1 and later update themselves: open Paperwing and choose **Help ▸ Check
-for updates** if it hasn't offered 2.2.1 yet. On macOS and the portable build, download it below
+for updates** if it hasn't offered 2.2.2 yet. On macOS and the portable build, download it below
 and install it over the old version. On Linux, see
 [Installing Paperwing](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/INSTALL.md#linux).
 Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).
