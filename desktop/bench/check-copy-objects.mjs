@@ -144,6 +144,9 @@ await makeDocs();
 
 const app = await launch({ args: [A] });
 const { page } = app;
+// (the same room on every screen: in a small window the selection's menu is
+// over the next thing to click)
+await page.setViewport({ width: 1600, height: 1100 });
 const cdp = await page.target().createCDPSession();
 const key = async (k, { shift = false, wait = 1200 } = {}) => {
   for (const type of ['rawKeyDown', 'keyUp'])
@@ -295,6 +298,11 @@ async function pt(x, y) {
 }
 const click = async ([x, y], shift = false) => {
   const p = await pt(x, y);
+  const over = await page.evaluate(({ x, y }) => {
+    const e = document.elementFromPoint(x, y);
+    return e?.closest('.ept-frame') ? '' : (e?.outerHTML.slice(0, 80) ?? '?');
+  }, p);
+  if (over) check(false, `nothing is over the page at ${x},${y}`, over);
   if (shift) await page.keyboard.down('Shift');
   await page.mouse.click(p.x, p.y);
   if (shift) await page.keyboard.up('Shift');

@@ -175,6 +175,9 @@ async function pair(what, kindA, kindB) {
   const wrong = [];
   page.on('pageerror', (e) => wrong.push(String(e?.message ?? e)));
   page.on('console', (m) => {
+    // (a thumbnail drawn again before its last picture had loaded drops that
+    // one; turn() checks that they all come)
+    if (m.location()?.url?.startsWith('blob:')) return;
     if (m.type() === 'error' && !/Content.Security/.test(m.text()))
       wrong.push(m.text().slice(0, 200));
   });
@@ -330,6 +333,29 @@ async function pair(what, kindA, kindB) {
       `${d.name}: page 1 turned`,
       await toasts()
     );
+    const drawn = await until(() =>
+      page.evaluate(() => {
+        const pictures = [];
+        const walk = (root) => {
+          for (const el of root.querySelectorAll('*')) {
+            if (el.shadowRoot) walk(el.shadowRoot);
+            if (
+              el.style?.position === 'absolute' &&
+              el.querySelector(':scope > div > span') &&
+              el.getClientRects().length
+            )
+              pictures.push(el.querySelector(':scope > div > img'));
+          }
+        };
+        walk(document);
+        return (
+          pictures.length > 0 &&
+          pictures.every((i) => i?.complete && i.naturalWidth > 0) &&
+          pictures.length
+        );
+      })
+    );
+    check(drawn, `${d.name}: its thumbnails are all drawn`, `${drawn}`);
     d.turned = true;
   };
   /** Edit bookmarks opened, and left again (it reads the whole document) */

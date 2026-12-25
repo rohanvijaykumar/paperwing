@@ -142,7 +142,13 @@ const watchToasts = () =>
     new MutationObserver((ms) => {
       for (const m of ms)
         for (const n of m.addedNodes)
-          if (n.classList?.contains('toast')) window.__said.push(n.textContent);
+          if (n.classList?.contains('toast')) {
+            window.__said.push(n.textContent);
+            // (it says "Saving…" while it still looks the file through, too)
+            window.__writing =
+              /^Saving/.test(n.textContent) &&
+              !n.classList.contains('is-working');
+          }
     }).observe(document.body, { subtree: true, childList: true });
   });
 /** What it said since last asked, once something matches */
@@ -206,16 +212,20 @@ try {
     "its own save isn't taken for another app's"
   );
 
-  /* A change made while it's being saved */
+  /* A change made while it's being saved: once the file is being written, a
+     new one isn't in it (before that, it's saved with the rest) */
   await highlight(112);
+  await page.evaluate(() => (window.__writing = false));
   await keys('s');
-  await until(() =>
-    page.evaluate(() => window.__said.some((t) => /^Saving/.test(t)))
-  );
+  await until(() => page.evaluate(() => window.__writing));
   await highlight(152);
   await said(/Saved Report/);
   await sleep(500);
-  check(await dirty(), "a change made while it's saved stays unsaved");
+  check(
+    (await dirty()) && marksIn(doc) === 2,
+    "a change made while it's saved stays unsaved",
+    `${marksIn(doc)} highlights in the file`
+  );
   await keys('s');
   await said(/Saved Report/);
   check(
