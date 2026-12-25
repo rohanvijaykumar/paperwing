@@ -2,7 +2,8 @@
  * Fill & Sign's "Add a signature" (and "Add initials") dialog, in place of
  * the one in BentoPDF's PDF.js viewer: Type (with BentoPDF's font and colour
  * choices), Draw (with its thickness) or Image, a description, Clear, and
- * "Save this signature" (up to 5 saved).
+ * "Save this signature" (up to 5 saved). The signing page (src/sign/) uses
+ * it too, without what only the app keeps (the description, saving).
  */
 import { colorPicker, normalizeHex } from '../../color-picker';
 import { icon } from '../../icons';
@@ -13,8 +14,6 @@ import {
   inkFromImage,
   inkFromText,
   inkView,
-  MAX_SAVED,
-  savedSigs,
   SIGN_FONTS,
   signFont,
   type Ink,
@@ -27,6 +26,8 @@ export interface SigChoice {
   /** The colour it's placed in */
   color: string;
   save: boolean;
+  /** What was typed, if it was */
+  text?: string;
 }
 
 type Tab = 'type' | 'draw' | 'image';
@@ -68,9 +69,20 @@ export const DEFAULT_INK = '#000000';
 /** The last font picked, for next time */
 let lastFont = 'cursive';
 
+export interface SigDialogOptions {
+  /** There's room to save another; undefined where nothing is saved (no
+   *  "Save this signature", and no description) */
+  canSave?: boolean;
+  /** Typed to start with (the signer's name) */
+  text?: string;
+  /** Whether a picture can be used (default true) */
+  images?: boolean;
+}
+
 export function signatureDialog(
   kind: SigKind,
-  popover: (anchor: HTMLElement, content: HTMLElement) => void
+  popover: (anchor: HTMLElement, content: HTMLElement) => void,
+  { canSave, text = '', images = true }: SigDialogOptions
 ): Promise<SigChoice | null> {
   return new Promise((resolve) => {
     const words = WORDS[kind];
@@ -110,7 +122,7 @@ export function signatureDialog(
       { class: 'tp-seg fs-tabs', role: 'tablist', 'aria-label': 'How' },
       tabs.type,
       tabs.draw,
-      tabs.image
+      images && tabs.image
     );
 
     /* Type */
@@ -304,9 +316,10 @@ export function signatureDialog(
       },
       icon('close', 14)
     );
-    const full = savedSigs(kind).length >= MAX_SAVED;
+    const keeps = canSave !== undefined;
+    const full = canSave === false;
     const save = el('input', { type: 'checkbox', id: `${id}-save` });
-    save.checked = !full;
+    save.checked = keeps && !full;
     save.disabled = full;
     const fullNote = el('p', { class: 'pd-hint' }, words.full);
     fullNote.hidden = !full;
@@ -352,19 +365,21 @@ export function signatureDialog(
         drawPanel,
         imagePanel,
         error,
-        el(
-          'div',
-          { class: 'fs-desc-field' },
-          el('label', { class: 'tp-label', for: desc.id }, 'Description'),
-          el('div', { class: 'fs-desc' }, desc, clearDesc)
-        ),
-        el(
-          'label',
-          { class: 'pd-check', for: save.id },
-          save,
-          el('span', {}, words.save)
-        ),
-        fullNote,
+        keeps &&
+          el(
+            'div',
+            { class: 'fs-desc-field' },
+            el('label', { class: 'tp-label', for: desc.id }, 'Description'),
+            el('div', { class: 'fs-desc' }, desc, clearDesc)
+          ),
+        keeps &&
+          el(
+            'label',
+            { class: 'pd-check', for: save.id },
+            save,
+            el('span', {}, words.save)
+          ),
+        keeps && fullNote,
         el('div', { class: 'dlg-actions' }, clearBtn, cancelBtn, addBtn)
       )
     );
@@ -426,11 +441,16 @@ export function signatureDialog(
     for (const k of Object.keys(tabs) as Tab[])
       tabs[k].addEventListener('click', () => showTab(k));
     tablist.addEventListener('keydown', (e) => {
-      const order: Tab[] = ['type', 'draw', 'image'];
+      const order: Tab[] = images
+        ? ['type', 'draw', 'image']
+        : ['type', 'draw'];
       const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
       e.preventDefault();
-      showTab(order[(order.indexOf(tab) + step + 3) % 3], true);
+      showTab(
+        order[(order.indexOf(tab) + step + order.length) % order.length],
+        true
+      );
     });
 
     // Type
@@ -658,9 +678,14 @@ export function signatureDialog(
         description: desc.value.trim() || words.description,
         color: picked ?? DEFAULT_INK,
         save: save.checked && !save.disabled,
+        ...(tab === 'type' ? { text: typeInput.value.trim() } : {}),
       });
     });
 
+    if (text) {
+      typeInput.value = text;
+      descriptions.type.value = text;
+    }
     showTab('type');
     paintColour();
     showModal(backdrop);

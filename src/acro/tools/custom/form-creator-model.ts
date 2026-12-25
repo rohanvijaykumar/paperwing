@@ -388,60 +388,38 @@ export const DATE_FORMATS = [
   'yyyy',
 ];
 
-/** Today in a date format (BentoPDF's formatDateExample) */
+const MONTHS =
+  'January February March April May June July August September October November December'.split(
+    ' '
+  );
+const DAYS = 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(
+  ' '
+);
+
+/** Today in a date format (BentoPDF's formatDateExample, in one go: the
+ *  letters of "December" aren't read as a format in turn) */
 export function formatDateExample(format: string, now = new Date()): string {
-  const d = now.getDate();
-  const dd = d.toString().padStart(2, '0');
-  const m = now.getMonth() + 1;
-  const mm = m.toString().padStart(2, '0');
-  const yy = now.getFullYear().toString().slice(-2);
-  const yyyy = now.getFullYear().toString();
-  const h = now.getHours() % 12 || 12;
-  const HH = now.getHours().toString().padStart(2, '0');
-  const MM = now.getMinutes().toString().padStart(2, '0');
-  const tt = now.getHours() >= 12 ? 'PM' : 'AM';
-  const short = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  const full = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
-  return format
-    .replace(/mmmm/g, full[now.getMonth()])
-    .replace(/mmm/g, short[now.getMonth()])
-    .replace(/mm/g, mm)
-    .replace(/m/g, m.toString())
-    .replace(/dddd/g, dd)
-    .replace(/dd/g, dd)
-    .replace(/d/g, d.toString())
-    .replace(/yyyy/g, yyyy)
-    .replace(/yy/g, yy)
-    .replace(/HH/g, HH)
-    .replace(/h/g, h.toString())
-    .replace(/MM/g, MM)
-    .replace(/tt/g, tt);
+  const two = (n: number) => String(n).padStart(2, '0');
+  const parts: Record<string, string> = {
+    mmmm: MONTHS[now.getMonth()],
+    mmm: MONTHS[now.getMonth()].slice(0, 3),
+    mm: two(now.getMonth() + 1),
+    m: String(now.getMonth() + 1),
+    dddd: DAYS[now.getDay()],
+    ddd: DAYS[now.getDay()].slice(0, 3),
+    dd: two(now.getDate()),
+    d: String(now.getDate()),
+    yyyy: String(now.getFullYear()),
+    yy: two(now.getFullYear() % 100),
+    HH: two(now.getHours()),
+    h: String(now.getHours() % 12 || 12),
+    MM: two(now.getMinutes()),
+    tt: now.getHours() >= 12 ? 'PM' : 'AM',
+  };
+  return format.replace(
+    /mmmm|mmm|mm|m|dddd|ddd|dd|d|yyyy|yy|HH|h|MM|tt/g,
+    (t) => parts[t]
+  );
 }
 
 export const BARCODE_FORMATS: { value: string; label: string }[] = [
