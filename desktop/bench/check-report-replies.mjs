@@ -35,6 +35,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, sleep } from './harness.mjs';
 
+/** The key of the app's shortcuts */
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+
 let failures = 0;
 const check = (ok, what, detail = '') => {
   if (!ok) failures++;
@@ -943,9 +946,9 @@ check(
 await page.evaluate(() => {
   document.documentElement.requestFullscreen = () => Promise.resolve();
 });
-await page.keyboard.down('Control');
+await page.keyboard.down(MOD);
 await page.keyboard.press('KeyL');
-await page.keyboard.up('Control');
+await page.keyboard.up(MOD);
 await page.waitForFunction(
   () => document.body.classList.contains('is-reading'),
   { timeout: 10000 }
