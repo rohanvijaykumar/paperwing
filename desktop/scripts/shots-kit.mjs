@@ -2,7 +2,7 @@
  * What the screenshot scripts share (gen-screenshots.mjs in Chrome,
  * gen-desktop-screenshots.mjs in the desktop app): driving the workspace
  * (the page exposes its viewer as window.__acro.viewer) and framing a
- * capture as a macOS window on the README's backdrop.
+ * capture as a macOS window.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -154,39 +154,56 @@ export async function waitThumbs(p) {
   await sleep(2500);
 }
 
-export const FRAME = {
-  light: `
-    radial-gradient(1000px 850px at 0 0, #ffe3df, rgb(255 227 223 / 0)),
-    radial-gradient(1100px 900px at 100% 100%, #e7e9ff, rgb(231 233 255 / 0)),
-    #f7f5f6`,
-  dark: `
-    radial-gradient(850px 650px at 0 0, #5c1a27, rgb(92 26 39 / 0)),
-    radial-gradient(700px 650px at 100% 100%, #21193e, rgb(33 25 62 / 0)),
-    linear-gradient(#18181a, #131315)`,
-};
-
-/** The workspace as a 2160×1350 window, drawn at `s`× from (x, y) */
-export function windowHtml(png, { x, y, s = 1, theme = 'light' }) {
-  const px = (n) => `${+(n * s).toFixed(2)}px`;
+/**
+ * A capture as a macOS window, filling the picture: rounded corners (what's
+ * outside them is transparent, for GitHub's light and dark pages), a hair
+ * line around it and the window buttons. `png` is `width`×`height` CSS
+ * pixels of the app, drawn at `scale`.
+ */
+export function windowHtml(png, { width, height, scale, theme = 'light' }) {
+  const px = (n) => `${+(n * scale).toFixed(2)}px`;
   const dots = ['#ff5f57', '#febc2e', '#28c840']
     .map(
       (c, i) =>
-        `<i style="position: absolute; top: ${px(21)}; left: ${px(21 + i * 30)};
-          width: ${px(18)}; height: ${px(18)}; border-radius: 50%; background: ${c}"></i>`
+        `<i style="position: absolute; top: ${px(14)}; left: ${px(14 + i * 20)};
+          width: ${px(12)}; height: ${px(12)}; border-radius: 50%; background: ${c}"></i>`
     )
     .join('');
-  return `<div style="position: absolute; left: ${x}px; top: ${y}px;
-      width: ${px(2160)}; height: ${px(1350)}; border-radius: ${px(18)}; overflow: hidden;
-      box-shadow: 0 0 0 1px rgb(0 0 0 / ${theme === 'dark' ? 0.5 : 0.07}),
-        0 ${px(6)} ${px(14)} rgb(24 16 40 / 0.14), 0 ${px(34)} ${px(80)} rgb(24 16 40 / 0.3)">
+  return `<div style="position: absolute; inset: 0; width: ${px(width)}; height: ${px(height)};
+      border-radius: ${px(12)}; overflow: hidden">
     <img src="data:image/png;base64,${png}" style="display: block; width: 100%; height: 100%">
     ${dots}
+    <div style="position: absolute; inset: 0; border-radius: inherit; box-sizing: border-box;
+      border: ${px(1)} solid ${theme === 'dark' ? 'rgb(255 255 255 / 0.2)' : 'rgb(20 20 40 / 0.2)'}"></div>
   </div>`;
+}
+
+/** Frames a capture and saves it as <file> (WebP, transparent corners) */
+export async function saveWindow(browser, file, png, opts) {
+  const page = await browser.newPage();
+  await page.setViewport({
+    width: Math.round(opts.width * opts.scale),
+    height: Math.round(opts.height * opts.scale),
+  });
+  await page.setContent(
+    `<!doctype html><style>html, body { margin: 0; background: transparent; }</style>
+    ${windowHtml(Buffer.from(png).toString('base64'), opts)}`
+  );
+  await page.evaluate(() =>
+    Promise.all([...document.images].map((i) => i.decode()))
+  );
+  await page.screenshot({
+    path: file,
+    type: 'webp',
+    quality: 90,
+    omitBackground: true,
+  });
+  await page.close();
 }
 
 /** The repository's social image (1280×640) as a page body: the icon, name,
  *  tagline and features over the 1.3 edition's dark ribbon art, beside the
- *  dark hero (docs/screenshots/hero-dark.png, so run that scene first) */
+ *  dark hero (docs/screenshots/hero-dark.webp, so run that scene first) */
 export function socialPreviewBody() {
   const root = resolve(here, '..', '..');
   const data = (...path) =>
@@ -208,8 +225,6 @@ export function socialPreviewBody() {
   ]
     .map((c) => `<span class="chip"><i></i>${c}</span>`)
     .join('');
-  // hero-dark.png is the window (2160×1350) at (120, 120) in a 2400×1590 frame
-  const k = 800 / 2160;
   return `<style>${font(400)}${font(600)}${font(700)}
       body { background: #0b0a12; font-family: 'Source Sans 3'; color: #fff; }
       .chip { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px;
@@ -226,8 +241,8 @@ export function socialPreviewBody() {
     <div style="position: absolute; left: 640px; top: 110px; width: 800px; height: 500px;
       border-radius: 14px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12), 0 30px 80px rgb(0 0 0 / 0.6);
       transform: perspective(1800px) rotateY(-16deg) rotateX(5deg); transform-origin: left center;
-      background: url(data:image/png;base64,${data('docs', 'screenshots', 'hero-dark.png')})
-        ${-120 * k}px ${-120 * k}px / ${2400 * k}px ${1590 * k}px no-repeat"></div>
+      background: url(data:image/webp;base64,${data('docs', 'screenshots', 'hero-dark.webp')})
+        0 0 / 100% auto no-repeat"></div>
     <div style="position: absolute; left: 72px; top: 92px; width: 540px">
       <div style="display: flex; align-items: center; gap: 18px">
         <img src="data:image/png;base64,${data('desktop', 'build', 'icon.png')}"

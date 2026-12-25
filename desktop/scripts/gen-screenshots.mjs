@@ -1,34 +1,29 @@
 /**
- * Regenerates the README screenshots in docs/screenshots/: the real
- * workspace in Chrome at 1440×900, framed as a macOS window on a soft
- * gradient (2400×1590 PNGs). The documents are docs/screenshots/samples/.
+ * The website's screenshots: the real workspace in Chrome at 1440×900, with
+ * the sample documents in docs/screenshots/samples/. (The README's come from
+ * the desktop app: gen-desktop-screenshots.mjs.)
  *
  * Against a preview of the built web app (repository root):
  *   cd desktop && npm run build:web
  *   cd .. && npx vite preview --port 4173
- *   cd desktop && PAPERWING_URL=http://localhost:4173 npm run docs:screenshots [name…]
+ *   cd desktop && PAPERWING_URL=http://localhost:4173 SHOTS_RAW_DIR=<dir> \
+ *     node scripts/gen-screenshots.mjs [name…]
  *
- * Set CHROME_PATH if Chrome isn't found.
+ * SHOTS_RAW_DIR=<dir> saves each scene as <dir>/<name>-<theme>.png
+ * (2160×1350, no window around it); SHOTS_DOM=<module> hands each finished
+ * scene to that module's capture(page, name, theme) instead. One of them is
+ * needed. SHOTS_THEME=light|dark renders every scene in that theme, and
+ * SHOTS_SCALE sets the device pixel ratio (default 1.5). Set CHROME_PATH if
+ * Chrome isn't found.
  *
- * Scenes: hero, hero-dark, home, home-dark, dark,
- * all-tools, tool-panel, edit-text, shortcuts. The web build says Download
- * where the desktop app says Save a copy, so for the README run
- * gen-desktop-screenshots.mjs afterwards: it redraws the workspace scenes
- * from the desktop app (Home has no such words; home and home-dark stay).
- *
- * For the website: SHOTS_RAW_DIR=<dir> saves each scene's bare workspace
- * (2160×1350, no window or backdrop) as <dir>/<name>-<theme>.png instead of
- * the README images, and SHOTS_THEME=light|dark renders every scene in that
- * theme.
- * SHOTS_SCALE sets the device pixel ratio (default 1.5). SHOTS_DOM=<module> hands each
- * finished scene to that module's capture(page, name, theme) instead of saving an image.
+ * Scenes: hero, hero-dark, home, home-dark, dark, all-tools, tool-panel,
+ * edit-text, shortcuts.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer-core';
 import {
-  FRAME,
   annotate,
   clickTool,
   findChrome,
@@ -36,13 +31,11 @@ import {
   menu,
   sleep,
   waitThumbs,
-  windowHtml,
   zoom,
 } from './shots-kit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const OUT = resolve(here, '..', '..', 'docs', 'screenshots');
-const SAMPLES = join(OUT, 'samples');
+const SAMPLES = resolve(here, '..', '..', 'docs', 'screenshots', 'samples');
 const BASE = (process.env.PAPERWING_URL || 'http://localhost:4173').replace(
   /\/$/,
   ''
@@ -59,6 +52,10 @@ const docs = {
 const only = new Set(process.argv.slice(2));
 const RAW_DIR = process.env.SHOTS_RAW_DIR;
 const THEME = process.env.SHOTS_THEME;
+if (!RAW_DIR && !process.env.SHOTS_DOM) {
+  console.error('Set SHOTS_RAW_DIR or SHOTS_DOM (see the top of this file)');
+  process.exit(1);
+}
 if (RAW_DIR) mkdirSync(RAW_DIR, { recursive: true });
 // The version the build shows: noted as seen, so no "Paperwing was updated" notice
 const VERSION = JSON.parse(
@@ -142,29 +139,14 @@ async function open(p, key) {
   await sleep(1500);
 }
 
-async function render(name, width, height, body) {
-  const page = await browser.newPage();
-  await page.setViewport({ width, height });
-  await page.setContent(`<!doctype html>
-    <style>html, body { margin: 0; } body { width: ${width}px; height: ${height}px;
-      overflow: hidden; position: relative; }</style>${body}`);
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await Promise.all([...document.images].map((i) => i.decode()));
-  });
-  await page.screenshot({ path: join(OUT, `${name}.png`) });
-  await page.close();
-  console.log('saved', `docs/screenshots/${name}.png`);
-}
-
-/** The workspace as it is now (PNG, base64), with the pointer out of the way */
+/** The workspace as it is now (PNG), with the pointer out of the way */
 async function capture(p) {
   await p.mouse.move(W - 2, H - 2);
   await sleep(300);
-  return Buffer.from(await p.screenshot()).toString('base64');
+  return Buffer.from(await p.screenshot());
 }
 
-/** Frames the workspace as a window and saves docs/screenshots/<name>.png */
+/** Saves the workspace, or hands it to SHOTS_DOM's module */
 async function shot(p, name, theme = 'light') {
   theme = THEME || theme;
   if (process.env.SHOTS_DOM) {
@@ -175,28 +157,14 @@ async function shot(p, name, theme = 'light') {
     await p.mouse.move(W - 2, H - 2);
     await sleep(300);
     await dom(p, name, theme);
-    return null;
+    return;
   }
-  const png = await capture(p);
-  if (RAW_DIR) {
-    writeFileSync(
-      join(RAW_DIR, `${name}-${theme}.png`),
-      Buffer.from(png, 'base64')
-    );
-    console.log('saved', join(RAW_DIR, `${name}-${theme}.png`));
-    return null;
-  }
-  await render(
-    name,
-    2400,
-    1590,
-    `<div style="position: absolute; inset: 0; background: ${FRAME[theme]}"></div>
-    ${windowHtml(png, { x: 120, y: 120, theme })}`
-  );
-  return png;
+  const file = join(RAW_DIR, `${name}-${theme}.png`);
+  writeFileSync(file, await capture(p));
+  console.log('saved', file);
 }
 
-/** The hero scene in a theme: saves hero.png or hero-dark.png */
+/** The hero scene in a theme */
 async function heroScene(theme) {
   const p = await newApp(theme);
   for (const k of ['invoice', 'contract', 'report']) await open(p, k);
@@ -211,12 +179,11 @@ async function heroScene(theme) {
   });
   await p.keyboard.press('F4');
   await waitThumbs(p);
-  const png = await shot(p, theme === 'dark' ? 'hero-dark' : 'hero', theme);
+  await shot(p, theme === 'dark' ? 'hero-dark' : 'hero', theme);
   await p.close();
-  return png;
 }
 
-/** Home with three recent files as thumbnails: home.png or home-dark.png */
+/** Home with three recent files as thumbnails */
 async function homeScene(theme) {
   const p = await newApp(theme);
   for (const k of ['invoice', 'contract', 'report']) await open(p, k);
@@ -242,7 +209,7 @@ const scenes = {
   async hero() {
     await heroScene('light');
   },
-  // The same in dark mode (the README's <picture> for a dark page)
+  // The same in dark mode
   async 'hero-dark'() {
     await heroScene('dark');
   },

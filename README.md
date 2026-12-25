@@ -34,20 +34,23 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
-    <img src="docs/screenshots/hero.png" alt="Paperwing with an annual report open: document tabs, the All tools panel, a highlight and a circle on the page, and page thumbnails" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.webp" />
+    <img src="docs/screenshots/hero.webp" alt="Paperwing with an architect’s 12-page report open: document tabs, the All tools panel, the floating toolbar and page thumbnails" width="100%" />
   </picture>
   <br />
-  <sub>Tabs, the All tools panel, a floating toolbar and single-key shortcuts. In light and dark.</sub>
+  <sub>Tabs, every tool on the left, the page in the middle, and thumbnails, comments and bookmarks on the right.</sub>
 </p>
 
 <p align="center">
+  <a href="#read-and-review">Read</a> ·
+  <a href="#edit-the-page-itself">Edit</a> ·
+  <a href="#organize-pages">Organize</a> ·
   <a href="#scan-straight-into-a-pdf">Scan</a> ·
   <a href="#sign-with-the-digital-id-you-already-have">Sign</a> ·
-  <a href="#edit-and-annotate">Edit</a> ·
-  <a href="#fill-in-forms-and-print">Forms &amp; print</a> ·
+  <a href="#fill-in-and-build-forms">Forms</a> ·
+  <a href="#measure-drawings-and-maps">Measure</a> ·
+  <a href="#redact-for-good">Redact</a> ·
   <a href="#100-tools-beside-your-document">Tools</a> ·
-  <a href="#paperwing-at-a-glance">At a glance</a> ·
   <a href="#download">Download</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -60,58 +63,112 @@
 <tr>
 <td width="33%" valign="top">
 
-### 💸 Free, for real
+### Free, for real
 
-Every feature, for everyone, forever. No trial, no "Pro" tier, no sign-in, no ads, no AI pop-ups.
+Every feature, for everyone, forever. No trial, no “Pro” tier, no sign-in, no ads.
 
 </td>
 <td width="33%" valign="top">
 
-### 🔒 Private by design
+### Private by design
 
 Everything runs on your computer, even offline. No account, no analytics, no uploads.
 
 </td>
 <td width="33%" valign="top">
 
-### ⌨️ Easy to find your way
+### Everything in one place
 
-All tools in one searchable panel, Edit / Convert / E-Sign up top, and a shortcut for every tool.
+Over 100 tools in one searchable panel, each working beside your document.
 
 </td>
 </tr>
 <tr>
 <td width="33%" valign="top">
 
-### 🖨️ Scans from any scanner
+### Scans from any scanner
 
-USB, Wi-Fi and network scanners, even ones with no driver installed. Preview, crop, clean up, OCR.
-
-</td>
-<td width="33%" valign="top">
-
-### ✍️ Signs with your Digital ID
-
-From Windows' certificate store, smart cards, USB tokens or the Mac Keychain. Standard PAdES signatures.
+USB, Wi-Fi and network scanners, even with no driver installed. Crop, clean up, OCR.
 
 </td>
 <td width="33%" valign="top">
 
-### ⚡ Fast and light
+### Signs with your Digital ID
 
-Opens in about a second, scrolls at 60 fps, never loses your work, and updates itself.
+From the Windows certificate store, smart cards, USB tokens or the Mac Keychain.
+
+</td>
+<td width="33%" valign="top">
+
+### Careful with your files
+
+Undo for any change, recovery after a crash, and nothing on disk changes until you save.
 
 </td>
 </tr>
 </table>
 
 > [!TIP]
-> **New in 2.0:** Paperwing for Linux, every tool in Paperwing's own panels, Undo for any change,
-> read aloud, Share, Report a problem, editing in Arabic, Hindi, Thai and more, settings for
-> organizations, and a new look.
+> **New in 2.2:** find text and redact it, batch actions, measuring, two-page and split views, forms
+> that calculate, and a full manual inside the app.
 > [All release notes →](https://github.com/rohanvijaykumar/paperwing/releases)
 
 ---
+
+## Read and review
+
+Read one page at a time, scroll, or put two pages side by side, with the cover on its own. Read mode
+(<kbd>Ctrl</kbd>+<kbd>H</kbd>) clears everything else away, and full screen
+(<kbd>Ctrl</kbd>+<kbd>L</kbd>) shows only the page.
+
+<p align="center">
+  <img src="docs/screenshots/read.webp" alt="Read mode in the dark theme: two facing pages, a floor plan on the left and twelve building materials on the right" width="100%" />
+  <br />
+  <sub>Two-page view in read mode, in the dark theme.</sub>
+</p>
+
+- **Comment on any text**, reply, and see the whole conversation in one panel. Highlights, notes,
+  shapes, drawings and stamps each have a single key.
+- **Read aloud** with your computer's own voices, each word highlighted as it's spoken.
+- **Compare two versions** side by side, with every change listed and marked on the page.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/comments.webp" alt="Two highlighted passages on a page, with the reviewers’ comments and a reply in the Comments panel" /></td>
+    <td width="50%"><img src="docs/screenshots/compare.webp" alt="Compare files: two revisions of a report side by side, the changed words marked, and the list of changes" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Comments</b>, with replies, beside the page</sub></td>
+    <td align="center"><sub><b>Compare</b> two revisions of a report</sub></td>
+  </tr>
+</table>
+
+## Edit the page itself
+
+Click a paragraph and type: the text reflows as you edit. Change its font, size and colour, move and
+resize images, or add new text and pictures. It works in many languages, including Arabic, Hebrew,
+Hindi and Thai, and every edit can be undone.
+
+<p align="center">
+  <img src="docs/screenshots/edit-text.webp" alt="Edit text and images on an invoice: a paragraph selected on the page, with its font, size and colour in the Format panel" width="100%" />
+  <br />
+  <sub>Edit text and images: pick a paragraph, then type, or restyle it in the Format panel.</sub>
+</p>
+
+## Organize pages
+
+See the whole document at once. Drag pages into a new order, select several to rotate, duplicate or
+delete them together, and insert pages from another file, a scanner or a blank sheet. Combine files,
+split them, or extract just the pages you need.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/organize-dark.webp" />
+    <img src="docs/screenshots/organize.webp" alt="Organize pages: the report’s pages in a grid, three of them selected, with the page actions above" width="100%" />
+  </picture>
+  <br />
+  <sub>Three pages selected in Organize pages, with the actions for them above the grid.</sub>
+</p>
 
 ## Scan straight into a PDF
 
@@ -122,15 +179,23 @@ WIA and TWAIN on Windows, Image Capture on the Mac, and network scanners that ne
 - **Preview the glass and drag a box** around just the part you want.
 - **Both sides**, even on a one-sided feeder. Presets for documents and photos, or save your own.
 - **Clean-up built in**: straighten pages, crop to the paper, remove blank pages and backgrounds.
-- **Searchable scans** with text recognition (OCR), in a new PDF or added to any PDF you have.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scan-dark.png" />
-    <img src="docs/screenshots/scan.png" alt="The Create PDF from scanner dialog: settings on the left, an invoice on the scanner glass with the crop box around it on the right" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scan-dark.webp" />
+    <img src="docs/screenshots/scan.webp" alt="The Create PDF from scanner dialog: settings on the left, an invoice on the scanner glass with the crop box around it on the right" width="100%" />
   </picture>
   <br />
   <sub>Preview on a flatbed, with the document found and boxed. Drag the corners to change it.</sub>
+</p>
+
+**Text recognition (OCR)** turns a scan into a PDF you can search and copy from. It runs on your
+computer, on new scans or on any PDF you already have.
+
+<p align="center">
+  <img src="docs/screenshots/ocr.webp" alt="A typewritten letter from 1962, scanned, with the word “lamp” found on it after text recognition" width="100%" />
+  <br />
+  <sub>A scanned letter from 1962 after OCR: find a word, and it lights up on the old paper.</sub>
 </p>
 
 ## Sign with the Digital ID you already have
@@ -146,8 +211,8 @@ are standard PAdES (ETSI.CAdES.detached).
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/sign.png" alt="Sign with a Digital ID dialog listing a Windows, smart card and USB token Digital ID" /></td>
-    <td width="50%"><img src="docs/screenshots/validate.png" alt="Validate signatures showing a signature that is intact, with who signed and when" /></td>
+    <td width="50%"><img src="docs/screenshots/sign.webp" alt="Sign with a Digital ID dialog listing a Windows, smart card and USB token Digital ID" /></td>
+    <td width="50%"><img src="docs/screenshots/validate.webp" alt="Validate signatures showing a signature that is intact, with who signed and when" /></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Sign</b> with an ID from Windows, a smart card or a token</sub></td>
@@ -155,60 +220,64 @@ are standard PAdES (ETSI.CAdES.detached).
   </tr>
 </table>
 
-## Edit and annotate
+## Fill in and build forms
 
-Change text and images right on the page, then mark it up with highlights, comments, shapes,
-drawings, stamps and measurements. Redaction really deletes what's under it, and **Find text &
-redact** finds what to remove: a phrase, a list of words, or patterns such as phone numbers, email
-addresses, card numbers and dates, in one document or every open one. **Measure** distances,
-perimeters and areas at the drawing's scale (set it, calibrate it, or use the one in the file), in
-feet and inches if you like, snapping to the drawing's lines; on maps, along the earth. Label and
-comment each one, set its leader lines, measure without leaving a markup, and turn on rulers.
-Export the measurements to CSV.
+Click a field and type, with a Form fields panel beside it. Form scripts run in a sandbox, so totals
+add up and dates format themselves. **Prepare a form** builds your own: text, choices, dates, images
+and signatures, with formats, checks, calculations and actions. Form data goes in and out as FDF,
+XFDF, XML or text.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/edit-text.png" alt="Edit text and images mode on an invoice, in dark mode" /></td>
-    <td width="50%"><img src="docs/screenshots/dark.png" alt="An annual report in dark mode with a highlight and the Edit panel open" /></td>
+    <td width="50%"><img src="docs/screenshots/forms.webp" alt="A sign-off form filled in on the page, its total worked out by the form, with the Form fields panel" /></td>
+    <td width="50%"><img src="docs/screenshots/prepare-form.webp" alt="Prepare a form: a client intake form with a field selected and its properties in the panel" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Edit text and images</b> in the page</sub></td>
-    <td align="center"><sub><b>Annotate</b>, with single-key tools: H, V, S, U, D, X</sub></td>
+    <td align="center"><sub><b>Fill in</b> on the page: the total adds itself up</sub></td>
+    <td align="center"><sub><b>Prepare a form</b>, with each field’s properties beside it</sub></td>
   </tr>
 </table>
 
-## Fill in forms and print
+## Measure drawings and maps
 
-Click a field and type, with a Form fields panel beside it; form scripts run (totals add up, dates
-format), sandboxed. **Prepare a form** builds your own: fields that format, check and calculate,
-actions, tab order, and form data in and out as FDF, XFDF, XML or text. Print with a dialog that
-previews exactly what comes out.
+Set the drawing's scale, calibrate it from a length you know, or use the one in the file. Then
+measure distances, perimeters and areas, snapping to the drawing's own lines, in metric or in feet
+and inches. On maps with coordinates, distances follow the earth. Export the lot to CSV.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/forms.png" alt="A client intake form filled in on the page, with the Form fields panel" /></td>
-    <td width="50%"><img src="docs/screenshots/print.png" alt="The print dialog with a preview of the annual report" /></td>
-  </tr>
-  <tr>
-    <td align="center"><sub><b>Forms</b>: fill in right on the page</sub></td>
-    <td align="center"><sub><b>Print</b>: see exactly what prints</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshots/measure.webp" alt="Measuring a floor plan at 1:50: the width of the café and the area of the kitchen marked on the drawing, with the Measure panel" width="100%" />
+  <br />
+  <sub>A 1:50 floor plan: the width of the café, and the area of the kitchen.</sub>
+</p>
+
+## Redact for good
+
+Redaction deletes the text and graphics under a mark, not just covers them. **Find text & redact**
+finds what to remove for you: a phrase, a list of words, or patterns such as phone numbers, email
+addresses, card numbers and dates, in one document or every open one.
+
+<p align="center">
+  <img src="docs/screenshots/redact.webp" alt="Redact a PDF: the email addresses and phone numbers in a project team’s list found and marked for redaction" width="100%" />
+  <br />
+  <sub>Every email address and phone number on the page, found and marked in one search.</sub>
+</p>
 
 ## 100+ tools beside your document
 
-Convert, compress, OCR, merge, split, reorder, protect, redact, watermark, compare… Every tool opens
-in a panel beside your document, works on the file you have open, and never changes your original:
-results open in a new tab until you save.
+Convert, compress, OCR, merge, split, protect, watermark, compare… Every tool opens in a panel beside
+your document and works on the file you have open. Your file on disk stays as it is until you save:
+results open in a new tab, or go into the document as a change you can undo. Search finds tools, commands and manual pages from one box
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), and **batch actions** run a list of steps on as many
+files as you like.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/all-tools.png" alt="The searchable All tools sidebar, filtered by 'pdf to'" /></td>
-    <td width="50%"><img src="docs/screenshots/tool-panel.png" alt="The Compress tool running in the side panel next to a contract" /></td>
+    <td width="50%"><img src="docs/screenshots/search.webp" alt="The search box finding tools and commands for “page”" /></td>
+    <td width="50%"><img src="docs/screenshots/batch.webp" alt="Batch actions: the actions that come with Paperwing, and the steps of one of them" /></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>All tools</b>: search or browse, grouped by task</sub></td>
-    <td align="center"><sub><b>Tools beside the document</b>, results in a new tab</sub></td>
+    <td align="center"><sub><b>Search</b> every tool and command</sub></td>
+    <td align="center"><sub><b>Batch actions</b>: whole jobs in one go</sub></td>
   </tr>
 </table>
 
@@ -224,35 +293,20 @@ results open in a new tab until you save.
 
 </details>
 
-## Read aloud, share, undo
-
-- **Read aloud** with your computer's own voices, each word highlighted: a page, to the end, or from
-  a word you click or text you select (<kbd>Shift</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd>). Choose the
-  voice, speed, volume and highlight colour.
-- **Share** emails the PDF with your email app, sends it to another app (WhatsApp included), copies
-  it to paste somewhere else, or shows it in its folder.
-- **Undo anything**: edits, markups, form entries, redactions, crops and tools applied to the pages,
-  one step at a time. Right-click Undo or Redo to go back several steps at once.
-- **Report a problem** from the Help menu, with a screenshot or a screen recording, no account
-  needed.
-
 ## A workspace you'll enjoy
 
-A Home with your recent and starred files, tabs that reopen where you left off, a command palette
-(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), read mode and full screen, and light and dark themes
-that follow your system.
+Home keeps your recent and starred files, each with a preview of its first page. Tabs reopen where
+you left off, light and dark follow your system, and the print dialog previews exactly what comes
+out, booklets and several pages a sheet included.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/home.png" alt="Home in the light theme, with recommended tools and recent files" /></td>
-    <td width="50%"><img src="docs/screenshots/home-dark.png" alt="Home in the dark theme, with recommended tools and recent files" /></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.webp" /><img src="docs/screenshots/home.webp" alt="Home, with recommended tools and recent files" /></picture></td>
+    <td width="50%"><img src="docs/screenshots/print.webp" alt="The print dialog with a preview of the report’s cover" /></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/about.png" alt="About Paperwing: the folded paper airplane taking off, beside the details on drifting colours" /></td>
-    <td width="50%"><img src="docs/screenshots/full-screen.png" alt="Full screen: one page of the annual report on black" /></td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2"><sub><b>Home</b> in light and dark, <b>About</b>, and <b>full screen</b> (<kbd>Ctrl</kbd>+<kbd>L</kbd>)</sub></td>
+    <td align="center"><sub><b>Home</b>, with your recent files</sub></td>
+    <td align="center"><sub><b>Print</b>: see exactly what prints</sub></td>
   </tr>
 </table>
 
@@ -270,6 +324,10 @@ that follow your system.
   for court or combining scans into one searchable PDF
 - Single page and two-page views (with a cover page), a page at a time or scrolling, and a split
   view of the same document
+- **Undo anything**: edits, markups, form entries, redactions, crops and tools applied to the pages,
+  one step at a time, or several at once from a right-click on Undo
+- **Share** by email, to another app, as a copy to paste somewhere else, or from its folder
+- **Report a problem** from the Help menu, with a screenshot or a screen recording, no account needed
 - Native file dialogs and a real Save back to the original file
 - PDF thumbnails in File Explorer (Windows), filled-in forms included
 - Updates itself on Windows (installer) and Linux (AppImage), when you choose **Update**
