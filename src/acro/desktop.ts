@@ -473,6 +473,12 @@ export interface DesktopBridge {
       at?: { x: number; y: number }
     ): Promise<ShareResult>;
   };
+  /** Preferences ▸ Default PDF app (desktop/default-app.cjs); absent where
+   *  the system needs no help. `next`: what's left for the user to do */
+  makeDefaultApp?(): Promise<{
+    ok: boolean;
+    next?: 'windows-10' | 'windows-11' | null;
+  }>;
   /** SHA-256 (hex) of an open file as it is on disk now; null if it's gone */
   fileHash?(path: string): Promise<string | null>;
   /** The open files to watch for changes made by other apps */

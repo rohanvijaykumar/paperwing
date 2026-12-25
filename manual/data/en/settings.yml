@@ -17,6 +17,10 @@
 - label: Single-key accelerators
   default: "On"
   text: "Lets single keys pick tools: **H** for the hand, **V** to select, **S** for a sticky note, **U** to highlight, **D** to draw, **X** for a text box and more. They never work while you're typing in a field. Turn this off if you press them by accident."
+- label: Default PDF app
+  extra: true
+  default: ""
+  text: "On Windows and Linux: **Make default** helps you open PDFs in Paperwing when you double-click them. On Windows it opens Windows Settings, where you choose Paperwing. On Linux it sets it for you. See [Windows](page:getting-started/install-windows#make-paperwing-your-default-pdf-app) or [Linux](page:getting-started/install-linux#make-paperwing-your-default-pdf-app)."
 - label: Reopen documents from last session
   default: "On"
   text: "When Paperwing starts, it opens again the documents that were open when you closed it, in the same tabs."

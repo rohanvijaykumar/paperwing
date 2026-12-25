@@ -19,6 +19,7 @@ files:
   - sane.cjs
   - report.cjs
   - share.cjs
+  - default-app.cjs
   - batch.cjs
   - tsa-logins.cjs
   - policy.cjs

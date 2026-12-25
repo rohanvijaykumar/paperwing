@@ -457,7 +457,12 @@ jobs:
   # registers with Windows (Default apps, the PDF file type), an update, and
   # that uninstalling leaves none of it
   windows-installer:
-    runs-on: windows-latest
+    # (Windows Server 2022 has Windows 10's shell, 2025 Windows 11's)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
       HUSKY: 0
@@ -490,7 +495,7 @@ jobs:
 
       - name: Install, update and uninstall it
         shell: powershell
-        run: desktop/tests/win-installer.ps1 -Setup (Get-ChildItem desktop/release/*Setup*.exe).FullName
+        run: desktop/tests/win-installer.ps1 -Setup (Get-ChildItem desktop/release/*Setup*.exe).FullName -Portable desktop/release/win-unpacked
 
   windows-scanner:
     runs-on: windows-latest
@@ -515,7 +520,7 @@ jobs:
       # A module missing from electron-builder's files only fails when the
       # installed app starts
       - name: Packaged files
-        run: node --test desktop/tests/packaging.test.mjs
+        run: node --test desktop/tests/packaging.test.mjs desktop/tests/default-app.test.mjs
 
       # What batch actions' page may read, list and write
       - name: Batch actions' files

@@ -42,6 +42,8 @@ const command = (args) =>
  *  linked in there */
 function profileEnv(userData) {
   if (!BENCH_APP) return { PAPERWING_USER_DATA: userData };
+  // (the Windows portable copy keeps its profile beside itself)
+  if (process.platform === 'win32' && process.env.CI) return {};
   if (process.platform !== 'linux')
     throw new Error('BENCH_APP: only Linux packages are supported');
   const config = `${userData}.config`;

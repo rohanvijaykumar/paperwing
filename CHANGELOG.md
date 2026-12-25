@@ -18,6 +18,9 @@ All notable changes to Paperwing are documented here. Paperwing follows
   maintainer's replies, and My reports in its menu says how many are new. Paperwing now looks for
   them about every three hours while it's open, not only when it starts, and also in a session that
   follows a crash.
+- **Default PDF app, in Preferences** (Windows and Linux). Make default opens Windows Settings where
+  Paperwing can be chosen, or sets it on Linux. It also works for the Windows portable version and the
+  AppImage, which weren't offered for PDFs at all.
 - **Home shows your pinned tools first**, under Your tools, with the common tools filling the rest of
   the row. A card's pin pins or unpins the tool.
 
@@ -59,6 +62,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
   beside a document is removed at the next start.
 - **Windows: Paperwing is in the list of apps** in Settings ▸ Apps ▸ Default apps, where it can be
   made the default for PDFs. Before, it was only offered when `.pdf` was searched for there.
+- **Windows: Paperwing could be missing from Open with** after another PDF app took over or removed
+  the file type Paperwing used. It has one of its own now.
 - **Markups blinked off** for up to half a second as a PDF opened on a slow or busy computer, and some
   from other apps looked unlike the file until the next zoom.
 - **Markdown to PDF** no longer asks for a PDF on an empty workspace.
@@ -71,7 +76,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
   check-large-files, check-recovery, check-ocr-stamps, check-quit and check-manual. CI also runs
   copying comments and objects, page labels, saving a file in use, a stuck tool, and scanning with
   signing.
-- CI installs, updates and uninstalls the Windows app, for one user and for everyone.
+- CI installs, updates and uninstalls the Windows app, for one user and for everyone, on Windows 10's
+  and Windows 11's shells, and checks that Windows offers it for PDFs, the portable version included.
 - Each package has the manual's PDF; a release build without it stops.
 - `CLAUDE.md` and a verify skill, for working on Paperwing with Claude Code.
 
