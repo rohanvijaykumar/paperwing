@@ -11,6 +11,9 @@
  * - Help ▸ Manual as a PDF… saves the PDF and opens it in a tab (when the
  *   build has the PDF: desktop/scripts/build-manual-pdf.mjs)
  * - every page F1 and the ? can open is in the build
+ * - closing Paperwing's window with the manual open: Paperwing ends, as it
+ *   does without it; on a Mac the manual stays, and the Dock icon brings
+ *   the workspace back
  */
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,6 +62,7 @@ check(!missing.length, 'every page F1 and the ? open is in the build', missing);
 const app = await launch({
   args: [SAMPLE],
   env: { PAPERWING_TEST_SAVE_DIR: saved },
+  mainInspector: true,
 });
 const { page, browser } = app;
 try {
@@ -309,6 +313,43 @@ try {
   } else
     console.log(
       'skip Manual as a PDF… (no PDF in this build: desktop/scripts/build-manual-pdf.mjs)'
+    );
+
+  // Closing Paperwing's window with the manual still open
+  check(manualWindows() === 1, 'the manual is still open', manualWindows());
+  const running = () =>
+    app.child.exitCode === null && app.child.signalCode === null;
+  const workspaces = () =>
+    browser
+      .targets()
+      .filter(
+        (t) => t.type() === 'page' && t.url().startsWith('app://paperwing/')
+      ).length;
+  const until = async (fn, timeout = 20000) => {
+    for (const end = Date.now() + timeout; Date.now() < end; await sleep(100))
+      if (fn()) return true;
+    return false;
+  };
+  await page.evaluate(() => void window.paperwing.requestClose());
+  if (process.platform === 'darwin') {
+    check(await until(() => workspaces() === 0), "Paperwing's window closes");
+    await sleep(1500);
+    check(
+      running() && manualWindows() === 1,
+      'the manual stays open, as Mac windows do',
+      manualWindows()
+    );
+    await app.main("electron.app.emit('activate')");
+    check(
+      await until(() => workspaces() === 1),
+      'the Dock icon brings the workspace back',
+      workspaces()
+    );
+  } else
+    check(
+      await until(() => !running()),
+      'closing Paperwing with the manual open ends it',
+      browser.targets().map((t) => t.url())
     );
 } catch (e) {
   console.error(e);

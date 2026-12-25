@@ -1061,6 +1061,10 @@ function createWindow() {
     rendererReady = false;
     allowClose = false;
     if (quitting) app.quit();
+    // The manual alone would keep Paperwing running, and starting it again
+    // would show nothing. (A Mac app outlives its windows: it stays there.)
+    else if (!IS_MAC && manualWindow && !manualWindow.isDestroyed())
+      manualWindow.close();
   });
   // Full screen on a Mac hides the window buttons: the title bar stops
   // keeping room for them (#62). A Mac resizes the window as its full-screen
@@ -2687,8 +2691,9 @@ app.whenReady().then(async () => {
   // Reports saved while offline go once the connection is back
   if (!policies.DisableReportProblem) getReporting().startOutbox();
 
+  // (the manual, or a window that's printing, may still be open)
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow) createWindow();
   });
 });
 

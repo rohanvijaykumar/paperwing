@@ -207,6 +207,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-quit.mjs
 
+      - name: The user manual (Help, F1, the ?, search; closing Paperwing with it open)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-manual.mjs
+
       - name: Read aloud with Windows' voices
         if: ${{ !cancelled() }}
         working-directory: desktop
