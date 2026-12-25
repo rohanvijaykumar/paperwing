@@ -1,7 +1,8 @@
 /**
  * Writes docs/SHORTCUTS.md from the app's keymap (src/acro/keymap.ts),
  * so the documentation always matches the shortcuts the app handles.
- * Usage: node scripts/gen-shortcuts-doc.mjs   (Node 22.6+ for TS imports)
+ * Usage: npm run docs:shortcuts   (Node 22.6+ for TS imports; Prettier
+ * lines up the tables). Words around the tables go here, not in the file.
  */
 import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -23,9 +24,14 @@ with the command palette (${kbd('Shift+Ctrl+P', false)}).
 > default; turn them off in **Menu ▸ Preferences** if you'd rather not use them.
 
 `;
+/** Said under a group's table */
+const NOTES = {
+  'Read aloud': `With a selection, Read this page aloud reads the selection, and Read aloud to the end reads from
+it. While reading, click a word to read on from there.`,
+};
 const groups = [...new Set(SHORTCUTS.map((s) => s.group))];
 for (const g of groups) {
-  md += `## ${g}\n\n| Action | Windows | macOS |\n|---|---|---|\n`;
+  md += `## ${g}\n\n| Action | Windows and Linux | macOS |\n|---|---|---|\n`;
   for (const s of SHORTCUTS.filter((x) => x.group === g)) {
     const keys = (mac) =>
       keysFor(s, mac)
@@ -34,6 +40,7 @@ for (const g of groups) {
     md += `| ${s.label} | ${keys(false)} | ${keys(true)} |\n`;
   }
   md += '\n';
+  if (NOTES[g]) md += `${NOTES[g]}\n\n`;
 }
 md += `## Also available
 
