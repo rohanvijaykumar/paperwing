@@ -59,11 +59,15 @@ function windowsEntries(exe) {
   ];
 }
 
-/** A program's path as an argument in a .desktop file's Exec */
+/** A program's path as an argument in a .desktop file's Exec: quoted, with
+ *  the quotes' special characters escaped by a backslash, which is itself
+ *  written twice, as in any value of the file */
 function execArg(file) {
-  const quoted = file.replace(/["`$\\]/g, '\\$&').replace(/%/g, '%%');
-  // (backslashes are escaped once more, as in any value of the file)
-  return `"${quoted.replace(/\\/g, '\\\\')}"`;
+  const escaped = file.replace(/["`$\\%]/g, (c) => {
+    if (c === '%') return '%%';
+    return c === '\\' ? '\\\\\\\\' : `\\\\${c}`;
+  });
+  return `"${escaped}"`;
 }
 
 /** The menu entry for an AppImage */
