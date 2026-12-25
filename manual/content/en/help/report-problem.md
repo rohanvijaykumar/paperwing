@@ -1,7 +1,27 @@
 ---
 title: Reporting a problem
 summary: Tell the maintainer about a problem or suggest a feature from inside Paperwing, with no account, and follow what becomes of it in My reports.
-keywords: [report a problem, bug, bug report, crash, freeze, feedback, suggest a feature, feature request, question, issue, github, screenshot, screen recording, my reports, reply, contact, support, help]
+keywords:
+  [
+    report a problem,
+    bug,
+    bug report,
+    crash,
+    freeze,
+    feedback,
+    suggest a feature,
+    feature request,
+    question,
+    issue,
+    github,
+    screenshot,
+    screen recording,
+    my reports,
+    reply,
+    contact,
+    support,
+    help,
+  ]
 help: [report, my-reports#my-reports]
 ---
 
@@ -34,18 +54,18 @@ When it's sent, Paperwing says "Sent. Thank you!" with the report's number,
 
 ### What's it about?
 
-| Choice | For |
-| --- | --- |
-| **Something doesn't work** | A button, tool or feature misbehaves. |
-| **Crash or freeze** | Paperwing closed, froze or went blank. Also asks **Does it happen again?** |
-| **A tool gave a wrong result** | The PDF came out wrong. Also asks **Which tool?** |
-| **Something looks wrong** | Layout, text or colours are off. A screenshot helps most here. |
-| **It's slow** | Opening, scrolling or a tool takes too long. Also asks **How big is the PDF?** |
-| **Printing or scanning** | A printer or scanner problem. Also asks for the **Printer or scanner model**. |
-| **Signing and certificates** | Digital IDs, signatures, timestamps. Don't attach certificates, Digital ID files or PINs, and cover names on signatures. |
-| **Suggest a feature** | Something Paperwing should do. |
-| **Ask a question** | How do I…? |
-| **Something else** | Anything that fits nowhere above. |
+| Choice                         | For                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| **Something doesn't work**     | A button, tool or feature misbehaves.                                                                                    |
+| **Crash or freeze**            | Paperwing closed, froze or went blank. Also asks **Does it happen again?**                                               |
+| **A tool gave a wrong result** | The PDF came out wrong. Also asks **Which tool?**                                                                        |
+| **Something looks wrong**      | Layout, text or colours are off. A screenshot helps most here.                                                           |
+| **It's slow**                  | Opening, scrolling or a tool takes too long. Also asks **How big is the PDF?**                                           |
+| **Printing or scanning**       | A printer or scanner problem. Also asks for the **Printer or scanner model**.                                            |
+| **Signing and certificates**   | Digital IDs, signatures, timestamps. Don't attach certificates, Digital ID files or PINs, and cover names on signatures. |
+| **Suggest a feature**          | Something Paperwing should do.                                                                                           |
+| **Ask a question**             | How do I…?                                                                                                               |
+| **Something else**             | Anything that fits nowhere above.                                                                                        |
 
 For a problem, Paperwing asks **What happened?** (what you saw, and what you
 expected instead) and **How can we make it happen?** (the steps). For a
@@ -74,13 +94,13 @@ You can add up to 5 screenshots and one recording of up to 60 seconds.
 
 After each screenshot, an editor opens so you can hide anything private:
 
-| Tool | What it does |
-| --- | --- |
-| **Box** | Covers an area with solid black. (It's chosen to start with.) |
-| **Blur** | Blurs an area so it can't be read. |
-| **Arrow** | Points at something. |
-| **Highlight** | Draws an outline around an area. |
-| **Crop** | Keeps only part of the screenshot. |
+| Tool          | What it does                                                  |
+| ------------- | ------------------------------------------------------------- |
+| **Box**       | Covers an area with solid black. (It's chosen to start with.) |
+| **Blur**      | Blurs an area so it can't be read.                            |
+| **Arrow**     | Points at something.                                          |
+| **Highlight** | Draws an outline around an area.                              |
+| **Crop**      | Keeps only part of the screenshot.                            |
 
 What you cover is burned into the picture; the original is never sent. Click
 **Done** when you're finished. To edit a screenshot again later, click **Mark up** on it.
@@ -137,13 +157,13 @@ Next time, it offers to **Continue** it or **Discard** it.
 **Help ▸ My reports** lists the reports you've sent from this computer, newest
 first, with what became of each one:
 
-| Status | Means |
-| --- | --- |
-| **Open** | The maintainer has it and it isn't finished yet. |
-| **Fixed in …** | Fixed in that version, which you have. |
-| **Fixed, coming in …** | Fixed, in a version that isn't out yet or that you haven't updated to. |
-| **Closed** | Closed without a fix (for example, answered, or not a problem in Paperwing). |
-| **No longer on GitHub** | The issue was removed. |
+| Status                  | Means                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| **Open**                | The maintainer has it and it isn't finished yet.                             |
+| **Fixed in …**          | Fixed in that version, which you have.                                       |
+| **Fixed, coming in …**  | Fixed, in a version that isn't out yet or that you haven't updated to.       |
+| **Closed**              | Closed without a fix (for example, answered, or not a problem in Paperwing). |
+| **No longer on GitHub** | The issue was removed.                                                       |
 
 Each report has buttons to open it on GitHub, and to remove it from the list
 (it stays on GitHub). Reports waiting to be sent show **Send now** and
@@ -155,8 +175,13 @@ turned on in **Preferences**. With it off, My reports shows only what you sent.
 ### Replies from the maintainer
 
 When the maintainer replies to one of your reports, Paperwing tells you ("The
-maintainer replied to your report.") with **View**. In **My reports**, the
-report shows **New reply**; open it to read the replies.
+maintainer replied to your report.") with **View**. Until you've read it,
+{{icon help}} **Help** at the top right has a dot, and **My reports** in its
+menu says how many replies are new. In **My reports**, the report shows **New
+reply**; open it to read the replies.
+
+Paperwing looks for replies when it starts and about every three hours while
+it's open. Opening **My reports** looks right away.
 
 To answer, write in the box under the replies and click **Send** (or press
 {{kbd Ctrl+Enter}}). Before anyone has replied, the same box is **Add details**, for anything you've found out since. Your reply is posted on the

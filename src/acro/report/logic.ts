@@ -269,6 +269,11 @@ export function unseenReplies(r: WithReplies): ReportReply[] {
   return (r.replies ?? []).filter((x) => !seen.has(x.id));
 }
 
+/** How many replies the user hasn't seen, over all reports (two reports on
+ *  one issue have the same reply: that's one) */
+export const unseenCount = (list: WithReplies[]): number =>
+  new Set(list.flatMap((r) => unseenReplies(r).map((x) => x.id))).size;
+
 /** Reports with a reply the app hasn't told about (nor the user seen) */
 export function repliesToNotify<T extends WithReplies>(list: T[]): T[] {
   return list.filter((r) => {

@@ -1,7 +1,25 @@
 ---
 title: Privacy
 summary: Your files stay on your computer. This page lists every time Paperwing goes online, what it sends, and how to turn it off.
-keywords: [privacy, offline, internet, network, data, telemetry, analytics, tracking, account, upload, cloud, what is sent, firewall, gdpr, confidential, security]
+keywords:
+  [
+    privacy,
+    offline,
+    internet,
+    network,
+    data,
+    telemetry,
+    analytics,
+    tracking,
+    account,
+    upload,
+    cloud,
+    what is sent,
+    firewall,
+    gdpr,
+    confidential,
+    security,
+  ]
 ---
 
 ::: privacy Your files never leave your computer
@@ -86,9 +104,9 @@ Paperwing's GitHub page.
 - While update checks are on, the last step also sends your report's summary
   line, to look for the same problem already reported.
 - **Help ▸ My reports**, while update checks are on, asks what became of your
-  reports and fetches the maintainer's replies, when Paperwing starts and when
-  you open it. A reply you write there is posted on the report's issue,
-  without your name.
+  reports and fetches the maintainer's replies: when Paperwing starts, about
+  every three hours while it's open, and when you open My reports. A reply you
+  write there is posted on the report's issue, without your name.
 
 See [Reporting a problem](page:help/report-problem).
 

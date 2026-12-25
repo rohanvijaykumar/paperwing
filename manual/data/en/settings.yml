@@ -25,7 +25,7 @@
   text: "Each document opens at the page, zoom and page layout it had the last time you looked at it. Turn it off to always start at the first page with your **Default zoom**."
 - label: Check for updates
   default: "On"
-  text: "Looks for a new version of Paperwing on GitHub when Paperwing starts and every two hours while it's open. It only asks which version is the newest: nothing about you or your files is sent. A new version is never installed without your say. An organization can lock this off (it then says **Managed by your organization.**)."
+  text: "Looks for a new version of Paperwing on GitHub when Paperwing starts and every two hours while it's open. It only asks which version is the newest: nothing about you or your files is sent. It also looks for replies to problems you reported. A new version is never installed without your say. An organization can lock this off (it then says **Managed by your organization.**)."
 - label: Run form scripts
   default: "On"
   text: "Lets forms do what their author built in: add up totals, format dates and amounts, check what you type, and show messages. The scripts run sealed off: they can't reach your files or the internet. Turn it off to fill in forms with no scripts at all."

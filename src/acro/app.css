@@ -236,11 +236,12 @@ button:disabled {
   border-radius: 6px;
   color: var(--text-2);
 }
-/* A newer version is waiting (macOS, portable): a dot on Help */
-#help-btn.has-update {
+/* A newer version is waiting (macOS, portable), or a reply to a report
+   hasn't been read: a dot on Help */
+#help-btn:is(.has-update, .has-replies) {
   position: relative;
 }
-#help-btn.has-update::after {
+#help-btn:is(.has-update, .has-replies)::after {
   content: '';
   position: absolute;
   top: 5px;
@@ -1735,6 +1736,15 @@ body:has(> .dlg-backdrop) > #popover-layer {
 }
 .mi-label {
   flex: 1;
+}
+/* Something new behind an item ("2 new" by My reports) */
+.mi-badge {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
 }
 /* An item that says what it does in a line under its name (the scan
    dialog's Reorder menu) */

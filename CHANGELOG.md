@@ -6,6 +6,13 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+### Added
+
+- **New replies to your reports are easier to notice.** Help has a dot until you've read the
+  maintainer's replies, and My reports in its menu says how many are new. Paperwing now looks for
+  them about every three hours while it's open, not only when it starts, and also in a session that
+  follows a crash.
+
 ## [2.2.1] — 2026-12-20
 
 ### Added
