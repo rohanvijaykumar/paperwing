@@ -1,0 +1,488 @@
+/* The signing page (paperwingapp.com/sign): the app's own styles, and the
+   page around them. Tokens only. */
+@import '../acro/app.css';
+@import '../acro/tools/panel.css';
+@import '../acro/tools/custom/sign-pdf.css';
+
+/* A page that scrolls, not the app's window */
+html {
+  height: auto;
+  overflow: auto;
+  /* (a field that's gone to isn't under the bars) */
+  scroll-padding: 72px 0 96px;
+}
+body.sp {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+  background: var(--canvas);
+  font-size: 16px;
+  user-select: auto;
+}
+.sp button,
+.sp .menu-item {
+  touch-action: manipulation;
+}
+
+/* ---- the top bar ---- */
+.sp-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 max(12px, env(safe-area-inset-right)) 0
+    max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.sp-brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.sp-doc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-top .quiet-btn {
+  flex: none;
+  font-size: 14px;
+}
+
+#sp-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  outline: none;
+}
+
+/* ---- choosing the PDF ---- */
+.sp-start {
+  box-sizing: border-box;
+  width: min(640px, 100%);
+  margin: auto;
+  padding: 32px 16px;
+}
+.sp-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 24px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+}
+.is-dragging .sp-drop {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+.sp-drop.is-problem > .ic {
+  color: var(--brand);
+}
+.sp-drop h1 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+}
+.sp-drop p {
+  max-width: 440px;
+  margin: 0 0 8px;
+  color: var(--text-2);
+}
+.accent-btn.sp-big {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 148px;
+  height: 44px;
+  padding: 0 24px;
+  border-radius: 22px;
+  font-size: 16px;
+}
+/* (what's in it changes while it's pressed: leaving a field counts it. A
+   press on something that's gone isn't a click in Safari) */
+.sp-big > * {
+  pointer-events: none;
+}
+.sp-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 24px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.sp-steps li {
+  counter-increment: step;
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: center;
+}
+.sp-steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 0 auto 6px;
+  border-radius: 50%;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 700;
+}
+.sp-steps b {
+  color: var(--text);
+}
+.sp-private {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 14px;
+}
+.sp-private .ic {
+  margin-top: 2px;
+}
+.sp-busy,
+.sp-noscript {
+  margin: auto;
+  padding: 32px 16px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* ---- the document ---- */
+.sp-asked {
+  margin: 0;
+  padding: 12px 16px 0;
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: center;
+}
+.sp-asked b {
+  color: var(--text);
+}
+.sp-pages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: calc(100% - 32px);
+  margin: 12px auto 24px;
+}
+.sp-page {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: var(--card-shadow);
+}
+.sp-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.sp-page .pwf-layer {
+  --user-unit: 1;
+}
+/* (PDF.js sizes what's in a field by the page's scale, and turns the layer
+   with the page) */
+.sp-page .sp-fields {
+  width: calc(var(--sp-w) * var(--scale-factor)) !important;
+  height: calc(var(--sp-h) * var(--scale-factor)) !important;
+}
+.sp-fields[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.sp-fields[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.sp-fields[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+/* (the signature fields are the buttons' layer's) */
+.sp-fields .signatureWidgetAnnotation {
+  display: none;
+}
+.sp-fields section.is-current :is(input, textarea, select) {
+  outline: 2px solid #3b63fb;
+}
+
+.pwf-layer .sp-sign {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(59 99 251 / 0.7);
+  color: #274dea;
+  container-type: size;
+}
+.pwf-layer .sp-sign.is-current {
+  box-shadow: inset 0 0 0 2px #3b63fb;
+}
+.pwf-layer .sp-sign:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.pwf-layer .sp-sign.is-signed {
+  background: none;
+  box-shadow: none;
+}
+.pwf-layer .sp-sign.is-signed:not(:disabled):is(:hover, .is-current) {
+  box-shadow: inset 0 0 0 1px rgb(59 99 251 / 0.7);
+}
+.sp-here {
+  font-size: clamp(8px, min(52cqh, 16cqw), 16px);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.sp-here b {
+  color: #d31510;
+}
+.sp-ink {
+  position: absolute;
+  /* (save.ts, SIGNATURE_PAD) */
+  inset: calc(2px * var(--scale-factor));
+  color: #000;
+}
+.sp-ink > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The page's words, over its picture. From PDF.js's viewer.css, Copyright
+   Mozilla Foundation, Apache License 2.0. */
+.textLayer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: clip;
+  color-scheme: only light;
+  line-height: 1;
+  text-align: initial;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+.textLayer[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.textLayer[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.textLayer[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  cursor: text;
+  white-space: pre;
+  transform-origin: 0% 0%;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  z-index: 1;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer ::selection {
+  background: rgb(59 99 251 / 0.25);
+}
+
+/* ---- the bar: what's left, and what's next ---- */
+.sp-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 20px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.sp-count {
+  min-width: 64px;
+}
+.sp-unsent {
+  color: var(--text-2);
+}
+.sp-problem {
+  display: flex;
+  flex: 1 0 100%;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--brand);
+  font-size: 14px;
+}
+
+/* ---- sending it back ---- */
+.dlg.sp-send {
+  width: min(500px, calc(100vw - 32px));
+}
+.sp-send h2,
+.sp .fs-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.sp-warn {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--accent-tint);
+}
+.sp-warn .ic {
+  margin-top: 1px;
+  color: var(--accent);
+}
+.sp-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  align-items: center;
+  margin: 14px 0;
+}
+.sp-facts dt {
+  color: var(--text-3);
+}
+.sp-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  margin: 0;
+}
+.sp-facts small {
+  flex: none;
+  color: var(--text-3);
+}
+.sp-cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dlg.sp-send .accent-btn.sp-big {
+  width: 100%;
+  height: 48px;
+  border-radius: 24px;
+}
+.sp-next ol {
+  margin: 14px 0 0;
+  padding-left: 22px;
+}
+.sp-next li {
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.sp-next a {
+  color: var(--accent);
+}
+.sp-send .dlg-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 600px) {
+  .sp-brand span {
+    display: none;
+  }
+  .sp-doc {
+    text-align: left;
+  }
+  .sp-start {
+    padding: 16px 12px;
+  }
+  .sp-drop {
+    padding: 32px 16px;
+  }
+  .sp-drop h1 {
+    font-size: 22px;
+  }
+  .sp-pages {
+    gap: 10px;
+    width: calc(100% - 16px);
+  }
+  .sp-bar {
+    justify-content: space-between;
+  }
+  .sp-bar .sp-big {
+    flex: 1;
+    max-width: 240px;
+  }
+  .sp-send .dlg-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .sp-send .dlg-actions .quiet-btn {
+    margin: 0;
+  }
+  /* (iPhones zoom in on a field with smaller text) */
+  .sp .dlg :is(input, select).dlg-input {
+    font-size: 16px;
+  }
+}
+/* A window as small as the app allows, or a phone on its side */
+@media (max-height: 420px) {
+  .sp-top {
+    height: 44px;
+  }
+  .sp-bar {
+    padding-block: 6px;
+  }
+  .accent-btn.sp-big {
+    height: 36px;
+  }
+  .dlg {
+    max-height: calc(100vh - 16px);
+  }
+}
+@media (pointer: coarse) {
+  .sp .quiet-btn,
+  .sp .menu-item,
+  .sp .dlg :is(.pill-btn, .accent-btn:not(.sp-big)) {
+    height: 40px;
+    border-radius: 20px;
+  }
+  .sp .menu-item {
+    border-radius: 6px;
+  }
+}

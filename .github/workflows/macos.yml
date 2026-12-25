@@ -217,6 +217,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-form-authoring.mjs
 
+      - name: The signing page (a request filled in, signed and sent back, in Chrome)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-sign-page.mjs
+
       - name: Prepare a form bench (field settings, arranging, undo, round trip)
         if: ${{ !cancelled() }}
         working-directory: desktop

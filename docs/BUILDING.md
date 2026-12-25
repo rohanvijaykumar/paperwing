@@ -165,6 +165,13 @@ dialogs in development builds, so benches can use Browse… and Save multiple fi
 checks the dropdowns, links and bars look and work alike. A real scanner is still the
 final test.
 
+### The signing page
+
+`npm run build:sign` builds paperwingapp.com/sign, where someone signs a PDF sent from Paperwing,
+into `dist-sign/`. It isn't part of the app: the website serves it.
+[`sign/README.md`](../sign/README.md) says how it works, how to try it and what its server has to
+send. `node bench/check-sign-page.mjs` (in `desktop/`) builds and checks it.
+
 ## Screenshots
 
 The README screenshots (`docs/screenshots/*.png`) are taken from the real interface, using the
