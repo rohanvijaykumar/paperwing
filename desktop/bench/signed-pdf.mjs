@@ -138,6 +138,18 @@ export async function ocr(pngs) {
   return out;
 }
 
+/** The text of a signature's appearance (OCR): the whole picture, then its
+ *  right half. The details are there, next to the name in large letters, and
+ *  read together the two run into each other ("Digitally si dbyP") */
+export async function ocrAppearance(png) {
+  if (!png) return '';
+  const whole = PNG.sync.read(png);
+  const x = Math.floor(whole.width / 2);
+  const right = new PNG({ width: whole.width - x, height: whole.height });
+  PNG.bitblt(whole, right, x, 0, right.width, right.height, 0, 0);
+  return (await ocr([png, PNG.sync.write(right)])).join('\n');
+}
+
 /** OCR text, for comparing: letters and digits only, lower case */
 export const squash = (s) =>
   String(s)

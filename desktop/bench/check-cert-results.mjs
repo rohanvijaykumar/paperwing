@@ -41,7 +41,7 @@ import { launch, sleep } from './harness.mjs';
 import {
   cropBox,
   expectedRect,
-  ocr,
+  ocrAppearance,
   openssl,
   pyhanko,
   rectOff,
@@ -600,7 +600,7 @@ async function verify(file, want) {
     `${label}: ${want.lock ? 'locked (FieldMDP, no changes allowed)' : 'not locked'}`
   );
   if (want.says || want.never) {
-    const [text] = await ocr([f.image]);
+    const text = await ocrAppearance(f.image);
     const flat = squash(text);
     const missing = (want.says ?? []).filter((s) => !flat.includes(squash(s)));
     const extra = (want.never ?? []).filter((s) => flat.includes(squash(s)));
