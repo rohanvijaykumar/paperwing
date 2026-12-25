@@ -13,6 +13,7 @@
  * page's drawing (signatures, buttons, read-only text) show PDFium's
  * drawing of them.
  */
+import fieldCss from './form-layer.css?inline';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { PageWidget, Viewer } from './viewer';
 import type { FormInfo, FieldMeta } from './forms';
@@ -1808,128 +1809,11 @@ export function findPages(
   return out;
 }
 
-/** The fields' look (pdf.js's, as in Firefox and Fill & Sign), in the
- *  viewer's shadow root */
+/** The fields' look, in the viewer's shadow root */
 function ensureStyles(root: ShadowRoot) {
   if (root.getElementById('pwf-style')) return;
   const style = document.createElement('style');
   style.id = 'pwf-style';
-  style.textContent = `
-    .pwf-layer {
-      --user-unit: 1;
-      --total-scale-factor: calc(var(--scale-factor, 1) * var(--user-unit));
-      --annotation-unfocused-field-background: none;
-      --input-focus-border-color: #3b63fb;
-      --input-focus-outline: 1px solid #3b63fb;
-      --input-unfocused-border-color: transparent;
-      --input-disabled-border-color: transparent;
-      --input-hover-border-color: #3b63fb;
-      color-scheme: only light;
-      position: absolute; inset: 0; z-index: 3;
-      width: 100% !important; height: 100% !important;
-      pointer-events: none; transform-origin: 0 0;
-    }
-    .pwf-layer.is-highlight {
-      --annotation-unfocused-field-background: linear-gradient(rgb(0 54 255 / 0.13), rgb(0 54 255 / 0.13));
-    }
-    .pwf-layer .pwf-sink { position: absolute; width: 0; height: 0; outline: none; }
-    .pwf-layer[data-main-rotation="90"] .norotate { transform: rotate(270deg) translateX(-100%); }
-    .pwf-layer[data-main-rotation="180"] .norotate { transform: rotate(180deg) translate(-100%, -100%); }
-    .pwf-layer[data-main-rotation="270"] .norotate { transform: rotate(90deg) translateY(-100%); }
-    .pwf-layer section {
-      position: absolute; text-align: initial; pointer-events: auto;
-      box-sizing: border-box; transform-origin: 0 0; user-select: none;
-    }
-    /* A field turned with /MK /R (its text the right way up on a turned
-       page): pdf.js's rules, which don't reach into the viewer */
-    .pwf-layer section[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
-    .pwf-layer section[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
-    .pwf-layer section[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
-    .pwf-layer .annotationContent { position: absolute; width: 100%; height: 100%; pointer-events: none; }
-    .pwf-layer section canvas.annotationContent, .pwf-layer .pwf-sig canvas {
-      position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
-    }
-    .pwf-layer.is-off section, .pwf-layer.is-off .pwf-sign { pointer-events: none; }
-    .pwf-layer .buttonWidgetAnnotation.pushButton > a {
-      position: absolute; font-size: 1em; top: 0; left: 0; width: 100%; height: 100%;
-    }
-    .pwf-layer .buttonWidgetAnnotation.pushButton:not(.hasBorder) > a:hover {
-      background-color: rgb(59 99 251 / 0.15);
-    }
-    .pwf-layer .hasBorder { background-size: 100% 100%; }
-    .pwf-layer .textWidgetAnnotation :is(input, textarea),
-    .pwf-layer .choiceWidgetAnnotation select,
-    .pwf-layer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input {
-      background-image: var(--annotation-unfocused-field-background);
-      border: 2px solid var(--input-unfocused-border-color);
-      box-sizing: border-box;
-      font: calc(9px * var(--total-scale-factor)) Helvetica, Arial, sans-serif;
-      height: 100%; margin: 0; vertical-align: top; width: 100%;
-      color: #000; padding: 0 2px;
-    }
-    .pwf-layer .textWidgetAnnotation :is(input, textarea):required,
-    .pwf-layer .choiceWidgetAnnotation select:required,
-    .pwf-layer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:required {
-      outline: 1px solid rgb(211 21 16 / 0.7);
-    }
-    .pwf-layer:not(.is-highlight) :is(input, select, textarea):required { outline: none; }
-    .pwf-layer .choiceWidgetAnnotation select option { padding: 0; }
-    .pwf-layer .buttonWidgetAnnotation.radioButton input { border-radius: 50%; }
-    .pwf-layer .textWidgetAnnotation textarea { resize: none; }
-    .pwf-layer .textWidgetAnnotation [disabled]:is(input, textarea),
-    .pwf-layer .choiceWidgetAnnotation select[disabled],
-    .pwf-layer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input[disabled] {
-      background: none; border: 2px solid var(--input-disabled-border-color); cursor: not-allowed;
-    }
-    .pwf-layer .textWidgetAnnotation :is(input, textarea):hover,
-    .pwf-layer .choiceWidgetAnnotation select:hover,
-    .pwf-layer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input:hover {
-      border: 2px solid var(--input-hover-border-color);
-    }
-    .pwf-layer .textWidgetAnnotation :is(input, textarea):hover,
-    .pwf-layer .choiceWidgetAnnotation select:hover,
-    .pwf-layer .buttonWidgetAnnotation.checkBox input:hover { border-radius: 2px; }
-    .pwf-layer .textWidgetAnnotation :is(input, textarea):focus,
-    .pwf-layer .choiceWidgetAnnotation select:focus {
-      background: none; background-color: #fff;
-      border: 2px solid var(--input-focus-border-color);
-      border-radius: 2px; outline: var(--input-focus-outline);
-    }
-    .pwf-layer .buttonWidgetAnnotation:is(.checkBox, .radioButton) :focus {
-      background-image: none; background-color: transparent;
-    }
-    .pwf-layer .buttonWidgetAnnotation.checkBox :focus {
-      border: 2px solid var(--input-focus-border-color);
-      border-radius: 2px; outline: var(--input-focus-outline);
-    }
-    .pwf-layer .buttonWidgetAnnotation.radioButton :focus {
-      border: 2px solid var(--input-focus-border-color); outline: var(--input-focus-outline);
-    }
-    .pwf-layer .buttonWidgetAnnotation.checkBox input:checked::before,
-    .pwf-layer .buttonWidgetAnnotation.checkBox input:checked::after,
-    .pwf-layer .buttonWidgetAnnotation.radioButton input:checked::before {
-      background-color: #000; content: ""; display: block; position: absolute;
-    }
-    .pwf-layer .buttonWidgetAnnotation.checkBox input:checked::before,
-    .pwf-layer .buttonWidgetAnnotation.checkBox input:checked::after {
-      height: 80%; left: 45%; width: 1px;
-    }
-    .pwf-layer .buttonWidgetAnnotation.checkBox input:checked::before { transform: rotate(45deg); }
-    .pwf-layer .buttonWidgetAnnotation.checkBox input:checked::after { transform: rotate(-45deg); }
-    .pwf-layer .buttonWidgetAnnotation.radioButton input:checked::before {
-      border-radius: 50%; height: 50%; left: 25%; top: 25%; width: 50%;
-    }
-    .pwf-layer .textWidgetAnnotation input.comb { font-family: monospace; padding-left: 2px; padding-right: 0; }
-    .pwf-layer .textWidgetAnnotation input.comb:focus { width: 103%; }
-    .pwf-layer .buttonWidgetAnnotation:is(.checkBox, .radioButton) input { appearance: none; }
-    .pwf-layer .pwf-sig { position: absolute; }
-    .pwf-layer .pwf-sign {
-      position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0;
-      border: 0; background: var(--annotation-unfocused-field-background); cursor: pointer;
-      pointer-events: auto;
-    }
-    .pwf-layer .pwf-sign:hover { background: rgb(59 99 251 / 0.2); }
-    .pwf-layer .pwf-sign:focus-visible { outline: 2px solid #3b63fb; }
-  `;
+  style.textContent = fieldCss;
   root.append(style);
 }
