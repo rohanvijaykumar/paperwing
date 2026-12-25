@@ -37,19 +37,15 @@ import {
 import { colorPicker, normalizeHex } from '../../color-picker';
 import { icon } from '../../icons';
 import { DEFAULT_INK, signatureDialog } from './sign-pdf-dialog';
+import { inkBox, inkView, MARKS, type Ink, type SigKind } from './sign-pdf-ink';
 import {
   importOldSignatures,
-  inkBox,
-  inkView,
-  MARKS,
   MAX_SAVED,
   removeSig,
   saveSig,
   savedInk,
   savedSigs,
-  type Ink,
-  type SigKind,
-} from './sign-pdf-ink';
+} from './sign-pdf-saved';
 import {
   BASELINE,
   flattenDoc,
@@ -722,8 +718,10 @@ class FillSign {
 
   private async newSig(kind: SigKind, spot?: Spot) {
     this.dialogOpen = true;
-    const choice = await signatureDialog(kind, (a, c) =>
-      this.host.popover(a, c)
+    const choice = await signatureDialog(
+      kind,
+      (a, c) => this.host.popover(a, c),
+      { canSave: savedSigs(kind).length < MAX_SAVED }
     );
     this.dialogOpen = false;
     if (this.disposed) return;
