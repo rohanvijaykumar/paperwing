@@ -8,6 +8,10 @@
  *    after it, in a folder of its own
  *  - a document never saved (a tool's result) is shared as a copy too, and
  *    can't be shown in a folder
+ *  - with redaction marks not applied, email, sharing and copying ask
+ *    first: Cancel shares nothing, Apply and share sends a copy without the
+ *    text under them (read back with pdf.js); showing the file doesn't ask.
+ *    Marks that came with the file too, shared twice, then saved
  *  - the menu is there from Menu ▸ Share… as well, and in a narrow window
  *    (where the button gives way) it opens under Menu
  * PAPERWING_SHARE_DRY_RUN makes the app write what it would do to
@@ -21,10 +25,12 @@ import {
   readFileSync,
   existsSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import { launch, sleep } from './harness.mjs';
 
 const TMP = process.env.BENCH_TMP || tmpdir();
@@ -37,7 +43,37 @@ const sample = fileURLToPath(
 );
 const file = join(profile, 'Invoice INV-2048.pdf');
 copyFileSync(sample, file);
-const logFile = join(profile, 'share-log.jsonl');
+// (for the redaction marks: a word to hide, on a line of its own)
+const SECRET = 'KESTREL-9042';
+// (a profile of its own: the first one would open its documents again)
+const secretProfile = mkdtempSync(join(TMP, 'pw-share-'));
+const secretFile = join(secretProfile, 'Payroll.pdf');
+const markedFile = join(secretProfile, 'Marked.pdf');
+{
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const p = doc.addPage([400, 300]);
+  p.drawText(SECRET, { x: 60, y: 160, size: 24, font });
+  p.drawText('This line stays', { x: 60, y: 90, size: 24, font });
+  writeFileSync(secretFile, await doc.save());
+  // …and with a mark over it already in the file, made by another app
+  p.node.set(
+    PDFName.of('Annots'),
+    doc.context.obj([
+      doc.context.register(
+        doc.context.obj({
+          Type: 'Annot',
+          Subtype: 'Redact',
+          Rect: [55, 150, 270, 185],
+          QuadPoints: [55, 185, 270, 185, 55, 150, 270, 150],
+          IC: [0, 0, 0],
+          F: 4,
+        })
+      ),
+    ])
+  );
+  writeFileSync(markedFile, await doc.save());
+}
 
 let failures = 0;
 const check = (ok, what, detail = '') => {
@@ -45,23 +81,30 @@ const check = (ok, what, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`);
 };
 
-const app = await launch({
-  profile,
-  args: [file],
-  env: { PAPERWING_SHARE_DRY_RUN: '1' },
-});
-const { page } = app;
-for (let i = 0; i < 80; i++) {
-  if (
-    await page.evaluate(
-      () =>
-        !!window.__acro?.viewer?.pageInfo(window.__acro.viewer.current)?.total
+let app;
+let page;
+let logFile;
+const start = async (profile, ...pdfs) => {
+  logFile = join(profile, 'share-log.jsonl');
+  app = await launch({
+    profile,
+    args: pdfs,
+    env: { PAPERWING_SHARE_DRY_RUN: '1' },
+  });
+  page = app.page;
+  for (let i = 0; i < 80; i++) {
+    if (
+      await page.evaluate(
+        () =>
+          !!window.__acro?.viewer?.pageInfo(window.__acro.viewer.current)?.total
+      )
     )
-  )
-    break;
-  await sleep(250);
-}
-await sleep(500);
+      break;
+    await sleep(250);
+  }
+  await sleep(500);
+};
+await start(profile, file);
 
 const entries = () =>
   existsSync(logFile)
@@ -94,11 +137,10 @@ const openShareMenu = async () => {
   await sleep(400);
   return menuItems();
 };
-/** Clicks a Share menu item; resolves with the log entry it made */
-const share = async (label) => {
-  const before = entries().length;
+/** Clicks a Share menu item */
+const pick = async (label) => {
   await openShareMenu();
-  const clicked = await page.evaluate((label) => {
+  return page.evaluate((label) => {
     const b = [...document.querySelectorAll('.menu .menu-item')].find(
       (x) =>
         (x.querySelector('.mi-name')?.textContent ?? x.textContent.trim()) ===
@@ -108,7 +150,11 @@ const share = async (label) => {
     b.click();
     return true;
   }, label);
-  if (!clicked) return null;
+};
+/** …and resolves with the log entry it made */
+const share = async (label) => {
+  const before = entries().length;
+  if (!(await pick(label))) return null;
   for (let i = 0; i < 40 && entries().length === before; i++) await sleep(150);
   return entries()[before] ?? null;
 };
@@ -348,21 +394,246 @@ check(
 );
 
 await app.close({ keepProfile: true });
-// (the copies shared, then the profile)
-for (const l of entries())
+
+// Redaction marks not applied yet: the text under them is still in the file
+const firstShares = entries();
+await start(secretProfile, markedFile, secretFile);
+const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+/** The text of a shared PDF's page, as another reader finds it */
+const readText = async (p) => {
+  const doc = await pdfjs.getDocument({
+    data: new Uint8Array(readFileSync(p)),
+    isEvalSupported: false,
+    useWasm: false,
+    verbosity: 0,
+  }).promise;
+  const { items } = await (await doc.getPage(1)).getTextContent();
+  await doc.destroy();
+  return items.map((i) => i.str).join(' ');
+};
+const until = async (fn, timeout = 10000) => {
+  const end = Date.now() + timeout;
+  let v;
+  while (!(v = await fn()) && Date.now() < end) await sleep(150);
+  return v;
+};
+const pendingMarks = () =>
+  page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const id = v.docIds.get(v.current);
+    if (!id) return -1;
+    return v.cap('redaction').forDocument(id).getState().pendingCount;
+  });
+const question = () =>
+  page.evaluate(() => {
+    const d = document.querySelector('.dlg[role="alertdialog"]');
+    return d
+      ? {
+          title: d.querySelector('h2').textContent,
+          text: d.querySelector('p').textContent,
+          buttons: [...d.querySelectorAll('.dlg-actions button')].map((b) =>
+            b.textContent.trim()
+          ),
+        }
+      : null;
+  });
+const answer = async (label) => {
+  const box = await page.evaluate((label) => {
+    const b = [
+      ...document.querySelectorAll('.dlg[role="alertdialog"] button'),
+    ].find((x) => x.textContent.trim() === label);
+    const r = b?.getBoundingClientRect();
+    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+  }, label);
+  if (box) await page.mouse.click(box.x, box.y);
+};
+/** Clicks a document's tab, and waits for its page */
+const showTab = async (name) => {
+  const box = await page.evaluate((name) => {
+    const t = [...document.querySelectorAll('.tab')].find((x) =>
+      x.textContent.includes(name)
+    );
+    const r = t?.getBoundingClientRect();
+    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+  }, name);
+  if (box) await page.mouse.click(box.x, box.y);
+  await until(() =>
+    page.evaluate((name) => {
+      const v = window.__acro.viewer;
+      return (
+        !!document
+          .querySelector('.tab.is-active')
+          ?.textContent.includes(name) &&
+        !!v.docIds.get(v.current) &&
+        !!v.pageInfo(v.current)?.total
+      );
+    }, name)
+  );
+  await sleep(1000);
+};
+/** The word is dragged over, then Redact Text in the menu over it */
+const mark = async () => {
+  const [a, b] = await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const r = window.__acro.pageBox(v.current, 0).getBoundingClientRect();
+    const s = r.width / v.pageSizes(v.current)[0].width;
+    const at = (x) => ({ x: r.left + x * s, y: r.top + (300 - 168) * s });
+    return [at(61), at(260)];
+  });
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, a.y, { steps: 6 });
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+  // (the menu over the text is put in its place)
+  await sleep(700);
+  const box = await until(() =>
+    page.evaluate(() => {
+      const b = [
+        ...window.__acro.viewer.shadow().querySelectorAll('button'),
+      ].find(
+        (x) =>
+          x.getClientRects().length &&
+          /^Redact Text$/i.test(
+            x.getAttribute('aria-label') || x.getAttribute('title') || ''
+          )
+      );
+      const r = b?.getBoundingClientRect();
+      return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+    })
+  );
+  if (box) await page.mouse.click(box.x, box.y);
+  return until(async () => (await pendingMarks()) === 1);
+};
+await showTab('Payroll.pdf');
+check(
+  (await mark()) && (await readText(secretFile)).includes(SECRET),
+  'a word marked for redaction, not applied'
+);
+const ways = [
+  ['Copy the file', 'copy'],
+  ['Email as attachment', 'email'],
+  ...(linux ? [] : [[sheetLabel, 'sheet']]),
+];
+for (const [i, [label, action]] of ways.entries()) {
+  // (applied by the share before: taken back, the mark is pending again)
+  if (i) {
+    await clickBox('#undo-btn');
+    check(
+      await until(async () => (await pendingMarks()) === 1),
+      `${action}: Undo brings the mark back`
+    );
+    await sleep(500);
+  }
+  let before = entries().length;
+  await pick(label);
+  const asked = await until(question, 4000);
+  const early = entries()[before];
+  check(
+    asked?.title === 'Apply redactions?' &&
+      /text under it is still in the file/.test(asked.text) &&
+      JSON.stringify(asked.buttons) ===
+        JSON.stringify(['Cancel', 'Apply and share']) &&
+      !early,
+    `${action}: a mark not applied is asked about before anything is shared`,
+    JSON.stringify({ asked, shared: early && (await readText(early.file)) })
+  );
+  await answer('Cancel');
+  await sleep(1200);
+  check(
+    !!asked &&
+      !(await question()) &&
+      entries().length === before &&
+      (await pendingMarks()) === 1,
+    `${action}: Cancel shares nothing and leaves the mark`
+  );
+  before = entries().length;
+  await pick(label);
+  await until(question, 4000);
+  await answer('Apply and share');
+  const sent = await until(() => entries()[before]);
+  const text = sent?.file ? await readText(sent.file) : '';
+  check(
+    sent?.action === action &&
+      basename(sent.file) === 'Payroll.pdf' &&
+      !text.includes(SECRET) &&
+      text.includes('This line stays') &&
+      (await pendingMarks()) === 0,
+    `${action}: Apply and share sends a copy without the text under it`,
+    JSON.stringify({ file: sent?.file, text })
+  );
+}
+check(
+  (await readText(secretFile)).includes(SECRET),
+  'the file itself is left as it was'
+);
+// Applied: nothing to ask. Showing the file sends nothing
+e = await share('Copy the file');
+check(
+  e?.file && !(await question()) && !(await readText(e.file)).includes(SECRET),
+  'applied already: shared without asking'
+);
+await clickBox('#undo-btn');
+await until(async () => (await pendingMarks()) === 1);
+e = await share(revealLabel);
+check(
+  e?.action === 'reveal' && !(await question()),
+  `${revealLabel}: doesn’t ask`,
+  JSON.stringify(e)
+);
+
+// A mark that came with the file, the document unchanged since: applied, it
+// has changed, so its file isn't what's shared or left as saved
+await showTab('Marked.pdf');
+const cameWith = await until(async () => (await pendingMarks()) === 1);
+let before = entries().length;
+await pick('Copy the file');
+const askedIt = await until(question, 4000);
+await answer('Apply and share');
+const first = await until(() => entries()[before]);
+const again = await share('Copy the file');
+const texts = [];
+for (const s of [first, again]) texts.push(s && (await readText(s.file)));
+check(
+  cameWith &&
+    !!askedIt &&
+    texts.every((t) => t?.includes('This line stays') && !t.includes(SECRET)),
+  'a mark that came with the file: asked about, and gone from both shares after',
+  JSON.stringify({ cameWith, asked: askedIt?.title, texts })
+);
+await clickBox('#undo-btn');
+await until(async () => (await pendingMarks()) === 1);
+await sleep(500);
+await clickBox('#save-btn');
+const askedToSave = await until(question, 4000);
+await answer('Apply and save');
+await until(async () => !(await readText(markedFile)).includes(SECRET));
+const savedText = await readText(markedFile);
+check(
+  JSON.stringify(askedToSave?.buttons) ===
+    JSON.stringify(['Cancel', 'Apply and save']) &&
+    savedText.includes('This line stays') &&
+    !savedText.includes(SECRET),
+  'and Apply and save takes it out of the file',
+  JSON.stringify({ asked: askedToSave?.buttons, savedText })
+);
+await app.close({ keepProfile: true });
+// (the copies shared, then the profiles)
+for (const l of [...firstShares, ...entries()])
   if (l.file && basename(dirname(dirname(l.file))) === 'Paperwing Share')
     rmSync(dirname(l.file), { recursive: true, force: true });
 // (the app may still be writing there as it goes: a slow CI machine)
-try {
-  rmSync(profile, {
-    recursive: true,
-    force: true,
-    maxRetries: 30,
-    retryDelay: 300,
-  });
-} catch (e) {
-  console.log(`note the profile was left behind: ${e.code}`);
-}
+for (const dir of [profile, secretProfile])
+  try {
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 30,
+      retryDelay: 300,
+    });
+  } catch (e) {
+    console.log(`note the profile was left behind: ${e.code}`);
+  }
 console.log(
   failures ? `${failures} check(s) failed` : 'all share checks passed'
 );

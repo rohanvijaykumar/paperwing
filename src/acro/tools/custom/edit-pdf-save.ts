@@ -131,24 +131,37 @@ function freeTexts(viewer: Viewer): FreeTextSystemFontAnnotation[] {
   }
 }
 
+type Redactions = Pick<RedactionPluginLite, 'getState' | 'commitAllPending'>;
+
+/** The redactions of a tab's document (null: it has none to apply) */
+function redactionsOf(viewer: Viewer, tabId: string): Redactions | null {
+  const docId = viewer.docIdOf(tabId);
+  if (!docId) return null;
+  try {
+    const cap = viewer.cap('redaction') as unknown as {
+      forDocument(id: string): Redactions;
+    };
+    return cap.forDocument(docId);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Step 1, before the shell exports the document to save it: pending
- * redaction marks are applied (after asking). false: don't save (cancelled,
- * or a mark couldn't be applied: said).
+ * Step 1, before the shell exports the document to save it, or to share it
+ * (`to`): pending redaction marks are applied (after asking). false: don't
+ * save or share it (cancelled, or a mark couldn't be applied: said).
  */
 export async function applyPendingRedactions(
   viewer: Viewer,
+  tabId: string,
   ask: Ask,
-  error: (message: string) => void
+  error: (message: string) => void,
+  to: 'save' | 'share' = 'save'
 ): Promise<boolean> {
-  let redaction: RedactionPluginLite;
-  try {
-    redaction = viewer.cap('redaction') as unknown as RedactionPluginLite;
-  } catch {
-    return true;
-  }
-  const count = redaction?.getState?.().pendingCount ?? 0;
-  if (!count) return true;
+  const redaction = redactionsOf(viewer, tabId);
+  const count = redaction?.getState().pendingCount ?? 0;
+  if (!redaction || !count) return true;
   const go = await ask(
     'Apply redactions?',
     count === 1
@@ -156,7 +169,7 @@ export async function applyPendingRedactions(
       : `${count} marks aren't applied yet, so the text under them is still in the file.`,
     [
       { label: 'Cancel', value: false, kind: 'secondary' },
-      { label: 'Apply and save', value: true },
+      { label: `Apply and ${to}`, value: true },
     ],
     false
   );
@@ -167,7 +180,9 @@ export async function applyPendingRedactions(
     console.error('Applying redactions failed:', err);
   }
   if (redaction.getState().pendingCount > 0) {
-    error("Some marks couldn't be applied, so the file wasn't saved.");
+    error(
+      `Some marks couldn't be applied, so the file wasn't ${to === 'share' ? 'shared' : 'saved'}.`
+    );
     return false;
   }
   return true;

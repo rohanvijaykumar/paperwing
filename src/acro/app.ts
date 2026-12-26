@@ -3426,6 +3426,10 @@ viewer.onRedactionApply = (tabId, beforeP, applied, all) => {
     try {
       await applied;
       ok = true;
+      // Marks that came in the file have no steps in the viewer's history,
+      // so nothing else says the document changed: saved or shared as
+      // unchanged, it would be the file as it was, the text still in it
+      noteChanged(tab);
     } catch {
       /* not applied: nothing to undo */
     }
@@ -7328,7 +7332,7 @@ async function saveDocNow(
   // the file (BentoPDF's editor asks, then applies them)
   if (
     tab.id === activeId &&
-    !(await applyPendingRedactions(viewer, toolAsk, (m) =>
+    !(await applyPendingRedactions(viewer, tab.id, toolAsk, (m) =>
       errorToast(m, `save: ${m}`)
     ))
   )
@@ -7592,13 +7596,28 @@ let shareAbilities: ShareAbilities | null = null;
 /** A share is being got ready (a second click meanwhile does nothing) */
 let sharing = false;
 
+/** Redaction marks not applied yet, before the document is shared: the text
+ *  under them would go with it, so it asks, as Save does. false: don't
+ *  share it */
+async function redactToShare(tab: Tab): Promise<boolean> {
+  await settleForms([tab]);
+  return applyPendingRedactions(
+    viewer,
+    tab.id,
+    toolAsk,
+    (m) => errorToast(m, `share: ${m}`),
+    'share'
+  );
+}
+
 /** What's shared: the file on disk when the document is saved and
  *  unchanged (with its name, its signatures intact), else a copy of it as
- *  it is now, edits and form values included */
+ *  it is now, edits and form values included. null: nothing (said, or
+ *  cancelled) */
 async function shareSource(
   tab: Tab
 ): Promise<{ path: string } | { name: string; data: Version } | null> {
-  await settleForms([tab]);
+  if (!(await redactToShare(tab))) return null;
   if (tab.path && (await unchangedOnDisk(tab))) return { path: tab.path };
   const data = await docAsIs(tab, 'share');
   return data ? { name: tab.name, data } : null;
@@ -7764,6 +7783,7 @@ async function webShare(tab: Tab): Promise<void> {
   if (sharing) return;
   sharing = true;
   try {
+    if (!(await redactToShare(tab))) return;
     const bytes = await docBytesAsIs(tab, 'share');
     if (!bytes) return;
     const name = /\.pdf$/i.test(tab.name) ? tab.name : `${tab.name}.pdf`;
@@ -9799,12 +9819,18 @@ viewer.onChange((tabId, amended) => {
   if (!viewerStepping && !tab.committing && !amended)
     pushStep(tab, { kind: 'viewer', name: viewerStepName() });
   renderUndo();
+  noteChanged(tab);
+  scheduleUndoCopy(tab);
+});
+
+/** The document isn't what was opened or saved any more */
+function noteChanged(tab: Tab): void {
+  if (!tabs.includes(tab)) return;
   const wasDirty = isDirty(tab);
   tab.version++;
   if (!wasDirty) renderTabs();
   scheduleRecoveryCopy(tab);
-  scheduleUndoCopy(tab);
-});
+}
 
 // Closing the app window with unsaved work
 window.addEventListener('beforeunload', (e) => {
