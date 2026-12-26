@@ -12,6 +12,8 @@
  *    first: Cancel shares nothing, Apply and share sends a copy without the
  *    text under them (read back with pdf.js); showing the file doesn't ask.
  *    Marks that came with the file too, shared twice, then saved
+ *  - the other ways out ask the same: Save a copy, Print ▸ Save as PDF and
+ *    exporting (to text, the images in it)
  *  - the menu is there from Menu ▸ Share… as well, and in a narrow window
  *    (where the button gives way) it opens under Menu
  * PAPERWING_SHARE_DRY_RUN makes the app write what it would do to
@@ -24,6 +26,8 @@ import {
   mkdtempSync,
   readFileSync,
   existsSync,
+  mkdirSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -84,12 +88,16 @@ const check = (ok, what, detail = '') => {
 let app;
 let page;
 let logFile;
+let saveDir;
 const start = async (profile, ...pdfs) => {
   logFile = join(profile, 'share-log.jsonl');
+  // (what's printed to a PDF; downloads go to the profile's own folder)
+  saveDir = join(profile, 'saved');
+  mkdirSync(saveDir, { recursive: true });
   app = await launch({
     profile,
     args: pdfs,
-    env: { PAPERWING_SHARE_DRY_RUN: '1' },
+    env: { PAPERWING_SHARE_DRY_RUN: '1', PAPERWING_TEST_SAVE_DIR: saveDir },
   });
   page = app.page;
   for (let i = 0; i < 80; i++) {
@@ -580,6 +588,119 @@ check(
   e?.action === 'reveal' && !(await question()),
   `${revealLabel}: doesn’t ask`,
   JSON.stringify(e)
+);
+
+// The other ways out: Save a copy, Print ▸ Save as PDF, exporting
+/** Files saved so far: the save folder's, and the downloads */
+const savedFiles = () =>
+  [saveDir, join(secretProfile, 'downloads')].flatMap((dir) =>
+    existsSync(dir)
+      ? readdirSync(dir)
+          .filter((f) => !/\.(crdownload|tmp)$/.test(f))
+          .map((f) => join(dir, f))
+      : []
+  );
+const clickText = (selector, text) =>
+  page.evaluate(
+    (selector, text) => {
+      const b = [...document.querySelectorAll(selector)].find(
+        (x) =>
+          x.getClientRects().length &&
+          !x.disabled &&
+          x.textContent.trim() === text
+      );
+      b?.click();
+      return !!b;
+    },
+    selector,
+    text
+  );
+const openTool = async (name) => {
+  await page.evaluate(() => {
+    const left = document.querySelector('#left-panel');
+    if (left?.classList.contains('is-closed'))
+      document.querySelector('#gb-tabs [data-panel="all"]')?.click();
+    left?.querySelector('.lp-head-tool [aria-label="Back to tools"]')?.click();
+  });
+  await sleep(600);
+  await page.evaluate((name) => {
+    const search = [
+      ...document.querySelectorAll('#left-panel .lp-search input'),
+    ].find((i) => i.getClientRects().length);
+    search.value = name;
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  }, name);
+  await sleep(400);
+  await clickText('#left-panel .lp-tool', name);
+};
+/** What a saved file says: a PDF's text, or the file's own */
+const said = async (f) =>
+  readFileSync(f).subarray(0, 5).toString() === '%PDF-'
+    ? readText(f)
+    : readFileSync(f, 'utf8');
+/** `go` starts it; asked with `button`: Cancel, then again and yes */
+const wayOut = async (what, button, go) => {
+  const had = savedFiles();
+  const started = await go();
+  const asked = await until(question, 6000);
+  await answer('Cancel');
+  await sleep(1200);
+  check(
+    started &&
+      asked?.title === 'Apply redactions?' &&
+      JSON.stringify(asked.buttons) === JSON.stringify(['Cancel', button]) &&
+      savedFiles().length === had.length &&
+      (await pendingMarks()) === 1,
+    `${what}: asks, and Cancel saves nothing`,
+    JSON.stringify({ started, asked, saved: savedFiles().length - had.length })
+  );
+  await go();
+  await until(question, 6000);
+  await answer(button);
+  const made = await until(
+    () => savedFiles().find((f) => !had.includes(f)),
+    30000
+  );
+  await sleep(500);
+  const text = made ? await said(made) : '';
+  check(
+    text.includes('This line stays') &&
+      !text.includes(SECRET) &&
+      (await pendingMarks()) === 0,
+    `${what}: ${button} saves it without the text under the mark`,
+    JSON.stringify({ made, text: text.slice(0, 200) })
+  );
+  await sleep(500);
+  await clickBox('#undo-btn');
+  await until(async () => (await pendingMarks()) === 1);
+  await sleep(500);
+};
+await wayOut('Save a copy', 'Apply and save', async () => {
+  await page.keyboard.press('Escape');
+  return !!(await clickBox('#download-btn'));
+});
+await wayOut('Print ▸ Save as PDF', 'Apply and save', async () => {
+  // (still open after Cancel, to choose again)
+  if (!(await page.$('.pd-settings'))) await clickBox('#print-btn');
+  return until(() => clickText('.dlg button', 'Save as PDF…'));
+});
+check(!(await page.$('.pd-settings')), 'the print dialog closes once saved');
+await wayOut('Export to text', 'Apply and export', async () => {
+  if (!(await page.$('#left-panel .lp-export'))) await openTool('PDF to text');
+  return until(() => clickText('#left-panel .accent-btn', 'Extract text'));
+});
+await openTool('Extract images');
+const extracting = await until(() =>
+  clickText('#left-panel .accent-btn', 'Extract images')
+);
+const askedImages = await until(question, 6000);
+await answer('Cancel');
+check(
+  extracting &&
+    askedImages?.buttons.includes('Apply and export') &&
+    (await pendingMarks()) === 1,
+  'Extract images asks too',
+  JSON.stringify({ extracting, askedImages })
 );
 
 // A mark that came with the file, the document unchanged since: applied, it

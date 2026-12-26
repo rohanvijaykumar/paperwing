@@ -122,7 +122,7 @@ class ImagesSession {
         (f): f is File => f instanceof File
       );
       const { files, skipped } = await this.readyFiles(added);
-      if (this.disposed) return;
+      if (this.disposed || !(await this.host.mayExport())) return;
       const bytes = await this.host.exportDoc();
       // (couldn't be read: the shell said so)
       if (!bytes || this.disposed) return;

@@ -54,6 +54,9 @@ export interface PrintJob {
   /** The document ready to lay out (Viewer.printReady), its comments and
    *  forms as chosen */
   source(what: PrintComments): Promise<Uint8Array>;
+  /** Before it's saved as a PDF: the document may change first (redaction
+   *  marks not applied yet: it asks), so `source` gives it anew */
+  beforeSaving?(): Promise<'same' | 'changed' | 'cancelled'>;
   /** Its comments summarized (comment-summary.ts), those on `pages`
    *  (1-based), on `paper`; without it, there's no Summarize comments */
   summarize?(
@@ -869,6 +872,28 @@ export async function showPrintDialog(
       }
     }
 
+    /** The document may change before it's saved (beforeSaving): then it's
+     *  laid out again as it is now. false: don't save it */
+    async function readyToSave(): Promise<boolean> {
+      if (!job.beforeSaving) return true;
+      sending = true;
+      enable();
+      cancelBtn.disabled = true;
+      try {
+        const now = await job.beforeSaving();
+        if (now === 'changed') {
+          sources.clear();
+          summaries.clear();
+          await doLayout();
+        }
+        return now !== 'cancelled';
+      } finally {
+        sending = false;
+        cancelBtn.disabled = false;
+        enable();
+      }
+    }
+
     async function print() {
       if (!laid) return;
       const n = Number(copies.value);
@@ -904,7 +929,7 @@ export async function showPrintDialog(
     }
 
     async function save() {
-      if (!laid) return;
+      if (!laid || !(await readyToSave()) || !laid) return;
       status.textContent = '';
       const result = await send({
         destination: 'pdf',

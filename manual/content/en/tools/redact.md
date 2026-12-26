@@ -53,6 +53,10 @@ it's still in the file, and anyone can copy it. Use Redact a PDF to remove it.
 8. Save the redacted copy with **Save as…** {{key saveAs}}, so you keep the
    original. Once saved, what was removed is gone for good from that file.
 
+Until marks are applied, the text under them is still in the file. If you save,
+share or export the document, or save it as a PDF from **Print**, Paperwing asks
+to apply them first. Printing on paper doesn't ask.
+
 {{shot redact-marks | Redaction marks on a page, outlined in red, before they're applied. The Redactions panel lists them.}}
 
 ### The Redactions panel
