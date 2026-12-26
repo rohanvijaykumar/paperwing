@@ -24,7 +24,6 @@ import {
   fillOf,
   isSquare,
   minSize,
-  type FieldType,
   type PrepField,
 } from './form-creator-model';
 
@@ -46,12 +45,15 @@ export interface PageControl {
   /** Every field selected (several: Ctrl or Shift and a click) */
   isSelected(id: string): boolean;
   selectedIds(): string[];
-  /** The field type picked in the toolbar (null: selecting) */
-  picked(): FieldType | null;
+  /** What's picked in the toolbar, by id (null: selecting) */
+  picked(): string | null;
+  /** Text shown in a field that's still empty (undefined: as it will look
+   *  in the PDF) */
+  cue(f: PrepField): string | undefined;
   select(id: string | null, mode?: SelectMode): void;
   /** Place a field: a click (no size) or a dragged box, in points */
   place(
-    type: FieldType,
+    id: string,
     pageIndex: number,
     box: { x: number; y: number; width?: number; height?: number }
   ): void;
@@ -483,8 +485,8 @@ export class FieldLayer {
    *  too: the points are the page's own, from its unturned top left) */
   private initLayer(layer: HTMLElement) {
     layer.addEventListener('pointerdown', (e) => {
-      const type = this.ctl.picked();
-      if (!type || e.button !== 0) return;
+      const picked = this.ctl.picked();
+      if (!picked || e.button !== 0) return;
       const st = this.states.get(layer);
       if (!st) return;
       e.preventDefault();
@@ -542,8 +544,8 @@ export class FieldLayer {
         band?.remove();
         this.paintGrid(layer, st.page);
         if (ev.type === 'pointercancel') return;
-        if (placed) this.ctl.place(type, index, box());
-        else this.ctl.place(type, index, from);
+        if (placed) this.ctl.place(picked, index, box());
+        else this.ctl.place(picked, index, from);
       };
       layer.addEventListener('pointermove', move);
       layer.addEventListener('pointerup', end);
