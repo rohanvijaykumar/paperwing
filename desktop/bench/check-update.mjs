@@ -162,8 +162,44 @@ check(
   (await helpLabel()) === 'Help · Paperwing 9.9.9 is available · 1 new reply',
   `and the reply not read yet: "${await helpLabel()}"`
 );
+// Two dots, apart from each other and in their own colours: the update's is
+// the one on its entry in the menu
+/** Help's dots, and the one on the menu's Update entry (the menu open) */
+const helpDots = () =>
+  page.evaluate(() => {
+    const help = document.querySelector('#help-btn');
+    const dot = (pseudo) => {
+      const s = getComputedStyle(help, pseudo);
+      return s.content === 'none'
+        ? null
+        : { color: s.backgroundColor, top: parseFloat(s.top) };
+    };
+    const item = [...document.querySelectorAll('.menu-item')].find((b) =>
+      b.textContent.includes('Update to Paperwing 9.9.9')
+    );
+    const own = item?.querySelector('.mi-dot');
+    return {
+      update: dot('::after'),
+      reply: dot('::before'),
+      entry: own ? getComputedStyle(own).backgroundColor : null,
+      others: document.querySelectorAll('.menu-item .mi-dot').length,
+    };
+  });
 await page.evaluate(() => window.paperwing.report.markSeen('r-update1'));
 await page.evaluate(() => document.querySelector('#help-btn').click());
+await page.waitForSelector('.menu-item .mi-dot', { timeout: 5000 });
+const both = await helpDots();
+check(
+  both.update &&
+    both.reply &&
+    both.update.color !== both.reply.color &&
+    both.reply.top - both.update.top >= 10,
+  `a dot for each, in its own colour, not on top of each other: ${JSON.stringify(both)}`
+);
+check(
+  both.entry === both.update?.color && both.others === 1,
+  "the menu's Update entry has the update's dot"
+);
 await page.waitForFunction(() =>
   [...document.querySelectorAll('.menu-item')].some((b) =>
     b.textContent.includes('My reports')
@@ -189,6 +225,11 @@ await page
       `the reply read: the dot stays for the update ("${await helpLabel()}")`
     )
   );
+const left = await helpDots();
+check(
+  !left.reply && left.update?.color === both.update?.color,
+  "only the update's dot is left"
+);
 await page.keyboard.press('Escape');
 // Update: downloads (with progress), then offers the restart
 await page.evaluate(() =>
