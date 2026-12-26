@@ -6,6 +6,15 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Share could send text marked for redaction but not redacted yet.** With marks not applied, the text
+  under them is still in the file. Email as attachment, the system's sharing and Copy the file now ask
+  first, as Save does: Cancel, or Apply and share.
+- **Redactions applied to marks that came with the file weren't saved.** In a PDF opened with redaction
+  marks already in it, applying them didn't count as a change: Save wrote the file as it was, with the
+  text still in it.
+
 ## [2.2.2] — 2026-12-26
 
 ### Added
