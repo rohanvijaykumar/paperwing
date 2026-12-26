@@ -87,6 +87,14 @@ When you [sign with a certificate](tool:digital-sign-pdf) or
 certificate's issuers and whether it has been cancelled (revoked), at the web
 addresses written in the certificate itself.
 
+### Requesting a signature
+
+[Request signature](tool:request-signature) opens an email in your own email
+app, with the PDF attached. Paperwing sends nothing itself. The person who signs
+uses a page on paperwingapp.com that works entirely in their browser: the PDF
+isn't uploaded, and the page keeps nothing. Paperwing keeps a copy of what you
+sent on your computer for a year, which you can delete in **Preferences**.
+
 ### Report a problem
 
 **Help ▸ Report a problem…** sends what you write, and the screenshots or

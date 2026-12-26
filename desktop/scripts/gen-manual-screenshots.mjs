@@ -849,6 +849,39 @@ doc.save(sys.argv[2])`,
     await app.close();
   },
 
+  async 'request-signature'() {
+    const app = await start(['contract']);
+    const { page } = app;
+    await openTool(page, 'Request signature');
+    await sleep(3000);
+    // the client's side of the signature lines, on the last page
+    await fitWidth(page);
+    await sleep(800);
+    await goToPage(page, 2);
+    await sleep(1500);
+    const place = async (pick, x, y, w, h) => {
+      await scanUi.click(page, `#left-panel .tp-tool-btn[data-type="${pick}"]`);
+      const p = await page.evaluate(
+        ({ x, y }) => {
+          const v = window.__acro.viewer;
+          const r = v.shadow().querySelector('.ffc-layer[data-page="1"]').getBoundingClientRect();
+          const s = r.width / v.pageSizes(v.current)[1].width;
+          return { x: r.x + x * s, y: r.y + y * s, s };
+        },
+        { x, y }
+      );
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.down();
+      await page.mouse.move(p.x + w * p.s, p.y + h * p.s, { steps: 6 });
+      await page.mouse.up();
+      await sleep(400);
+    };
+    await place('signed', 346, 444, 130, 18);
+    await place('signature', 317, 338, 210, 44);
+    await take(page, 'request-signature');
+    await app.close();
+  },
+
   async 'form-creator'() {
     const app = await start(['intake']);
     const { page } = app;

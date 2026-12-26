@@ -443,6 +443,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-request-email.mjs
 
+      - name: Request signature all the way round (sent, signed on the page, opened again)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-request-return.mjs
+
       - name: Prepare a form (field settings, arranging, undo, round trip)
         if: ${{ !cancelled() }}
         working-directory: desktop

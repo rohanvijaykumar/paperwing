@@ -251,6 +251,10 @@ type HostExtras = CustomToolHost & {
 /** Started empty without openHere: the original opened in a new tab, and
  *  the changed file waits there for Compare to be opened on it */
 let waiting: { name: string; file: File; at: number } | null = null;
+/** Compare, opened next, compares its document with this one */
+export function compareWith(file: File): void {
+  waiting = { name: file.name, file, at: Date.now() };
+}
 
 /* One tab's comparison ----------------------------------------------------- */
 

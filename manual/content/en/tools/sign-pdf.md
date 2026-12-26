@@ -164,6 +164,7 @@ of what you place is in the panel on the right.
 
 ## Related tools
 
+- [](tool:request-signature): get a PDF signed by someone else.
 - [](tool:form-filler): fill in a form's fields.
 - [](tool:digital-sign-pdf): a digital signature that proves who signed.
 - [](tool:flatten-pdf): make fields and markups part of the page.

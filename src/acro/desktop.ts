@@ -498,7 +498,8 @@ export interface DesktopBridge {
   requests?: {
     keep(
       id: string,
-      about: { name: string; to: string },
+      /** `path`: the sender's own document, if it's saved */
+      about: { name: string; to: string; path?: string },
       data: Handed
     ): Promise<boolean>;
     email(
@@ -507,6 +508,25 @@ export interface DesktopBridge {
     ): Promise<ShareResult>;
     /** The sent PDF on the clipboard, as a file */
     copy(id: string): Promise<ShareResult>;
+    /** The copy, to check the PDF at `path` that has its id (null: it isn't
+     *  here); `own`: that's the sender's own document; `beside`: the folder
+     *  that one is in, when `path` is in another */
+    open(
+      id: string,
+      path?: string
+    ): Promise<{
+      name: string;
+      data: DiskContents;
+      own: boolean;
+      beside: string | null;
+    } | null>;
+    /** The sender saved the document it went out from */
+    savedAs(id: string, path: string): Promise<boolean>;
+    /** A signed PDF into that folder, under a free name */
+    saveBeside(
+      id: string,
+      doc: { name: string; data: Handed }
+    ): Promise<{ path: string; name: string } | null>;
     list(): Promise<SentRequest[]>;
     delete(id: string): Promise<boolean>;
     clear(): Promise<boolean>;
