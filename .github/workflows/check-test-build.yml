@@ -1,0 +1,51 @@
+name: Check the test build's packages
+on:
+  push:
+    branches: ['test/2.2.3-1226']
+    paths: ['.github/workflows/check-test-build.yml', 'desktop/tests/testbuild/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  RUN: '51978853925'
+  GH_TOKEN: ${{ github.token }}
+  HUSKY: 0
+jobs:
+  contents:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '22' }
+      - name: Room for them
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc && df -h / | tail -1
+      - name: Download both versions
+        run: |
+          mkdir -p ../w/new ../w/old && cd ../w
+          gh run download $RUN -R $GITHUB_REPOSITORY -D dl && find dl -type f -exec mv {} new/ \;
+          gh run download 51975891283 -R $GITHUB_REPOSITORY -D dlo && find dlo -type f -exec mv {} old/ \;
+          ls -l new old
+      - name: Unpack and compare
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq rpm2cpio cpio squashfs-tools 7zip
+          npm i --prefix ../w/t @electron/asar >/dev/null
+          node desktop/tests/testbuild/contents.mjs ../w
+  update:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '22' }
+      - name: Download both installers
+        shell: bash
+        run: |
+          gh run download $RUN -R $GITHUB_REPOSITORY -n paperwing-Windows -D new
+          gh release download v2.2.1 -R $GITHUB_REPOSITORY -p '*Setup*.exe' -D old
+          npm i --prefix t puppeteer-core >/dev/null
+          ls -l new old
+      - name: 2.2.1 installed, used, updated, used again
+        shell: bash
+        run: node desktop/tests/testbuild/update.mjs
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with: { name: update-shots, path: shots, if-no-files-found: ignore }
