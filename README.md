@@ -109,8 +109,8 @@ Undo for any change, recovery after a crash, and nothing on disk changes until y
 </table>
 
 > [!TIP]
-> **New in 2.2:** find text and redact it, batch actions, measuring, two-page and split views, forms
-> that calculate, and a full manual inside the app.
+> **New in 2.2.2:** a full manual inside the app (press <kbd>F1</kbd>), saving very large
+> PDFs, faster text recognition that also reads stamped scans, and your pinned tools first on Home.
 > [All release notes →](https://github.com/rohanvijaykumar/paperwing/releases)
 
 ---
@@ -266,9 +266,12 @@ addresses, card numbers and dates, in one document or every open one.
 
 Convert, compress, OCR, merge, split, protect, watermark, compare… Every tool opens in a panel beside
 your document and works on the file you have open. Your file on disk stays as it is until you save:
-results open in a new tab, or go into the document as a change you can undo. Search finds tools, commands and manual pages from one box
-(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), and **batch actions** run a list of steps on as many
-files as you like.
+results open in a new tab, or go into the document as a change you can undo. Search finds tools,
+commands and manual pages from one box (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), and **batch
+actions** run a list of steps on as many files as you like.
+
+Not sure how something works? **Help ▸ Paperwing manual** covers every tool, offline. <kbd>F1</kbd>
+opens the page for what you're doing, and the **?** in a tool's panel opens that tool's page.
 
 <table>
   <tr>
@@ -295,9 +298,9 @@ files as you like.
 
 ## A workspace you'll enjoy
 
-Home keeps your recent and starred files, each with a preview of its first page. Tabs reopen where
-you left off, light and dark follow your system, and the print dialog previews exactly what comes
-out, booklets and several pages a sheet included.
+Home keeps your pinned tools, and your recent and starred files, each with a preview of its first
+page. Tabs reopen where you left off, light and dark follow your system, and the print dialog
+previews exactly what comes out, booklets and several pages a sheet included.
 
 <table>
   <tr>
@@ -314,7 +317,10 @@ out, booklets and several pages a sheet included.
 <summary><b>More of the workspace</b></summary>
 
 - Tabbed documents and a Home view with recent and starred files, each with a preview of its first page
-- A searchable **All tools** sidebar with pinned and recently used tools on top
+- A searchable **All tools** sidebar with pinned and recently used tools on top; pinned tools come
+  first on Home too
+- **The manual**, in its own window or saved as a PDF
+- **Your default PDF app**: Preferences ▸ **Make default**, on Windows and Linux
 - Right rail with comments, bookmarks, thumbnails, find, page navigation, rotate and zoom to any percentage
 - Read mode (<kbd>Ctrl</kbd>+<kbd>H</kbd>) and full screen (<kbd>Ctrl</kbd>+<kbd>L</kbd>)
 - Documents reopen at the page and zoom you left them at; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed tab
@@ -389,6 +395,24 @@ No. Paperwing is this desktop app for Windows, macOS and Linux. PaperWingPDF (pa
 separate set of browser-based PDF tools by a different developer; the two projects aren't connected.
 Paperwing is distributed only through [paperwingapp.com](https://paperwingapp.com) and this
 repository's [Releases](https://github.com/rohanvijaykumar/paperwing/releases).
+
+</details>
+
+<details>
+<summary><b>How do I make Paperwing my default PDF app?</b></summary>
+
+On Windows and Linux, choose **Menu ▸ Preferences…** and click **Make default**. On Windows, Settings
+then opens for you to choose Paperwing for `.pdf`. The portable version and the AppImage aren't
+offered for opening PDFs until you've done this once. On a Mac, select a PDF in Finder, choose
+**File ▸ Get Info ▸ Open with ▸ Paperwing**, and click **Change All…**.
+[Installation](docs/INSTALL.md) has every step.
+
+</details>
+
+<details>
+<summary><b>How large can a PDF be?</b></summary>
+
+Up to 2 GB, if your computer has the memory for it.
 
 </details>
 
