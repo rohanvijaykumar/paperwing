@@ -448,6 +448,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-request-return.mjs
 
+      - name: Several signers, and what the sender can set
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-request-signers.mjs
+
       - name: Prepare a form (field settings, arranging, undo, round trip)
         if: ${{ !cancelled() }}
         working-directory: desktop

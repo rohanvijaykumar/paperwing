@@ -186,9 +186,19 @@ async function type(selector, text) {
   if (text) await page.keyboard.type(text);
   else await page.keyboard.press('Delete');
 }
-/** Who signs: the panel's first group */
-const NAME = '#left-panel .tp-group:first-of-type > :nth-child(2) input';
-const EMAIL = '#left-panel .tp-group:first-of-type > :nth-child(3) input';
+/** Who signs: the panel's first boxes */
+const NAME = '#rq-name-0';
+const EMAIL = '#rq-email-0';
+/** What's said beside a box */
+const wrong = (text) =>
+  until(
+    (t) =>
+      [...document.querySelectorAll('.rq-wrong:not([hidden])')].some((e) =>
+        e.textContent.includes(t)
+      ),
+    text,
+    8000
+  );
 const dialog = (text) =>
   until(
     (t) =>
@@ -329,9 +339,25 @@ try {
   await type(EMAIL, 'sam@example.com, x@y.z');
   await type(NAME, 'Sam Lee');
   await press('#left-panel .tp-run');
-  check(await dialog('Check the email address'), 'two addresses are refused');
-  await press('.dlg-backdrop button', 'OK');
+  check(await wrong('One address only'), 'two addresses are refused');
   await type(EMAIL, 'sam@example.com');
+
+  // ---- who asks ----
+  await press('#left-panel .tp-run');
+  check(
+    (await wrong('Enter your name')) && !(await page.$('.dlg-backdrop')),
+    'who sends it is asked in the panel, not in a dialog'
+  );
+  await shot('sender');
+  check(
+    !entries().length && !kept().length && (await fieldCount()) === placed,
+    'and nothing is sent without it'
+  );
+  await page.keyboard.type('Alex Morgan');
+  await type('#rq-my-email', 'alex@');
+  await press('#left-panel .tp-run');
+  check(await wrong('This isn’t an email address'), 'a real address is needed');
+  await type('#rq-my-email', 'alex@example.com');
 
   // Redaction marks not applied: the text is still under them
   const mark = (on) =>
@@ -362,31 +388,7 @@ try {
   await press('.dlg-backdrop button', 'OK');
   await mark(false);
 
-  // ---- who asks ----
   await press('#left-panel .tp-run');
-  check(
-    await dialog('Your name and email'),
-    'the sender is asked who they are'
-  );
-  await shot('sender');
-  await page.keyboard.press('Escape');
-  await noDialog();
-  check(
-    !entries().length && !kept().length && (await fieldCount()) === placed,
-    'closing that sends nothing'
-  );
-  await press('#left-panel .tp-run');
-  await dialog('Your name and email');
-  await press('.dlg-backdrop button', 'Continue');
-  check(await dialog('Enter your name.'), 'a name is needed');
-  await page.keyboard.type('Alex Morgan');
-  await page.keyboard.press('Tab');
-  await page.keyboard.type('alex@');
-  await page.keyboard.press('Enter');
-  check(await dialog('Check your email address.'), 'and a real address');
-  await page.keyboard.type('example.com');
-  await page.keyboard.press('Enter');
-  await noDialog();
 
   // ---- the email ----
   const first = await email(0);

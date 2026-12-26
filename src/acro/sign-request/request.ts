@@ -38,6 +38,32 @@ export interface RequestField {
   signer: number;
   /** A date's format ("mm/dd/yyyy") */
   format?: string;
+  /** What the sender says about it, shown while it's filled in */
+  hint?: string;
+  /** Only asked for when another field is filled in like this */
+  when?: When;
+  /** Worked out from other fields, not typed */
+  calc?: Calc;
+}
+
+export interface When {
+  field: string;
+  is: 'filled' | 'empty' | 'equals';
+  /** (equals) */
+  value?: string;
+}
+
+export const CALCS = ['SUM', 'PRD', 'AVG', 'MIN', 'MAX'] as const;
+export interface Calc {
+  op: (typeof CALCS)[number];
+  fields: string[];
+}
+
+/** Checkboxes of which so many have to be ticked */
+export interface Group {
+  fields: string[];
+  min: number;
+  max: number;
 }
 
 export interface SignRequest {
@@ -45,10 +71,17 @@ export interface SignRequest {
   id: string;
   /** Who asked: the signed PDF goes back to them */
   from: Person;
-  /** Who signs, in order (one, for now) */
+  /** Who signs, in order: each emails it to the next, the last one back */
   signers: Person[];
   /** The fields to fill in, by their full name in the form */
   fields: Record<string, RequestField>;
+  groups?: Group[];
+  /** What the sender writes to them, shown over the document */
+  message?: string;
+  /** To be signed by this day ("2027-01-15"); nothing stops it later */
+  due?: string;
+  /** Who else gets the signed PDF */
+  cc?: string[];
   /** When it was sent (ISO) */
   sent: string;
 }
@@ -57,6 +90,8 @@ const VERSION = 1;
 const MAX_TEXT = 200;
 const MAX_SIGNERS = 50;
 const MAX_FIELDS = 5000;
+export const MAX_MESSAGE = 2000;
+export const MAX_CC = 10;
 /** Longer than any request that keeps to the limits above */
 const MAX_JSON = 2_000_000;
 
@@ -69,17 +104,75 @@ const text = (v: unknown, max = MAX_TEXT): string =>
         .slice(0, max)
     : '';
 
+/** Text of more than one line */
+const lines = (v: unknown, max: number): string =>
+  typeof v === 'string'
+    ? v
+        .replace(/\r\n?/g, '\n')
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ')
+        .trim()
+        .slice(0, max)
+    : '';
+
+const day = (v: unknown): string =>
+  typeof v === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  !Number.isNaN(Date.parse(v))
+    ? v
+    : '';
+
 /** One plain address: nothing that could add another recipient, or a header,
  *  to the email the signing page opens */
 export function emailAddress(v: unknown): string {
   const t = text(v, 254);
-  return /^[^\s@,;:<>()[\]\\"?&%]+@[^\s@,;:<>()[\]\\"?&%]+$/.test(t) ? t : '';
+  return /^[^\s@,;:<>()[\]\\"?&%]+@[^\s@,;:<>()[\]\\"?&%]+\.[^\s@,;:<>()[\]\\"?&%.]+$/.test(
+    t
+  )
+    ? t
+    : '';
 }
 
 const person = (v: unknown): Person => {
   const p = (v ?? {}) as Partial<Person>;
   return { name: text(p.name), email: emailAddress(p.email) };
 };
+
+/** (a field's full name in the form isn't cut: it has to match) */
+const names = (v: unknown): string[] =>
+  Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string').slice(0, 200)
+    : [];
+
+function whenOf(v: unknown): When | undefined {
+  const w = (v ?? {}) as Partial<When>;
+  if (typeof w.field !== 'string') return undefined;
+  if (w.is === 'filled' || w.is === 'empty')
+    return { field: w.field, is: w.is };
+  return w.is === 'equals'
+    ? { field: w.field, is: w.is, value: text(w.value) }
+    : undefined;
+}
+
+function calcOf(v: unknown): Calc | undefined {
+  const c = (v ?? {}) as Partial<Calc>;
+  const fields = names(c.fields);
+  return CALCS.includes(c.op!) && fields.length
+    ? { op: c.op!, fields }
+    : undefined;
+}
+
+function groupOf(v: unknown): Group | null {
+  const g = (v ?? {}) as Partial<Group>;
+  const fields = names(g.fields);
+  const whole = (n: unknown, or: number) =>
+    Number.isInteger(n)
+      ? Math.min(fields.length, Math.max(0, n as number))
+      : or;
+  const min = whole(g.min, 0);
+  const max = whole(g.max, fields.length);
+  return fields.length && min <= max ? { fields, min, max } : null;
+}
 
 export function requestText(r: SignRequest): string {
   return JSON.stringify({ v: VERSION, ...r });
@@ -109,6 +202,9 @@ export function parseRequest(json: unknown): SignRequest | null {
     if (!v || typeof v !== 'object') continue;
     const f = v as Partial<RequestField>;
     const format = text(f.format, 40);
+    const hint = text(f.hint, 300);
+    const when = whenOf(f.when);
+    const calc = calcOf(f.calc);
     fields[name] = {
       role: ROLES.includes(f.role as Role) ? (f.role as Role) : 'other',
       signer:
@@ -116,7 +212,30 @@ export function parseRequest(json: unknown): SignRequest | null {
           ? (f.signer as number)
           : 0,
       ...(format ? { format } : {}),
+      ...(hint ? { hint } : {}),
+      ...(when ? { when } : {}),
+      ...(calc ? { calc } : {}),
     };
   }
-  return { id, from: person(r.from), signers, fields, sent: text(r.sent, 40) };
+  const groups = (Array.isArray(r.groups) ? r.groups : [])
+    .slice(0, MAX_FIELDS)
+    .map(groupOf)
+    .filter((g): g is Group => !!g);
+  const message = lines(r.message, MAX_MESSAGE);
+  const due = day(r.due);
+  const cc = (Array.isArray(r.cc) ? r.cc : [])
+    .slice(0, MAX_CC)
+    .map(emailAddress)
+    .filter(Boolean);
+  return {
+    id,
+    from: person(r.from),
+    signers,
+    fields,
+    ...(groups.length ? { groups } : {}),
+    ...(message ? { message } : {}),
+    ...(due ? { due } : {}),
+    ...(cc.length ? { cc } : {}),
+    sent: text(r.sent, 40),
+  };
 }

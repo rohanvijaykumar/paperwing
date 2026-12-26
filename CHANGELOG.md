@@ -13,6 +13,12 @@ All notable changes to Paperwing are documented here. Paperwing follows
   Paperwing says whether only the marked fields were filled in, what's missing, or what else changed.
   Nothing is uploaded, and neither of you needs an account. It's in E-Sign, All tools, the Share menu
   and Prepare a form.
+  - Several people can sign, one after the other, each with fields in their own color.
+  - Each field can be required or optional, with its own label and instructions. It can be asked for
+    only when another is filled in, and checkboxes can ask for a number to be ticked.
+  - Add a message, a day to sign by, and people who get a copy of the signed PDF.
+  - The signing page points to each field, says what it's for, checks numbers, dates and addresses,
+    adds up totals, and lets someone say they won't sign.
 - **Preferences ▸ Signatures** has the name and address your requests are sent with, and the copies
   Paperwing keeps of what you sent, to delete one or all.
 

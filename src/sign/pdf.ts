@@ -144,6 +144,14 @@ export function shownBox(viewport: Viewport, rect: number[]) {
   };
 }
 
+/** What's in it already ('' for nothing) */
+function valueOf(a: any): string {
+  const v = a.fieldValue;
+  if (a.checkBox) return v && v !== 'Off' && v === a.exportValue ? 'on' : '';
+  if (a.radioButton) return v && v !== 'Off' && v === a.buttonValue ? v : '';
+  return (Array.isArray(v) ? v.join(', ') : String(v ?? '')).trim();
+}
+
 export function widgetsOf(
   annotations: any[],
   page: number,
@@ -179,6 +187,10 @@ export function widgetsOf(
         hidden:
           !!a.hidden || a.rect[0] === a.rect[2] || a.rect[1] === a.rect[3],
         label: a.alternativeText ?? '',
+        value: valueOf(a),
+        ...(a.radioButton ? { choice: String(a.buttonValue ?? '') } : {}),
+        ...(a.actions ? { actions: a.actions } : {}),
+        ...(a.datetimeFormat ? { dateFormat: a.datetimeFormat } : {}),
         ...(kind === 'signature'
           ? { signed: stamps.some((s) => inside(s.rect, a.rect)) }
           : {}),

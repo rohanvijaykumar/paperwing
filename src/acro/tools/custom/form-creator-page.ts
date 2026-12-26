@@ -58,6 +58,8 @@ export interface PageControl {
   cue(f: PrepField): FieldCue | undefined;
   /** A * by the field: it has to be filled in */
   starred(f: PrepField): boolean;
+  /** Whose it is, by their colour (undefined: nobody's in particular) */
+  tint(f: PrepField): string | undefined;
   select(id: string | null, mode?: SelectMode): void;
   /** Place a field: a click (no size) or a dragged box, in points */
   place(
@@ -83,6 +85,11 @@ const CSS = `
   outline: 1px dashed color-mix(in srgb, var(--accent, #3b63fb) 45%, transparent);
 }
 .ffc-layer.is-capture .ffc-field { cursor: crosshair; }
+.ffc-field.is-owned { outline-color: var(--own); }
+.ffc-field.is-owned .ffc-name { background: var(--own); color: #fff; }
+.ffc-field.is-owned .ffc-box.is-cue {
+  background: color-mix(in srgb, var(--own) 16%, transparent) !important;
+}
 .ffc-field:hover { outline-color: var(--accent, #3b63fb); }
 .ffc-field.is-selected {
   z-index: 2; outline: 2px solid var(--accent, #3b63fb); outline-offset: 1px;
@@ -751,6 +758,10 @@ export class FieldLayer {
       `${f.name}, ${TYPES[f.type].label}${this.ctl.starred(f) ? ', required' : ''}`
     );
     el.setAttribute('aria-pressed', String(selected));
+    const own = this.ctl.tint(f);
+    el.classList.toggle('is-owned', !!own);
+    if (own) el.style.setProperty('--own', own);
+    else el.style.removeProperty('--own');
     const tab = this.ctl.tabNumber(f.id);
     const barcode =
       f.type === 'barcode' && f.barcodeValue

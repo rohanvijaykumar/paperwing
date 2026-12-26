@@ -6,8 +6,8 @@
  */
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import type { Lib } from '../tools/custom/compare-pdfs-engine';
-import type { Role, SignRequest } from './request';
-import { summary, type Filled } from './returned';
+import type { SignRequest } from './request';
+import { offTotals, summary, type Filled, type State } from './returned';
 
 export interface Looks {
   /** The pages (from 1) that look different outside the marked fields */
@@ -15,6 +15,8 @@ export interface Looks {
   /** How many pages were sent, and came back */
   count: { sent: number; back: number };
   filled: Filled;
+  /** Totals are what they add up to */
+  totals: boolean;
 }
 
 /** Points to pixels: enough to tell a 3 from an 8 in small print */
@@ -153,7 +155,7 @@ export async function compareLooks(
     const states = new Map<
       string,
       {
-        f: { label: string; type: string; flags: number; role: Role | null };
+        f: State['f'];
         /** Something shows in each of its places that wasn't there */
         drawn: boolean;
         was: string;
@@ -171,9 +173,10 @@ export async function compareLooks(
       }
       const mine = await widgetsOf(a);
       const theirs = await widgetsOf(b);
-      const marked = mine.filter(
-        (w) => request.fields[w.fieldName!] && !w.readOnly
-      );
+      const marked = mine.filter((w) => {
+        const asked = request.fields[w.fieldName!];
+        return asked && (!w.readOnly || asked.calc);
+      });
       const [x, y] = [await draw(a), await draw(b)];
       const viewport = a.getViewport({
         scale: x.width / a.getViewport({ scale: 1 }).width,
@@ -208,7 +211,8 @@ export async function compareLooks(
               name.split('.').at(-1)!.replace(/_/g, ' '),
             type: w.fieldType ?? '',
             flags: w.fieldFlags ?? 0,
-            role: request.fields[name].role,
+            name,
+            asked: request.fields[name],
           },
           drawn,
           was: valueOf(w),
@@ -218,22 +222,22 @@ export async function compareLooks(
       a.cleanup();
       b.cleanup();
     }
+    const all = [...states.values()].map(({ f, drawn, was, is }): State => {
+      // (only a picture of what was typed is left: something is there, but
+      // not what)
+      const now = is ?? (drawn ? '' : was);
+      return {
+        f,
+        was: is === null && drawn ? '' : was,
+        is: now,
+        full: f.type === 'Sig' ? drawn : !!now || drawn,
+      };
+    });
     return {
       pages,
       count: { sent: before.numPages, back: now.numPages },
-      filled: summary(
-        [...states.values()].map(({ f, drawn, was, is }) => {
-          // (only a picture of what was typed is left: something is there,
-          // but not what)
-          const now = is ?? (drawn ? '' : was);
-          return {
-            f,
-            was: is === null && drawn ? '' : was,
-            is: now,
-            full: f.type === 'Sig' ? drawn : !!now || drawn,
-          };
-        })
-      ),
+      filled: summary(all, request),
+      totals: !offTotals(all),
     };
   } finally {
     for (const d of open) void d.loadingTask.destroy();

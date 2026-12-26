@@ -8,6 +8,8 @@
  *    in; only the fields asked for can be changed
  *  - sending back: the email is addressed to the sender; on a phone the
  *    share menu gets the PDF
+ *  - what's typed is held to what the sender set: numbers, a range, amounts
+ *    and their total, an email address, a date
  *  - pages that are turned; a form that isn't a request; the keyboard only
  *  - a file that isn't a PDF, is damaged, is locked, or has no fields
  *  - nothing goes out, nothing is kept, and nothing breaks the policy
@@ -31,6 +33,7 @@ import {
   appModules,
   contract,
   locked,
+  order,
   plain,
   SENDER,
 } from './sign-request-fixtures.mjs';
@@ -357,7 +360,7 @@ await guard('a request on a computer', async () => {
   );
   // (initials, signature, two names, the box to tick; the date is in)
   check(
-    (await count(page)) === '5 left',
+    (await count(page)) === '5 required left',
     "counts what's left",
     await count(page)
   );
@@ -375,7 +378,7 @@ await guard('a request on a computer', async () => {
   );
   await page.click('#sp-next');
   await signWith(page, 'type', 'MO');
-  check((await count(page)) === '4 left', 'initials count');
+  check((await count(page)) === '4 required left', 'initials count');
   await page.click('#sp-next');
   check(
     (await focused(page)) === 'Signature_1',
@@ -397,12 +400,17 @@ await guard('a request on a computer', async () => {
     (await value(page, 'Name_2')) === 'Maya A. Okafor',
     'a name typed once is in every field for it'
   );
-  check((await count(page)) === '1 left', 'one left', await count(page));
+  check(
+    (await count(page)) === '1 required left',
+    'one left',
+    await count(page)
+  );
   await page.click('.sp-fields [name="Agree_1"]');
   check(
-    (await count(page)) === 'All filled in. Not sent yet.',
-    "all filled in, and says it isn't sent",
-    await count(page)
+    (await count(page)) === 'Ready to send. Not sent yet.' &&
+      (await text(page, '#sp-optional')) === 'Title is still empty (optional)',
+    "ready, says it isn't sent, and what's still empty",
+    `${await count(page)} ${await text(page, '.sp-about')}`
   );
   await shot(page, 'ready-computer-light');
   await page.click('#sp-next');
@@ -464,17 +472,34 @@ await guard('a request on a computer', async () => {
     'the request is still in it'
   );
 
+  const looks = back
+    .getForm()
+    .getTextField('Name_1')
+    .acroField.getWidgets()[0]
+    .getNormalAppearance();
+  const drawing = Buffer.from(
+    app.pdfLib.decodePDFRawStream(back.context.lookup(looks) ?? looks).decode()
+  ).toString('latin1');
+  check(
+    drawing.includes('Tj') && !/\bre\s+S\b/.test(drawing),
+    'no box is drawn around an answer that had none',
+    drawing.slice(0, 80)
+  );
+
   // The other signature: pressed again, it's changed or removed
   await page.keyboard.press('Escape');
   await sign(page, 'Signature_1');
   await page.waitForSelector('.popover .menu-item');
   const items = await page.$$('.popover .menu-item');
   await items[1].click();
-  check((await count(page)) === '1 left', 'a signature can be removed');
+  check(
+    (await count(page)) === '1 required left',
+    'a signature can be removed'
+  );
   await sign(page, 'Signature_1');
   await sleep(100);
   check(
-    !(await page.$('.fs-dialog')) && /All filled in/.test(await count(page)),
+    !(await page.$('.fs-dialog')) && /Ready to send/.test(await count(page)),
     'and put back with one press'
   );
 
@@ -495,10 +520,89 @@ await guard('a request on a computer', async () => {
   // The signed file, opened here again
   await open(page, path);
   check(
-    /All filled in/.test(await count(page)),
+    /Ready to send/.test(await count(page)),
     'the signed PDF opened again has nothing left',
     await count(page)
   );
+  await v.close();
+});
+
+// ---- answers held to what the sender set ----
+
+await guard('numbers, a total, an address, a date', async () => {
+  const v = await visit();
+  const { page } = v;
+  const { bytes: sent, request: asked } = await order(app);
+  const file = join(tmp, 'Order.pdf');
+  writeFileSync(file, sent);
+  await open(page, file);
+  await drawn(page);
+  const put = async (name, typed) => {
+    await page.click(`.sp-fields [name="${name}"]`, { count: 3 });
+    await page.keyboard.type(typed);
+  };
+  const about = () => text(page, '.sp-about');
+  await put('Boxes', '900');
+  await page.click('#sp-next');
+  check(
+    (await about()) === 'Boxes: Enter a number from 1 to 500' &&
+      (await page.$eval('.sp-fields [name="Boxes"]', (e) =>
+        e.closest('section').classList.contains('is-wrong')
+      )),
+    'a number out of its range is said, beside the button',
+    await about()
+  );
+  await shot(page, 'wrong-computer-light');
+  await put('Boxes', '120');
+  await put('Delivery', '1,250.5');
+  await page.keyboard.press('Tab');
+  check(
+    (await value(page, 'Delivery')) === '$1,250.50' &&
+      (await value(page, 'Total')) === '$1,370.50',
+    'an amount is shown as one, and the total worked out',
+    `${await value(page, 'Delivery')} ${await value(page, 'Total')}`
+  );
+  await put('Email', 'maya@');
+  await put('Needed by', '15 january 2027');
+  await sign(page, 'Signature');
+  await signWith(page, 'type', 'Maya Okafor');
+  check(
+    (await value(page, 'Needed by')) === '01/15/2027',
+    'a date is put as the sender has it'
+  );
+  check(
+    (await count(page)) === '1 required left',
+    'an address that isn’t one keeps it from going back',
+    await count(page)
+  );
+  await page.click('#sp-next');
+  check((await focused(page)) === 'Email', 'Next goes to it');
+  await put('Email', 'maya@example.com');
+  await page.click('#sp-next');
+  await page.waitForSelector('.sp-send');
+  await page.click('#sp-send');
+  const [path] = await v.saved();
+  const bytes = readFileSync(path);
+  const got = await read(bytes);
+  check(
+    got.values.Boxes === '120' &&
+      got.values.Delivery === '1250.5' &&
+      got.values.Total === '1370.5' &&
+      got.values['Needed by'] === '01/15/2027',
+    'the PDF keeps the plain numbers',
+    JSON.stringify(got.values)
+  );
+  const back = await app.checkReturned(
+    new Uint8Array(sent),
+    new Uint8Array(bytes),
+    asked
+  );
+  check(
+    back.kind === 'filled' && !back.filled.missing.length,
+    'and Paperwing’s check takes it as filled in',
+    JSON.stringify(back)
+  );
+  writeFileSync(join(SHOTS || tmp, 'order-signed.pdf'), bytes);
   await v.close();
 });
 

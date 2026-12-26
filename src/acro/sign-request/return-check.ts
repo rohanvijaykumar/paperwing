@@ -45,6 +45,16 @@ function list(names: string[]): string {
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more fields`;
 }
 
+/** "Sam Lee, Priya Shah and 3 others" */
+const names = (all: string[]): string =>
+  all.length > 3
+    ? `${all.slice(0, 2).join(', ')} and ${all.length - 2} others`
+    : list(all);
+
+/** Complete, and nobody's answers were changed by somebody else */
+const complete = (f: Filled) =>
+  !f.missing.length && !f.replaced.length && !f.redone.length;
+
 const pagesText = (pages: number[]) =>
   pages.length === 1
     ? `page ${pages[0]} is`
@@ -55,20 +65,26 @@ const pagesText = (pages: number[]) =>
       } are`;
 
 /** Who signed: by the name they filled in, else as they were asked */
-function whoSigned(filled: Filled, request: SignRequest): string {
-  const asked = request.signers[0];
-  return filled.signer || asked?.name || asked?.email || 'The signer';
-}
+const whoSigned = (filled: Filled, request: SignRequest, i: number): string =>
+  filled.names[i] ||
+  request.signers[i]?.name ||
+  request.signers[i]?.email ||
+  (request.signers.length > 1 ? `Signer ${i + 1}` : 'The signer');
 
 /** What was filled in: "Sam Lee filled in everything." */
 function filledText(filled: Filled, request: SignRequest): string {
-  const who = whoSigned(filled, request);
+  const who = (all: Iterable<number>) =>
+    names([...all].map((i) => whoSigned(filled, request, i)));
   const also = filled.replaced.length
     ? `, and changed what was in ${list(filled.replaced)}`
     : '';
-  return filled.missing.length
-    ? `${who} hasn’t filled in ${list(filled.missing)}${also}.`
-    : `${who} filled in everything${also}.`;
+  const redone = filled.redone.length
+    ? ` ${list(filled.redone)} ${filled.redone.length > 1 ? 'were' : 'was'} changed after first being filled in.`
+    : '';
+  if (!filled.missing.length)
+    return `${who(request.signers.keys())} filled in everything${also}.${redone}`;
+  const verb = filled.waiting.length > 1 ? 'haven’t' : 'hasn’t';
+  return `${who(filled.waiting)} ${verb} filled in ${list(filled.missing)}${also}.${redone}`;
 }
 
 /** Only the marked fields were filled in, and it's known for certain */
@@ -79,7 +95,7 @@ export function filledVerdict(filled: Filled, request: SignRequest): Verdict {
       text: 'Nothing is filled in yet. This is the PDF as you sent it.',
     };
   return {
-    tone: filled.missing.length || filled.replaced.length ? 'missing' : 'ok',
+    tone: complete(filled) ? 'ok' : 'missing',
     text: `${filledText(filled, request)} Nothing else changed.`,
   };
 }
@@ -102,6 +118,11 @@ export function looksVerdict(
       tone: 'changed',
       text: `This isn’t only signed: ${pagesText(pages)} different from what you sent.`,
     };
+  if (!looks.totals)
+    return {
+      tone: 'changed',
+      text: 'This isn’t only filled in: a total isn’t what its fields add up to.',
+    };
   if (!rewritten)
     return {
       tone: 'unsure',
@@ -113,7 +134,7 @@ export function looksVerdict(
       text: 'Nothing is filled in yet. Another app saved this PDF, and its pages look the same as the ones you sent.',
     };
   return {
-    tone: filled.missing.length || filled.replaced.length ? 'missing' : 'ok',
+    tone: complete(filled) ? 'ok' : 'missing',
     text: `${filledText(filled, request)} Another app saved this PDF, and nothing else looks different.`,
   };
 }

@@ -484,3 +484,11 @@
 .ffa-error[hidden] {
   display: none;
 }
+
+/* Whose a field is, with more than one signer */
+.ffp-row-own {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}

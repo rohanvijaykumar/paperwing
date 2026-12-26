@@ -4,7 +4,9 @@
  * draws them, and says what's in them.
  */
 import { formatDateExample } from '../acro/tools/custom/form-creator-model';
-import type { Role, SignRequest } from '../acro/sign-request/request';
+import { SIGN_PAGE } from '../acro/sign-request/email';
+import type { Person, Role, SignRequest } from '../acro/sign-request/request';
+import { isAsked, type Answers } from '../acro/sign-request/rules';
 import { tabSort, type Box } from '../acro/tab-order';
 
 export type FieldKind = 'text' | 'checkbox' | 'radio' | 'choice' | 'signature';
@@ -23,6 +25,14 @@ export interface Widget {
   hidden: boolean;
   /** Its tooltip */
   label: string;
+  /** What was in it when it was opened */
+  value?: string;
+  /** A radio button: what choosing it means */
+  choice?: string;
+  /** Its scripts, as PDF.js gives them */
+  actions?: Record<string, string[]>;
+  /** A date's or a time's format (PDF.js takes it out of the scripts) */
+  dateFormat?: string;
   /** Signed already (this file was signed on this page before) */
   signed?: boolean;
 }
@@ -33,8 +43,12 @@ export interface SignField {
   kind: FieldKind;
   role: Role;
   format: string;
-  /** Said to screen readers */
+  /** What it's for: in the empty field, and said to screen readers */
   label: string;
+  /** What the sender says about it */
+  hint: string;
+  /** Whose it is, with more than one signer: a place in the request's */
+  signer: number;
   /** It has to be filled in before sending back */
   needed: boolean;
   /** Not the signer's to change */
@@ -55,11 +69,13 @@ const ROLE_LABELS: Partial<Record<Role, string>> = {
 /**
  * The fields, in reading order. With a request, only the ones it lists can
  * be filled in: anything else changed would show as a change to the
- * document. Without one, every field can be.
+ * document. Without one, every field can be. With more than one signer,
+ * the others' (all but `me`'s) stay as they are.
  */
 export function signFields(
   widgets: Widget[],
-  request: SignRequest | null
+  request: SignRequest | null,
+  me = 0
 ): SignField[] {
   const pages = new Map<number, Widget[]>();
   for (const w of widgets) {
@@ -82,7 +98,9 @@ export function signFields(
             ? 'initials'
             : 'signature'
           : (asked?.role ?? 'other');
-      const locked = w.readOnly || (!!request && !asked);
+      const locked =
+        w.readOnly ||
+        (!!request && (!asked || !!asked.calc || asked.signer !== me));
       byName.set(w.name, {
         name: w.name,
         kind: w.kind,
@@ -92,6 +110,8 @@ export function signFields(
           w.label ||
           ROLE_LABELS[role] ||
           w.name.split('.').at(-1)!.replace(/_/g, ' '),
+        hint: asked?.hint ?? '',
+        signer: asked?.signer ?? 0,
         needed: w.required && !locked,
         locked,
         widgets: [w],
@@ -104,6 +124,39 @@ export function signFields(
       if (f.kind === 'signature' && !f.locked) f.needed = true;
   return fields;
 }
+
+/** What was in the fields when the PDF was opened */
+export function answersIn(widgets: Widget[]): Answers {
+  const all = new Map<string, string>();
+  for (const w of widgets)
+    all.set(w.name, all.get(w.name) || (w.signed ? 'signed' : (w.value ?? '')));
+  return (name) => all.get(name) ?? '';
+}
+
+/** Whose turn it is: the first who still has something to fill in (null:
+ *  everyone is done) */
+export function turnOf(
+  widgets: Widget[],
+  request: SignRequest,
+  answers = answersIn(widgets)
+): number | null {
+  for (const i of request.signers.keys()) {
+    const left = signFields(widgets, request, i).filter(
+      (f) =>
+        f.needed &&
+        isAsked(request.fields, f.name, answers) &&
+        (f.kind === 'signature'
+          ? !f.widgets.every((w) => w.signed || answers(w.name) === 'signed')
+          : !answers(f.name))
+    );
+    if (left.length) return i;
+  }
+  return null;
+}
+
+/** "Sam Lee", or as well as they're known */
+export const called = (p: Person | undefined, n: number): string =>
+  p?.name || p?.email || `Signer ${n + 1}`;
 
 /** The fields still to fill in, in order */
 export const fieldsLeft = (
@@ -166,27 +219,88 @@ export function signedName(name: string): string {
   return `${/\bsigned$/i.test(base) ? base : `${base} signed`}.pdf`;
 }
 
-/** The email back to whoever asked */
-export function replyEmail(
-  request: SignRequest | null,
-  fileName: string,
-  signer: string
-): { to: string; subject: string; body: string; url: string } {
-  const to = request?.from.email ?? '';
-  const subject = fileName.replace(/\.pdf$/i, '');
-  const first = request?.from.name.split(' ')[0] ?? '';
+export interface Email {
+  to: string;
+  cc: string[];
+  subject: string;
+  body: string;
+  url: string;
+}
+
+function email(
+  person: Person | undefined,
+  subject: string,
+  text: string[],
+  signer: string,
+  cc: string[] = []
+): Email {
+  const to = person?.email ?? '';
+  const first = person?.name.split(' ')[0] ?? '';
   const body = [
     first ? `Hi ${first},` : 'Hi,',
     '',
-    `Here is ${fileName}.`,
+    ...text,
     ...(signer ? ['', signer] : []),
   ].join('\r\n');
-  const query = `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  return {
-    to,
-    subject,
-    body,
-    // (an @ stays as it is: some email apps don't read %40)
-    url: `mailto:${encodeURIComponent(to).replaceAll('%40', '@')}?${query}`,
-  };
+  // (an @ stays as it is: some email apps don't read %40)
+  const address = (a: string) => encodeURIComponent(a).replaceAll('%40', '@');
+  const query = [
+    ...(cc.length ? [`cc=${cc.map(address).join(',')}`] : []),
+    `subject=${encodeURIComponent(subject)}`,
+    `body=${encodeURIComponent(body)}`,
+  ].join('&');
+  return { to, cc, subject, body, url: `mailto:${address(to)}?${query}` };
 }
+
+/** The email back to whoever asked */
+export const replyEmail = (
+  request: SignRequest | null,
+  fileName: string,
+  signer: string
+): Email =>
+  email(
+    request?.from,
+    fileName.replace(/\.pdf$/i, ''),
+    [`Here is ${fileName}.`],
+    signer,
+    request?.cc
+  );
+
+/** The email on to the next who signs */
+export const nextEmail = (
+  request: SignRequest,
+  next: Person,
+  fileName: string,
+  signer: string
+): Email =>
+  email(
+    next,
+    `Please sign: ${fileName}`,
+    [
+      `${request.from.name || 'The sender'} asks you to sign the attached PDF${signer ? ` after me` : ''}:`,
+      '',
+      '1. Save it to your device.',
+      `2. Go to ${SIGN_PAGE} and open it there.`,
+      '3. Fill it in, sign, and email it on from that page.',
+      '',
+      "There's nothing to install and no account to make. The PDF isn't uploaded.",
+    ],
+    signer
+  );
+
+/** The email that says no */
+export const declineEmail = (
+  request: SignRequest | null,
+  fileName: string,
+  signer: string,
+  reason: string
+): Email =>
+  email(
+    request?.from,
+    `Not signed: ${fileName}`,
+    [
+      `I'm not signing ${fileName}.`,
+      ...(reason ? ['', ...reason.split(/\r?\n/)] : []),
+    ],
+    signer
+  );

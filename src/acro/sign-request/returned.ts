@@ -25,7 +25,8 @@ import {
   type PdfObject,
   type PdfValue,
 } from './pdf-objects';
-import type { Role, SignRequest } from './request';
+import type { RequestField, SignRequest } from './request';
+import { calculated, groupOff, isAsked, numberIn } from './rules';
 
 /** What's in the marked fields */
 export interface Filled {
@@ -33,10 +34,14 @@ export interface Filled {
   untouched: boolean;
   /** The fields that had to be filled in and aren't, as they're called */
   missing: string[];
+  /** …and whose they are (places in the request's signers) */
+  waiting: number[];
+  /** What a signer filled in that a later one changed */
+  redone: string[];
   /** Fields that had something in them already, which is something else now */
   replaced: string[];
-  /** Who signed, by the name they filled in ('' if they didn't) */
-  signer: string;
+  /** Who signed, by the names they filled in ('' if they didn't) */
+  names: string[];
 }
 
 export type Returned =
@@ -84,7 +89,8 @@ interface Field {
   type: string;
   flags: number;
   label: string;
-  role: Role | null;
+  /** What was asked of it (null: it isn't one of the marked) */
+  asked: RequestField | null;
 }
 
 const REQUIRED = 2;
@@ -150,7 +156,7 @@ async function fieldsOf(
       label:
         (tip instanceof PdfText && tip.text.trim()) ||
         full.split('.').at(-1)!.replace(/_/g, ' '),
-      role: request.fields[full]?.role ?? null,
+      asked: request.fields[full] ?? null,
     });
   };
   for (const f of (await pdf.array(form?.get('Fields'))) ?? [])
@@ -170,10 +176,11 @@ async function valueOf(pdf: Pdf, f: Field): Promise<string> {
 
 /** The parts that were added, each read to its last byte: the objects in
  *  each are the ones its table lists, where it says they are */
-async function readAdded(sent: Pdf, file: Uint8Array): Promise<number> {
+async function readAdded(sent: Pdf, file: Uint8Array): Promise<number[]> {
   let at = sent.bytes.length;
   let before = sent.start;
-  let parts = 0;
+  /** Where each part ends */
+  const parts: number[] = [];
   for (at = afterSpace(file, at); at < file.length; at = afterSpace(file, at)) {
     const objects = new Map<number, { at: number; gen: number }>();
     let section = null;
@@ -219,7 +226,7 @@ async function readAdded(sent: Pdf, file: Uint8Array): Promise<number> {
     if (start !== here) changed('another start');
     before = start;
     at = end;
-    parts++;
+    parts.push(end);
   }
   return parts;
 }
@@ -252,14 +259,15 @@ const FORM_KEYS = new Set([
 
 class Check {
   /** New objects that something allowed uses */
-  private used = new Set<number>();
+  readonly used = new Set<number>();
   private stamped = new Set<number>();
 
   constructor(
     private sent: Pdf,
     private now: Pdf,
     private fields: Field[],
-    private pages: PdfRef[]
+    private pages: PdfRef[],
+    private request: SignRequest
   ) {}
 
   private isNew = (num: number) => !this.sent.entries.has(num);
@@ -354,7 +362,7 @@ class Check {
       if (!STAMP_KEYS.has(k)) changed(`/${k} on a signature`);
     const rect = rectOf(d.get('Rect'));
     const over = this.fields.flatMap((f) =>
-      f.role && f.type === 'Sig'
+      f.asked && f.type === 'Sig'
         ? f.widgets.filter(
             (w) => w.page === index && rect && within(rect, w.rect)
           )
@@ -378,7 +386,8 @@ class Check {
     }
   }
 
-  async objects() {
+  /** `once`: new objects that were used when they were added */
+  async objects(once = new Set<number>()) {
     const root = await this.sent.dict(this.sent.trailer.get('Root'));
     const form = root?.get('AcroForm');
     const from = this.sent.bytes.length;
@@ -399,21 +408,30 @@ class Check {
         return changed('something in the document');
       const page = this.pages.findIndex((p) => p.num === num);
       const f = this.fields.find(
-        (x) => x.role && (x.num === num || x.widgets.some((w) => w.num === num))
+        (x) =>
+          x.asked && (x.num === num || x.widgets.some((w) => w.num === num))
       );
       if (page >= 0) await this.page(was, is, page);
-      else if (f && !(f.flags & READ_ONLY)) await this.field(was, is, f);
+      else if (f && (!(f.flags & READ_ONLY) || f.asked!.calc))
+        await this.field(was, is, f);
       else if (form instanceof PdfRef && form.num === num) this.form(was, is);
       else changed(f ? 'a field that’s locked' : 'something else');
     }
     for (const [num] of added)
-      if (this.isNew(num) && !this.used.has(num) && !sections.has(num))
+      if (
+        this.isNew(num) &&
+        !this.used.has(num) &&
+        !once.has(num) &&
+        !sections.has(num)
+      )
         changed('something that isn’t used');
   }
 
   async filled(): Promise<Filled> {
-    const marked = this.fields.filter((f) => f.role && !(f.flags & READ_ONLY));
-    const states: { f: Field; full: boolean; was: string; is: string }[] = [];
+    const marked = this.fields.filter(
+      (f) => f.asked && (!(f.flags & READ_ONLY) || f.asked.calc)
+    );
+    const states: State[] = [];
     for (const f of marked) {
       const was = await valueOf(this.sent, f);
       const is = await valueOf(this.now, f);
@@ -429,38 +447,81 @@ class Check {
             : !!is,
       });
     }
-    return summary(states);
+    if (offTotals(states)) changed('a total that isn’t the sum');
+    return summary(states, this.request);
   }
 }
 
+/** A marked field, before and after */
+export interface State {
+  f: {
+    name: string;
+    label: string;
+    type: string;
+    flags: number;
+    asked: RequestField | null;
+  };
+  full: boolean;
+  was: string;
+  is: string;
+}
+
+/** Whether a total says something else than its fields come to */
+export function offTotals(states: State[]): boolean {
+  const answers = (name: string) =>
+    states.find((s) => s.f.name === name)?.is ?? '';
+  return states.some(({ f, is, was }) => {
+    if (!f.asked?.calc || !is || is === was) return false;
+    const total = calculated(f.asked.calc, answers);
+    return !total || Math.abs(numberIn(is) - Number(total)) > 0.005;
+  });
+}
+
 /** The marked fields' states, summed up (the same for a rewritten file) */
-export function summary(
-  states: {
-    f: { label: string; type: string; flags: number; role: Role | null };
-    full: boolean;
-    was: string;
-    is: string;
-  }[]
-): Filled {
-  // (nothing marked as required: the signatures, as on the signing page)
-  const required = states.filter((s) => s.f.flags & REQUIRED);
-  const needed = required.length
-    ? required
-    : states.filter((s) => s.f.type === 'Sig');
-  const names = (list: typeof states) => [
-    ...new Set(list.map((s) => s.f.label)),
-  ];
+export function summary(states: State[], request: SignRequest): Filled {
+  const typed = states.filter((s) => !s.f.asked?.calc);
+  // (as the page has it: a signature that's in it, or what's ticked or typed)
+  const answers = (name: string) => {
+    const s = states.find((x) => x.f.name === name);
+    return s && s.f.type === 'Sig' ? (s.full ? 'signed' : '') : (s?.is ?? '');
+  };
+  const asked = typed.filter((s) => isAsked(request.fields, s.f.name, answers));
+  const whose = (s: State) => s.f.asked?.signer ?? 0;
+  // (nothing of theirs marked as required: the signatures, as on the page)
+  const needed = request.signers.flatMap((_, i) => {
+    const own = asked.filter((s) => whose(s) === i);
+    const required = own.filter((s) => s.f.flags & REQUIRED);
+    return required.length ? required : own.filter((s) => s.f.type === 'Sig');
+  });
+  const names = (list: State[]) => [...new Set(list.map((s) => s.f.label))];
+  const missing = needed.filter((s) => !s.full);
+  // (of a group of checkboxes, all are named)
+  for (const g of request.groups ?? []) {
+    const own = asked.filter((s) => g.fields.includes(s.f.name));
+    const least = Math.min(g.min, own.length);
+    if (own.length && groupOff({ ...g, min: least }, answers))
+      missing.push(...own.filter((s) => !s.is));
+  }
   return {
     untouched: !states.some((s) =>
       s.f.type === 'Sig' ? s.full : s.is !== s.was
     ),
-    missing: names(needed.filter((s) => !s.full)),
+    missing: names(missing),
+    waiting: [...new Set(missing.map(whose))].sort((a, b) => a - b),
+    redone: [],
     replaced: names(
-      states.filter((s) => s.f.type !== 'Sig' && s.was && s.is !== s.was)
+      typed.filter((s) => s.f.type !== 'Sig' && s.was && s.is !== s.was)
     ),
-    signer:
-      states.find((s) => s.f.role === 'name' && s.is && s.f.type === 'Tx')
-        ?.is ?? '',
+    names: request.signers.map(
+      (_, i) =>
+        typed.find(
+          (s) =>
+            whose(s) === i &&
+            s.f.asked?.role === 'name' &&
+            s.is &&
+            s.f.type === 'Tx'
+        )?.is ?? ''
+    ),
   };
 }
 
@@ -476,11 +537,30 @@ export async function checkReturned(
   const pages = await before.pages();
   const fields = await fieldsOf(before, pages, request);
   try {
-    await readAdded(before, file);
+    const parts = await readAdded(before, file);
+    // Added to more than once (by the next signer, or to put something
+    // right): each time by the same rules. How a field looked before it was
+    // changed again stays in the file, used by nothing now
+    const once = new Set<number>();
+    const redone: string[] = [];
+    if (parts.length > 1) {
+      let was = before;
+      for (const end of parts) {
+        const is = await Pdf.open(file.subarray(0, end));
+        const step = new Check(was, is, fields, pages, request);
+        await step.objects();
+        for (const num of step.used) once.add(num);
+        if (was !== before && request.signers.length > 1)
+          redone.push(...(await step.filled()).replaced);
+        was = is;
+      }
+    }
     const now = await Pdf.open(file);
-    const check = new Check(before, now, fields, pages);
-    await check.objects();
-    return { kind: 'filled', filled: await check.filled() };
+    const check = new Check(before, now, fields, pages, request);
+    await check.objects(once);
+    const filled = await check.filled();
+    filled.redone = [...new Set(redone)];
+    return { kind: 'filled', filled };
   } catch (err) {
     if (err instanceof Changed || err instanceof OddPdf)
       return { kind: 'changed', why: err.message };

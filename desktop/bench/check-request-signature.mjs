@@ -281,7 +281,7 @@ try {
   );
   check(
     words ===
-      'Who signs|For signing|Signature block|Signature|Initials|Name|Date signed|Text field|Checkbox|More fields|Email|Company|Title|Date|Radio|Dropdown|List|Button|Image|Barcode|Email request',
+      'Who signs|From you|For signing|Signature block|Signature|Initials|Name|Date signed|Text field|Checkbox|More fields|Email|Company|Title|Date|Radio|Dropdown|List|Button|Image|Barcode|With the request|Email request',
     'the panel’s parts, top to bottom',
     words
   );
@@ -405,13 +405,12 @@ try {
 
   // Into the document, as one step
   const total = s.fields.length;
-  await press('#left-panel .tp-run');
   // (who asks: check-request-email.mjs goes through it)
-  await until(() => !!document.querySelector('#rq-name'));
+  await press('#rq-my-name');
   await page.keyboard.type('Alex Morgan');
-  await page.keyboard.press('Tab');
+  await press('#rq-my-email');
   await page.keyboard.type('alex@example.com');
-  await page.keyboard.press('Enter');
+  await press('#left-panel .tp-run');
   await until(() => !window.__formPrep(window.__acro.viewer.current).dirty);
   await sleep(500);
   let form = (await docNow()).getForm();

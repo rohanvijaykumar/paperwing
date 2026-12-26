@@ -8,6 +8,7 @@ import '../acro/form-layer.css';
 import { el } from '../acro/tools/dom';
 import { inkView, type Ink } from '../acro/tools/custom/sign-pdf-ink';
 import { tabSort } from '../acro/tab-order';
+import { answer, rulesOf, type Answer, type Rules } from './answers';
 import type { SignField, Widget } from './fields';
 import { pdfjs, type OpenedPdf } from './pdf';
 
@@ -23,7 +24,14 @@ export interface PagesHost {
   changed(field: SignField | null): void;
   /** The signer went to this field */
   entered(field: SignField): void;
+  /** …and left it */
+  left(field: SignField): void;
+  /** Someone else signs here: what it says */
+  owner(field: SignField): string;
 }
+
+/** Labels that say nothing the field doesn't */
+const PLAIN = /^(text field|text|dropdown|optionlist|list|date)( \d+)?$/i;
 
 interface PageView {
   index: number;
@@ -49,6 +57,18 @@ export class Pages {
    *  in a layer of their own), then to the rest of the page */
   private tab = new Map<string, number>();
   private signButtons = new Map<string, HTMLButtonElement>();
+  private boxes = new Map<string, HTMLInputElement | HTMLSelectElement>();
+  private rules = new Map<string, Rules>();
+  /** What was typed in a field that shows it another way (a number's
+   *  commas, a currency) */
+  private typed = new Map<string, string>();
+  private hidden = new Set<string>();
+  private flag = el(
+    'button',
+    { type: 'button', class: 'sp-flag', tabindex: '-1', hidden: true },
+    el('span', {})
+  );
+  private flagged: Widget | null = null;
   private closed = false;
   private redraw = 0;
   private paused = false;
@@ -58,7 +78,17 @@ export class Pages {
     private fields: SignField[],
     private host: PagesHost
   ) {
-    for (const f of fields) for (const w of f.widgets) this.byId.set(w.id, f);
+    for (const f of fields) {
+      for (const w of f.widgets) this.byId.set(w.id, f);
+      if (f.kind === 'text')
+        this.rules.set(
+          f.name,
+          rulesOf(
+            f.widgets[0].actions ?? null,
+            f.format || f.widgets[0].dateFormat
+          )
+        );
+    }
     for (let n = 0; n < doc.pages.length; n++)
       for (const w of tabSort(
         doc.widgets.filter((x) => x.page === n),
@@ -135,6 +165,7 @@ export class Pages {
       v.el.style.setProperty('--scale-factor', String(scale));
       v.el.style.setProperty('--total-scale-factor', String(scale));
     }
+    this.placeFlag();
     clearTimeout(this.redraw);
     this.redraw = window.setTimeout(() => this.draw(), 80);
   }
@@ -291,6 +322,10 @@ export class Pages {
     for (const box of layer.querySelectorAll<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >('[data-element-id]')) {
+      this.boxes.set(
+        box.dataset.elementId!,
+        box as HTMLInputElement | HTMLSelectElement
+      );
       const f = this.byId.get(box.dataset.elementId!);
       if (!f) continue;
       if (f.locked) box.disabled = true;
@@ -300,8 +335,32 @@ export class Pages {
         box.setAttribute('aria-label', `${f.label}${more}`);
       box.addEventListener('focus', () => this.host.entered(f));
       const changed = () => this.host.changed(f);
-      box.addEventListener('input', changed);
+      box.addEventListener('input', () => {
+        this.typed.delete(f.name);
+        changed();
+      });
       box.addEventListener('change', changed);
+      box.addEventListener('blur', () => {
+        this.settle(f);
+        this.host.left(f);
+      });
+      if (f.locked) {
+        if (f.kind === 'text')
+          (box as HTMLInputElement).placeholder = this.host.owner(f);
+        continue;
+      }
+      const label = `${PLAIN.test(f.label) ? 'Type here' : f.label}${f.needed ? '' : ' (optional)'}`;
+      if (f.kind === 'text') {
+        (box as HTMLInputElement).placeholder = label;
+        box.addEventListener('focus', () => this.unsettle(f));
+      } else if (box instanceof HTMLSelectElement && !box.multiple) {
+        // (PDF.js's own empty choice, until something is chosen)
+        const none = box.options[0];
+        if (none?.value === ' ')
+          none.textContent = PLAIN.test(f.label)
+            ? label.replace('Type here', 'Choose')
+            : label;
+      }
     }
     // (typing in a field mustn't bring up what was typed on other sites)
     for (const box of layer.querySelectorAll('input[type="text"]'))
@@ -325,13 +384,21 @@ export class Pages {
       button.setAttribute('aria-label', `${f.label}: signed. Change it`);
     } else if (w.signed) {
       button.setAttribute('aria-label', `${f.label}: signed`);
+    } else if (f.locked) {
+      const owner = this.host.owner(f);
+      button.append(el('span', { class: 'sp-here' }, owner));
+      button.setAttribute('aria-label', `${f.label}: ${owner}`);
     } else {
       button.append(
         el(
           'span',
           { class: 'sp-here', 'aria-hidden': 'true' },
-          f.role === 'initials' ? 'Initials' : 'Sign here',
-          f.needed && el('b', {}, '*')
+          f.role === 'initials'
+            ? 'Initials'
+            : matchMedia('(pointer: coarse)').matches
+              ? 'Tap to sign'
+              : 'Click to sign',
+          f.needed ? el('b', {}, ' *') : ' (optional)'
         )
       );
       button.setAttribute(
@@ -343,29 +410,160 @@ export class Pages {
     }
   }
 
-  private boxOf(id: string) {
-    return this.el.querySelector<HTMLInputElement | HTMLSelectElement>(
-      `[data-element-id="${CSS.escape(id)}"]`
-    );
-  }
+  private boxOf = (id: string) => this.boxes.get(id) ?? null;
 
   /** Puts text in a field (and everywhere it shows) */
   setText(f: SignField, value: string) {
     const box = this.boxOf(f.widgets[0].id);
-    if (!box || box.value === value) return;
+    if (!box || this.value(f) === value) return;
+    this.unsettle(f);
     const max = (box as HTMLInputElement).maxLength;
     box.value = max > 0 ? value.slice(0, max) : value;
     box.dispatchEvent(new Event('input'));
+    if (document.activeElement !== box) this.settle(f);
+  }
+
+  /** What's typed, put as the sender wants it, now that the signer has left
+   *  the field: "1200" shows as "$1,200.00", and is kept as 1200 */
+  private settle(f: SignField) {
+    const rules = this.rules.get(f.name);
+    const box = this.boxOf(f.widgets[0].id);
+    if (!rules || !box || this.typed.has(f.name)) return;
+    const a = answer(box.value, rules, f.role);
+    if (a.problem || (a.value === box.value && a.shown === box.value)) return;
+    this.typed.set(f.name, a.value);
+    for (const w of f.widgets) {
+      this.doc.pdf.annotationStorage.setValue(w.id, {
+        value: a.value,
+        formattedValue: a.shown,
+      });
+      const at = this.boxOf(w.id);
+      if (at) at.value = a.shown;
+    }
+  }
+
+  /** …and as it was typed, to change it */
+  private unsettle(f: SignField) {
+    const value = this.typed.get(f.name);
+    if (value === undefined) return;
+    this.typed.delete(f.name);
+    for (const w of f.widgets) {
+      this.doc.pdf.annotationStorage.setValue(w.id, {
+        value,
+        formattedValue: null,
+      });
+      const at = this.boxOf(w.id);
+      if (at) at.value = value;
+    }
+  }
+
+  /** What's typed in a field, and what's wrong with it */
+  answer(f: SignField): Answer {
+    const value = this.value(f);
+    const rules = this.rules.get(f.name);
+    return rules ? answer(value, rules, f.role) : { value, shown: value };
+  }
+
+  /** Whether the signer is typing in it */
+  typing(f: SignField): boolean {
+    const at = document.activeElement as HTMLElement | null;
+    return (
+      f.kind === 'text' &&
+      !!at?.dataset.elementId &&
+      this.byId.get(at.dataset.elementId) === f
+    );
+  }
+
+  /** Empties a field */
+  clear(f: SignField) {
+    if (f.kind === 'text') return this.setText(f, '');
+    for (const w of f.widgets) {
+      const box = this.boxOf(w.id);
+      if (box instanceof HTMLInputElement && box.checked) {
+        box.checked = false;
+        box.dispatchEvent(new Event('change'));
+        this.doc.pdf.annotationStorage.setValue(w.id, { value: false });
+      } else if (box instanceof HTMLSelectElement) {
+        const none = [...box.options].find((o) => !o.value.trim());
+        box.selectedIndex = none ? none.index : -1;
+        this.doc.pdf.annotationStorage.setValue(w.id, {
+          value: box.multiple ? [] : '',
+        });
+      }
+    }
+  }
+
+  /** Whether a field shows (one that's only asked for sometimes) */
+  setAsked(f: SignField, on: boolean) {
+    if (on !== this.hidden.has(f.name)) return;
+    if (on) this.hidden.delete(f.name);
+    else this.hidden.add(f.name);
+    for (const w of f.widgets) {
+      const at =
+        this.signButtons.get(w.id)?.parentElement ??
+        this.boxOf(w.id)?.closest('section');
+      if (at) (at as HTMLElement).hidden = !on;
+    }
+  }
+
+  /** How each field looks: filled in, or something wrong with it */
+  states(filled: (f: SignField) => boolean, wrong: (f: SignField) => boolean) {
+    for (const f of this.fields) {
+      const [is, bad] = [filled(f), wrong(f)];
+      for (const w of f.widgets) {
+        const at =
+          this.signButtons.get(w.id) ?? this.boxOf(w.id)?.closest('section');
+        at?.classList.toggle('is-filled', is && !bad);
+        at?.classList.toggle('is-wrong', bad);
+        if (f.kind !== 'signature')
+          this.boxOf(w.id)?.setAttribute('aria-invalid', String(bad));
+      }
+    }
+  }
+
+  /** The pointer beside the next field ("Sign here"); null: none */
+  point(w: Widget | null, text = '', press?: () => void) {
+    this.flagged = w;
+    this.flag.hidden = !w;
+    if (!w) return;
+    this.flag.firstElementChild!.textContent = text;
+    this.flag.onclick = press ?? null;
+    const page = this.views[w.page].el;
+    if (this.flag.parentElement !== page) page.append(this.flag);
+    this.placeFlag();
+  }
+
+  private placeFlag() {
+    const w = this.flagged;
+    const v = w && this.views[w.page];
+    if (!v) return;
+    const scale = this.scaleOf(v);
+    const width = this.flag.offsetWidth;
+    // (left of the field; over it, or under it, where there's no room)
+    const beside = w.box.x * scale >= width + 6;
+    const over = w.box.y * scale >= this.flag.offsetHeight + 8;
+    this.flag.dataset.at = beside ? 'left' : over ? 'over' : 'under';
+    const x = Math.min(w.box.x * scale, Math.max(0, v.width * scale - width));
+    Object.assign(this.flag.style, {
+      left: beside ? `${w.box.x * scale - width - 4}px` : `${x}px`,
+      top: beside
+        ? `${(w.box.y + w.box.height / 2) * scale}px`
+        : over
+          ? `${w.box.y * scale - this.flag.offsetHeight - 6}px`
+          : `${(w.box.y + w.box.height) * scale + 6}px`,
+    });
   }
 
   /** What's in a field: text, or whether it's ticked or chosen */
   value(f: SignField): string {
-    if (f.kind === 'checkbox' || f.kind === 'radio')
-      return f.widgets.some(
+    if (f.kind === 'checkbox' || f.kind === 'radio') {
+      const on = f.widgets.find(
         (w) => (this.boxOf(w.id) as HTMLInputElement | null)?.checked
-      )
-        ? 'on'
-        : '';
+      );
+      return on ? on.choice || 'on' : '';
+    }
+    const typed = this.typed.get(f.name);
+    if (typed !== undefined) return typed.trim();
     return this.boxOf(f.widgets[0].id)?.value.trim() ?? '';
   }
 

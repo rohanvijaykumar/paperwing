@@ -384,4 +384,32 @@ Alex Morgan
       ['Name', 'name'],
     ]);
   });
+
+  it('has no hidden border for a browser to draw', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    const fields = [
+      made('text', { name: 'Plain', hideBorder: true }),
+      made('text', { name: 'Boxed', y: 200 }),
+    ];
+    const out = await buildForm((await doc.save()).slice().buffer, fields, [], {
+      finish: (d) => writeRequest(d, request()),
+    });
+    const form = (await PDFDocument.load(out)).getForm();
+    const border = (name: string) =>
+      form
+        .getTextField(name)
+        .acroField.getWidgets()[0]
+        .getAppearanceCharacteristics()
+        ?.getBorderColor();
+    expect(border('Plain')).toBeUndefined();
+    expect(border('Boxed')).toEqual([0, 0, 0]);
+    // (and the tool still knows there's none)
+    let n = 0;
+    const loaded = await loadForm(out, () => `f${++n}`);
+    expect(loaded.fields.map((f) => [f.name, f.hideBorder])).toEqual([
+      ['Plain', true],
+      ['Boxed', false],
+    ]);
+  });
 });

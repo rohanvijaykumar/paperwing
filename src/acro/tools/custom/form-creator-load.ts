@@ -537,7 +537,16 @@ export async function loadForm(
   const request = readRequest(pdfDoc);
   for (const f of sorted) {
     const asked = request?.fields[f.name];
-    if (asked) f.role = asked.role;
+    if (!asked) continue;
+    f.role = asked.role;
+    if (asked.signer) f.signer = asked.signer;
+    if (asked.hint) f.hint = asked.hint;
+    if (asked.when) f.when = asked.when;
+    const at = request!.groups?.findIndex((g) => g.fields.includes(f.name));
+    if (at !== undefined && at >= 0) {
+      const { min, max } = request!.groups![at];
+      f.group = { id: `g${at}`, min, max };
+    }
   }
 
   const reserved = new Set([...names].filter((n) => !extracted.has(n)));

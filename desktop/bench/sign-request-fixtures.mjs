@@ -41,6 +41,7 @@ export async function appModules() {
                 `export * from ${from('src/acro/tools/custom/form-creator-build.ts')};`,
                 `export * from ${from('src/acro/tools/custom/form-creator-model.ts')};`,
                 `export * from ${from('src/acro/sign-request/request-pdf.ts')};`,
+                `export * from ${from('src/acro/sign-request/returned.ts')};`,
                 `export * as pdfLib from 'pdf-lib';`,
               ].join('\n')
             : null,
@@ -128,6 +129,68 @@ export async function contract(app, { request = true, turn = 0 } = {}) {
       sent: '2026-12-01T10:00:00.000Z',
     });
   return Buffer.from(await doc.save());
+}
+
+/** An order: a number in a range, an amount and a total in dollars, an
+ *  email address and a date, each held to its settings */
+export async function order(app) {
+  const { PDFDocument } = app.pdfLib;
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  const money = {
+    kind: 'number',
+    decimals: 2,
+    sep: 0,
+    neg: 0,
+    currency: '$',
+    place: 'before',
+  };
+  const field = (type, name, y, over = {}) => ({
+    ...app.newField(name, type, 1, 0, 200, y, 200, 24),
+    name,
+    tooltip: name,
+    required: true,
+    ...over,
+  });
+  const fields = [
+    field('text', 'Boxes', 60, {
+      format: { ...money, decimals: 0, currency: '' },
+      validate: { kind: 'range', min: 1, max: 500 },
+    }),
+    field('text', 'Delivery', 100, { format: money }),
+    field('text', 'Total', 140, {
+      required: false,
+      readOnly: true,
+      format: money,
+      calculate: { kind: 'simple', op: 'SUM', fields: ['Boxes', 'Delivery'] },
+    }),
+    field('text', 'Email', 180),
+    field('date', 'Needed by', 220, { dateFormat: 'mm/dd/yyyy' }),
+    field('signature', 'Signature', 260),
+  ];
+  const role = { Email: 'email', Signature: 'signature' };
+  const request = {
+    id: 'bench-order-01',
+    from: SENDER,
+    signers: [SIGNER],
+    fields: Object.fromEntries(
+      fields.map((f) => [
+        f.name,
+        {
+          role: role[f.name] ?? 'other',
+          signer: 0,
+          ...(f.calculate
+            ? { calc: { op: f.calculate.op, fields: f.calculate.fields } }
+            : {}),
+        },
+      ])
+    ),
+    sent: '2026-12-01T10:00:00.000Z',
+  };
+  const built = await app.buildForm(await doc.save(), fields, [], {
+    finish: (d) => app.writeRequest(d, request),
+  });
+  return { bytes: Buffer.from(built), request };
 }
 
 /** A PDF with no fields */

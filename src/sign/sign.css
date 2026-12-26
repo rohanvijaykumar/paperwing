@@ -173,11 +173,54 @@ body.sp {
 
 /* ---- the document ---- */
 .sp-asked {
-  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(952px, 100%);
+  margin: 0 auto;
   padding: 12px 16px 0;
   color: var(--text-2);
   font-size: 14px;
   text-align: center;
+}
+.sp-asked p {
+  margin: 0;
+}
+.sp-message {
+  box-sizing: border-box;
+  max-width: min(620px, 100%);
+  max-height: 30vh;
+  margin: 0;
+  padding: 10px 14px;
+  overflow: auto;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+}
+.sp-tools .quiet-btn {
+  font-size: 14px;
+}
+.sp-as {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.sp-as select {
+  max-width: 220px;
 }
 .sp-asked b {
   color: var(--text);
@@ -251,6 +294,108 @@ body.sp {
 }
 .pwf-layer .sp-sign.is-signed:not(:disabled):is(:hover, .is-current) {
   box-shadow: inset 0 0 0 1px rgb(59 99 251 / 0.7);
+}
+/* What a field is for, until something is in it */
+.sp-fields :is(input, textarea)::placeholder {
+  color: #4a5fa8;
+  opacity: 1;
+}
+.sp-fields .choiceWidgetAnnotation select:has(option[hidden]:checked) {
+  color: #4a5fa8;
+}
+/* Someone else's: nothing to do here */
+.sp-fields :is(input, select, textarea)[disabled]:required {
+  outline: none;
+}
+.sp-fields :is(input, textarea)[disabled]::placeholder {
+  color: #5b5b5b;
+  font-style: italic;
+}
+.pwf-layer .sp-sign:disabled:not(.is-signed) {
+  background: rgb(0 0 0 / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25);
+}
+/* Filled in: no longer outlined as one that has to be */
+.sp-fields section.is-filled :is(input, select, textarea):required {
+  outline: none;
+}
+.sp-fields section.is-filled.is-current :is(input, select, textarea) {
+  outline: 2px solid #3b63fb;
+}
+.sp-fields section.is-wrong :is(input, select, textarea) {
+  outline: 2px solid #d31510 !important;
+}
+/* The pointer by the next field */
+.sp-flag {
+  --point: 10px;
+  position: absolute;
+  z-index: 6;
+  height: 28px;
+  margin: 0;
+  padding: 0 calc(8px + var(--point)) 0 10px;
+  border: 0;
+  background: #274dea;
+  clip-path: polygon(
+    0 0,
+    calc(100% - var(--point)) 0,
+    100% 50%,
+    calc(100% - var(--point)) 100%,
+    0 100%
+  );
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 28px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sp-flag:hover {
+  background: #1d3ecf;
+}
+.sp-flag[hidden] {
+  display: none;
+}
+.sp-flag[data-at='left'] {
+  transform: translateY(-50%);
+}
+.sp-flag:is([data-at='over'], [data-at='under']) {
+  padding: 0 10px;
+}
+.sp-flag[data-at='over'] {
+  height: 34px;
+  padding-bottom: 6px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 28px,
+    26px 28px,
+    20px 34px,
+    14px 28px,
+    0 28px
+  );
+}
+.sp-flag[data-at='under'] {
+  height: 34px;
+  padding-top: 6px;
+  clip-path: polygon(
+    0 6px,
+    14px 6px,
+    20px 0,
+    26px 6px,
+    100% 6px,
+    100% 100%,
+    0 100%
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sp-flag[data-at='left'] {
+    transition: top 0.2s;
+  }
+}
+.pwf-layer .sp-sign:disabled .sp-here {
+  color: #5b5b5b;
+  font-weight: 400;
 }
 .sp-here {
   font-size: clamp(8px, min(52cqh, 16cqw), 16px);
@@ -338,8 +483,51 @@ body.sp {
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
+.sp-progress {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--border);
+}
+.sp-progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s;
+}
 .sp-count {
-  min-width: 64px;
+  flex: none;
+}
+.sp-about {
+  max-width: 420px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.sp-about:empty {
+  display: none;
+}
+.sp-about b {
+  color: var(--text);
+}
+.sp-wrong {
+  color: var(--brand);
+  font-weight: 600;
+}
+.sp-to {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sp-to small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-why {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
 }
 .sp-unsent {
   color: var(--text-2);
@@ -443,6 +631,11 @@ body.sp {
   }
   .sp-bar {
     justify-content: space-between;
+  }
+  .sp-about:not(:empty) {
+    flex: 1 0 100%;
+    order: -1;
+    max-width: none;
   }
   .sp-bar .sp-big {
     flex: 1;

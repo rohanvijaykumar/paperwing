@@ -130,6 +130,11 @@ export interface PropsControl {
   calcOrder(): void;
   /** A * by the field's name: it has to be filled in */
   starred(f: PrepField): boolean;
+  /** Whose it is, by their colour */
+  tint(f: PrepField): string | undefined;
+  /** The tool's own settings for the fields selected, shown first (none:
+   *  only the usual properties) */
+  lead(fields: PrepField[]): HTMLElement[];
 }
 
 type Attrs = Record<string, string | boolean | undefined>;
@@ -322,6 +327,12 @@ export class PropsPanel {
           el('small', { class: 'ffp-row-page' }, `p. ${f.pageIndex + 1}`)
         );
         b.dataset.id = f.id;
+        const own = this.ctl.tint(f);
+        if (own) {
+          const dot = el('i', { class: 'ffp-row-own', 'aria-hidden': 'true' });
+          dot.style.background = own;
+          b.append(dot);
+        }
         b.addEventListener('click', (e) =>
           this.ctl.choose(f.id, e.ctrlKey || e.metaKey || e.shiftKey)
         );
@@ -593,7 +604,8 @@ export class PropsPanel {
       return;
     }
 
-    if (takesLook(f.type))
+    const lead = this.ctl.lead([f]);
+    if (takesLook(f.type) && !lead.length)
       parts.push(
         this.row(
           'Tooltip',
@@ -638,10 +650,14 @@ export class PropsPanel {
           f.readOnly = v;
           changed();
         }).row,
-        this.check('Required', f.required, (v) => {
-          f.required = v;
-          changed();
-        }).row
+        ...(lead.length
+          ? []
+          : [
+              this.check('Required', f.required, (v) => {
+                f.required = v;
+                changed();
+              }).row,
+            ])
       );
     }
     parts.push(...this.positionRows(f));
@@ -715,7 +731,7 @@ export class PropsPanel {
     show(first);
     // (the tab last chosen stays for the next field that has it)
     lastTab = wanted;
-    this.props.replaceChildren(tabs, ...shown.map((k) => pages[k]!));
+    this.props.replaceChildren(...lead, tabs, ...shown.map((k) => pages[k]!));
   }
 
   private deleteRow(f: PrepField): HTMLElement {
@@ -841,6 +857,7 @@ export class PropsPanel {
           ? `Lined up with ${anchor.name}, the last one selected. Shift+click a field to add it or take it out.`
           : 'Shift+click a field to add it or take it out.'
       ),
+      ...this.ctl.lead(many),
       group(
         'Align',
         button('Left', 'left', 'Left edges in line'),

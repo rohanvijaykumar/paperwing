@@ -183,9 +183,9 @@ async function send() {
   await press('#left-panel .lp-tool', 'Request signature');
   await until(() => !!window.__formPrep(window.__acro.viewer.current));
   await sleep(900);
-  await press('#left-panel .tp-group:first-of-type > :nth-child(2) input');
+  await press('#rq-name-0');
   await page.keyboard.type('Sam Lee');
-  await press('#left-panel .tp-group:first-of-type > :nth-child(3) input');
+  await press('#rq-email-0');
   await page.keyboard.type('sam@example.com');
   const place = async (pick, x, y) => {
     await press(`#left-panel .tp-tool-btn[data-type="${pick}"]`);
@@ -208,12 +208,11 @@ async function send() {
   };
   await place('block', 330, 180);
   await place('checkbox', 480, 200);
-  await press('#left-panel .tp-run');
-  await until(() => !!document.querySelector('#rq-name'));
+  await press('#rq-my-name');
   await page.keyboard.type('Alex Morgan');
-  await page.keyboard.press('Tab');
+  await press('#rq-my-email');
   await page.keyboard.type('alex@example.com');
-  await page.keyboard.press('Enter');
+  await press('#left-panel .tp-run');
   for (let i = 0; i < 100 && !sentFiles().length; i++) await sleep(100);
   const file = sentFiles()[0]?.file;
   if (!file) throw new Error('nothing was sent');
@@ -259,7 +258,7 @@ async function signOnPage(sent) {
   await p.waitForFunction(() => !document.querySelector('.fs-dialog'));
   await press('.sp-fields input[type="checkbox"]', undefined, p);
   await p.waitForFunction(() =>
-    /All filled in/.test(document.querySelector('.sp-count').textContent)
+    /Ready to send/.test(document.querySelector('.sp-count').textContent)
   );
   await press('#sp-next', undefined, p);
   await p.waitForSelector('#sp-send');
