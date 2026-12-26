@@ -60,6 +60,16 @@ contextBridge.exposeInMainWorld('paperwing', {
   makeDefaultApp: process.argv.includes('--paperwing-default-app')
     ? () => ipcRenderer.invoke('paperwing:default-app')
     : undefined,
+  requests: {
+    keep: (id, about, data) =>
+      ipcRenderer.invoke('paperwing:request-keep', id, about, data),
+    email: (id, mail) =>
+      ipcRenderer.invoke('paperwing:request-email', id, mail),
+    copy: (id) => ipcRenderer.invoke('paperwing:request-copy', id),
+    list: () => ipcRenderer.invoke('paperwing:request-list'),
+    delete: (id) => ipcRenderer.invoke('paperwing:request-delete', id),
+    clear: () => ipcRenderer.invoke('paperwing:request-clear'),
+  },
   fileHash: (path) => ipcRenderer.invoke('paperwing:file-hash', path),
   watchFiles: (paths) => ipcRenderer.invoke('paperwing:watch-files', paths),
   onFileChanged: (callback) => {

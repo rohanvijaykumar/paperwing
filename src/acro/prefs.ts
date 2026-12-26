@@ -44,6 +44,9 @@ export interface Prefs {
   /** Read aloud's voice, speed and highlight colour (read-aloud.ts checks
    *  what it reads back) */
   readAloud: unknown;
+  /** Who asks for signatures: { name, email } (sign-request/sender.ts
+   *  checks what it reads back) */
+  requestFrom: unknown;
 }
 
 const KEY = 'paperwing:prefs';
@@ -67,6 +70,7 @@ const DEFAULTS: Prefs = {
   tourFrom: '',
   scan: {},
   readAloud: {},
+  requestFrom: {},
 };
 
 /** Has Paperwing run here before (anything stored, as of this launch) */

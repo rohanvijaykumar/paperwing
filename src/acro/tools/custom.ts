@@ -77,7 +77,12 @@ export interface CustomToolHost {
   openMany(files: File[]): Promise<number>;
   /** Save as… for a file the tool made */
   saveFile(blob: Blob, name: string): void;
-  toast(message: string, action?: { label: string; onClick: () => void }): void;
+  /** (`showFor`: ms, for one that takes longer to read) */
+  toast(
+    message: string,
+    action?: { label: string; onClick: () => void },
+    showFor?: number
+  ): void;
   /** A failure, with Report */
   error(message: string): void;
   /** A Paperwing dialog with these buttons; Escape gives `cancel` */
@@ -92,6 +97,8 @@ export interface CustomToolHost {
   popover(anchor: HTMLElement, content: HTMLElement): () => void;
   /** Closes any open popover */
   closePopover(): void;
+  /** Opens another tool on the document, in this one's place */
+  openTool(id: string): Promise<void>;
   /** Closes the tool (as its Back button) */
   close(): void;
   /** The document was replaced (apply, Undo, Redo, reopened) */

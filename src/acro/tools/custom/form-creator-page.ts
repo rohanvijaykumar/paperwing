@@ -8,7 +8,7 @@
  *
  * Nothing here covers the page but what's drawn on it.
  */
-import { icon } from '../../icons';
+import { icon, type IconName } from '../../icons';
 import {
   PageOverlay,
   screenTurn,
@@ -24,7 +24,6 @@ import {
   fillOf,
   isSquare,
   minSize,
-  type FieldType,
   type PrepField,
 } from './form-creator-model';
 
@@ -39,6 +38,12 @@ export interface GridOptions {
  *  fields selected (Ctrl or Shift held) */
 export type SelectMode = 'only' | 'toggle';
 
+/** What an empty field is for, shown in it */
+export interface FieldCue {
+  icon: IconName;
+  text: string;
+}
+
 export interface PageControl {
   fields(): PrepField[];
   /** The field whose properties show (the last one selected) */
@@ -46,12 +51,17 @@ export interface PageControl {
   /** Every field selected (several: Ctrl or Shift and a click) */
   isSelected(id: string): boolean;
   selectedIds(): string[];
-  /** The field type picked in the toolbar (null: selecting) */
-  picked(): FieldType | null;
+  /** What's picked in the toolbar, by id (null: selecting) */
+  picked(): string | null;
+  /** What's shown in a field that's still empty (undefined: as it will
+   *  look in the PDF) */
+  cue(f: PrepField): FieldCue | undefined;
+  /** A * by the field: it has to be filled in */
+  starred(f: PrepField): boolean;
   select(id: string | null, mode?: SelectMode): void;
   /** Place a field: a click (no size) or a dragged box, in points */
   place(
-    type: FieldType,
+    id: string,
     pageIndex: number,
     box: { x: number; y: number; width?: number; height?: number }
   ): void;
@@ -164,6 +174,16 @@ const CSS = `
   border-radius: 8px; background: #e8590c; color: #fff;
   font: 700 10px/16px var(--font, sans-serif); text-align: center;
   pointer-events: none; transform: translate(calc(-100% - 7px), -50%);
+}
+/* (a field that says what it's for: seen without hiding the page) */
+.ffc-box.is-cue {
+  background: color-mix(in srgb, var(--accent, #3b63fb) 10%, transparent)
+    !important;
+}
+.ffc-star { color: #c4161c; font-weight: 700; }
+.ffc-star.is-beside {
+  position: absolute; left: 100%; top: -3px; margin-left: 2px;
+  font: 700 13px/1 var(--font, sans-serif); pointer-events: none;
 }
 .ffc-muted { color: #9ca3af; font-style: italic; }
 /* A field's content turned as its Orientation says (the box stays) */
@@ -483,8 +503,8 @@ export class FieldLayer {
    *  too: the points are the page's own, from its unturned top left) */
   private initLayer(layer: HTMLElement) {
     layer.addEventListener('pointerdown', (e) => {
-      const type = this.ctl.picked();
-      if (!type || e.button !== 0) return;
+      const picked = this.ctl.picked();
+      if (!picked || e.button !== 0) return;
       const st = this.states.get(layer);
       if (!st) return;
       e.preventDefault();
@@ -542,8 +562,8 @@ export class FieldLayer {
         band?.remove();
         this.paintGrid(layer, st.page);
         if (ev.type === 'pointercancel') return;
-        if (placed) this.ctl.place(type, index, box());
-        else this.ctl.place(type, index, from);
+        if (placed) this.ctl.place(picked, index, box());
+        else this.ctl.place(picked, index, from);
       };
       layer.addEventListener('pointermove', move);
       layer.addEventListener('pointerup', end);
@@ -726,14 +746,22 @@ export class FieldLayer {
       'is-hidden',
       f.display === 'hidden' || f.display === 'hiddenprint'
     );
-    el.setAttribute('aria-label', `${f.name}, ${TYPES[f.type].label}`);
+    el.setAttribute(
+      'aria-label',
+      `${f.name}, ${TYPES[f.type].label}${this.ctl.starred(f) ? ', required' : ''}`
+    );
     el.setAttribute('aria-pressed', String(selected));
     const tab = this.ctl.tabNumber(f.id);
     const barcode =
       f.type === 'barcode' && f.barcodeValue
         ? this.ctl.barcode(f.barcodeFormat || 'qrcode', f.barcodeValue)
         : undefined;
+    const starred = this.ctl.starred(f);
+    // (its value shows once it has one)
+    const cue = f.defaultValue ? undefined : this.ctl.cue(f);
     const key = JSON.stringify([
+      cue,
+      starred,
       f.type,
       f.width,
       f.height,
@@ -787,9 +815,11 @@ export class FieldLayer {
       });
       box.append(holder);
     }
-    this.content(holder, f, s, barcode);
+    box.classList.toggle('is-cue', !!cue);
+    this.content(holder, f, s, barcode, cue && { ...cue, starred });
     const kids: Node[] = [div('ffc-name', f.name), box];
     if (tab !== undefined) kids.push(div('ffc-tab', String(tab)));
+    if (starred && !cue) kids.push(div('ffc-star is-beside', '*'));
     if (handles)
       for (const p of HANDLES) {
         const h = div('ffc-h');
@@ -804,7 +834,8 @@ export class FieldLayer {
     box: HTMLElement,
     f: PrepField,
     s: number,
-    barcode: string | null | undefined
+    barcode: string | null | undefined,
+    empty?: FieldCue & { starred: boolean }
   ) {
     const side = f.rotation === 90 || f.rotation === 270;
     // (the content's own height: the box's width when it's turned)
@@ -836,6 +867,12 @@ export class FieldLayer {
       c.append(icon(name, iconSize), span(text));
       return c;
     };
+    if (empty) {
+      const c = cue(empty.icon, empty.text);
+      if (empty.starred) c.append(span('*', 'ffc-star'));
+      box.append(c);
+      return;
+    }
     switch (f.type) {
       case 'text': {
         const value = f.password

@@ -113,6 +113,11 @@ import {
   SquareChevronDown,
   RectangleHorizontal,
   Calendar,
+  CalendarCheck,
+  UserRound,
+  Building2,
+  Briefcase,
+  FilePenLine,
   Image as ImageIcon,
   QrCode,
   // Compare files' panel (tools/custom/compare-pdfs.ts)
@@ -277,6 +282,12 @@ const ICONS = {
   squareChevronDown: SquareChevronDown,
   buttonField: RectangleHorizontal,
   calendar: Calendar,
+  // Request signature's fields (tools/custom/request-signature.ts)
+  dateSigned: CalendarCheck,
+  person: UserRound,
+  company: Building2,
+  jobTitle: Briefcase,
+  signatureBlock: FilePenLine,
   image: ImageIcon,
   qrCode: QrCode,
   // Compare files' panel (tools/custom/compare-pdfs.ts)

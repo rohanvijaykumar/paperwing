@@ -251,6 +251,7 @@ import {
   type MeasureKind,
 } from './measure/bridge';
 import { ToolPreviewer } from './tools/preview';
+import { requestSettings } from './sign-request/sender';
 import { engineSettingsSection } from './tools/engine-settings';
 
 // The native tools' checks (tools/qa.ts), for the benches: only on request
@@ -3543,7 +3544,7 @@ function mountCustomTool(
       if (tabs.includes(tab)) activate(tab.id);
       return opened;
     },
-    toast: (message, action) => toast(message, action),
+    toast: (message, action, showFor) => toast(message, action, showFor),
     error: (message) => errorToast(message, `${tool.id}: ${message}`),
     ask: (title, message, choices, cancel) =>
       askDialog(
@@ -3600,6 +3601,10 @@ function mountCustomTool(
       const off = listen(beforeExportFns, tab.id, fn);
       unsubs.push(off);
       return off;
+    },
+    openTool: async (id) => {
+      const next = getTool(id);
+      if (next && tabs.includes(tab)) await openToolOnDoc(tab, next);
     },
     close: () => {
       if (tab.panelTool !== ct) return;
@@ -4517,6 +4522,11 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     const custom = customTool('measure');
     if (!custom || tab.loading) return;
     if (measurePanelOn(tab.id)) return;
+    if (!(await mayCloseCustomTool(tab))) return;
+    mountCustomTool(tab, tool, custom);
+  } else if (tool.action === 'request') {
+    const custom = customTool('request-signature');
+    if (!custom || tab.loading) return;
     if (!(await mayCloseCustomTool(tab))) return;
     mountCustomTool(tab, tool, custom);
   }
@@ -7624,6 +7634,15 @@ async function showShareMenu(anchor: HTMLElement): Promise<void> {
         hint: 'A new email with the PDF attached',
         onClick: () => void shareDoc(t, 'email', anchor),
       },
+      {
+        label: 'Request signature…',
+        icon: icon('sign', 16),
+        hint: 'Mark where someone signs, and email it to them',
+        onClick: () => {
+          const tool = getTool('request-signature');
+          if (tool) void openToolOnDoc(t, tool);
+        },
+      },
       ...(can.sheet
         ? [
             {
@@ -10150,7 +10169,7 @@ function showProperties(doc: Tab) {
 
 /* Preferences (Ctrl+K) --------------------------------------------------- */
 
-type PrefsTab = 'general' | 'documents' | 'advanced';
+type PrefsTab = 'general' | 'documents' | 'signatures' | 'advanced';
 /** The tab Preferences opens at: the one shown last */
 let lastPrefsTab: PrefsTab = 'general';
 
@@ -10234,11 +10253,11 @@ function showPreferences() {
   themeSelect.addEventListener('change', () =>
     setThemePref(themeSelect.value as ThemePref)
   );
-  // Three tabs, so no page of settings has to scroll: General (how
-  // Paperwing looks, starts and is driven), Documents (how documents open)
-  // and Advanced (the engines). The tabs are the segmented switch the Print
-  // and Scan dialogs use. Every tab is drawn and the others hidden, so each
-  // keeps its state as the tabs change.
+  // Tabs, so no page of settings has to scroll: General (how Paperwing
+  // looks, starts and is driven), Documents (how documents open),
+  // Signatures (requests for them) and Advanced (the engines). The tabs are
+  // the segmented switch the Print and Scan dialogs use. Every tab is drawn
+  // and the others hidden, so each keeps its state as the tabs change.
   const panes: {
     id: PrefsTab;
     label: string;
@@ -10361,6 +10380,15 @@ function showPreferences() {
           }
         ),
       ],
+    },
+    {
+      id: 'signatures',
+      label: 'Signatures',
+      body: requestSettings({
+        toast: (m) => toast(m),
+        ask: (title, message, choices, cancel) =>
+          askDialog(title, message, choices, cancel),
+      }),
     },
     {
       id: 'advanced',

@@ -9,6 +9,7 @@
  */
 import type { FormCreatorFieldType, FormField } from '@/types';
 import type { IconName } from '../../icons';
+import type { Role } from '../../sign-request/request';
 import type { FieldActions, KeptActions } from './form-creator-actions';
 import type {
   FieldCalculate,
@@ -173,6 +174,8 @@ export interface PrepField extends FormField, FieldExtras {
   calculate?: FieldCalculate;
   /** The Actions tab: each trigger's actions, in order */
   actions?: FieldActions;
+  /** In a signature request, what the field is for (else undefined) */
+  role?: Role;
   /** Its actions as they were in the file (read from the document):
    *  written back as they were, but for settings changed since */
   keptActions?: KeptActions;
