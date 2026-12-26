@@ -740,6 +740,9 @@ select.pref-select optgroup option:checked {
   text-align: left;
   cursor: pointer;
 }
+.tp-tool-btn.is-wide {
+  grid-column: 1 / -1;
+}
 .tp-tool-btn:hover {
   background: var(--hover-soft);
 }

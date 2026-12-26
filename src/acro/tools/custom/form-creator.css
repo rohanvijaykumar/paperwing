@@ -87,6 +87,9 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.ffp-row-star {
+  color: var(--brand);
+}
 .ffp-row-page {
   flex: none;
   color: var(--text-3);
