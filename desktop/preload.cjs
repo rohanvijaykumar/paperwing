@@ -66,6 +66,11 @@ contextBridge.exposeInMainWorld('paperwing', {
     email: (id, mail) =>
       ipcRenderer.invoke('paperwing:request-email', id, mail),
     copy: (id) => ipcRenderer.invoke('paperwing:request-copy', id),
+    open: (id, path) => ipcRenderer.invoke('paperwing:request-open', id, path),
+    savedAs: (id, path) =>
+      ipcRenderer.invoke('paperwing:request-saved-as', id, path),
+    saveBeside: (id, doc) =>
+      ipcRenderer.invoke('paperwing:request-save-beside', id, doc),
     list: () => ipcRenderer.invoke('paperwing:request-list'),
     delete: (id) => ipcRenderer.invoke('paperwing:request-delete', id),
     clear: () => ipcRenderer.invoke('paperwing:request-clear'),

@@ -99,6 +99,8 @@ export interface CustomToolHost {
   closePopover(): void;
   /** Opens another tool on the document, in this one's place */
   openTool(id: string): Promise<void>;
+  /** The document was sent to be signed: the copy kept has this id */
+  requestSent(id: string): void;
   /** Closes the tool (as its Back button) */
   close(): void;
   /** The document was replaced (apply, Undo, Redo, reopened) */

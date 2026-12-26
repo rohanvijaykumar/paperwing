@@ -72,6 +72,8 @@ interface AnnotationData {
   noHTML?: boolean;
   hidden?: boolean;
   fieldType?: string;
+  fieldValue?: unknown;
+  hasAppearance?: boolean;
 }
 
 /** pdf.js's annotation type for form widgets */
@@ -1452,9 +1454,24 @@ export class FormLayer {
     const pdf = s.pdf;
     if (!pdf) return;
     const page = await pdf.getPage(layer.index + 1);
-    const annotations = (await s.annotationsOf(layer.index)).filter(
-      (a) => a.annotationType === WIDGET
-    );
+    const all = await s.annotationsOf(layer.index);
+    const annotations = all.filter((a) => a.annotationType === WIDGET);
+    // PDFium's drawing of a field has the page behind it, so it would hide a
+    // signature put over the field as an annotation (as browsers and the
+    // signing page do). An unsigned field has none of its own to show
+    const covers = (a: (typeof all)[number]) =>
+      a.fieldType !== 'Sig' ||
+      !!a.fieldValue ||
+      (!!a.hasAppearance &&
+        !all.some(
+          (b) =>
+            b.annotationType !== WIDGET &&
+            b.hasAppearance &&
+            b.rect[0] < a.rect[2] &&
+            b.rect[2] > a.rect[0] &&
+            b.rect[1] < a.rect[3] &&
+            b.rect[3] > a.rect[1]
+        ));
     if (this.session !== s || !layer.div.isConnected) return;
     layer.annots = new Map(annotations.map((a, i) => [a.id, i]));
     // The page as the viewer's box holds it, unrotated: the viewer turns
@@ -1465,7 +1482,7 @@ export class FormLayer {
     // Fields pdf.js leaves to the page's drawing: PDFium draws them
     const canvases = new Map<string, HTMLCanvasElement>();
     for (const a of annotations) {
-      if (!a.hasOwnCanvas || a.hidden) continue;
+      if (!a.hasOwnCanvas || a.hidden || !covers(a)) continue;
       const canvas = document.createElement('canvas');
       canvases.set(a.id, canvas);
       this.patch(layer, canvas, a.rect, s);
@@ -1516,7 +1533,7 @@ export class FormLayer {
       wrap.className = 'pwf-sig';
       wrap.dataset.annot = a.id;
       Object.assign(wrap.style, box.style);
-      if (!a.hasOwnCanvas) {
+      if (!a.hasOwnCanvas && covers(a)) {
         const canvas = document.createElement('canvas');
         wrap.append(canvas);
         this.patch(layer, canvas, a.rect, s);

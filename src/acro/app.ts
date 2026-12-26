@@ -252,6 +252,9 @@ import {
 } from './measure/bridge';
 import { ToolPreviewer } from './tools/preview';
 import { requestSettings } from './sign-request/sender';
+import type { Verdict } from './sign-request/return-check';
+import { showReturnBar } from './sign-request/return-bar';
+import type { SignRequest } from './sign-request/request';
 import { engineSettingsSection } from './tools/engine-settings';
 
 // The native tools' checks (tools/qa.ts), for the benches: only on request
@@ -1075,6 +1078,18 @@ interface Tab {
   asOpened?: { version: number; file: File };
   /** Why the last save to disk failed (in use, read-only…), until the next */
   saveFailed?: SaveFailure;
+  /** The signature request in it, as it was opened (inspectDoc) */
+  request?: SignRequest | null;
+  /** It was sent to be signed from here: its copy's id */
+  sentRequest?: string;
+  /** It came back signed: what the check found in the file (`file`), said
+   *  while it's as it was opened (`version`) */
+  returned?: {
+    id: string;
+    version: number;
+    file: File;
+    verdict: Verdict | 'checking' | null;
+  };
 }
 
 const isDirty = (t: Tab) => t.version !== t.savedVersion;
@@ -1225,6 +1240,8 @@ function folderHints(items: { name: string; path?: string }[]): string[] {
 }
 
 function renderTabs() {
+  // (changed: what the banner says is no longer about what's shown)
+  renderReturnBar();
   const strip = $('#tabs');
   const hints = folderHints(
     tabs.map((t) => ({ name: t.name, path: t.blank ? undefined : t.path }))
@@ -1620,8 +1637,9 @@ async function openDocument(
   into?: Tab,
   /** Not on disk (a tool's result, a file dragged from a browser): it opens
    *  unsaved, stays out of Recent, and keeps a recovery copy until it's
-   *  saved or discarded. recoveryId: reopening an existing copy */
-  unsaved?: { recoveryId?: string }
+   *  saved or discarded. recoveryId: reopening an existing copy; dropped:
+   *  it came from another app */
+  unsaved?: { recoveryId?: string; dropped?: boolean }
 ): Promise<Tab | undefined> {
   const existing = await findOpenTab(source, into);
   if (existing) {
@@ -1680,11 +1698,14 @@ async function openDocument(
   if (activeId === id) renderDocChrome(tab);
   else renderTabs();
   // (a very large file isn't read a second time for a form)
-  void inspectDoc(
+  const inspected = inspectDoc(
     tab,
     file.size > INSPECT_MAX_BYTES ? null : file.arrayBuffer(),
     true
   );
+  // From outside Paperwing: a PDF that was sent to be signed, come back?
+  if (source.path || source.handle || unsaved?.dropped)
+    void inspected.then(() => checkReturned(tab, file));
 
   if (unsaved) {
     tab.savedVersion = -1; // shows as unsaved; closing asks first
@@ -1763,7 +1784,7 @@ async function refreshIfChanged(tab: Tab, file: File): Promise<void> {
     tab.pageBusy = false;
   }
   if (!tabs.includes(tab)) return;
-  void inspectDoc(tab, file.arrayBuffer());
+  void inspectDoc(tab, file.arrayBuffer()).then(() => checkReturned(tab, file));
   if (panel) viewer.toggleSidebar(tab.id, panel.id, panel.tab);
   tab.diskHash = Promise.resolve(now);
   tab.diskChanged = tab.diskDismissed = undefined;
@@ -1823,6 +1844,141 @@ async function noticeDiskChange(path: string): Promise<void> {
     tab.diskChanged = now && was && now !== was ? now : undefined;
   }
   renderDiskBar();
+}
+
+/* A signed PDF that came back (Request signature) ----------------------- */
+
+/** A document opened from outside Paperwing: if it was sent to be signed from
+ *  here, it's checked against what was sent, and the banner says what's in
+ *  it, with nothing to press */
+async function checkReturned(tab: Tab, file: File): Promise<void> {
+  tab.returned = undefined;
+  renderReturnBar();
+  if (!desktop?.requests || !tabs.includes(tab)) return;
+  // (loaded when one is opened: most never have a request in them)
+  const large = file.size > INSPECT_MAX_BYTES;
+  if (!tab.request && !large) return;
+  const { checkOpened, requestIn } =
+    await import('./sign-request/return-check');
+  const request = large
+    ? await requestIn(new Uint8Array(await file.arrayBuffer()))
+    : tab.request;
+  if (!request || !tabs.includes(tab)) return;
+  const returned: Tab['returned'] = {
+    id: request.id,
+    version: tab.version,
+    file,
+    verdict: null,
+  };
+  tab.returned = returned;
+  const waiting = setTimeout(() => {
+    returned.verdict = 'checking';
+    renderReturnBar();
+  }, 1200);
+  try {
+    returned.verdict = await checkOpened(
+      desktop,
+      file,
+      request,
+      tab.path,
+      () => !tabs.includes(tab) || tab.returned !== returned
+    );
+  } catch (err) {
+    console.error(err);
+    returned.verdict = {
+      tone: 'unsure',
+      text: 'Paperwing couldn’t check this PDF against the one you sent.',
+    };
+  } finally {
+    clearTimeout(waiting);
+    renderReturnBar();
+  }
+  if (!returned.verdict && tab.returned === returned) sayFields(tab);
+}
+
+function renderReturnBar(): void {
+  const tab = activeTab();
+  const r = tab?.returned;
+  // (what it says is about the file as it came)
+  const show = r?.verdict && tab!.version === r.version && !tab!.loading;
+  showReturnBar(
+    $('#doc-stage'),
+    show ? r.verdict : null,
+    show
+      ? {
+          compare: () => void compareReturned(r),
+          saveBeside: () => void saveBeside(tab!, r),
+          dismiss: () => {
+            tab!.returned = undefined;
+            renderReturnBar();
+          },
+        }
+      : undefined
+  );
+}
+
+/** What was sent in a tab of its own, compared with what came back */
+async function compareReturned(r: NonNullable<Tab['returned']>): Promise<void> {
+  const sent = r.verdict !== 'checking' && r.verdict?.sent;
+  const tool = getTool('compare-pdfs');
+  if (!sent || !tool) return;
+  // (kept out of Recent; it's only to look at, so closing it asks nothing)
+  const opened = await openDocument(sent, {}, undefined, undefined, {});
+  if (!opened) return;
+  opened.savedVersion = opened.version;
+  cancelRecoveryCopy(opened);
+  if (opened.recoveryId) void desktop?.recovery?.delete(opened.recoveryId);
+  opened.recoveryId = undefined;
+  renderTabs();
+  const { compareWith } = await import('./tools/custom/compare-pdfs');
+  compareWith(r.file);
+  await openToolOnDoc(opened, tool);
+}
+
+/** The signed PDF, as it came, into the folder of the document that was
+ *  sent, under a name that's free there; the tab is that file from then on */
+async function saveBeside(
+  tab: Tab,
+  r: NonNullable<Tab['returned']>
+): Promise<void> {
+  const requests = desktop?.requests;
+  if (!requests || tab.pageBusy) return;
+  const { name } = tab;
+  let saved: { path: string; name: string } | null = null;
+  try {
+    saved = await handOver(desktop!, r.file, (data) =>
+      requests.saveBeside(r.id, { name, data })
+    );
+  } catch (err) {
+    console.error(err);
+  }
+  if (!saved) {
+    errorToast(`Couldn't save ${name}`, "Couldn't save a signed PDF");
+    return;
+  }
+  if (r.verdict && r.verdict !== 'checking') r.verdict.beside = undefined;
+  const { path } = saved;
+  toast(`Saved ${saved.name} next to the document you sent`, {
+    label: revealLabel,
+    onClick: () => void desktop?.showInFolder?.(path),
+  });
+  if (!tabs.includes(tab) || tab.version !== r.version) return;
+  tab.path = path;
+  tab.handle = undefined;
+  tab.name = saved.name;
+  tab.diskHash = fingerprint(r.file);
+  tab.diskChanged = tab.diskDismissed = undefined;
+  tab.savedVersion = tab.version;
+  cancelRecoveryCopy(tab);
+  if (tab.recoveryId) void desktop?.recovery?.delete(tab.recoveryId);
+  tab.recoveryId = undefined;
+  tab.recentId =
+    (await rememberFile({ name: saved.name, size: r.file.size }, { path })) ??
+    tab.recentId;
+  syncWatchedFiles();
+  renderTabs();
+  persistSession();
+  if (activeId === tab.id) renderDocChrome(tab);
 }
 
 /** The notice over the active document when another app saved its file */
@@ -2077,15 +2233,16 @@ async function inspectDoc(
     );
     info =
       !data || data.byteLength > INSPECT_MAX_BYTES
-        ? { form: null, scripted: false, xfa: false }
+        ? { form: null, scripted: false, xfa: false, request: null }
         : await inspectPdf(data);
   } catch (err) {
     console.warn(`Couldn't read the form of ${tab.name}`, err);
-    info = { form: null, scripted: false, xfa: false };
+    info = { form: null, scripted: false, xfa: false, request: null };
   }
   if (inspections.get(tab) !== seq || !tabs.includes(tab)) return;
   tab.form = info.form;
   tab.scripted = info.scripted;
+  tab.request = info.request;
   // Its fields, filled in on the page (form-layer.ts), and its scripts,
   // which may be all it has (a message when it opens)
   closeForm(tab);
@@ -2163,8 +2320,14 @@ async function inspectDoc(
       8000
     );
   }
+  // (one sent to be signed: once it's known whether it came back)
+  if (opened && !(tab.request && desktop?.requests)) sayFields(tab);
+}
+
+/** Says, once, that the document has fields to fill in */
+function sayFields(tab: Tab): void {
+  const key = tab.path ?? tab.name;
   if (
-    opened &&
     !tab.formOpen &&
     !formToastShown.has(key) &&
     tab.formSession?.allowed &&
@@ -3602,6 +3765,9 @@ function mountCustomTool(
       unsubs.push(off);
       return off;
     },
+    requestSent: (id) => {
+      tab.sentRequest = id;
+    },
     openTool: async (id) => {
       const next = getTool(id);
       if (next && tabs.includes(tab)) await openToolOnDoc(tab, next);
@@ -4993,6 +5159,7 @@ function renderDocChrome(tab: Tab) {
   $('#doc-stage').classList.toggle('is-loading', tab.loading);
   renderDiskBar();
   renderScriptBar();
+  renderReturnBar();
   renderCertBar();
   renderFormPanel();
   renderSidePanel();
@@ -7368,6 +7535,9 @@ async function saveDocNow(
     renderTabs();
     persistSession();
     toast(`Saved ${name}`);
+    // (the sender's own document: not one that came back)
+    if (tab.sentRequest && tab.path)
+      void desktop?.requests?.savedAs(tab.sentRequest, tab.path);
     // The first page may have changed: Home makes a new preview
     if (tab.recentId) void thumbs.invalidate(tab.recentId);
     // It's on disk now
@@ -11288,7 +11458,13 @@ window.addEventListener('drop', async (e) => {
       // browser or an email has no path, so it opens unsaved
       const path = desktop.pathForFile?.(f) || undefined;
       if (path && !(await desktop.allowPath?.(path))) continue;
-      await openDocument(f, { path }, undefined, into, path ? undefined : {});
+      await openDocument(
+        f,
+        { path },
+        undefined,
+        into,
+        path ? undefined : { dropped: true }
+      );
     } else {
       const handle = handles.find(
         (hd): hd is FileSystemFileHandle =>

@@ -6,6 +6,21 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+### Added
+
+- **Request signature.** Mark where someone signs and email them the PDF from your own email app.
+  They sign it in their browser at paperwingapp.com/sign and email it back. When you open it,
+  Paperwing says whether only the marked fields were filled in, what's missing, or what else changed.
+  Nothing is uploaded, and neither of you needs an account. It's in E-Sign, All tools, the Share menu
+  and Prepare a form.
+- **Preferences ▸ Signatures** has the name and address your requests are sent with, and the copies
+  Paperwing keeps of what you sent, to delete one or all.
+
+### Fixed
+
+- **A signature put over a signature field shows.** One added as an annotation, as browsers do, was
+  hidden behind the field.
+
 ## [2.2.2] — 2026-12-26
 
 ### Added

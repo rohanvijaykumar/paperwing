@@ -78,6 +78,7 @@
   pages:
     - signing/index
     - tools/sign-pdf
+    - tools/request-signature
     - signing/digital-ids
     - tools/digital-sign-pdf
     - tools/timestamp-pdf

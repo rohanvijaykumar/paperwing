@@ -37,9 +37,9 @@ const {
 const dns = require('node:dns/promises');
 const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
-const { createSharing, sharePath } = require('./share.cjs');
 const { createDefaultApp } = require('./default-app.cjs');
-const { createRequests, mailOf } = require('./requests.cjs');
+const { copyName, createSharing, sharePath } = require('./share.cjs');
+const { createRequests, mailOf, putBeside } = require('./requests.cjs');
 const { readPolicies } = require('./policy.cjs');
 const { registerBatch } = require('./batch.cjs');
 const { createTsaLogins } = require('./tsa-logins.cjs');
@@ -2327,6 +2327,61 @@ ipcMain.handle('paperwing:request-email', async (e, id, mail) => {
 ipcMain.handle('paperwing:request-copy', async (e, id) => {
   const file = senderIsApp(e) && (await requestFile(id));
   return file ? getSharing().copy(file) : { ok: false, code: 'bad-request' };
+});
+
+/** The folder the sender's document is in, if it's still there */
+async function besideFolder(kept) {
+  for (const p of kept.paths)
+    if (
+      await fsp.access(p).then(
+        () => true,
+        () => false
+      )
+    )
+      return path.dirname(p);
+  return null;
+}
+
+/**
+ * The copy of a request, to check a PDF that has its id: its contents,
+ * whether the file at `filePath` is the sender's own document, and the folder
+ * that one is in (null when `filePath` is there too)
+ */
+ipcMain.handle('paperwing:request-open', async (e, id, filePath) => {
+  const kept = senderIsApp(e) && (await getRequests().find(id));
+  if (!kept) return null;
+  const key = typeof filePath === 'string' ? pathKey(filePath) : null;
+  const folder = await besideFolder(kept);
+  return {
+    name: kept.name,
+    data: await contentsOf(kept.file),
+    own: !!key && kept.paths.some((p) => pathKey(p) === key),
+    beside:
+      folder && !(key && pathKey(path.dirname(filePath)) === pathKey(folder))
+        ? folder
+        : null,
+  };
+});
+
+/** The sender saved the document a request went out from */
+ipcMain.handle('paperwing:request-saved-as', (e, id, filePath) =>
+  senderIsApp(e) &&
+  typeof filePath === 'string' &&
+  knownPaths.has(pathKey(filePath))
+    ? getRequests().savedAs(id, filePath)
+    : false
+);
+
+/** The signed PDF ({ name, data }) into the folder of the document that was
+ *  sent, under a free name */
+ipcMain.handle('paperwing:request-save-beside', async (e, id, doc) => {
+  const kept = senderIsApp(e) && (await getRequests().find(id));
+  const folder = kept && (await besideFolder(kept));
+  const given = folder && getPieces().given(doc?.data);
+  if (!given) return null;
+  const file = await putBeside(folder, copyName(doc.name), given);
+  savedAs(file);
+  return { path: file, name: path.basename(file) };
 });
 
 ipcMain.handle('paperwing:request-list', (e) =>
