@@ -18,6 +18,9 @@ What's shared is the document as you see it now, with your changes, comments
 and form entries, under its own name. If it's saved and unchanged, Paperwing
 shares the file itself, so a digital signature in it stays valid.
 
+If it has redaction marks you haven't applied yet, Paperwing asks to apply them
+first: until then, the text under them is still in the file.
+
 {{shot share-menu | The Share menu.}}
 
 ## The Share menu
