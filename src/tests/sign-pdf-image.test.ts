@@ -28,12 +28,14 @@ import {
 import {
   inkBox,
   inkOfImage,
+  type Ink,
+} from '../acro/tools/custom/sign-pdf-ink';
+import {
   MAX_SAVED,
   savedInk,
   savedSigs,
   saveSig,
-  type Ink,
-} from '../acro/tools/custom/sign-pdf-ink';
+} from '../acro/tools/custom/sign-pdf-saved';
 import { writeItems } from '../acro/tools/custom/sign-pdf-write';
 
 /* Pictures --------------------------------------------------------------- */

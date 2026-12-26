@@ -115,7 +115,7 @@ jobs:
                    form-actions batch batch-actions custom-tsa organize-zoom \
                    organize-duplicate page-ops bates-files foreign-markups \
                    measure measure-use viewer-popups edit-arrange edit-zoom \
-                   ui-sweep background-work sign-image ocr drag-select \
+                   ui-sweep background-work sign-image sign-page ocr drag-select \
                    large-files large-save recovery everyday copy-comments \
                    copy-objects page-labels save-locked stuck-run default-app; do
             echo "::group::$b"
