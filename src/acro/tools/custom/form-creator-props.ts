@@ -128,6 +128,8 @@ export interface PropsControl {
   allFieldNames(): string[];
   /** Opens Set field calculation order */
   calcOrder(): void;
+  /** A * by the field's name: it has to be filled in */
+  starred(f: PrepField): boolean;
 }
 
 type Attrs = Record<string, string | boolean | undefined>;
@@ -310,7 +312,13 @@ export class PropsPanel {
             title: `${f.name} (${TYPES[f.type].label})`,
           },
           icon(TYPES[f.type].icon, 16),
-          el('span', { class: 'ffp-row-name' }, f.name),
+          el(
+            'span',
+            { class: 'ffp-row-name' },
+            f.name,
+            this.ctl.starred(f) &&
+              el('span', { class: 'ffp-row-star', title: 'Required' }, ' *')
+          ),
           el('small', { class: 'ffp-row-page' }, `p. ${f.pageIndex + 1}`)
         );
         b.dataset.id = f.id;
