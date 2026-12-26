@@ -22,7 +22,6 @@ import { el } from '../dom';
 import { showRedactionsPanel } from '../redactions-panel';
 import { icon } from '../../icons';
 import { menuList, quickButton } from './edit-menu';
-import { installRedactionTracking } from './edit-pdf-save';
 import { measureBridge } from '../../measure/bridge';
 import {
   AID_LABELS,
@@ -292,7 +291,6 @@ class AnnotateDraw {
 
   constructor(private host: CustomToolHost) {
     const v = host.viewer;
-    installRedactionTracking(v);
     this.el = this.render();
     this.offs.push(
       v.onActiveTool((tabId, toolId) => {

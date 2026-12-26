@@ -457,6 +457,29 @@ export function applying(tabId: string): boolean {
 }
 
 /**
+ * Applies every mark, by the viewer's own Apply (its Undo step is app.ts's),
+ * once each is in the engine: one that isn't would leave the list on Apply
+ * with its text still there. 'left': some of them are still in the document.
+ */
+export async function commitMarks(
+  tabId: string
+): Promise<'applied' | 'not-ready' | 'left'> {
+  try {
+    const now = pendingMarks(tabId);
+    if (!(await flushMarks(tabId)) || !(await marksWritten(tabId, now)))
+      return 'not-ready';
+    const pages = [...new Set(now.map((m) => m.page))];
+    await scope(tabId)?.commitAllPending().toPromise();
+    return pendingMarks(tabId).length || (await marksLeft(tabId, pages))
+      ? 'left'
+      : 'applied';
+  } catch (err) {
+    console.error('Redactions: applying failed', err);
+    return 'left';
+  }
+}
+
+/**
  * Apply all: asks first (with Sanitize and remove
  * hidden information), then applies every mark. Without sanitizing it's
  * the viewer's own Apply (its Undo step is app.ts's); with it, the marks
@@ -475,25 +498,23 @@ export async function applyAllMarks(
   busy.add(tabId);
   onBusy?.(true);
   try {
-    // Every mark in the engine first: one that isn't would vanish from the
-    // list on Apply with its text still there
-    const now = pendingMarks(tabId);
-    if (!(await flushMarks(tabId)) || !(await marksWritten(tabId, now))) {
+    const notReady =
+      "Some marks weren't ready to apply, so nothing was changed. Try Apply again.";
+    if (!choice.sanitize) {
+      const done = await commitMarks(tabId);
+      if (done === 'applied') return true;
       hooks?.error(
-        "Some marks weren't ready to apply, so nothing was changed. Try Apply again."
+        done === 'left'
+          ? "Some marks couldn't be applied: what's under them is still in the document."
+          : notReady
       );
       return false;
     }
-    if (!choice.sanitize) {
-      const pages = [...new Set(now.map((m) => m.page))];
-      await scope(tabId)?.commitAllPending().toPromise();
-      if (pendingMarks(tabId).length || (await marksLeft(tabId, pages))) {
-        hooks?.error(
-          "Some marks couldn't be applied: what's under them is still in the document."
-        );
-        return false;
-      }
-      return true;
+    // Every mark in the engine first (as commitMarks)
+    const now = pendingMarks(tabId);
+    if (!(await flushMarks(tabId)) || !(await marksWritten(tabId, now))) {
+      hooks?.error(notReady);
+      return false;
     }
     const engine = viewer.pdfEngine() as RedactEngine | null;
     if (!engine || !hooks) return false;

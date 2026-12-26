@@ -10,11 +10,17 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 - **Text marked for redaction but not redacted yet could go out in a copy.** With marks not applied, the
   text under them is still in the file. Email as attachment, the system's sharing, Copy the file, Save a
-  copy, Print ▸ Save as PDF and exporting to other formats now ask first, as Save does: Cancel, or apply
-  them.
+  copy, Print ▸ Save as PDF, exporting to other formats, splitting and Batch actions now ask first, as
+  Save does: Cancel, or apply them. So do the tools that took the marks off and left the text, such as
+  Sanitize PDF, Flatten PDF and N-up.
 - **Redactions applied to marks that came with the file weren't saved.** In a PDF opened with redaction
   marks already in it, applying them didn't count as a change: Save wrote the file as it was, with the
   text still in it.
+- **Undo right after applying redactions could leave the text with no mark on it.** It took back the
+  marking too. It now brings the marks back.
+- **Redacted words stayed in the title, bookmarks and attachments of a shared file.** After Annotate &
+  draw, Save cleans them from there. Share, Save a copy and exports do now as well, and Save still does
+  once the document's pages have changed.
 
 ### Security
 

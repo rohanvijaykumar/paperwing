@@ -281,7 +281,21 @@ const back = await until(
   undefined,
   20000
 );
-check(!!back, 'Undo brings the mark back, pending');
+// (it failed once, on a busy computer: what's there then says where to look)
+const found = back
+  ? ''
+  : await page.evaluate(() => {
+      const v = window.__acro.viewer;
+      const id = v.docIds.get(v.current);
+      const annots = v.cap('annotation').forDocument(id).getState().byUid;
+      return JSON.stringify({
+        pending: v.cap('redaction').forDocument(id).getState().pendingCount,
+        annots: Object.values(annots).map((a) => a.object.type),
+        panel: document.querySelector('#side-panel')?.innerText.slice(0, 200),
+        undo: document.getElementById('undo-btn')?.getAttribute('aria-label'),
+      });
+    });
+check(!!back, 'Undo brings the mark back, pending', found);
 
 /* The list of steps --------------------------------------------------- */
 

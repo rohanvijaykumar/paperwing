@@ -69,8 +69,11 @@ export interface CustomToolHost {
    *  Download, closing with unsaved changes), to put work in progress into
    *  it first */
   onBeforeExport(fn: () => Promise<void> | void): () => void;
-  /** Before the document is exported to another format: asks about redaction
-   *  marks not applied yet. false: don't export it */
+  /** The same, to go into a file of its own: redacted words are cleaned
+   *  from its data as Save does. Null: cancelled, or it couldn't be */
+  exportCopy(): Promise<ArrayBuffer | null>;
+  /** Before the document goes into files: asks about redaction marks not
+   *  applied yet. false: don't export it */
   mayExport(): Promise<boolean>;
   /** The documents open in Paperwing's tabs (a batch action's "Files open
    *  in Paperwing"), each read as it is now when it's used */

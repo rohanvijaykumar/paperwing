@@ -611,6 +611,10 @@ export class MultiToolSession implements MountedTool {
     const go = async () => {
       const pages = pagesF.pages();
       if (!pages?.length) return;
+      // (one PDF opens in a tab, its redaction marks with it)
+      const oneTab =
+        format !== 'img' && (output === 'one' || pages.length === 1);
+      if (!oneTab && !(await this.host.mayExport())) return;
       run.progress('Extracting…');
       try {
         const base = this.baseName();
@@ -858,7 +862,7 @@ export class MultiToolSession implements MountedTool {
     rows['by-size'] = [sizeRow];
     const run: RunButton = new RunButton('Split', () => void go());
     const go = async () => {
-      if (splitError(c, total())) return;
+      if (splitError(c, total()) || !(await this.host.mayExport())) return;
       run.progress('Splitting…');
       try {
         const bytes = await this.host.exportDoc();

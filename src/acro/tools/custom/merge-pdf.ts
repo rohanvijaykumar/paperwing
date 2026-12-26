@@ -705,7 +705,7 @@ class MergeSession {
           );
         const row = this.rows.find((r) => r.id === id)!;
         // The open document as it is now (unsaved changes included)
-        const bytes = row.file ? row.bytes : await this.host.exportDoc();
+        const bytes = row.file ? row.bytes : await this.host.exportCopy();
         if (this.disposed) return;
         // (couldn't be read: the shell said so)
         if (!bytes) return;

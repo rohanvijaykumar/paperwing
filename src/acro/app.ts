@@ -222,9 +222,9 @@ import {
 } from './tools/side-panels';
 import {
   applyPendingRedactions,
-  installRedactionTracking,
+  cleanRedacted,
   prepareAnnotatedSave,
-  type RedactBefore,
+  type GoingOut,
 } from './tools/custom/edit-pdf-save';
 import { linkSpecPanel, type PageSelection } from './tools/page-select';
 import {
@@ -232,7 +232,7 @@ import {
   installRedactionsPanel,
   showRedactionsPanel,
 } from './tools/redactions-panel';
-import { installRedactMarks } from './tools/redact-marks';
+import { installRedactMarks, pendingMarks } from './tools/redact-marks';
 import {
   exportMeasurements,
   measurePanelOn,
@@ -418,6 +418,8 @@ interface EditStep {
   /** doc: the pages are the same in both (where the document was scrolled
    *  to stays) */
   samePages?: boolean;
+  /** doc: the text under the redaction marks it applied */
+  redacted?: string[];
 }
 
 interface MenuItem {
@@ -1073,6 +1075,8 @@ interface Tab {
   /** A signed document that isn't on disk (Add a timestamp's result), as it
    *  came: saved and checked byte for byte while it's unchanged (`version`) */
   asOpened?: { version: number; file: File };
+  /** The text under applied redactions whose Undo step is gone */
+  redacted?: string[];
   /** Why the last save to disk failed (in use, read-only…), until the next */
   saveFailed?: SaveFailure;
 }
@@ -3422,7 +3426,11 @@ viewer.onRedactionApply = (tabId, beforeP, applied, all) => {
   const tab = tabs.find((t) => t.id === tabId);
   if (!tab) return;
   tab.committing = (tab.committing ?? 0) + 1;
-  void (async () => {
+  const marks = pendingMarks(tabId);
+  // (in the undo queue from the start: Undo pressed before this step is
+  // there would take back the one before it, the marks being made, and
+  // leave the text with no mark on it)
+  void queueUndo(tab, async () => {
     let ok = false;
     try {
       await applied;
@@ -3438,28 +3446,46 @@ viewer.onRedactionApply = (tabId, beforeP, applied, all) => {
     await new Promise((r) => setTimeout(r, 50));
     tab.committing = Math.max(0, (tab.committing ?? 1) - 1);
     if (!ok || !tabs.includes(tab)) return;
+    const left = new Set(pendingMarks(tabId).map((m) => m.id));
+    const redacted = marks
+      .filter((m) => !left.has(m.id))
+      .map((m) => m.text ?? '');
     const before = await beforeP;
     const after = await viewer.exportBytes(tab.id).catch((): null => null);
-    if (!before || !after || !tabs.includes(tab)) return;
-    await queueUndo(tab, async () => {
-      // The steps before it become versions (the viewer dropped some of
-      // them), so only steps after it are the viewer's to undo
-      await freezeLiveSteps(tab, before);
-      tab.formUndo = [];
-      tab.formRedo = [];
-      pushStep(tab, {
-        kind: 'doc',
-        name: all ? 'Apply redactions' : 'Apply redaction',
-        before,
-        after,
-        samePages: true,
-      });
-      tab.base = after;
-      tab.viewerStale = true;
-      renderUndo();
+    if (!tabs.includes(tab)) return;
+    if (!before || !after) {
+      (tab.redacted ??= []).push(...redacted);
+      return;
+    }
+    // The steps before it become versions (the viewer dropped some of
+    // them), so only steps after it are the viewer's to undo
+    await freezeLiveSteps(tab, before);
+    tab.formUndo = [];
+    tab.formRedo = [];
+    pushStep(tab, {
+      kind: 'doc',
+      name: all ? 'Apply redactions' : 'Apply redaction',
+      before,
+      after,
+      samePages: true,
+      redacted,
     });
-  })();
+    tab.base = after;
+    tab.viewerStale = true;
+    renderUndo();
+  });
 };
+
+/** The text under the marks applied since the document was opened (not
+ *  those taken back) */
+async function redactedText(tab: Tab): Promise<string[]> {
+  // (an Apply just made is a step once the queue gets to it)
+  await queueUndo(tab, () => Promise.resolve());
+  return [
+    ...(tab.redacted ?? []),
+    ...(tab.edits ?? []).flatMap((step) => step.redacted ?? []),
+  ];
+}
 
 /** Opens a tool Paperwing builds itself (tools/custom.ts) */
 function mountCustomTool(
@@ -3471,7 +3497,6 @@ function mountCustomTool(
   disposeFrameTool(tab.panelTool);
   if (def.id === 'edit-pdf') {
     annotatedTabs.add(tab.id);
-    installRedactionTracking(viewer);
   }
   const engines: Promise<ToolEngine>[] = [];
   const unsubs: (() => void)[] = [];
@@ -3488,6 +3513,7 @@ function mountCustomTool(
     goToPage: (page) => viewer.goToPage(tab.id, page),
     pageSizes: () => viewer.pageSizes(tab.id),
     exportDoc: () => exportDoc(tab, `use ${tool.name} on`),
+    exportCopy: () => exportCopy(tab, `use ${tool.name} on`, 'continue'),
     mayExport: () => redactFirst(tab, 'export'),
     apply: async (change, done, failed, page) => {
       const ok = await changePages(
@@ -3529,7 +3555,11 @@ function mountCustomTool(
           id: t.id,
           name: t.name,
           path: t.path,
-          bytes: () => exportDoc(t, `use ${tool.name} on`),
+          bytes: async () => {
+            if (!(await redactFirst(t, 'export')))
+              throw new Error("It has redaction marks that aren't applied.");
+            return exportCopy(t, `use ${tool.name} on`, 'export');
+          },
         })),
     openMany: async (list) => {
       let opened = 0;
@@ -4005,6 +4035,40 @@ const MAX_TOOL_TABS = 12;
 /** Pressing a native tool's button (or one of its extra buttons): the
  *  hidden page does the work on the document as it is now, and the result
  *  goes where the tool says */
+/** Tools whose result has no redaction marks but still has the text (or a
+ *  picture of it) under them: nothing would ask about it any more.
+ *  (Remove annotations takes the marks off because it's asked to) */
+const DROPS_MARKS = new Set([
+  'adjust-colors',
+  'background-color',
+  'combine-single-page',
+  'deskew-pdf',
+  'fix-page-size',
+  'flatten-pdf',
+  'font-to-outline',
+  'invert-colors',
+  'n-up-pdf',
+  'pdf-booklet',
+  'pdf-to-pdfa',
+  'posterize-pdf',
+  'rasterize-pdf',
+  'sanitize-pdf',
+  'scanner-effect',
+  'text-color',
+]);
+/** Tools that save files without the pages' text in them */
+const NO_PAGE_TEXT = new Set(['extract-attachments', 'page-dimensions']);
+/** Does this run let the text under marks not applied yet out? */
+function goesOut(tool: AppTool, spec: ToolSpec, v: Values): GoingOut | null {
+  if (isExportTool(tool.id)) return 'export';
+  if (DROPS_MARKS.has(tool.id)) return 'continue';
+  // (its parts open in tabs, and those past MAX_TOOL_TABS are saved)
+  if (tool.id === 'split-pdf') return 'export';
+  return resultOf(spec, v) === 'files' && !NO_PAGE_TEXT.has(tool.id)
+    ? 'export'
+    : null;
+}
+
 async function runNativeTool(
   tab: Tab,
   nt: NativeTool,
@@ -4014,12 +4078,14 @@ async function runNativeTool(
   if (nt.running) return;
   if (tab.loading) return toast('The document is still loading…');
   const { spec, tool } = nt;
-  // Exporting the open document (not only the files added to it)
+  // Files made of the open document (not only of the files added to it), or
+  // a tool that drops its redaction marks: they're applied first
   const takesDoc =
     loadsDoc(spec) ||
     Object.values(values).some((v) => Array.isArray(v) && v.includes(DOC));
-  if (isExportTool(tool.id) && !tab.blank && takesDoc) {
-    if (!(await redactFirst(tab, 'export'))) return;
+  const out = tab.blank || !takesDoc ? null : goesOut(tool, spec, values);
+  if (out) {
+    if (!(await redactFirst(tab, out))) return;
     // (closed, or run again, meanwhile)
     if (nt.running || tab.panelTool !== nt) return;
   }
@@ -4295,7 +4361,7 @@ async function runNativeTool(
           ? null
           : SIGNATURE_TOOLS.has(tool.id)
             ? await docBytesAsIs(tab, `use ${tool.name} on`)
-            : await exportDoc(tab, `use ${tool.name} on`);
+            : await exportCopy(tab, `use ${tool.name} on`, out ?? 'continue');
       if (!bytes && spec.input !== 'none' && !tab.blank) return;
       const made = await work(bytes);
       if (result === 'copy') {
@@ -4516,7 +4582,6 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     viewer.toggleSidebar(tab.id, 'comment-panel');
     if (tab.activeAnnot !== 'comment') useQuickTool(tab, 'comment', 'note');
   } else if (tool.action === 'redact') {
-    installRedactionTracking(viewer);
     // Its left panel (marking, Find text & redact, properties, Apply:
     // tools/custom/redact.ts) turns marking on and opens Redactions
     const custom = customTool('redact');
@@ -5825,6 +5890,7 @@ function pushStep(tab: Tab, step: EditStep) {
 function resetUndo(tab: Tab, base?: Blob | ArrayBuffer) {
   tab.edits = [];
   tab.editsRedo = [];
+  tab.redacted = undefined;
   tab.formUndo = [];
   tab.formRedo = [];
   tab.base = base;
@@ -5871,6 +5937,10 @@ async function keepUndoCopy(tab: Tab) {
 function trimUndo(tab: Tab) {
   const log = (tab.edits ??= []);
   const redo = (tab.editsRedo ??= []);
+  // (it can't be taken back any more: what it redacted stays redacted)
+  const dropStep = (step: EditStep) => {
+    if (step.redacted?.length) (tab.redacted ??= []).push(...step.redacted);
+  };
   const size = () => {
     const seen = new Set<Version>();
     let n = 0;
@@ -5892,10 +5962,11 @@ function trimUndo(tab: Tab) {
       log[i].snap = undefined;
     // The oldest versions, then the furthest redo steps
     while (size() > UNDO_MEMORY && log.length > 1 && log[0].kind === 'doc')
-      log.shift();
+      dropStep(log.shift()!);
     while (size() > UNDO_MEMORY && redo.length) redo.shift();
   }
-  if (log.length > UNDO_STEP_LIMIT) log.splice(0, log.length - UNDO_STEP_LIMIT);
+  if (log.length > UNDO_STEP_LIMIT)
+    log.splice(0, log.length - UNDO_STEP_LIMIT).forEach(dropStep);
 }
 
 /** Its name, for several steps undone at once */
@@ -7140,11 +7211,61 @@ viewer.onPage((tabId, info) => {
 /** Redaction marks not applied yet, before a copy of the document goes out:
  *  the text under them would go with it, so it asks, as Save does. false:
  *  nothing goes out */
-async function redactFirst(tab: Tab, to: RedactBefore): Promise<boolean> {
+async function redactFirst(tab: Tab, to: GoingOut): Promise<boolean> {
   await settleForms([tab]);
   return applyPendingRedactions(
-    viewer,
     tab.id,
+    toolAsk,
+    (m) => errorToast(m, `${to}: ${m}`),
+    to,
+    tab.id === activeId ? undefined : tab.name
+  );
+}
+
+/** The document as Save writes it. Edited with Annotate & draw, that's as
+ *  BentoPDF's editor saves: free text becomes page text, its fonts
+ *  embedded, and redacted text is cleaned from the document's data. null:
+ *  cancelled, or it couldn't be done (said) */
+async function asSaved(
+  tab: Tab,
+  contents: Version,
+  to: GoingOut
+): Promise<Version | null> {
+  if (!annotatedTabs.has(tab.id) || tab.id !== activeId) return contents;
+  const out = await prepareAnnotatedSave(
+    viewer,
+    contents instanceof Blob ? await contents.arrayBuffer() : contents,
+    await redactedText(tab),
+    toolAsk,
+    (m) => errorToast(m, `${to}: ${m}`),
+    to
+  );
+  return out && new Blob([out], { type: 'application/pdf' });
+}
+
+/** The document for a copy that goes out (Share, Save a copy): its file's
+ *  bytes while nothing has changed, so its signatures stay valid, else what
+ *  Save would write. null: nothing goes out (said) */
+async function docToGo(
+  tab: Tab,
+  to: 'save' | 'share'
+): Promise<Version | null> {
+  const now = await docAsIs(tab, to);
+  return now instanceof Blob || !now ? now : asSaved(tab, now, to);
+}
+
+/** The document as shown, for a tool that makes files of it: redacted text
+ *  is cleaned from its data where Save would do it */
+async function exportCopy(
+  tab: Tab,
+  doing: string,
+  to: GoingOut
+): Promise<ArrayBuffer | null> {
+  const now = await exportDoc(tab, doing);
+  if (!now || !annotatedTabs.has(tab.id)) return now;
+  return cleanRedacted(
+    now,
+    await redactedText(tab),
     toolAsk,
     (m) => errorToast(m, `${to}: ${m}`),
     to
@@ -7154,8 +7275,7 @@ async function redactFirst(tab: Tab, to: RedactBefore): Promise<boolean> {
 /** For Save a copy. null: not saved (said, or cancelled) */
 async function docBlob(tab: Tab): Promise<Blob | null> {
   if (!(await redactFirst(tab, 'save'))) return null;
-  // Unchanged, it's saved byte for byte: its signatures stay valid
-  const now = await docAsIs(tab, 'save');
+  const now = await docToGo(tab, 'save');
   if (!now) return null;
   return now instanceof Blob
     ? now
@@ -7359,7 +7479,7 @@ async function saveDocNow(
   // the file (BentoPDF's editor asks, then applies them)
   if (
     tab.id === activeId &&
-    !(await applyPendingRedactions(viewer, tab.id, toolAsk, (m) =>
+    !(await applyPendingRedactions(tab.id, toolAsk, (m) =>
       errorToast(m, `save: ${m}`)
     ))
   )
@@ -7367,18 +7487,8 @@ async function saveDocNow(
   const version = tab.version;
   let contents = await docAsIs(tab, 'save');
   if (!contents) return false;
-  // Edited with Annotate & draw: saved as BentoPDF's editor saves (free
-  // text becomes page text, its fonts embedded, redacted text cleaned)
-  if (annotatedTabs.has(tab.id) && tab.id === activeId) {
-    const out = await prepareAnnotatedSave(
-      viewer,
-      contents instanceof Blob ? await contents.arrayBuffer() : contents,
-      toolAsk,
-      (m) => errorToast(m, `save: ${m}`)
-    );
-    if (!out) return false;
-    contents = new Blob([out], { type: 'application/pdf' });
-  }
+  contents = await asSaved(tab, contents, 'save');
+  if (!contents) return false;
   const done = (name: string) => {
     tab.savedVersion = version;
     tab.name = name;
@@ -7644,7 +7754,7 @@ async function shareSource(
 ): Promise<{ path: string } | { name: string; data: Version } | null> {
   if (!(await redactFirst(tab, 'share'))) return null;
   if (tab.path && (await unchangedOnDisk(tab))) return { path: tab.path };
-  const data = await docAsIs(tab, 'share');
+  const data = await docToGo(tab, 'share');
   return data ? { name: tab.name, data } : null;
 }
 
@@ -7741,7 +7851,7 @@ async function shareDoc(
       'path' in source &&
       action !== 'reveal'
     ) {
-      const data = await docAsIs(tab, 'share');
+      const data = await docToGo(tab, 'share');
       if (data) res = await send(data);
     }
     shareFeedback(tab, action, res);
@@ -7809,10 +7919,10 @@ async function webShare(tab: Tab): Promise<void> {
   sharing = true;
   try {
     if (!(await redactFirst(tab, 'share'))) return;
-    const bytes = await docBytesAsIs(tab, 'share');
-    if (!bytes) return;
+    const data = await docToGo(tab, 'share');
+    if (!data) return;
     const name = /\.pdf$/i.test(tab.name) ? tab.name : `${tab.name}.pdf`;
-    const file = new File([bytes], name, { type: 'application/pdf' });
+    const file = new File([data], name, { type: 'application/pdf' });
     await navigator.share({ files: [file], title: tab.name });
   } catch (err) {
     if ((err as Error)?.name !== 'AbortError')

@@ -31,7 +31,6 @@ import { el } from '../dom';
 import { icon } from '../../icons';
 import { colorPicker, normalizeHex } from '../../color-picker';
 import { showRedactionsPanel } from '../redactions-panel';
-import { installRedactionTracking } from './edit-pdf-save';
 import { parsePageRange } from '../page-select';
 import { PageOverlay, type OverlayPage } from '../page-overlay';
 import {
@@ -237,7 +236,6 @@ class RedactTool {
 
   constructor(private host: CustomToolHost) {
     const v = host.viewer;
-    installRedactionTracking(v);
     this.el = this.render();
     this.applyDefaults();
     this.redactMode(true);
