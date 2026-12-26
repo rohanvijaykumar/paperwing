@@ -118,7 +118,7 @@ jobs:
                    ui-sweep background-work sign-image sign-page ocr drag-select \
                    large-files large-save recovery everyday copy-comments \
                    copy-objects page-labels save-locked stuck-run default-app \
-                   request-signature request-email; do
+                   request-signature request-email request-return; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }

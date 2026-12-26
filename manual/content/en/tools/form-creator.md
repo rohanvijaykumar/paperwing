@@ -164,6 +164,7 @@ property is described in [Field properties](page:forms/field-properties).
 
 ## Related tools
 
+- [](tool:request-signature): email the PDF to someone to sign. **Request signature…** in the panel takes your fields along.
 - [Field properties](page:forms/field-properties): every setting of a field.
 - [Formats, checks and calculations](page:forms/calculations): amounts, dates, ranges and totals.
 - [Actions](page:forms/actions): buttons and what fields do when clicked.

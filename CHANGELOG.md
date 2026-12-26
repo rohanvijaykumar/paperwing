@@ -6,6 +6,16 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+### Added
+
+- **Request signature.** Mark where someone signs and email them the PDF from your own email app.
+  They sign it in their browser at paperwingapp.com/sign and email it back. When you open it,
+  Paperwing says whether only the marked fields were filled in, what's missing, or what else changed.
+  Nothing is uploaded, and neither of you needs an account. It's in E-Sign, All tools, the Share menu
+  and Prepare a form.
+- **Preferences ▸ Signatures** has the name and address your requests are sent with, and the copies
+  Paperwing keeps of what you sent, to delete one or all.
+
 ### Changed
 
 - **The dot on Help says what it's about by its colour:** green for a newer version, blue for a reply
@@ -26,6 +36,8 @@ All notable changes to Paperwing are documented here. Paperwing follows
 - **Redacted words stayed in the title, bookmarks and attachments of a shared file.** After Annotate &
   draw, Save cleans them from there. Share, Save a copy and exports do now as well, and Save still does
   once the document's pages have changed.
+- **A signature put over a signature field shows.** One added as an annotation, as browsers do, was
+  hidden behind the field.
 
 ### Security
 

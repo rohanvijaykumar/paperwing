@@ -14,7 +14,13 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createRequests, address, mailOf, KEEP_MS } = require('../requests.cjs');
+const {
+  createRequests,
+  address,
+  mailOf,
+  putBeside,
+  KEEP_MS,
+} = require('../requests.cjs');
 const { writeAtomic } = require('../save-file.cjs');
 
 const TMP = process.env.BENCH_TMP || tmpdir();
@@ -115,6 +121,41 @@ test('a copy that can’t be written leaves nothing, and says so', async (t) => 
     /disk-full/
   );
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test('where the sender’s own document is, the latest first', async (t) => {
+  const { requests, root } = setup(t);
+  const [a, b] = [join(root, 'a.pdf'), join(root, 'b.pdf')];
+  await requests.keep(A, { name: 'a.pdf', to: '', path: a }, bytes('%PDF'));
+  assert.deepEqual((await requests.find(A)).paths, [a]);
+  assert.equal(await requests.savedAs(A, b), true);
+  assert.equal(await requests.savedAs(A, b), true);
+  assert.deepEqual((await requests.find(A)).paths, [b, a]);
+  assert.equal(await requests.savedAs(A, 'not a full path.pdf'), false);
+  assert.equal(await requests.savedAs(B, b), false);
+  // (kept for a year from when it was sent, whatever is saved since)
+  assert.equal((await requests.list())[0].sent, '2026-12-25T10:00:00.000Z');
+  await requests.keep(B, { name: 'b.pdf', to: '' }, bytes('%PDF'));
+  assert.deepEqual((await requests.find(B)).paths, []);
+});
+
+test('a signed PDF goes in a folder under a free name, never over a file', async (t) => {
+  const { root } = setup(t);
+  const from = join(root, 'from.part');
+  writeFileSync(from, 'big');
+  writeFileSync(join(root, 'Signed.pdf'), 'first');
+  assert.equal(
+    await putBeside(root, 'Signed.pdf', bytes('second')),
+    join(root, 'Signed (2).pdf')
+  );
+  assert.equal(
+    await putBeside(root, 'Signed.pdf', { file: from }),
+    join(root, 'Signed (3).pdf')
+  );
+  assert.equal(readFileSync(join(root, 'Signed.pdf'), 'utf8'), 'first');
+  assert.equal(readFileSync(join(root, 'Signed (2).pdf'), 'utf8'), 'second');
+  assert.equal(readFileSync(join(root, 'Signed (3).pdf'), 'utf8'), 'big');
+  await assert.rejects(putBeside(join(root, 'gone'), 'a.pdf', bytes('x')));
 });
 
 test('damaged notes are passed over', async (t) => {

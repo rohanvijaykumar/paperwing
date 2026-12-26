@@ -6,6 +6,8 @@
  * formatted get their typed values back when saved (unformat).
  */
 import { ownBuffer } from './pieces';
+import type { SignRequest } from './sign-request/request';
+import { readRequest } from './sign-request/request-pdf';
 import {
   PDFAcroText,
   PDFButton,
@@ -58,9 +60,13 @@ export interface FormInfo {
 
 /** The document's form (null if it has no fields) and whether it carries
  *  scripts (see scripts.ts) */
-export async function inspectPdf(
-  bytes: ArrayBuffer | Uint8Array
-): Promise<{ form: FormInfo | null; scripted: boolean; xfa: boolean }> {
+export async function inspectPdf(bytes: ArrayBuffer | Uint8Array): Promise<{
+  form: FormInfo | null;
+  scripted: boolean;
+  xfa: boolean;
+  /** The signature request in it, if it has one */
+  request: SignRequest | null;
+}> {
   // (pdf-lib's EncryptedPDFError can't be told apart with instanceof)
   const doc = await PDFDocument.load(bytes, {
     updateMetadata: false,
@@ -70,7 +76,12 @@ export async function inspectPdf(
   // (before the form is read: pdf-lib drops XFA from it then)
   const xfa = hasXfa(doc);
   const form = readForm(doc, locked);
-  return { form, scripted: hasScripts(doc), xfa: xfa && !form };
+  return {
+    form,
+    scripted: hasScripts(doc),
+    xfa: xfa && !form,
+    request: locked ? null : readRequest(doc),
+  };
 }
 
 /** Does it carry an XFA form. With no regular fields beside it, the

@@ -54,7 +54,7 @@ const REPORT = ['report', 'report-replies'];
 const TOOLS = ['tools', 'tools-panel', 'parity', 'results', 'stuck-run'];
 const OCR = ['ocr', 'ocr-stamps', 'background-work', 'read-aloud'];
 const FORMS = ['form-authoring', 'form-prepare', 'form-actions', 'forms'];
-const REQUEST = ['request-signature', 'request-email'];
+const REQUEST = ['request-signature', 'request-email', 'request-return'];
 const EDIT = [
   'edit-arrange',
   'edit-zoom',
@@ -94,7 +94,10 @@ export const FILES = [
     /^src\/acro\/tools\/custom\/sign-pdf/,
     ['sign-image', 'signatures', 'sign-page'],
   ],
-  [/^(src\/)?sign\/|sign-request|^src\/acro\/form-layer/, ['sign-page']],
+  [
+    /^(src\/)?sign\/|sign-request|^src\/acro\/form-layer/,
+    ['sign-page', 'request-return'],
+  ],
   [
     /sign-request|custom\/(request-|field-editor|form-)|^desktop\/(requests|share)/,
     REQUEST,
