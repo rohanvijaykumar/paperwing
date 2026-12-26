@@ -50,6 +50,8 @@ import {
   parseFormat,
   parseValidate,
 } from './form-creator-scripts';
+import type { SignRequest } from '../../sign-request/request';
+import { readRequest } from '../../sign-request/request-pdf';
 import type { TabOrder } from './form-creator-build';
 import { actionKeys, readKept, triggersOf } from './form-creator-actions';
 
@@ -68,6 +70,9 @@ export interface LoadedForm {
   /** The pages' tab order, when they all have the same (null: they
    *  differ) */
   tabOrder: TabOrder | null;
+  /** The signature request in the document (its fields' roles are read
+   *  into them) */
+  request: SignRequest | null;
 }
 
 /** Text from a PDF string or stream (a JavaScript action's) */
@@ -527,6 +532,12 @@ export async function loadForm(
     ? (orders[0] ?? '')
     : null;
 
+  const request = readRequest(pdfDoc);
+  for (const f of sorted) {
+    const asked = request?.fields[f.name];
+    if (asked) f.role = asked.role;
+  }
+
   const reserved = new Set([...names].filter((n) => !extracted.has(n)));
   return {
     fields: sorted,
@@ -536,5 +547,6 @@ export async function loadForm(
     counter: result.nextFieldCounter,
     calcOrder,
     tabOrder,
+    request,
   };
 }

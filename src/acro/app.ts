@@ -3601,6 +3601,10 @@ function mountCustomTool(
       unsubs.push(off);
       return off;
     },
+    openTool: async (id) => {
+      const next = getTool(id);
+      if (next && tabs.includes(tab)) await openToolOnDoc(tab, next);
+    },
     close: () => {
       if (tab.panelTool !== ct) return;
       disposeFrameTool(tab.panelTool);
@@ -4517,6 +4521,11 @@ async function runViewerAction(tab: Tab, tool: AppTool) {
     const custom = customTool('measure');
     if (!custom || tab.loading) return;
     if (measurePanelOn(tab.id)) return;
+    if (!(await mayCloseCustomTool(tab))) return;
+    mountCustomTool(tab, tool, custom);
+  } else if (tool.action === 'request') {
+    const custom = customTool('request-signature');
+    if (!custom || tab.loading) return;
     if (!(await mayCloseCustomTool(tab))) return;
     mountCustomTool(tab, tool, custom);
   }

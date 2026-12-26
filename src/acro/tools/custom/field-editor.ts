@@ -24,6 +24,7 @@ import {
 import { refreshQuickMode, setQuickMode, type QuickMode } from '../quick-modes';
 import { el } from '../dom';
 import { icon, type IconName } from '../../icons';
+import type { SignRequest } from '../../sign-request/request';
 import {
   TYPES,
   isSquare,
@@ -57,6 +58,7 @@ import {
 import { loadForm } from './form-creator-load';
 import {
   FieldLayer,
+  type FieldCue,
   type GridOptions,
   type SelectMode,
 } from './form-creator-page';
@@ -79,6 +81,8 @@ export interface FieldPick {
   icon: IconName;
   /** Always on the toolbar (the rest are under More) */
   primary?: boolean;
+  /** A row of its own in the panel */
+  wide?: boolean;
   /** A new one's size, in points (else its type's) */
   size?: { width: number; height: number };
 }
@@ -91,13 +95,20 @@ export interface PlacedBox {
   height?: number;
 }
 
+export type { FieldCue };
+
 let uid = 0;
 export const nextId = () => `ffc${++uid}`;
 
 /** Fields copied (Ctrl+C), to paste in this document or another */
 let clipboard: PrepField[] = [];
 
-/** One step of Prepare a form's own Undo: what's being prepared, as it was
+/** Fields on their way from one tool to another in the same tab (Prepare a
+ *  form to Request signature), not in the document yet: what was being
+ *  prepared (JSON), by tab */
+const handedOver = new Map<string, { state: string; dirty: boolean }>();
+
+/** One step of the tool's own Undo: what's being prepared, as it was
  *  (JSON), and what was selected */
 interface PrepStep {
   state: string;
@@ -150,6 +161,10 @@ export abstract class FieldEditor {
   protected applying = false;
   protected disposed = false;
   protected loadGen = 0;
+  /** What another tool handed over, until the document has been read */
+  private given: { state: string; dirty: boolean } | null = null;
+  /** Its fields went to another tool: nothing to discard */
+  private gone = false;
   /** Names of the document's fields read into the list */
   protected extracted = new Set<string>();
   /** The document's other fields' names */
@@ -199,11 +214,28 @@ export abstract class FieldEditor {
   protected showBlank(): void {}
   /** A new field, as its pick has it */
   protected prepare(_f: PrepField, _pick: FieldPick): void {}
-  /** Text shown in a field that's still empty (undefined: as it will look
-   *  in the PDF) */
-  protected cue(_f: PrepField): string | undefined {
+  /** What's shown in a field that's still empty (undefined: as it will
+   *  look in the PDF) */
+  protected cue(_f: PrepField): FieldCue | undefined {
     return undefined;
   }
+  /** A * by the field: it has to be filled in */
+  protected starred(_f: PrepField): boolean {
+    return false;
+  }
+  /** Whether the panel's button works, and why not */
+  protected runState(): { disabled: boolean; title: string } {
+    return {
+      disabled: !this.dirty || this.busy,
+      title: this.dirty
+        ? ''
+        : this.fields.length
+          ? 'Nothing to apply yet'
+          : 'Add a field first',
+    };
+  }
+  /** The document was read: the signature request in it, if it has one */
+  protected loadedRequest(_request: SignRequest | null): void {}
   /** Writes the fields into the document's bytes */
   protected build(
     bytes: ArrayBuffer,
@@ -250,6 +282,9 @@ export abstract class FieldEditor {
   // ---- preparing the form on the open document ----
 
   protected startEditing() {
+    this.given = handedOver.get(this.tabId) ?? null;
+    handedOver.delete(this.tabId);
+    if (this.given) this.restore(this.given.state);
     this.drawEditPanel();
     this.props = new PropsPanel({
       fields: () => this.fields,
@@ -290,6 +325,7 @@ export abstract class FieldEditor {
       fieldNames: (f) => this.fieldNames(f),
       allFieldNames: () => this.allFieldNames(),
       calcOrder: () => void this.openCalcOrder(),
+      starred: (f) => this.starred(f),
     });
     this.layer = new FieldLayer(this.host.viewer, this.tabId, {
       fields: () => this.fields,
@@ -298,6 +334,7 @@ export abstract class FieldEditor {
       selectedIds: () => [...this.selection],
       picked: () => this.picked,
       cue: (f) => this.cue(f),
+      starred: (f) => this.starred(f),
       select: (id, mode) => this.select(id, mode),
       place: (id, page, box) => this.place(id, page, box),
       moved: (group) => {
@@ -336,6 +373,7 @@ export abstract class FieldEditor {
         el('span', {}, p.label)
       );
       b.dataset.type = p.id;
+      if (p.wide) b.classList.add('is-wide');
       b.addEventListener('click', () =>
         this.pick(this.picked === p.id ? null : p.id)
       );
@@ -426,14 +464,7 @@ export abstract class FieldEditor {
   protected syncButtons() {
     this.syncLeft();
     const run = this.panel?.el.querySelector<HTMLButtonElement>('.tp-run');
-    if (run) {
-      run.disabled = !this.dirty || this.busy;
-      run.title = this.dirty
-        ? ''
-        : this.fields.length
-          ? 'Nothing to apply yet'
-          : 'Add a field first';
-    }
+    if (run) Object.assign(run, this.runState());
     if (this.clearBtn) this.clearBtn.disabled = !this.dirty || this.busy;
   }
 
@@ -476,7 +507,7 @@ export abstract class FieldEditor {
   }
 
   async canClose(): Promise<boolean> {
-    if (!this.dirty) return true;
+    if (!this.dirty || this.gone) return true;
     return this.host.ask(
       this.toolName,
       "Discard the fields you've added?",
@@ -564,6 +595,18 @@ export abstract class FieldEditor {
     this.redrawAll();
   }
 
+  /** Opens another of these tools on the document, the fields as they are
+   *  now going along */
+  protected async handOver(toolId: string) {
+    if (this.busy) return;
+    handedOver.set(this.tabId, { state: this.snapshot(), dirty: this.dirty });
+    this.gone = true;
+    await this.host.openTool(toolId);
+    // (it didn't open: everything stays here)
+    handedOver.delete(this.tabId);
+    this.gone = false;
+  }
+
   // ---- Undo and Redo here ----
 
   /** What's being prepared, as JSON (the fields, the orders) */
@@ -575,6 +618,22 @@ export abstract class FieldEditor {
       tabOrderValue: this.tabOrderValue,
       tabOrderChanged: this.tabOrderChanged,
     });
+  }
+
+  /** Puts back what `snapshot` gave */
+  private restore(state: string) {
+    const s = JSON.parse(state) as {
+      fields: PrepField[];
+      calcOrderNames: string[];
+      calcOrderChanged: boolean;
+      tabOrderValue: TabOrder | null;
+      tabOrderChanged: boolean;
+    };
+    this.fields = s.fields;
+    this.calcOrderNames = s.calcOrderNames;
+    this.calcOrderChanged = s.calcOrderChanged;
+    this.tabOrderValue = s.tabOrderValue;
+    this.tabOrderChanged = s.tabOrderChanged;
   }
 
   /**
@@ -647,18 +706,7 @@ export abstract class FieldEditor {
       primary: this.selectedId,
       label: step.label,
     });
-    const s = JSON.parse(step.state) as {
-      fields: PrepField[];
-      calcOrderNames: string[];
-      calcOrderChanged: boolean;
-      tabOrderValue: TabOrder | null;
-      tabOrderChanged: boolean;
-    };
-    this.fields = s.fields;
-    this.calcOrderNames = s.calcOrderNames;
-    this.calcOrderChanged = s.calcOrderChanged;
-    this.tabOrderValue = s.tabOrderValue;
-    this.tabOrderChanged = s.tabOrderChanged;
+    this.restore(step.state);
     this.current = step.state;
     this.lastKey = '';
     const ids = new Set(this.fields.map((f) => f.id));
@@ -848,6 +896,13 @@ export abstract class FieldEditor {
     this.redrawAll();
   }
 
+  /** How a page is turned, in degrees clockwise */
+  protected turnOf(pageIndex: number): number {
+    return (
+      ((this.host.viewer.pageRotations(this.tabId)[pageIndex] ?? 0) * 90) % 360
+    );
+  }
+
   /** Where a field goes: its size and place on the page, for a click (no
    *  size) or a dragged box */
   protected placeBox(
@@ -862,8 +917,7 @@ export abstract class FieldEditor {
     };
     let { width, height } = size;
     // On a turned page its text reads the right way up
-    const turn =
-      ((this.host.viewer.pageRotations(this.tabId)[pageIndex] ?? 0) * 90) % 360;
+    const turn = this.turnOf(pageIndex);
     const min = minSize(type, type === 'barcode' ? 0 : turn);
     let x: number;
     let y: number;
@@ -896,6 +950,18 @@ export abstract class FieldEditor {
     if (!pick) return;
     const { type } = pick;
     const at = this.placeBox(type, pick.size ?? TYPES[type], pageIndex, box);
+    this.placed(`Add ${pick.label.toLowerCase()}`, [
+      this.addField(pick, pageIndex, at),
+    ]);
+  }
+
+  /** A new field in the list */
+  protected addField(
+    pick: FieldPick,
+    pageIndex: number,
+    at: { x: number; y: number; width: number; height: number; turn: number }
+  ): PrepField {
+    const { type } = pick;
     this.counter++;
     const f = newField(
       nextId(),
@@ -911,11 +977,18 @@ export abstract class FieldEditor {
       f.rotation = at.turn as PrepField['rotation'];
     this.prepare(f, pick);
     this.fields.push(f);
+    return f;
+  }
+
+  /** Fields were placed: one Undo step, and they're selected */
+  protected placed(label: string, fields: PrepField[]) {
     this.dirty = true;
-    this.record(`Add ${pick.label.toLowerCase()}`);
+    this.record(label);
     this.pick(null);
-    this.select(f.id);
-    this.layer?.focus(f.id);
+    this.select(fields[0].id);
+    for (const f of fields.slice(1)) this.selection.add(f.id);
+    if (fields.length > 1) this.redrawAll();
+    this.layer?.focus(fields[0].id);
     this.syncButtons();
   }
 
@@ -1003,6 +1076,13 @@ export abstract class FieldEditor {
     if (!this.tabOrderChanged) this.tabOrderValue = loaded?.tabOrder ?? '';
     this.dirty =
       kept.length > 0 || this.calcOrderChanged || this.tabOrderChanged;
+    // (handed over: the document's own fields too, as they'd been changed)
+    const given = this.given;
+    this.given = null;
+    if (given) {
+      this.restore(given.state);
+      this.dirty = given.dirty;
+    }
     // The same field selected, if it's still there
     this.selectedId =
       (before &&
@@ -1023,11 +1103,12 @@ export abstract class FieldEditor {
     // (Undo here starts again from the document as it is now; new fields
     // kept make it differ)
     this.resetSteps();
-    if (kept.length) this.baseline = '';
+    if (given ? given.dirty : kept.length) this.baseline = '';
     // (the panel drawn again only for another field: not while typing in
     // a new field's box)
     if (this.selected() !== before) this.props?.redrawProps();
     this.redrawAll();
+    this.loadedRequest(loaded?.request ?? null);
   }
 
   protected docChanged() {

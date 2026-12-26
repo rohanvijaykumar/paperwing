@@ -92,6 +92,8 @@ export interface CustomToolHost {
   popover(anchor: HTMLElement, content: HTMLElement): () => void;
   /** Closes any open popover */
   closePopover(): void;
+  /** Opens another tool on the document, in this one's place */
+  openTool(id: string): Promise<void>;
   /** Closes the tool (as its Back button) */
   close(): void;
   /** The document was replaced (apply, Undo, Redo, reopened) */

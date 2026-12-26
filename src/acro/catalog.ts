@@ -6,7 +6,12 @@
 import { categories } from '../js/config/tools';
 import { desktop } from './desktop';
 
-export type ViewerAction = 'comment' | 'redact' | 'certificate' | 'measure';
+export type ViewerAction =
+  | 'comment'
+  | 'redact'
+  | 'certificate'
+  | 'measure'
+  | 'request';
 
 export interface AppTool {
   id: string;
@@ -276,6 +281,15 @@ const viewerTools: AppTool[] = [
     desc: "Measure distances, perimeters and areas at the drawing's scale, and export them to CSV.",
     action: 'measure',
   },
+  // (tools/custom/request-signature.ts)
+  {
+    id: 'request-signature',
+    name: 'Request signature',
+    icon: 'paper-plane-tilt',
+    color: C.sign,
+    desc: 'Mark where someone signs and email them the PDF. They sign it in their browser.',
+    action: 'request',
+  },
 ];
 viewerTools.forEach((t) => byId.set(t.id, t));
 
@@ -445,6 +459,7 @@ export const quickTools = (): AppTool[] => [
   ),
   alias('form-creator', 'Prepare a form', 'Create fillable form fields.'),
   alias('sign-pdf', 'Fill & Sign', 'Fill in forms and add your signature.'),
+  byId.get('request-signature')!,
   // (desktop app: signing with installed Digital IDs)
   ...(desktop?.certs
     ? [
@@ -505,6 +520,7 @@ export const signTools = (): ToolGroup[] => [
     name: 'E-Sign',
     tools: [
       alias('sign-pdf', 'Fill & Sign'),
+      byId.get('request-signature')!,
       alias('form-filler', 'Fill a form'),
       alias('digital-sign-pdf', 'Use a certificate'),
       alias('validate-signature-pdf', 'Validate signatures'),
@@ -553,6 +569,7 @@ export const allToolGroups = (): ToolGroup[] => [
     name: 'E-Sign',
     tools: [
       alias('sign-pdf', 'Fill & Sign'),
+      byId.get('request-signature')!,
       alias('digital-sign-pdf', 'Use a certificate'),
     ],
   },

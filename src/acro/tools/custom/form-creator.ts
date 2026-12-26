@@ -236,6 +236,10 @@ class FormPrep extends FieldEditor {
           el('span', { class: 'tp-label' }, 'Form'),
           ...(
             [
+              [
+                'Request signature…',
+                (): void => void this.handOver('request-signature'),
+              ],
               ['Calculation order…', (): void => void this.openCalcOrder()],
               ['Import data…', (): void => void this.importData()],
               ['Export data…', (): void => void this.exportData()],
