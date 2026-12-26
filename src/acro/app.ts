@@ -224,6 +224,7 @@ import {
   applyPendingRedactions,
   installRedactionTracking,
   prepareAnnotatedSave,
+  type RedactBefore,
 } from './tools/custom/edit-pdf-save';
 import { linkSpecPanel, type PageSelection } from './tools/page-select';
 import {
@@ -3487,6 +3488,7 @@ function mountCustomTool(
     goToPage: (page) => viewer.goToPage(tab.id, page),
     pageSizes: () => viewer.pageSizes(tab.id),
     exportDoc: () => exportDoc(tab, `use ${tool.name} on`),
+    mayExport: () => redactFirst(tab, 'export'),
     apply: async (change, done, failed, page) => {
       const ok = await changePages(
         tab,
@@ -4012,6 +4014,15 @@ async function runNativeTool(
   if (nt.running) return;
   if (tab.loading) return toast('The document is still loading…');
   const { spec, tool } = nt;
+  // Exporting the open document (not only the files added to it)
+  const takesDoc =
+    loadsDoc(spec) ||
+    Object.values(values).some((v) => Array.isArray(v) && v.includes(DOC));
+  if (isExportTool(tool.id) && !tab.blank && takesDoc) {
+    if (!(await redactFirst(tab, 'export'))) return;
+    // (closed, or run again, meanwhile)
+    if (nt.running || tab.panelTool !== nt) return;
+  }
   const extra = extraIndex === undefined ? undefined : spec.extra?.[extraIndex];
   const label =
     extra?.label ??
@@ -7126,7 +7137,23 @@ viewer.onPage((tabId, info) => {
 
 /* Save / print / download / find -------------------------------------- */
 
+/** Redaction marks not applied yet, before a copy of the document goes out:
+ *  the text under them would go with it, so it asks, as Save does. false:
+ *  nothing goes out */
+async function redactFirst(tab: Tab, to: RedactBefore): Promise<boolean> {
+  await settleForms([tab]);
+  return applyPendingRedactions(
+    viewer,
+    tab.id,
+    toolAsk,
+    (m) => errorToast(m, `${to}: ${m}`),
+    to
+  );
+}
+
+/** For Save a copy. null: not saved (said, or cancelled) */
 async function docBlob(tab: Tab): Promise<Blob | null> {
+  if (!(await redactFirst(tab, 'save'))) return null;
   // Unchanged, it's saved byte for byte: its signatures stay valid
   const now = await docAsIs(tab, 'save');
   if (!now) return null;
@@ -7476,7 +7503,9 @@ const canPrint = !!(desktop?.printers && desktop.printPages);
 function openPrintDialog(
   name: string,
   current: number,
-  pdf: ArrayBuffer | Uint8Array
+  pdf: ArrayBuffer | Uint8Array,
+  /** The document's tab, if it's one */
+  tab?: Tab
 ) {
   if (printing || document.querySelector('.dlg-backdrop')) return;
   printing = true;
@@ -7510,6 +7539,18 @@ function openPrintDialog(
           options
         );
       },
+      beforeSaving:
+        tab &&
+        (async () => {
+          const { version } = tab;
+          if (!(await redactFirst(tab, 'save'))) return 'cancelled';
+          if (tab.version === version) return 'same';
+          const now = await exportDoc(tab, 'save');
+          if (!now) return 'cancelled';
+          pdf = now;
+          printed = null;
+          return 'changed';
+        }),
     },
     toast
   ).finally(() => (printing = false));
@@ -7542,12 +7583,10 @@ const summaryFonts = () =>
 let printing = false;
 // (The viewer's own print, if anything starts it, comes here too)
 if (canPrint)
-  viewer.printTo = (tabId, pdf) =>
-    openPrintDialog(
-      tabs.find((t) => t.id === tabId)?.name ?? 'Document.pdf',
-      1,
-      pdf
-    );
+  viewer.printTo = (tabId, pdf) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    openPrintDialog(tab?.name ?? 'Document.pdf', 1, pdf, tab);
+  };
 async function printActiveDoc(): Promise<void> {
   const t = activeDoc();
   if (!t || printing) return;
@@ -7560,7 +7599,7 @@ async function printActiveDoc(): Promise<void> {
   printing = true;
   const pdf = await exportDoc(t, 'print');
   printing = false;
-  if (pdf) openPrintDialog(t.name, t.page.current || 1, pdf);
+  if (pdf) openPrintDialog(t.name, t.page.current || 1, pdf, t);
 }
 $('#print-btn').addEventListener('click', printActiveDoc);
 $('#download-btn').addEventListener('click', async () => {
@@ -7596,20 +7635,6 @@ let shareAbilities: ShareAbilities | null = null;
 /** A share is being got ready (a second click meanwhile does nothing) */
 let sharing = false;
 
-/** Redaction marks not applied yet, before the document is shared: the text
- *  under them would go with it, so it asks, as Save does. false: don't
- *  share it */
-async function redactToShare(tab: Tab): Promise<boolean> {
-  await settleForms([tab]);
-  return applyPendingRedactions(
-    viewer,
-    tab.id,
-    toolAsk,
-    (m) => errorToast(m, `share: ${m}`),
-    'share'
-  );
-}
-
 /** What's shared: the file on disk when the document is saved and
  *  unchanged (with its name, its signatures intact), else a copy of it as
  *  it is now, edits and form values included. null: nothing (said, or
@@ -7617,7 +7642,7 @@ async function redactToShare(tab: Tab): Promise<boolean> {
 async function shareSource(
   tab: Tab
 ): Promise<{ path: string } | { name: string; data: Version } | null> {
-  if (!(await redactToShare(tab))) return null;
+  if (!(await redactFirst(tab, 'share'))) return null;
   if (tab.path && (await unchangedOnDisk(tab))) return { path: tab.path };
   const data = await docAsIs(tab, 'share');
   return data ? { name: tab.name, data } : null;
@@ -7783,7 +7808,7 @@ async function webShare(tab: Tab): Promise<void> {
   if (sharing) return;
   sharing = true;
   try {
-    if (!(await redactToShare(tab))) return;
+    if (!(await redactFirst(tab, 'share'))) return;
     const bytes = await docBytesAsIs(tab, 'share');
     if (!bytes) return;
     const name = /\.pdf$/i.test(tab.name) ? tab.name : `${tab.name}.pdf`;

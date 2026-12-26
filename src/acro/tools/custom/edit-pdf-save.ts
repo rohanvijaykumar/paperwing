@@ -131,6 +131,10 @@ function freeTexts(viewer: Viewer): FreeTextSystemFontAnnotation[] {
   }
 }
 
+/** What the document is about to be, with marks not applied yet */
+export type RedactBefore = 'save' | 'share' | 'export';
+const DONE = { save: 'saved', share: 'shared', export: 'exported' } as const;
+
 type Redactions = Pick<RedactionPluginLite, 'getState' | 'commitAllPending'>;
 
 /** The redactions of a tab's document (null: it has none to apply) */
@@ -148,16 +152,16 @@ function redactionsOf(viewer: Viewer, tabId: string): Redactions | null {
 }
 
 /**
- * Step 1, before the shell exports the document to save it, or to share it
+ * Step 1, before the shell exports the document to save, share or export it
  * (`to`): pending redaction marks are applied (after asking). false: don't
- * save or share it (cancelled, or a mark couldn't be applied: said).
+ * (cancelled, or a mark couldn't be applied: said).
  */
 export async function applyPendingRedactions(
   viewer: Viewer,
   tabId: string,
   ask: Ask,
   error: (message: string) => void,
-  to: 'save' | 'share' = 'save'
+  to: RedactBefore = 'save'
 ): Promise<boolean> {
   const redaction = redactionsOf(viewer, tabId);
   const count = redaction?.getState().pendingCount ?? 0;
@@ -180,9 +184,7 @@ export async function applyPendingRedactions(
     console.error('Applying redactions failed:', err);
   }
   if (redaction.getState().pendingCount > 0) {
-    error(
-      `Some marks couldn't be applied, so the file wasn't ${to === 'share' ? 'shared' : 'saved'}.`
-    );
+    error(`Some marks couldn't be applied, so the file wasn't ${DONE[to]}.`);
     return false;
   }
   return true;
