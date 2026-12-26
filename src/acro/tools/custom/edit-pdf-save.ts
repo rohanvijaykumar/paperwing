@@ -12,19 +12,17 @@
  *     properties, bookmarks and attachments (redactDocumentData), unless
  *     the file is encrypted (then: ask).
  *
- * app.ts isn't this tool's to change: the shell is asked to call
- * prepareAnnotatedSave from its Save (see
- * review/tool-audit/settings/custom-notes-editors.md). Redactions are
- * tracked from installRedactionTracking on (Annotate & draw installs it
- * when it first opens; the shell should install it when the viewer starts).
+ * app.ts calls these from its Save, and for every copy that goes out
+ * (Share, Save a copy, exports), so a copy holds what Save would write. It
+ * keeps the text under applied marks with the Undo step they are.
  */
 import type { Viewer } from '../../viewer';
 import type { DialogChoice } from '../custom';
 import type {
   AnnotationPluginLite,
   FreeTextSystemFontAnnotation,
-  RedactionPluginLite,
 } from '@/types';
+import { commitMarks, pendingMarks } from '../redact-marks';
 import { needsFontEmbedding } from '../../../js/utils/freetext-script.js';
 
 const FREETEXT_SUBTYPE = 3;
@@ -41,59 +39,10 @@ export type SaveProblem =
   | { kind: 'cancelled' }
   | { kind: 'error'; message: string };
 
-/* Applied redactions, by viewer document (as trackAppliedRedactions in
-   edit-pdf-page.ts: the text under each mark that left the pending list) */
-const pendingByDoc = new Map<string, Map<string, string | undefined>>();
-const appliedByDoc = new Map<string, Map<string, string | undefined>>();
-const lastLeftByDoc = new Map<string, string[]>();
-let tracking: Viewer | null = null;
-
-export function installRedactionTracking(viewer: Viewer): void {
-  if (tracking === viewer) return;
-  let redaction: RedactionPluginLite;
-  try {
-    redaction = viewer.cap('redaction') as unknown as RedactionPluginLite;
-  } catch {
-    // (the viewer hasn't started yet: tried again next time)
-    return;
-  }
-  if (!redaction?.onPendingChange) return;
-  tracking = viewer;
-  const applied = (docId: string) => {
-    let m = appliedByDoc.get(docId);
-    if (!m) appliedByDoc.set(docId, (m = new Map()));
-    return m;
-  };
-  redaction.onPendingChange(({ documentId, pending }) => {
-    const previous = pendingByDoc.get(documentId) ?? new Map();
-    const next = new Map<string, string | undefined>();
-    for (const items of Object.values(pending))
-      for (const item of items)
-        next.set(item.id, item.text ?? previous.get(item.id));
-    const done = applied(documentId);
-    const left: string[] = [];
-    for (const [id, text] of previous)
-      if (!next.has(id)) {
-        done.set(id, text);
-        left.push(id);
-      }
-    for (const id of next.keys()) done.delete(id);
-    pendingByDoc.set(documentId, next);
-    lastLeftByDoc.set(documentId, left);
-  });
-  redaction.onRedactionEvent((event) => {
-    const done = appliedByDoc.get(event.documentId);
-    if (event.type === 'remove' && event.id) done?.delete(event.id);
-    else if (event.type === 'clear')
-      for (const id of lastLeftByDoc.get(event.documentId) ?? [])
-        done?.delete(id);
-  });
-}
-
-function scrubTerms(texts: Iterable<string | undefined>): string[] {
+function scrubTerms(texts: Iterable<string>): string[] {
   const terms = new Map<string, string>();
   for (const text of texts)
-    for (const line of text?.split(/[\r\n]+/) ?? []) {
+    for (const line of text.split(/[\r\n]+/)) {
       const term = line.trim();
       const key = term.toLowerCase();
       if (term && !terms.has(key)) terms.set(key, term);
@@ -131,46 +80,38 @@ function freeTexts(viewer: Viewer): FreeTextSystemFontAnnotation[] {
   }
 }
 
-/** What the document is about to be, with marks not applied yet */
-export type RedactBefore = 'save' | 'share' | 'export';
-const DONE = { save: 'saved', share: 'shared', export: 'exported' } as const;
-
-type Redactions = Pick<RedactionPluginLite, 'getState' | 'commitAllPending'>;
-
-/** The redactions of a tab's document (null: it has none to apply) */
-function redactionsOf(viewer: Viewer, tabId: string): Redactions | null {
-  const docId = viewer.docIdOf(tabId);
-  if (!docId) return null;
-  try {
-    const cap = viewer.cap('redaction') as unknown as {
-      forDocument(id: string): Redactions;
-    };
-    return cap.forDocument(docId);
-  } catch {
-    return null;
-  }
-}
+/** What the document is about to be: saved, shared, exported, or worked on
+ *  by a tool that would drop its marks and leave the text under them */
+export type GoingOut = 'save' | 'share' | 'export' | 'continue';
+const NOT_DONE: Record<GoingOut, string> = {
+  save: "the file wasn't saved",
+  share: "the file wasn't shared",
+  export: "the file wasn't exported",
+  continue: 'nothing was changed',
+};
 
 /**
- * Step 1, before the shell exports the document to save, share or export it
- * (`to`): pending redaction marks are applied (after asking). false: don't
- * (cancelled, or a mark couldn't be applied: said).
+ * Step 1, before the shell exports the document (`to`): redaction marks not
+ * applied yet are applied, after asking. false: don't go on (cancelled, or
+ * a mark couldn't be applied: said). `name`: the document's, if it isn't
+ * the one shown.
  */
 export async function applyPendingRedactions(
-  viewer: Viewer,
   tabId: string,
   ask: Ask,
   error: (message: string) => void,
-  to: RedactBefore = 'save'
+  to: GoingOut = 'save',
+  name?: string
 ): Promise<boolean> {
-  const redaction = redactionsOf(viewer, tabId);
-  const count = redaction?.getState().pendingCount ?? 0;
-  if (!redaction || !count) return true;
-  const go = await ask(
-    'Apply redactions?',
+  const count = pendingMarks(tabId).length;
+  if (!count) return true;
+  const what =
     count === 1
       ? "1 mark isn't applied yet, so the text under it is still in the file."
-      : `${count} marks aren't applied yet, so the text under them is still in the file.`,
+      : `${count} marks aren't applied yet, so the text under them is still in the file.`;
+  const go = await ask(
+    'Apply redactions?',
+    name ? `In ${name}, ${what}` : what,
     [
       { label: 'Cancel', value: false, kind: 'secondary' },
       { label: `Apply and ${to}`, value: true },
@@ -178,13 +119,8 @@ export async function applyPendingRedactions(
     false
   );
   if (!go) return false;
-  try {
-    await redaction.commitAllPending().toPromise();
-  } catch (err) {
-    console.error('Applying redactions failed:', err);
-  }
-  if (redaction.getState().pendingCount > 0) {
-    error(`Some marks couldn't be applied, so the file wasn't ${DONE[to]}.`);
+  if ((await commitMarks(tabId)) !== 'applied') {
+    error(`Some marks couldn't be applied, so ${NOT_DONE[to]}.`);
     return false;
   }
   return true;
@@ -198,8 +134,11 @@ export async function applyPendingRedactions(
 export async function prepareAnnotatedSave(
   viewer: Viewer,
   bytes: ArrayBuffer,
+  /** The text under the marks applied since it was opened */
+  redacted: readonly string[],
   ask: Ask,
-  error: (message: string) => void
+  error: (message: string) => void,
+  to: GoingOut = 'save'
 ): Promise<ArrayBuffer | null> {
   let out: Uint8Array = new Uint8Array(bytes);
   let pending = freeTexts(viewer);
@@ -228,53 +167,60 @@ export async function prepareAnnotatedSave(
       console.error('Font embed pass failed:', err);
     }
   }
-  let docId: string | undefined;
-  try {
-    docId = viewer.cap('document-manager').getActiveDocumentId?.();
-  } catch {
-    docId = undefined;
-  }
-  const texts = docId ? [...(appliedByDoc.get(docId)?.values() ?? [])] : [];
-  if (texts.length) {
-    const { PDFDocument } = await import('pdf-lib');
-    const doc = await PDFDocument.load(out, {
-      ignoreEncryption: true,
-      updateMetadata: false,
-    });
-    if (doc.isEncrypted) {
-      const go = await ask(
-        'Save anyway?',
-        'This file is encrypted, so redacted text may stay in its properties, bookmarks and attachments. Save anyway?',
-        [
-          { label: 'Cancel', value: false, kind: 'secondary' },
-          { label: 'Save anyway', value: true },
-        ],
-        false
-      );
-      if (!go) return null;
-    } else {
-      try {
-        const { redactDocumentData } =
-          await import('../../../js/utils/redact-document-data.js');
-        out = await redactDocumentData(out, scrubTerms(texts));
-      } catch (err) {
-        console.error('Redaction cleanup failed:', err);
-        error(
-          "Couldn't clean the redacted text from the document data, so the file wasn't saved."
-        );
-        return null;
-      }
-    }
-  }
-  return out.buffer.slice(
-    out.byteOffset,
-    out.byteOffset + out.byteLength
-  ) as ArrayBuffer;
+  return cleanRedacted(
+    out.buffer.slice(
+      out.byteOffset,
+      out.byteOffset + out.byteLength
+    ) as ArrayBuffer,
+    redacted,
+    ask,
+    error,
+    to
+  );
 }
 
-/** The viewer document closed: forget its redactions */
-export function forgetRedactions(docId: string): void {
-  pendingByDoc.delete(docId);
-  appliedByDoc.delete(docId);
-  lastLeftByDoc.delete(docId);
+/** Step 4 alone, for a copy that isn't saved as the document is (an
+ *  export, a file made by a tool) */
+export async function cleanRedacted(
+  bytes: ArrayBuffer,
+  redacted: readonly string[],
+  ask: Ask,
+  error: (message: string) => void,
+  to: GoingOut = 'save'
+): Promise<ArrayBuffer | null> {
+  const terms = scrubTerms(redacted);
+  if (!terms.length) return bytes;
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.load(new Uint8Array(bytes), {
+    ignoreEncryption: true,
+    updateMetadata: false,
+  });
+  if (doc.isEncrypted) {
+    const anyway = `${to[0].toUpperCase()}${to.slice(1)} anyway`;
+    const go = await ask(
+      `${anyway}?`,
+      `This file is encrypted, so redacted text may stay in its properties, bookmarks and attachments. ${anyway}?`,
+      [
+        { label: 'Cancel', value: false, kind: 'secondary' },
+        { label: anyway, value: true },
+      ],
+      false
+    );
+    return go ? bytes : null;
+  }
+  try {
+    const { redactDocumentData } =
+      await import('../../../js/utils/redact-document-data.js');
+    const out = await redactDocumentData(new Uint8Array(bytes), terms);
+    return out.buffer.slice(
+      out.byteOffset,
+      out.byteOffset + out.byteLength
+    ) as ArrayBuffer;
+  } catch (err) {
+    console.error('Redaction cleanup failed:', err);
+    error(
+      `Couldn't clean the redacted text from the document data, so ${NOT_DONE[to]}.`
+    );
+    return null;
+  }
 }

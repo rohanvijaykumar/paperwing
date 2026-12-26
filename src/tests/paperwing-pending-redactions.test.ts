@@ -1,101 +1,144 @@
-// Redaction marks not applied yet, before a document is saved or shared
-// (custom/edit-pdf-save.ts with a fake viewer): it asks about that tab's own
-// marks, in words that fit, and a mark that can't be applied stops it.
-import { describe, expect, it, vi } from 'vitest';
-import { applyPendingRedactions } from '../acro/tools/custom/edit-pdf-save';
-import type { Viewer } from '../acro/viewer';
+// Redaction marks not applied yet, before a document is saved or a copy of
+// it goes out (custom/edit-pdf-save.ts, the marks faked): it asks about that
+// tab's own marks, in words that fit, and a mark that can't be applied stops
+// it. And what was redacted is cleaned from a copy's properties.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PDFDocument } from 'pdf-lib';
 
-/** A viewer with these marks pending by document; applying leaves `left` */
-function fakeViewer(marks: Record<string, number>, left = 0) {
-  const committed: string[] = [];
-  const viewer = {
-    docIdOf: (tabId: string) => (tabId in marks ? `doc-${tabId}` : undefined),
-    cap: () => ({
-      forDocument: (docId: string) => {
-        const tabId = docId.slice(4);
-        return {
-          getState: () => ({ pendingCount: marks[tabId] }),
-          commitAllPending: () => ({
-            toPromise: async () => {
-              committed.push(tabId);
-              marks[tabId] = left;
-              return true;
-            },
-          }),
-        };
-      },
-    }),
-  };
-  return { viewer: viewer as unknown as Viewer, committed };
-}
+const { marks, commit, clean } = vi.hoisted(() => ({
+  clean: vi.fn(),
+  marks: {} as Record<string, number>,
+  commit: vi.fn(),
+}));
+vi.mock('../acro/tools/redact-marks', () => ({
+  pendingMarks: (tabId: string) => Array(marks[tabId] ?? 0).fill({}),
+  commitMarks: commit,
+}));
+
+// (it needs an engine; check-share.mjs runs the real one)
+vi.mock('../js/utils/redact-document-data.js', () => ({
+  redactDocumentData: clean,
+}));
+
+import {
+  applyPendingRedactions,
+  cleanRedacted,
+  type GoingOut,
+} from '../acro/tools/custom/edit-pdf-save';
 
 /** The dialog, answered with the button called `press` */
 function asks(press: string) {
-  const labels: string[][] = [];
+  const said: { message: string; labels: string[] }[] = [];
   const ask = async <T>(
     _title: string,
-    _message: string,
+    message: string,
     choices: { label: string; value: T }[]
   ): Promise<T> => {
-    labels.push(choices.map((c) => c.label));
+    said.push({ message, labels: choices.map((c) => c.label) });
     return choices.find((c) => c.label === press)!.value;
   };
-  return { ask, labels };
+  return { ask, said };
 }
 
+beforeEach(() => {
+  for (const k of Object.keys(marks)) delete marks[k];
+  commit.mockReset().mockResolvedValue('applied');
+  clean.mockReset();
+});
+
 describe('applyPendingRedactions', () => {
-  it('asks nothing without marks, or for a tab with no document', async () => {
-    const { viewer } = fakeViewer({ a: 0 });
-    const { ask, labels } = asks('Cancel');
-    expect(await applyPendingRedactions(viewer, 'a', ask, vi.fn())).toBe(true);
-    expect(await applyPendingRedactions(viewer, 'gone', ask, vi.fn())).toBe(
-      true
-    );
-    expect(labels).toEqual([]);
+  it("asks nothing without marks, or about another tab's", async () => {
+    marks.other = 1;
+    const { ask, said } = asks('Cancel');
+    expect(await applyPendingRedactions('a', ask, vi.fn())).toBe(true);
+    expect(said).toEqual([]);
+    expect(commit).not.toHaveBeenCalled();
   });
 
-  it('asks in the words of saving or of sharing', async () => {
-    for (const [to, label] of [
-      ['save', 'Apply and save'],
-      ['share', 'Apply and share'],
-    ] as const) {
-      const { viewer, committed } = fakeViewer({ a: 2 });
-      const { ask, labels } = asks(label);
-      expect(await applyPendingRedactions(viewer, 'a', ask, vi.fn(), to)).toBe(
-        true
-      );
-      expect(labels).toEqual([['Cancel', label]]);
-      expect(committed).toEqual(['a']);
+  it('asks in words that fit what comes next', async () => {
+    marks.a = 2;
+    for (const to of ['save', 'share', 'export', 'continue'] as GoingOut[]) {
+      const { ask, said } = asks(`Apply and ${to}`);
+      expect(await applyPendingRedactions('a', ask, vi.fn(), to)).toBe(true);
+      expect(said[0].labels).toEqual(['Cancel', `Apply and ${to}`]);
     }
+    expect(commit.mock.calls).toEqual([['a'], ['a'], ['a'], ['a']]);
+  });
+
+  it("names a document that isn't the one shown", async () => {
+    marks.a = 1;
+    const { ask, said } = asks('Cancel');
+    await applyPendingRedactions('a', ask, vi.fn(), 'export', 'Pay.pdf');
+    expect(said[0].message).toMatch(/^In Pay\.pdf, 1 mark isn't applied yet/);
   });
 
   it('applies nothing when cancelled', async () => {
-    const { viewer, committed } = fakeViewer({ a: 1 });
+    marks.a = 1;
     const { ask } = asks('Cancel');
-    expect(
-      await applyPendingRedactions(viewer, 'a', ask, vi.fn(), 'share')
-    ).toBe(false);
-    expect(committed).toEqual([]);
-  });
-
-  it("is about that tab's marks, whichever is in front", async () => {
-    const { viewer, committed } = fakeViewer({ front: 0, behind: 1 });
-    const { ask, labels } = asks('Apply and share');
-    await applyPendingRedactions(viewer, 'front', ask, vi.fn(), 'share');
-    expect(labels).toEqual([]);
-    await applyPendingRedactions(viewer, 'behind', ask, vi.fn(), 'share');
-    expect(committed).toEqual(['behind']);
+    expect(await applyPendingRedactions('a', ask, vi.fn(), 'share')).toBe(
+      false
+    );
+    expect(commit).not.toHaveBeenCalled();
   });
 
   it("stops, and says so, when a mark couldn't be applied", async () => {
-    const { viewer } = fakeViewer({ a: 2 }, 1);
+    marks.a = 2;
+    for (const how of ['left', 'not-ready']) {
+      commit.mockResolvedValue(how);
+      const error = vi.fn();
+      const { ask } = asks('Apply and share');
+      expect(await applyPendingRedactions('a', ask, error, 'share')).toBe(
+        false
+      );
+      expect(error).toHaveBeenCalledWith(
+        "Some marks couldn't be applied, so the file wasn't shared."
+      );
+    }
+  });
+});
+
+describe('cleanRedacted', () => {
+  const pdf = async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    const out = await doc.save();
+    return out.buffer.slice(
+      out.byteOffset,
+      out.byteOffset + out.byteLength
+    ) as ArrayBuffer;
+  };
+
+  it('cleans the words that were redacted, each line once', async () => {
+    clean.mockResolvedValue(new Uint8Array([1, 2, 3]));
+    const { ask, said } = asks('Cancel');
+    const out = await cleanRedacted(
+      await pdf(),
+      ['Kestrel', 'kestrel ', 'two\nlines long'],
+      ask,
+      vi.fn(),
+      'share'
+    );
+    expect([...new Uint8Array(out!)]).toEqual([1, 2, 3]);
+    expect(clean.mock.calls[0][1]).toEqual(['lines long', 'Kestrel', 'two']);
+    expect(said).toEqual([]);
+  });
+
+  it('leaves the bytes alone when nothing was redacted', async () => {
+    const bytes = await pdf();
+    const { ask } = asks('Cancel');
+    expect(await cleanRedacted(bytes, [], ask, vi.fn())).toBe(bytes);
+    // (an area mark has no text)
+    expect(await cleanRedacted(bytes, [''], ask, vi.fn())).toBe(bytes);
+    expect(clean).not.toHaveBeenCalled();
+  });
+
+  it("gives nothing, and says so, when it couldn't be cleaned", async () => {
+    clean.mockRejectedValue(new Error('no'));
     const error = vi.fn();
-    const { ask } = asks('Apply and share');
-    expect(await applyPendingRedactions(viewer, 'a', ask, error, 'share')).toBe(
-      false
-    );
-    expect(error).toHaveBeenCalledWith(
-      "Some marks couldn't be applied, so the file wasn't shared."
-    );
+    const { ask } = asks('Cancel');
+    expect(
+      await cleanRedacted(await pdf(), ['Kestrel'], ask, error, 'share')
+    ).toBeNull();
+    expect(error.mock.calls[0][0]).toMatch(/so the file wasn't shared\.$/);
   });
 });

@@ -6,9 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../acro/tools/redactions-panel', () => ({
   showRedactionsPanel: () => {},
 }));
-vi.mock('../acro/tools/custom/edit-pdf-save', () => ({
-  installRedactionTracking: () => {},
-}));
 /** The results' highlights: each layer set made, with what it draws */
 const overlays: {
   tabId: string;

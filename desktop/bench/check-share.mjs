@@ -13,7 +13,12 @@
  *    text under them (read back with pdf.js); showing the file doesn't ask.
  *    Marks that came with the file too, shared twice, then saved
  *  - the other ways out ask the same: Save a copy, Print ▸ Save as PDF and
- *    exporting (to text, the images in it)
+ *    exporting (to text, the images in it); so does a tool that would drop
+ *    the marks and leave the text (Sanitize PDF)
+ *  - Undo pressed as soon as the marks are applied brings them back
+ *  - redacted in Annotate & draw, a shared file and a saved copy have the
+ *    words cleaned from their properties, as a saved file has, also once
+ *    the document's pages have changed
  *  - the menu is there from Menu ▸ Share… as well, and in a narrow window
  *    (where the button gives way) it opens under Menu
  * PAPERWING_SHARE_DRY_RUN makes the app write what it would do to
@@ -59,6 +64,7 @@ const markedFile = join(secretProfile, 'Marked.pdf');
   const p = doc.addPage([400, 300]);
   p.drawText(SECRET, { x: 60, y: 160, size: 24, font });
   p.drawText('This line stays', { x: 60, y: 90, size: 24, font });
+  doc.setTitle(`Pay of ${SECRET}`);
   writeFileSync(secretFile, await doc.save());
   // …and with a mark over it already in the file, made by another app
   p.node.set(
@@ -701,6 +707,104 @@ check(
     (await pendingMarks()) === 1,
   'Extract images asks too',
   JSON.stringify({ extracting, askedImages })
+);
+
+await openTool('Sanitize PDF');
+await until(() =>
+  page.evaluate(() => {
+    const b = document.querySelector('#left-panel .tp-run');
+    if (!b || b.disabled) return false;
+    b.click();
+    return true;
+  })
+);
+const askedTool = await until(question, 6000);
+await answer('Cancel');
+await sleep(500);
+check(
+  askedTool?.buttons.includes('Apply and continue') &&
+    (await pendingMarks()) === 1,
+  'a tool that would drop the marks and leave the text asks too',
+  JSON.stringify(askedTool)
+);
+
+// Undo as soon as they're applied: the marks come back, not the step before
+const pressed = await page.evaluate(async () => {
+  const v = window.__acro.viewer;
+  const marks = v.cap('redaction').forDocument(v.docIds.get(v.current));
+  await marks.commitAllPending().toPromise();
+  const left = marks.getState().pendingCount;
+  document.querySelector('#undo-btn').click();
+  return left;
+});
+check(
+  pressed === 0 && (await until(async () => (await pendingMarks()) === 1)),
+  'Undo right after Apply brings the marks back',
+  JSON.stringify({ pressed, pending: await pendingMarks() })
+);
+
+// Redacted with Annotate & draw: the words go from the properties as well
+await openTool('Annotate & draw');
+await sleep(1500);
+const titleOf = async (f) =>
+  (
+    await PDFDocument.load(readFileSync(f), { updateMetadata: false })
+  ).getTitle();
+const cleaned = (t) => !!t && t.includes('Pay of') && !t.includes(SECRET);
+let from = entries().length;
+await pick('Copy the file');
+await until(question, 4000);
+await answer('Apply and share');
+const sharedClean = await until(() => entries()[from]);
+const copyOf = async () => {
+  const had = savedFiles();
+  await page.keyboard.press('Escape');
+  await clickBox('#download-btn');
+  return until(() => savedFiles().find((f) => !had.includes(f)));
+};
+const copyClean = await copyOf();
+await sleep(500);
+const titles = [
+  sharedClean && (await titleOf(sharedClean.file)),
+  copyClean && (await titleOf(copyClean)),
+];
+check(
+  titles.every(cleaned),
+  'redacted in Annotate & draw: gone from the title of what’s shared and copied',
+  JSON.stringify(titles)
+);
+await openTool('Page numbers');
+const numbered = await until(() =>
+  page.evaluate(() => {
+    const b = document.querySelector('#left-panel .tp-run');
+    if (!b || b.disabled) return false;
+    b.click();
+    return true;
+  })
+);
+const changed = await until(() =>
+  page.evaluate(
+    () =>
+      /number/i.test(
+        document.querySelector('#undo-btn')?.getAttribute('aria-label') ?? ''
+      ) && !!window.__acro.viewer.docIds.get(window.__acro.viewer.current)
+  )
+);
+await sleep(800);
+const later = await copyOf();
+await sleep(500);
+const laterTitle = later && (await titleOf(later));
+check(
+  numbered && changed && cleaned(laterTitle),
+  'and still once its pages have changed',
+  JSON.stringify({
+    numbered,
+    changed,
+    laterTitle,
+    said: await page.evaluate(() =>
+      [...document.querySelectorAll('.toast, .dlg')].map((t) => t.textContent)
+    ),
+  })
 );
 
 // A mark that came with the file, the document unchanged since: applied, it
