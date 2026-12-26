@@ -21,8 +21,22 @@ export interface ShareResult {
   cancelled?: boolean;
   /** (mailto) the PDF was copied to paste */
   copied?: boolean;
+  /** (a signature request) the email app took only the PDF: the message
+   *  is copied to paste */
+  messageCopied?: boolean;
   /** The file shared */
   file?: string;
+}
+
+/** A PDF sent to be signed, whose copy is kept (desktop/requests.cjs) */
+export interface SentRequest {
+  id: string;
+  /** The PDF's name */
+  name: string;
+  /** Who it went to ('' if no address was given) */
+  to: string;
+  /** ISO */
+  sent: string;
 }
 
 /** A file the shell read: its bytes, or, for a large one, what to read it
@@ -479,6 +493,24 @@ export interface DesktopBridge {
     ok: boolean;
     next?: 'windows-10' | 'windows-11' | null;
   }>;
+  /** Request signature (desktop/requests.cjs): exactly what's sent is kept,
+   *  then attached to an email */
+  requests?: {
+    keep(
+      id: string,
+      about: { name: string; to: string },
+      data: Handed
+    ): Promise<boolean>;
+    email(
+      id: string,
+      mail: { to: string; subject: string; body: string }
+    ): Promise<ShareResult>;
+    /** The sent PDF on the clipboard, as a file */
+    copy(id: string): Promise<ShareResult>;
+    list(): Promise<SentRequest[]>;
+    delete(id: string): Promise<boolean>;
+    clear(): Promise<boolean>;
+  };
   /** SHA-256 (hex) of an open file as it is on disk now; null if it's gone */
   fileHash?(path: string): Promise<string | null>;
   /** The open files to watch for changes made by other apps */

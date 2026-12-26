@@ -1,0 +1,58 @@
+/* Request signature: the sender's name and email, and Preferences' section */
+.rq-status {
+  min-height: 18px;
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+}
+.dlg-body .rq-hint {
+  margin: 0 0 6px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.rq-who {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  column-gap: 14px;
+}
+.rq-sent {
+  max-height: 168px;
+  margin: 0 0 10px;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  list-style: none;
+}
+.rq-sent[hidden] {
+  display: none;
+}
+.rq-sent li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+}
+.rq-sent li + li {
+  border-top: 1px solid var(--border);
+}
+.rq-sent span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.rq-sent b,
+.rq-sent small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rq-sent small {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.rq-sent .tb-btn {
+  flex: none;
+}

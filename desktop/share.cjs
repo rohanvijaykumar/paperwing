@@ -7,7 +7,8 @@
  *   file with the mail app, on Linux through xdg-email (Thunderbird,
  *   Evolution, KMail…); where the email app can't take an attachment that
  *   way (a web mail, the new Outlook) the PDF is copied and a mailto: link
- *   opens, so it's pasted into the email
+ *   opens, so it's pasted into the email. A signature request (requests.cjs)
+ *   comes with its recipient and message too
  * - sheet: the system's own sharing, Windows' share sheet (Outlook, Teams,
  *   WhatsApp, Phone Link, Nearby sharing…) or the macOS share menu
  *   (AirDrop, Mail, Messages, Notes…). Linux has none
@@ -68,11 +69,53 @@ function copyName(name) {
   return base;
 }
 
+/** Lines ending as an email's do */
+const crlf = (text) => text.replace(/\r?\n/g, '\r\n');
+
 /** Browsers: a mailto: link opening in one is a web mail */
 const BROWSERS =
   /^(safari|google chrome|chrome|chromium|firefox|microsoft edge|edge|brave|arc|opera|vivaldi|orion|duckduckgo)/i;
-/** macOS mail apps that open a PDF as a new email with it attached */
+/** macOS mail apps that open a PDF as a new email with it attached (with
+ *  nothing else filled in) */
 const MAC_MAIL_APPS = /^(mail|microsoft outlook|outlook|spark|airmail)/i;
+/** macOS's own */
+const APPLE_MAIL = /\/Mail\.app\/?$/;
+/**
+ * A new email in macOS's Mail with its recipient, subject and message, and
+ * the PDF attached: the system's own "Compose email" sharing service, run by
+ * osascript as JavaScript. It needs no permission to control Mail. Prints
+ * "open", or why not.
+ */
+const MAC_COMPOSE = `
+ObjC.import('AppKit');
+function run(argv) {
+  $.NSApplication.sharedApplication;
+  var service = $.NSSharingService.sharingServiceNamed('com.apple.share.Mail.compose');
+  if (service.isNil()) return 'no-service';
+  var failed = false;
+  ObjC.registerSubclass({
+    name: 'PaperwingMailDelegate',
+    protocols: ['NSSharingServiceDelegate'],
+    methods: {
+      'sharingService:didFailToShareItems:error:': {
+        types: ['void', ['id', 'id', 'id']],
+        implementation: function () { failed = true; },
+      },
+    },
+  });
+  var delegate = $.PaperwingMailDelegate.alloc.init;
+  service.delegate = delegate;
+  if (argv[1]) service.recipients = $([argv[1]]);
+  service.subject = $(argv[2]);
+  var items = $.NSMutableArray.alloc.init;
+  items.addObject($(argv[3]));
+  items.addObject($.NSURL.fileURLWithPath(argv[0]));
+  if (!service.canPerformWithItems(items)) return 'no-account';
+  service.performWithItems(items);
+  for (var i = 0; i < 12 && !failed; i++)
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.25));
+  return failed ? 'failed' : 'open';
+}`;
 /** Linux email apps (their .desktop file) that xdg-email gives an
  *  attachment to; with any other (a browser: a web mail) it would be lost */
 /** How long xdg-email may take to fail before it counts as done */
@@ -113,7 +156,8 @@ function hostEnv(env = process.env) {
  *   shell: { openExternal: (url: string) => Promise<void>, showItemInFolder: (p: string) => void },
  *   mailApp?: () => Promise<{ name?: string, path?: string } | null>,
  *   shareMenu?: (file: string, win: any, at: { x: number, y: number }) => Promise<boolean>,
- *   clipboard?: { writeBuffer: (format: string, data: Buffer) => void },
+ *   clipboard?: { writeBuffer: (format: string, data: Buffer) => void,
+ *     writeText?: (text: string) => void },
  *   run?: typeof spawn,
  *   exec?: typeof execFile,
  * }} deps
@@ -306,8 +350,11 @@ function createSharing({
   }
 
   /** The PDF copied and a mailto: link opened: pasted into the email */
-  async function mailto(file, subject) {
-    const url = `mailto:?subject=${encodeURIComponent(subject)}`;
+  async function mailto(file, subject, { to, body }) {
+    // (an @ stays as it is: some email apps don't read %40)
+    const url = `mailto:${encodeURIComponent(to).replaceAll('%40', '@')}?subject=${encodeURIComponent(subject)}${
+      body ? `&body=${encodeURIComponent(crlf(body))}` : ''
+    }`;
     if (logFile)
       return log({
         action: 'email',
@@ -325,8 +372,24 @@ function createSharing({
     return { ok: true, via: 'mailto', copied: copied.ok };
   }
 
-  /** A new email with the file attached */
-  async function email(file, subject) {
+  /** macOS's Mail, with everything filled in; false if it couldn't */
+  function appleMail(file, subject, { to, body }) {
+    return new Promise((resolve) =>
+      exec(
+        'osascript',
+        ['-l', 'JavaScript', '-e', MAC_COMPOSE, file, to, subject, body],
+        { timeout: 20000 },
+        (err, out) => resolve(!err && String(out ?? '').trim() === 'open')
+      )
+    );
+  }
+
+  /** A new email with the file attached; `to` (one address) and `body` (the
+   *  message, its lines ending in \n) for a signature request */
+  async function email(file, subject, { to = '', body = '' } = {}) {
+    const text = { to, body };
+    /** What the benches read, when there's more than the file */
+    const more = { ...(to ? { to } : {}), ...(body ? { body } : {}) };
     if (platform === 'win32') {
       if (logFile)
         return log({
@@ -334,14 +397,23 @@ function createSharing({
           via: 'mapi',
           file,
           subject,
+          ...more,
           result: { via: 'mapi' },
         });
-      const msg = await runHelper(['mail', '-File', file, '-Subject', subject]);
+      const msg = await runHelper([
+        'mail',
+        '-File',
+        file,
+        '-Subject',
+        subject,
+        ...(to ? ['-To', to] : []),
+        ...(body ? ['-Body', crlf(body)] : []),
+      ]);
       if (msg.type === 'open' || msg.type === 'sent')
         return { ok: true, via: 'mapi' };
       if (msg.type === 'cancelled')
         return { ok: true, via: 'mapi', cancelled: true };
-      return mailto(file, subject);
+      return mailto(file, subject, text);
     }
     if (platform === 'darwin') {
       const appInfo = await mailApp().catch(() => null);
@@ -353,16 +425,28 @@ function createSharing({
             via: 'app',
             app: name,
             file,
+            ...(to || body ? { subject, ...more } : {}),
             result: { via: 'app' },
           });
+        if (
+          (to || body) &&
+          APPLE_MAIL.test(appInfo.path) &&
+          (await appleMail(file, subject, text))
+        )
+          return { ok: true, via: 'app' };
         const opened = await new Promise((resolve) =>
           exec('open', ['-a', appInfo.path, file], { timeout: 15000 }, (err) =>
             resolve(!err)
           )
         );
-        if (opened) return { ok: true, via: 'app' };
+        if (opened) {
+          if (!body) return { ok: true, via: 'app' };
+          // (it takes only the file: the message is pasted in)
+          clipboard?.writeText?.(body);
+          return { ok: true, via: 'app', messageCopied: true };
+        }
       }
-      return mailto(file, subject);
+      return mailto(file, subject, text);
     }
     if (platform === 'linux') {
       const app = await linuxMailApp();
@@ -373,6 +457,7 @@ function createSharing({
             via: 'app',
             app,
             file,
+            ...(to || body ? { subject, ...more } : {}),
             result: { via: 'app' },
           });
         // xdg-email runs the email app itself when it isn't open already,
@@ -384,7 +469,15 @@ function createSharing({
           try {
             child = run(
               'xdg-email',
-              ['--utf8', '--subject', subject, '--attach', file],
+              [
+                '--utf8',
+                '--subject',
+                subject,
+                ...(body ? ['--body', body] : []),
+                '--attach',
+                file,
+                ...(to ? [to] : []),
+              ],
               { detached: true, stdio: 'ignore', env: hostEnv() }
             );
           } catch {
@@ -406,9 +499,9 @@ function createSharing({
         });
         if (opened) return { ok: true, via: 'app' };
       }
-      return mailto(file, subject);
+      return mailto(file, subject, text);
     }
-    return mailto(file, subject);
+    return mailto(file, subject, text);
   }
 
   /** The system's own sharing */
@@ -469,4 +562,11 @@ function createSharing({
   };
 }
 
-module.exports = { createSharing, sharePath, copyName, hostEnv, KEEP_MS };
+module.exports = {
+  createSharing,
+  sharePath,
+  copyName,
+  hostEnv,
+  KEEP_MS,
+  MAC_COMPOSE,
+};

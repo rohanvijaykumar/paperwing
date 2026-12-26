@@ -39,6 +39,7 @@ const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
 const { createSharing, sharePath } = require('./share.cjs');
 const { createDefaultApp } = require('./default-app.cjs');
+const { createRequests, mailOf } = require('./requests.cjs');
 const { readPolicies } = require('./policy.cjs');
 const { registerBatch } = require('./batch.cjs');
 const { createTsaLogins } = require('./tsa-logins.cjs');
@@ -2289,6 +2290,56 @@ ipcMain.handle('paperwing:share', async (e, action, doc, at) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Request signature                                                   */
+/* ------------------------------------------------------------------ */
+
+let requests = null;
+/** The copies of what was sent to be signed (requests.cjs) */
+const getRequests = () =>
+  (requests ??= createRequests({
+    dir: path.join(app.getPath('userData'), 'Signature requests'),
+    write: writeAtomic,
+  }));
+
+/** Keeps the PDF about to be sent; true once it's on disk */
+ipcMain.handle('paperwing:request-keep', async (e, id, about, data) => {
+  const given = senderIsApp(e) && getPieces().given(data);
+  if (!given || typeof id !== 'string') return false;
+  await getRequests().keep(id, about ?? {}, given);
+  return true;
+});
+
+/** A file of the kept copy for another app to take, named after the
+ *  document (the one kept is never given out) */
+async function requestFile(id) {
+  const kept = await getRequests().find(id);
+  return kept && getSharing().writeCopy(kept.name, { file: kept.file });
+}
+
+/** An email with it attached: { to, subject, body } */
+ipcMain.handle('paperwing:request-email', async (e, id, mail) => {
+  const file = senderIsApp(e) && (await requestFile(id));
+  if (!file) return { ok: false, code: 'bad-request' };
+  const { subject, to, body } = mailOf(mail);
+  return getSharing().email(file, subject, { to, body });
+});
+
+ipcMain.handle('paperwing:request-copy', async (e, id) => {
+  const file = senderIsApp(e) && (await requestFile(id));
+  return file ? getSharing().copy(file) : { ok: false, code: 'bad-request' };
+});
+
+ipcMain.handle('paperwing:request-list', (e) =>
+  senderIsApp(e) ? getRequests().list() : []
+);
+ipcMain.handle('paperwing:request-delete', (e, id) =>
+  senderIsApp(e) ? getRequests().remove(id) : false
+);
+ipcMain.handle('paperwing:request-clear', (e) =>
+  senderIsApp(e) ? getRequests().clear() : false
+);
+
+/* ------------------------------------------------------------------ */
 /* Updates                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -2667,6 +2718,14 @@ app.whenReady().then(async () => {
   // Recent files that were moved or deleted since leave the jump list (not
   // while the window is starting up)
   setTimeout(() => updateJumpList(), 5000);
+  // (copies of signature requests kept for a year)
+  setTimeout(
+    () =>
+      void getRequests()
+        .sweep()
+        .catch(() => {}),
+    20000
+  );
 
   // Exports that aren't PDFs (images, Word, ZIP...) ask where to save
   session.defaultSession.on('will-download', (_e, item) => {

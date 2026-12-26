@@ -73,6 +73,8 @@ export interface LoadedForm {
   /** The signature request in the document (its fields' roles are read
    *  into them) */
   request: SignRequest | null;
+  /** It's signed with a certificate: changing it breaks that signature */
+  signed: boolean;
 }
 
 /** Text from a PDF string or stream (a JavaScript action's) */
@@ -548,5 +550,6 @@ export async function loadForm(
     calcOrder,
     tabOrder,
     request,
+    signed: all.some(isSignedSignature),
   };
 }

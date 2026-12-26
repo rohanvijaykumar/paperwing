@@ -54,6 +54,7 @@ const REPORT = ['report', 'report-replies'];
 const TOOLS = ['tools', 'tools-panel', 'parity', 'results', 'stuck-run'];
 const OCR = ['ocr', 'ocr-stamps', 'background-work', 'read-aloud'];
 const FORMS = ['form-authoring', 'form-prepare', 'form-actions', 'forms'];
+const REQUEST = ['request-signature', 'request-email'];
 const EDIT = [
   'edit-arrange',
   'edit-zoom',
@@ -94,6 +95,11 @@ export const FILES = [
     ['sign-image', 'signatures', 'sign-page'],
   ],
   [/^(src\/)?sign\/|sign-request|^src\/acro\/form-layer/, ['sign-page']],
+  [
+    /sign-request|custom\/(request-|field-editor|form-)|^desktop\/(requests|share)/,
+    REQUEST,
+  ],
+  [/custom\/field-editor/, FORMS],
   [/^src\/acro\/(tools\/)?(custom\/)?redact|redactions/, ['redact-find']],
   [/bates/, ['bates-files']],
   [/ocr|tesseract/i, OCR],

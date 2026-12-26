@@ -71,7 +71,7 @@ jobs:
           node --test desktop/tests/escl.test.mjs
           node --test desktop/tests/jpeg.test.mjs
           node --test desktop/tests/print.test.mjs
-          node --test desktop/tests/share.test.mjs
+          node --test desktop/tests/share.test.mjs desktop/tests/requests.test.mjs
           node --test desktop/tests/default-app.test.mjs
           node --test desktop/tests/sane.test.mjs
           node --test desktop/tests/packaging.test.mjs
@@ -117,7 +117,8 @@ jobs:
                    measure measure-use viewer-popups edit-arrange edit-zoom \
                    ui-sweep background-work sign-image sign-page ocr drag-select \
                    large-files large-save recovery everyday copy-comments \
-                   copy-objects page-labels save-locked stuck-run default-app; do
+                   copy-objects page-labels save-locked stuck-run default-app \
+                   request-signature request-email; do
             echo "::group::$b"
             # (a bench from a branch not merged in yet)
             [ -f "bench/check-$b.mjs" ] || { echo "(no bench/check-$b.mjs here)"; echo "::endgroup::"; continue; }
