@@ -15,6 +15,7 @@ import {
   rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { join, basename, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -25,6 +26,7 @@ const {
   copyName,
   hostEnv,
   KEEP_MS,
+  MAC_COMPOSE,
 } = require('../share.cjs');
 
 const TMP = process.env.BENCH_TMP || tmpdir();
@@ -406,4 +408,174 @@ test('the system’s programs get the environment without the AppImage’s folde
   // Not an AppImage: left as it is
   const plain = { PATH: '/usr/bin' };
   assert.equal(hostEnv(plain), plain);
+});
+
+/** A signature request's email */
+const REQUEST = {
+  to: 'sam@example.com',
+  body: "Hi Sam,\n\nThere's nothing to install & nothing is uploaded.\n",
+};
+const REQUEST_URL =
+  "mailto:sam@example.com?subject=Please%20sign%3A%20Offer.pdf&body=Hi%20Sam%2C%0D%0A%0D%0AThere's%20nothing%20to%20install%20%26%20nothing%20is%20uploaded.%0D%0A";
+
+test('a signature request on Windows: the recipient and the message too', async (t) => {
+  const calls = [];
+  const { share } = setup(t, {
+    platform: 'win32',
+    run: fakeRun(['{"type":"open"}'], calls),
+  });
+  await share.email('C:\\a\\Offer.pdf', 'Please sign: Offer.pdf', REQUEST);
+  assert.deepEqual(calls[0], [
+    'mail',
+    '-File',
+    'C:\\a\\Offer.pdf',
+    '-Subject',
+    'Please sign: Offer.pdf',
+    '-To',
+    'sam@example.com',
+    '-Body',
+    REQUEST.body.replaceAll('\n', '\r\n'),
+  ]);
+  // Its email app takes no attachments: all of it in the mailto: link
+  const web = setup(t, {
+    platform: 'win32',
+    run: (f, args) =>
+      fakeRun(
+        args[0] === 'copy'
+          ? ['{"type":"copied"}']
+          : ['{"type":"error","code":"no-mail-app"}'],
+        []
+      )(f, args),
+  });
+  assert.deepEqual(
+    await web.share.email(
+      'C:\\a\\Offer.pdf',
+      'Please sign: Offer.pdf',
+      REQUEST
+    ),
+    { ok: true, via: 'mailto', copied: true }
+  );
+  assert.deepEqual(web.opened, [REQUEST_URL]);
+});
+
+/** macOS: `compose` is what the system's email service answers */
+function macRequest(t, app, compose) {
+  const texts = [];
+  const execs = [];
+  const s = setup(t, {
+    platform: 'darwin',
+    mailApp: async () => app,
+    clipboard: { writeText: (x) => void texts.push(x) },
+    exec: (cmd, args, opts, cb) => {
+      execs.push([cmd, ...args]);
+      if (args[0] === '-l') return cb(null, `${compose}\n`, '');
+      cb(null, '', '');
+    },
+  });
+  return { ...s, texts, execs };
+}
+const MAIL = { name: 'Mail', path: '/System/Applications/Mail.app' };
+
+test('a signature request on macOS: Mail through the system’s email service', async (t) => {
+  const s = macRequest(t, MAIL, 'open');
+  assert.deepEqual(
+    await s.share.email('/a/Offer.pdf', 'Please sign: Offer.pdf', REQUEST),
+    { ok: true, via: 'app' }
+  );
+  assert.deepEqual(s.execs, [
+    [
+      'osascript',
+      '-l',
+      'JavaScript',
+      '-e',
+      MAC_COMPOSE,
+      '/a/Offer.pdf',
+      'sam@example.com',
+      'Please sign: Offer.pdf',
+      REQUEST.body,
+    ],
+  ]);
+  assert.deepEqual(s.texts, []);
+});
+
+test('…and where that can’t be used the PDF is attached, the message copied', async (t) => {
+  const outlook = {
+    name: 'Microsoft Outlook',
+    path: '/Applications/Microsoft Outlook.app',
+  };
+  for (const [app, compose] of [
+    [MAIL, 'no-account'],
+    [outlook, 'open'],
+  ]) {
+    const s = macRequest(t, app, compose);
+    assert.deepEqual(
+      await s.share.email('/a/Offer.pdf', 'Please sign: Offer.pdf', REQUEST),
+      { ok: true, via: 'app', messageCopied: true }
+    );
+    assert.deepEqual(s.execs.at(-1), ['open', '-a', app.path, '/a/Offer.pdf']);
+    assert.equal(s.execs.length, app === MAIL ? 2 : 1);
+    assert.deepEqual(s.texts, [REQUEST.body]);
+  }
+  const web = macRequest(
+    t,
+    { name: 'Safari', path: '/Applications/Safari.app' },
+    'open'
+  );
+  await web.share.email('/a/Offer.pdf', 'Please sign: Offer.pdf', REQUEST);
+  assert.deepEqual(web.opened, [REQUEST_URL]);
+});
+
+test(
+  'macOS runs the email service’s script (up to opening the email)',
+  { skip: process.platform !== 'darwin' },
+  (t) => {
+    const { dir } = setup(t);
+    const file = join(dir, 'Offer.pdf');
+    writeFileSync(file, '%PDF-1.4');
+    // (whether Mail has an account is this Mac's business: not opened)
+    const dry = MAC_COMPOSE.replace(
+      "if (!service.canPerformWithItems(items)) return 'no-account';",
+      `service.canPerformWithItems(items);
+       return [ObjC.unwrap(service.subject), ObjC.deepUnwrap(service.recipients).join(),
+         items.count, ObjC.unwrap(items.objectAtIndex(1).path)].join('|');`
+    );
+    assert.notEqual(dry, MAC_COMPOSE);
+    const out = execFileSync(
+      'osascript',
+      ['-l', 'JavaScript', '-e', dry, file, REQUEST.to, 'Sign: é', 'Hi'],
+      { encoding: 'utf8', timeout: 60000 }
+    ).trim();
+    assert.match(out, /^Sign: é\|sam@example\.com\|2\|.*Offer\.pdf$/);
+  }
+);
+
+test('a signature request on Linux: xdg-email gets the message and the address', async (t) => {
+  const calls = [];
+  const { share } = setup(t, {
+    platform: 'linux',
+    exec: (cmd, args, opts, cb) => cb(null, 'thunderbird.desktop\n'),
+    run: (cmd, args) => {
+      calls.push([cmd, ...args]);
+      const child = new EventEmitter();
+      setImmediate(() => child.emit('exit', 0));
+      return child;
+    },
+  });
+  assert.deepEqual(
+    await share.email('/a/Offer.pdf', 'Please sign: Offer.pdf', REQUEST),
+    { ok: true, via: 'app' }
+  );
+  assert.deepEqual(calls, [
+    [
+      'xdg-email',
+      '--utf8',
+      '--subject',
+      'Please sign: Offer.pdf',
+      '--body',
+      REQUEST.body,
+      '--attach',
+      '/a/Offer.pdf',
+      'sam@example.com',
+    ],
+  ]);
 });

@@ -24,7 +24,6 @@ import {
 import { refreshQuickMode, setQuickMode, type QuickMode } from '../quick-modes';
 import { el } from '../dom';
 import { icon, type IconName } from '../../icons';
-import type { SignRequest } from '../../sign-request/request';
 import {
   TYPES,
   isSquare,
@@ -55,7 +54,7 @@ import {
   orderDialog,
   pickFormData,
 } from '../../form-dialogs';
-import { loadForm } from './form-creator-load';
+import { loadForm, type LoadedForm } from './form-creator-load';
 import {
   FieldLayer,
   type FieldCue,
@@ -137,6 +136,22 @@ function boxId(el: Element): number {
   return n;
 }
 
+/** How the fields are written, when there's more to it than that */
+interface ApplyHow {
+  /** Even with nothing changed */
+  always?: boolean;
+  /** The panel's button meanwhile, what's said when it's done ('': nothing)
+   *  and when it fails */
+  busy?: string;
+  done?: string;
+  failed?: string;
+  /** The last thing done to the document before it's saved */
+  finish?: BuildOptions['finish'];
+  /** What was made, before it's shown; throwing leaves the document as it
+   *  was */
+  made?: (bytes: ArrayBuffer) => Promise<void>;
+}
+
 export abstract class FieldEditor {
   readonly el = document.createElement('div');
   protected fields: PrepField[] = [];
@@ -167,6 +182,10 @@ export abstract class FieldEditor {
   private gone = false;
   /** Names of the document's fields read into the list */
   protected extracted = new Set<string>();
+  /** What was read from the document (null: it couldn't be) */
+  protected loaded: LoadedForm | null = null;
+  /** It couldn't be, as it's password-protected */
+  protected locked = false;
   /** The document's other fields' names */
   protected reserved = new Set<string>();
   protected docRadioGroups = new Set<string>();
@@ -234,17 +253,8 @@ export abstract class FieldEditor {
           : 'Add a field first',
     };
   }
-  /** The document was read: the signature request in it, if it has one */
-  protected loadedRequest(_request: SignRequest | null): void {}
-  /** Writes the fields into the document's bytes */
-  protected build(
-    bytes: ArrayBuffer,
-    fields: BuildField[],
-    replace: string[],
-    options: BuildOptions
-  ): Promise<ArrayBuffer> {
-    return buildForm(bytes, fields, replace, options);
-  }
+  /** The document was read (`loaded`, `locked`) */
+  protected wasLoaded(): void {}
 
   get tabId(): string {
     return this.host.tabId;
@@ -1049,13 +1059,15 @@ export abstract class FieldEditor {
     const gen = ++this.loadGen;
     const bytes = await this.host.exportDoc();
     if (this.disposed || gen !== this.loadGen || !bytes) return;
-    let loaded: Awaited<ReturnType<typeof loadForm>> | null = null;
+    let loaded: LoadedForm | null = null;
+    let locked = false;
     try {
       loaded = await loadForm(bytes, nextId);
     } catch (err) {
       console.error(err);
+      locked = /encrypt/i.test(String(err));
       this.host.toast(
-        /encrypt/i.test(String(err))
+        locked
           ? "This PDF is password-protected, so its form can't be changed here. Remove its password first (Protect ▸ Remove password)."
           : "Couldn't read this PDF's form."
       );
@@ -1067,6 +1079,8 @@ export abstract class FieldEditor {
     );
     const before = this.selected();
     this.fields = [...(loaded?.fields ?? []), ...kept];
+    this.loaded = loaded;
+    this.locked = locked;
     this.extracted = loaded?.extracted ?? new Set();
     this.reserved = loaded?.reserved ?? new Set();
     this.docRadioGroups = loaded?.radioGroups ?? new Set();
@@ -1108,7 +1122,7 @@ export abstract class FieldEditor {
     // a new field's box)
     if (this.selected() !== before) this.props?.redrawProps();
     this.redrawAll();
-    this.loadedRequest(loaded?.request ?? null);
+    this.wasLoaded();
   }
 
   protected docChanged() {
@@ -1160,9 +1174,10 @@ export abstract class FieldEditor {
     });
   }
 
-  /** Writes the fields into the document (one Undo step) */
-  protected async apply() {
-    if (this.busy || !this.dirty) return;
+  /** Writes the fields into the document (one Undo step); false if it
+   *  didn't. `how`: what a request does besides */
+  protected async apply(how: ApplyHow = {}): Promise<boolean> {
+    if (this.busy || !(this.dirty || how.always)) return false;
     const problems = this.nameProblems();
     if (problems.length) {
       await this.host.ask(
@@ -1172,7 +1187,7 @@ export abstract class FieldEditor {
         true
       );
       if (!this.disposed) this.select(problems[0].id);
-      return;
+      return false;
     }
     const written = [...this.fields];
     const fields: BuildField[] = written.map((f) => ({ ...f }));
@@ -1181,7 +1196,7 @@ export abstract class FieldEditor {
     this.busy = true;
     this.applying = true;
     this.syncButtons();
-    this.panel?.busy('Adding fields…');
+    this.panel?.busy(how.busy ?? 'Adding fields…');
     let ok: boolean;
     try {
       const options = {
@@ -1190,18 +1205,24 @@ export abstract class FieldEditor {
           this.tabOrderChanged && this.tabOrderValue !== null
             ? this.tabOrderValue
             : undefined,
+        finish: how.finish,
       };
       ok = await this.host.apply(
-        (bytes) => this.build(bytes, fields, replace, options),
-        n ? `Added ${n} field${n === 1 ? '' : 's'}` : 'Removed the fields',
-        "Couldn't add the fields"
+        async (bytes) => {
+          const made = await buildForm(bytes, fields, replace, options);
+          await how.made?.(made);
+          return made;
+        },
+        how.done ??
+          (n ? `Added ${n} field${n === 1 ? '' : 's'}` : 'Removed the fields'),
+        how.failed ?? "Couldn't add the fields"
       );
     } finally {
       this.busy = false;
       this.applying = false;
       if (!this.disposed) this.panel?.idle();
     }
-    if (this.disposed) return;
+    if (this.disposed) return ok;
     if (ok) {
       // They're the document's now: read back from it
       for (const f of written) f.origin = 'doc';
@@ -1209,6 +1230,7 @@ export abstract class FieldEditor {
       await this.load();
     }
     this.syncButtons();
+    return ok;
   }
 
   // ---- tab order and calculation order ----

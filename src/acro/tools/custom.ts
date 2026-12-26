@@ -77,7 +77,12 @@ export interface CustomToolHost {
   openMany(files: File[]): Promise<number>;
   /** Save as… for a file the tool made */
   saveFile(blob: Blob, name: string): void;
-  toast(message: string, action?: { label: string; onClick: () => void }): void;
+  /** (`showFor`: ms, for one that takes longer to read) */
+  toast(
+    message: string,
+    action?: { label: string; onClick: () => void },
+    showFor?: number
+  ): void;
   /** A failure, with Report */
   error(message: string): void;
   /** A Paperwing dialog with these buttons; Escape gives `cancel` */

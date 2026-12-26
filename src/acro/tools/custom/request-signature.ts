@@ -11,8 +11,18 @@ import type { CustomTool } from '../custom';
 import { toolPanel } from '../panel';
 import { defineTool, type Values } from '../spec';
 import { el } from '../dom';
-import { key } from '../../desktop';
-import type { Role, SignRequest } from '../../sign-request/request';
+import { desktop, isMac, key, type ShareResult } from '../../desktop';
+import { handOver } from '../../pieces';
+import { requestEmail } from '../../sign-request/email';
+import {
+  emailAddress,
+  type Person,
+  type RequestField,
+  type Role,
+  type SignRequest,
+} from '../../sign-request/request';
+import { writeRequest } from '../../sign-request/request-pdf';
+import { askSender, sender } from '../../sign-request/sender';
 import {
   TYPES,
   isSquare,
@@ -153,6 +163,23 @@ const pickOf = (id: string) => PICKS.find((p) => p.id === id)!;
 /** What the signature block places, from the top */
 const BLOCK_PICKS = ['signature', 'name', 'title', 'signed'].map(pickOf);
 
+/** What a person can't fill in */
+const NOT_FILLED: FieldType[] = ['button', 'image', 'barcode'];
+
+/** The fields the signer fills in, by name */
+export function requestFields(fields: PrepField[]): SignRequest['fields'] {
+  // (no prototype: a field may be called "constructor")
+  const out: Record<string, RequestField> = Object.create(null);
+  for (const f of fields)
+    if (!f.readOnly && !NOT_FILLED.includes(f.type))
+      out[f.name] ??= {
+        role: f.role ?? 'other',
+        signer: 0,
+        ...(f.type === 'date' && f.dateFormat ? { format: f.dateFormat } : {}),
+      };
+  return out;
+}
+
 const SPEC = defineTool({
   id: 'request-signature',
   groups: [
@@ -280,8 +307,8 @@ class RequestEditor extends FieldEditor {
   }
 
   /** The person last asked to sign this document */
-  protected loadedRequest(request: SignRequest | null) {
-    const who = request?.signers[0];
+  protected wasLoaded() {
+    const who = this.loaded?.request?.signers[0];
     const now = this.panel?.values();
     if (!who || !now || now.name || now.email) return;
     this.panel?.setValues({ name: who.name, email: who.email });
@@ -357,17 +384,142 @@ class RequestEditor extends FieldEditor {
 
   private async request(values: Values) {
     if (this.busy) return;
-    const who = String(values.name ?? '').trim();
-    if (!this.fields.some((f) => f.type === 'signature' && !f.readOnly)) {
-      await this.host.ask(
-        'Add a signature field',
-        `There’s nowhere to sign yet. Pick Signature block or Signature, then click where ${who || 'they'} should sign.`,
-        [{ label: 'OK', value: true }],
-        true
+    const signer = String(values.name ?? '').trim();
+    const address = String(values.email ?? '').trim();
+    if (this.locked)
+      return this.say(
+        'This PDF is password-protected',
+        'Whoever signs it couldn’t open it on the signing page. Remove its password first (Protect ▸ Remove password), then email the request.'
       );
+    if (!this.fields.some((f) => f.type === 'signature' && !f.readOnly))
+      return this.say(
+        'Add a signature field',
+        `There’s nowhere to sign yet. Pick Signature block or Signature, then click where ${signer || 'they'} should sign.`
+      );
+    if (address && !emailAddress(address))
+      return this.say(
+        'Check the email address',
+        `“${address}” isn’t one email address. Correct it, or leave it empty and address the email in your email app.`
+      );
+    if (!desktop?.requests) {
+      this.host.toast('Requests are sent from the Paperwing desktop app.');
       return;
     }
-    await this.apply();
+    const marks = this.pendingRedactions();
+    if (marks)
+      return this.say(
+        'Apply redactions first',
+        `${marks === 1 ? '1 redaction mark isn’t' : `${marks} redaction marks aren’t`} applied yet, so the text under ${marks === 1 ? 'it' : 'them'} would still be in the PDF you send. Apply ${marks === 1 ? 'it' : 'them'} in Redact, then email the request.`
+      );
+    if (this.loaded?.signed && !(await this.mayBreakSignatures())) return;
+    const from = sender() ?? (await askSender());
+    if (!from || this.disposed) return;
+    await this.send({ name: signer, email: address }, from);
+  }
+
+  /** Redaction marks in the document that aren't applied yet */
+  private pendingRedactions(): number {
+    try {
+      const redaction = this.host.viewer.cap('redaction') as {
+        getState?(): { pendingCount?: number };
+      };
+      return redaction.getState?.().pendingCount ?? 0;
+    } catch {
+      // (nothing was ever redacted here)
+      return 0;
+    }
+  }
+
+  private async say(title: string, message: string) {
+    await this.host.ask(title, message, [{ label: 'OK', value: true }], true);
+  }
+
+  /** (asked each time: the copy sent is the one that matters) */
+  private mayBreakSignatures(): Promise<boolean> {
+    return this.host.ask(
+      'Send a digitally signed PDF?',
+      `${this.host.docName()} is digitally signed with a certificate. Adding the request changes it, so that signature will no longer be valid in the PDF you send. To keep it valid, have the others sign first, and sign with your certificate last.`,
+      [
+        { label: 'Cancel', value: false, kind: 'secondary' },
+        { label: 'Send anyway', value: true, kind: 'primary' },
+      ],
+      false
+    );
+  }
+
+  /** The fields go into the document with the request, a copy of just that
+   *  PDF is kept, and it's attached to an email */
+  private async send(signer: Person, from: Person) {
+    const requests = desktop!.requests!;
+    const name = this.host.docName();
+    const request: SignRequest = {
+      id: crypto.randomUUID(),
+      from,
+      signers: [signer],
+      fields: requestFields(this.fields),
+      sent: new Date().toISOString(),
+    };
+    const { id } = request;
+    const ok = await this.apply({
+      always: true,
+      busy: 'Preparing the email…',
+      done: '',
+      failed: 'Couldn’t prepare the request',
+      finish: (doc) => writeRequest(doc, request),
+      made: async (bytes) => {
+        const kept = await handOver(desktop!, bytes, (data) =>
+          requests.keep(id, { name, to: signer.email }, data)
+        ).catch(() => false);
+        if (!kept) throw new Error('a copy of it couldn’t be saved');
+      },
+    });
+    if (!ok) {
+      // (it wasn't sent)
+      void requests.delete(id).catch(() => {});
+      return;
+    }
+    this.host.toast(`Opening an email with ${name} attached…`);
+    const sent = await requests
+      .email(id, requestEmail(name, signer, from))
+      .catch((): ShareResult => ({ ok: false }));
+    this.tell(id, name, signer, sent);
+  }
+
+  /** What's left to do in the email app, if anything */
+  private tell(id: string, name: string, signer: Person, res: ShareResult) {
+    const paste = isMac ? '⌘V' : 'Ctrl+V';
+    if (!res.ok)
+      this.host.toast(
+        `Couldn’t open an email app for ${name}`,
+        {
+          label: 'Copy the PDF',
+          onClick: () =>
+            void desktop!
+              .requests!.copy(id)
+              .then((r) =>
+                this.host.toast(
+                  r.ok
+                    ? `${name} is copied: paste it (${paste}) into an email`
+                    : `Couldn’t copy ${name}`
+                )
+              ),
+        },
+        12000
+      );
+    else if (res.via === 'mailto')
+      this.host.toast(
+        res.copied
+          ? `${name} is copied: paste it (${paste}) into the email to attach it`
+          : `Attach ${name} to the email (it couldn’t be copied)`,
+        undefined,
+        12000
+      );
+    else if (res.messageCopied)
+      this.host.toast(
+        `The message is copied: paste it (${paste}) into the email${signer.email ? `, and address it to ${signer.email}` : ''}`,
+        undefined,
+        12000
+      );
   }
 }
 

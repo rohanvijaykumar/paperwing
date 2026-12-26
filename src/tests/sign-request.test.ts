@@ -12,7 +12,16 @@ import {
   type SignRequest,
 } from '../acro/sign-request/request';
 import { readRequest, writeRequest } from '../acro/sign-request/request-pdf';
-import { formatDateExample } from '../acro/tools/custom/form-creator-model';
+import { requestEmail, SIGN_PAGE } from '../acro/sign-request/email';
+import { buildForm } from '../acro/tools/custom/form-creator-build';
+import { loadForm } from '../acro/tools/custom/form-creator-load';
+import { requestFields } from '../acro/tools/custom/request-signature';
+import {
+  formatDateExample,
+  newField,
+  type FieldType,
+  type PrepField,
+} from '../acro/tools/custom/form-creator-model';
 import {
   inkPdfOps,
   inkSteps,
@@ -293,5 +302,86 @@ describe('a signature drawn into a box', () => {
     expect(parseFloat(ops[2])).toBeCloseTo(thickness, 2);
     expect(ops.slice(-2)).toEqual(['S', 'Q']);
     expect(ops).toHaveLength(steps.length + 5);
+  });
+});
+
+describe('sending a request', () => {
+  it('writes the email the sender sees', () => {
+    const mail = requestEmail(
+      'Agreement.pdf',
+      { name: 'Sam Lee', email: 'sam@example.com' },
+      { name: 'Alex Morgan', email: 'alex@example.com' }
+    );
+    expect(mail.to).toBe('sam@example.com');
+    expect(mail.subject).toBe('Please sign: Agreement.pdf');
+    expect(mail.body).toBe(
+      `Hi Sam,
+
+Please sign the attached PDF:
+
+1. Save it to your device.
+2. Go to ${SIGN_PAGE} and open it there.
+3. Fill it in, sign, and email it back to me from that page.
+
+There's nothing to install and no account to make. The PDF isn't uploaded.
+
+Thanks,
+Alex Morgan
+`
+    );
+    expect(
+      requestEmail(
+        'a.pdf',
+        { name: ' ', email: '' },
+        { name: 'A', email: 'a@b.com' }
+      ).body
+    ).toMatch(/^Hi,\n/);
+  });
+
+  const made = (type: FieldType, over: Partial<PrepField>): PrepField => ({
+    ...newField(String(over.name), type, 1, 0, 50, 50),
+    ...over,
+  });
+
+  it('lists the fields a person fills in, each once, with what it’s for', () => {
+    const fields = requestFields([
+      made('signature', { name: 'Signature', role: 'signature' }),
+      made('date', { name: 'Signed', role: 'date', dateFormat: 'mmm d, yyyy' }),
+      made('radio', { name: 'Plan' }),
+      made('radio', { name: 'Plan' }),
+      made('text', { name: 'constructor' }),
+      made('text', { name: 'Total', readOnly: true }),
+      made('button', { name: 'Reset' }),
+      made('image', { name: 'Photo' }),
+      made('barcode', { name: 'Code' }),
+    ]);
+    expect({ ...fields }).toEqual({
+      Signature: { role: 'signature', signer: 0 },
+      Signed: { role: 'date', signer: 0, format: 'mmm d, yyyy' },
+      Plan: { role: 'other', signer: 0 },
+      constructor: { role: 'other', signer: 0 },
+    });
+  });
+
+  it('goes into the PDF with its fields, and is read back with them', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    const bytes = (await doc.save()).slice().buffer;
+    const fields = [
+      made('signature', { name: 'Signature', role: 'signature' }),
+      made('text', { name: 'Name', role: 'name', x: 50, y: 200 }),
+    ];
+    const asked = request({ fields: requestFields(fields) });
+    const out = await buildForm(bytes, fields, [], {
+      finish: (d) => writeRequest(d, asked),
+    });
+    let n = 0;
+    const loaded = await loadForm(out, () => `f${++n}`);
+    expect(loaded.request?.id).toBe(asked.id);
+    expect(loaded.signed).toBe(false);
+    expect(loaded.fields.map((f) => [f.name, f.role])).toEqual([
+      ['Signature', 'signature'],
+      ['Name', 'name'],
+    ]);
   });
 });

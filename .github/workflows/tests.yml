@@ -433,6 +433,16 @@ jobs:
         working-directory: desktop
         run: node bench/check-sign-page.mjs
 
+      - name: Request signature (its panel, its fields, handed over from Prepare a form)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-request-signature.mjs
+
+      - name: Request signature's email (the PDF, its copy, the message, Preferences)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-request-email.mjs
+
       - name: Prepare a form (field settings, arranging, undo, round trip)
         if: ${{ !cancelled() }}
         working-directory: desktop
@@ -534,6 +544,9 @@ jobs:
       # Saving: a file another app has open or that is read-only
       - name: Saving files
         run: node --test desktop/tests/save-file.test.mjs desktop/tests/pieces.test.mjs
+
+      - name: Sharing, and emailing a signature request
+        run: node --test desktop/tests/share.test.mjs desktop/tests/requests.test.mjs
 
       # Found on the real multicast group, as on a home or office network
       - name: Network scanner found over multicast DNS

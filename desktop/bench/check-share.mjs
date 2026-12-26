@@ -155,13 +155,14 @@ check(
   JSON.stringify(labels) ===
     JSON.stringify([
       'Email as attachment',
+      'Request signature…',
       ...(linux ? [] : [sheetLabel]),
       'Copy the file',
       revealLabel,
     ]) && items.every((i) => !i.disabled),
   linux
-    ? 'its menu: email, copy, show in folder (Linux has no share sheet)'
-    : 'its menu: email, the system’s sharing, copy, show in folder',
+    ? 'its menu: email, request a signature, copy, show in folder (Linux has no share sheet)'
+    : 'its menu: email, request a signature, the system’s sharing, copy, show in folder',
   JSON.stringify(labels)
 );
 
