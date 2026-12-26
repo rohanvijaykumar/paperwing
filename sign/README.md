@@ -8,7 +8,8 @@ no server, no account, and nothing is uploaded or kept, the signature included.
 | ------------------------------------------ | ------------------------------------------------------------------------------- |
 | `sign/`                                    | The page's HTML, its build (`vite.config.ts`) and what it may load (`csp.mjs`)  |
 | `src/sign/main.ts`                         | The steps: choose the PDF, fill in and sign, send back                          |
-| `src/sign/fields.ts`                       | Which fields, in what order, what's left, what fills itself in                  |
+| `src/sign/fields.ts`                       | Which fields, whose turn it is, what's left, the emails                         |
+| `src/sign/answers.ts`                      | What's typed, held to what the sender set for it                                |
 | `src/sign/pages.ts`, `pdf.ts`              | The pages and fields, drawn by PDF.js                                           |
 | `src/sign/save.ts`                         | The signed PDF                                                                  |
 | `src/sign/send.ts`                         | Sending it back: the share menu on a phone, else saving it and opening an email |
@@ -23,6 +24,7 @@ It uses the app's styles and dialogs, so it looks like Paperwing, but nothing th
   incremental save), so the signed PDF begins with exactly the bytes that were sent. `save.ts`
   checks each file for that, and gives none that fails.
 - **Only the fields asked for** can be changed when the PDF carries a request.
+- **No scripts from the PDF run.** The standard form scripts are read as the settings that made them.
 - **Nothing goes out.** The page loads only its own files, sends nothing, and keeps nothing.
 - **It never asks for a password**, to a PDF or to anything else.
 - A request that has been sent has to open in every later version of the page.

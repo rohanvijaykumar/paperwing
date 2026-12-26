@@ -241,7 +241,9 @@ namespace Paperwing.Share
                 if (to != "")
                 {
                     recips = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(MapiRecipDescW)));
-                    Marshal.StructureToPtr(new MapiRecipDescW { ulRecipClass = MAPI_TO, lpszName = to, lpszAddress = "SMTP:" + to }, recips, false);
+                    // (as if it were typed, for the email app to look up. With an address of its own, Outlook takes
+                    // them for someone who reads its rich text, and adds a winmail.dat that Gmail shows as "noname")
+                    Marshal.StructureToPtr(new MapiRecipDescW { ulRecipClass = MAPI_TO, lpszName = to }, recips, false);
                     message.nRecipCount = 1;
                     message.lpRecips = recips;
                 }

@@ -1,10 +1,9 @@
 /**
  * Who asks for a signature: the signer sees their name, and the signed PDF
- * goes back to their address. Asked for with the first request, then kept in
- * Preferences (on this computer only).
+ * goes back to their address. Typed in the panel with the first request, then
+ * kept in Preferences (on this computer only).
  */
 import './sender.css';
-import { showModal } from '../modal';
 import { getPrefs, setPrefs } from '../prefs';
 import { el } from '../tools/dom';
 import { icon } from '../icons';
@@ -20,99 +19,11 @@ export function sender(): Person | null {
   return name && email ? { name, email } : null;
 }
 
+/** Kept for the next request */
+export const keepSender = (p: Person) => setPrefs({ requestFrom: p });
+
 const box = (id: string, value: string, more: Record<string, string>) =>
   el('input', { type: 'text', class: 'dlg-input', id, value, ...more });
-
-/** Their name and address, typed: what's wrong with them, or the two */
-function read(name: HTMLInputElement, email: HTMLInputElement) {
-  const typed = name.value.trim().slice(0, 200);
-  const at = emailAddress(email.value);
-  if (!typed) return { wrong: name, why: 'Enter your name.' };
-  if (!at)
-    return {
-      wrong: email,
-      why: email.value.trim()
-        ? 'Check your email address.'
-        : 'Enter your email address.',
-    };
-  return { person: { name: typed, email: at } };
-}
-
-/** Asks for them, once: null if it's closed */
-export function askSender(): Promise<Person | null> {
-  return new Promise((resolve) => {
-    const known = (getPrefs().requestFrom ?? {}) as Partial<Person>;
-    const name = box('rq-name', String(known.name ?? ''), {
-      autocomplete: 'name',
-    });
-    const email = box('rq-email', String(known.email ?? ''), {
-      autocomplete: 'email',
-      inputmode: 'email',
-      spellcheck: 'false',
-    });
-    const status = el('p', { class: 'rq-status', role: 'alert' });
-    const finish = (p: Person | null) => {
-      document.removeEventListener('keydown', onKey, true);
-      backdrop.remove();
-      resolve(p);
-    };
-    const go = () => {
-      const r = read(name, email);
-      if (!r.person) {
-        status.textContent = r.why;
-        r.wrong.focus();
-        return;
-      }
-      setPrefs({ requestFrom: r.person });
-      finish(r.person);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
-      const typing = e.target === name || e.target === email;
-      if (e.key !== 'Escape' && !(e.key === 'Enter' && typing)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (e.key === 'Escape') finish(null);
-      else go();
-    };
-    const button = (cls: string, label: string, onClick: () => void) =>
-      el('button', { type: 'button', class: cls, onClick }, label);
-    const backdrop = el(
-      'div',
-      { class: 'dlg-backdrop' },
-      el(
-        'div',
-        { class: 'dlg', role: 'dialog', 'aria-labelledby': 'rq-title' },
-        el(
-          'div',
-          { class: 'dlg-head' },
-          el('h2', { id: 'rq-title' }, 'Your name and email')
-        ),
-        el(
-          'div',
-          { class: 'dlg-body' },
-          el(
-            'p',
-            {},
-            'The person signing sees your name, and sends the signed PDF back to this address. You can change both in Preferences.'
-          ),
-          el('label', { class: 'cs-field' }, el('span', {}, 'Name'), name),
-          el('label', { class: 'cs-field' }, el('span', {}, 'Email'), email),
-          status,
-          el(
-            'div',
-            { class: 'dlg-actions' },
-            button('pill-btn', 'Cancel', () => finish(null)),
-            button('accent-btn', 'Continue', go)
-          )
-        )
-      )
-    );
-    document.addEventListener('keydown', onKey, true);
-    showModal(backdrop);
-    (name.value ? email : name).focus();
-  });
-}
 
 /** What Preferences lends the section */
 interface Ui {

@@ -242,6 +242,16 @@ export abstract class FieldEditor {
   protected starred(_f: PrepField): boolean {
     return false;
   }
+  /** Whose it is, by their colour */
+  protected tint(_f: PrepField): string | undefined {
+    return undefined;
+  }
+  /** What the tool sets for the fields selected, over their properties */
+  protected lead(_fields: PrepField[]): HTMLElement[] {
+    return [];
+  }
+  /** A field has another name now */
+  protected fieldRenamed(_from: string, _to: string): void {}
   /** Whether the panel's button works, and why not */
   protected runState(): { disabled: boolean; title: string } {
     return {
@@ -331,11 +341,14 @@ export abstract class FieldEditor {
         );
         // (actions that show, hide, reset or submit it follow)
         renameInActions(this.fields, from, to);
+        this.fieldRenamed(from, to);
       },
       fieldNames: (f) => this.fieldNames(f),
       allFieldNames: () => this.allFieldNames(),
       calcOrder: () => void this.openCalcOrder(),
       starred: (f) => this.starred(f),
+      tint: (f) => this.tint(f),
+      lead: (fields) => this.lead(fields),
     });
     this.layer = new FieldLayer(this.host.viewer, this.tabId, {
       fields: () => this.fields,
@@ -345,6 +358,7 @@ export abstract class FieldEditor {
       picked: () => this.picked,
       cue: (f) => this.cue(f),
       starred: (f) => this.starred(f),
+      tint: (f) => this.tint(f),
       select: (id, mode) => this.select(id, mode),
       place: (id, page, box) => this.place(id, page, box),
       moved: (group) => {

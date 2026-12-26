@@ -206,8 +206,10 @@ describe('a PDF that comes back', () => {
       filled: {
         untouched: false,
         missing: [],
+        waiting: [],
         replaced: [],
-        signer: 'Sam Lee',
+        redone: [],
+        names: ['Sam Lee'],
       },
     });
   });
@@ -239,6 +241,25 @@ describe('a PDF that comes back', () => {
     expect(r.kind === 'filled' && r.filled.missing).toEqual([]);
   });
 
+  it('filled in, then put right: how it looked before stays, unused', async () => {
+    const again = await field('Name', {
+      V: text('Sam Leigh'),
+      AP: looks(804),
+      M: text('D:20261226'),
+    });
+    const first = add(sent, await complete());
+    const r = await check(
+      add(first, { ...again, 804: drawing('(Sam Leigh) Tj') })
+    );
+    expect(r.kind === 'filled' && r.filled).toMatchObject({
+      missing: [],
+      names: ['Sam Leigh'],
+    });
+    expect(
+      why(await check(add(first, { ...again, 804: drawing(), 805: '(x)' })))
+    ).toBe('something that isn’t used');
+  });
+
   it('says when what the sender had filled in is something else now', async () => {
     const r = await check(
       add(sent, {
@@ -250,6 +271,52 @@ describe('a PDF that comes back', () => {
       })
     );
     expect(r.kind === 'filled' && r.filled.replaced).toEqual(['Price']);
+  });
+
+  it('from two signers, one after the other', async () => {
+    const two: SignRequest = {
+      ...request,
+      signers: [...request.signers, { name: 'Priya Shah', email: '' }],
+      fields: { ...request.fields, Agree: { role: 'other', signer: 1 } },
+    };
+    const all = await complete();
+    const second: Record<number, string> = {};
+    for (const n of [refs.Agree, places.Agree]) {
+      second[n] = all[n];
+      delete all[n];
+    }
+    const first = add(sent, all);
+    const states = async (file: Uint8Array) => {
+      const r = await checkReturned(sent, file, two);
+      return r.kind === 'filled' ? r.filled : why(r);
+    };
+    expect(await states(first)).toMatchObject({
+      missing: ['Agree'],
+      waiting: [1],
+      names: ['Sam Lee', ''],
+      redone: [],
+    });
+    expect(await states(add(first, second))).toMatchObject({
+      missing: [],
+      redone: [],
+    });
+    // The second changes what the first filled in
+    const over = await field('Name', {
+      V: text('Sam Leigh'),
+      AP: undefined,
+      M: text('D:20261226'),
+    });
+    expect(await states(add(first, { ...second, ...over }))).toMatchObject({
+      missing: [],
+      redone: ['Full name'],
+    });
+    // …or takes their signature away, or draws over it
+    expect(
+      await states(add(first, { ...second, 801: drawing('0 0 m S') }))
+    ).toBe('something in the document');
+    expect(
+      await states(add(first, { ...second, [page.num]: await signedPage() }))
+    ).not.toHaveProperty('missing', []);
   });
 
   it('is rewritten when it doesn’t begin with what was sent', async () => {
@@ -519,8 +586,10 @@ describe('what the banner says', () => {
   const filled = (over: Partial<Filled> = {}): Filled => ({
     untouched: false,
     missing: [],
+    waiting: over.missing?.length ? [0] : [],
     replaced: [],
-    signer: 'Sam Lee',
+    redone: [],
+    names: ['Sam Lee'],
     ...over,
   });
   const says = (over: Partial<Filled>) => {
@@ -542,11 +611,11 @@ describe('what the banner says', () => {
     expect(says({ replaced: ['Price'] })).toBe(
       'missing: Sam Lee filled in everything, and changed what was in Price. Nothing else changed.'
     );
-    expect(says({ untouched: true, signer: '' })).toMatch(
+    expect(says({ untouched: true, names: [''] })).toMatch(
       /^missing: Nothing is filled in yet/
     );
     // (no name filled in: as they were asked)
-    expect(says({ signer: '' })).toContain('Sam Lee filled in everything');
+    expect(says({ names: [''] })).toContain('Sam Lee filled in everything');
   });
 
   it('never that it’s fine when the pages differ, or something else was added', () => {
@@ -556,6 +625,7 @@ describe('what the banner says', () => {
           pages: [],
           count: { sent: 2, back: 2 },
           filled: filled(),
+          totals: true,
           ...over,
         },
         request,
@@ -569,6 +639,7 @@ describe('what the banner says', () => {
       'pages 1, 2, 3 and others are different'
     );
     expect(looks({ count: { sent: 2, back: 3 } }, true).tone).toBe('changed');
+    expect(looks({ totals: false }, true).tone).toBe('changed');
     expect(looks({}, false).tone).toBe('unsure');
     expect(looks({}, true).tone).toBe('ok');
     expect(looks({ filled: filled({ missing: ['X'] }) }, true).tone).toBe(

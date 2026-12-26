@@ -1,0 +1,82 @@
+/* Request signature: who signs, who asks, and a field's settings for the
+   signer */
+.rq-person + .rq-person {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.rq-person-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.rq-person-head b {
+  flex: 1;
+}
+.rq-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+.rq-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0 -8px;
+}
+.rq-assign[hidden] {
+  display: none;
+}
+.rq-me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.rq-me span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.rq-me :is(b, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rq-me small {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.tp-control.is-invalid,
+.tp-control.is-invalid:focus {
+  border-color: var(--brand);
+}
+.rq-wrong {
+  color: var(--brand);
+  font-weight: 600;
+}
+.rq-wrong[hidden] {
+  display: none;
+}
+.rq-settings {
+  margin-bottom: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.rq-settings h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.rq-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rq-range input {
+  width: 64px;
+}

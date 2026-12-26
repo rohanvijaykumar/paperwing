@@ -8,13 +8,15 @@
 import { icon } from '../acro/icons';
 import { showModal } from '../acro/modal';
 import { el } from '../acro/tools/dom';
-import type { SignRequest } from '../acro/sign-request/request';
-import { replyEmail } from './fields';
+import type { Person, SignRequest } from '../acro/sign-request/request';
+import { nextEmail, replyEmail } from './fields';
 
 export interface Sending {
   file: File;
   request: SignRequest | null;
   signer: string;
+  /** Who signs after this one (null: it goes back to whoever asked) */
+  next: Person | null;
   /** It was shared, or the email was opened */
   onSent(): void;
 }
@@ -46,12 +48,24 @@ export function canShareFile(file: File): boolean {
   }
 }
 
-export function sendBack({ file, request, signer, onSent }: Sending): void {
-  const mail = replyEmail(request, file.name, signer);
-  const who = request?.from.name || mail.to || 'the person who sent it';
+export function sendBack(sending: Sending): void {
+  const { file, request, signer, next: after, onSent } = sending;
+  const mail =
+    after && request
+      ? nextEmail(request, after, file.name, signer)
+      : replyEmail(request, file.name, signer);
+  const who = after
+    ? after.name || after.email || 'the next person to sign'
+    : request?.from.name || mail.to || 'the person who sent it';
+  /** Who that is, beside their address */
+  const why = after ? 'signs next' : 'asked you to sign';
   const share = canShareFile(file);
 
-  const heading = el('h2', { id: 'sp-send-title' }, 'Last step: email it back');
+  const heading = el(
+    'h2',
+    { id: 'sp-send-title' },
+    after ? `Last step: email it to ${who}` : 'Last step: email it back'
+  );
   const closeX = el(
     'button',
     { type: 'button', class: 'tb-btn', title: 'Close', 'aria-label': 'Close' },
@@ -108,7 +122,10 @@ export function sendBack({ file, request, signer, onSent }: Sending): void {
           'span',
           {},
           el('b', {}, "It isn't sent yet."),
-          ` Your PDF is signed, but only you have it. ${who} gets it when you email it.`
+          ` Your PDF is signed, but only you have it. ${who} ${after ? 'signs next, and' : ''} gets it when you email it.`.replace(
+            /  +/g,
+            ' '
+          )
         )
       ),
       el(
@@ -123,7 +140,20 @@ export function sendBack({ file, request, signer, onSent }: Sending): void {
         ),
         mail.to && el('dt', {}, 'To'),
         mail.to &&
-          el('dd', {}, el('span', { class: 'sp-cut' }, mail.to), copyTo)
+          el(
+            'dd',
+            {},
+            el(
+              'span',
+              { class: 'sp-to' },
+              el('span', { class: 'sp-cut' }, mail.to),
+              request && el('small', {}, `${who} ${why}`)
+            ),
+            copyTo
+          ),
+        mail.cc.length > 0 && el('dt', {}, 'Copy'),
+        mail.cc.length > 0 &&
+          el('dd', {}, el('span', { class: 'sp-cut' }, mail.cc.join(', ')))
       ),
       main,
       next,
@@ -176,7 +206,7 @@ export function sendBack({ file, request, signer, onSent }: Sending): void {
     }
     steps(
       mail.to
-        ? `In your email app, check that it goes to ${mail.to}.`
+        ? `In your email app, check that it goes to ${[mail.to, ...mail.cc].join(', ')}.`
         : 'In your email app, address it to the person who sent you the PDF.',
       'Press Send there.'
     );

@@ -9,13 +9,23 @@ import { el } from '../acro/tools/dom';
 import { signatureDialog } from '../acro/tools/custom/sign-pdf-dialog';
 import type { SigKind } from '../acro/tools/custom/sign-pdf-ink';
 import {
-  fieldsLeft,
+  calculated,
+  groupOff,
+  groupText,
+  isAsked,
+} from '../acro/sign-request/rules';
+import type { Group } from '../acro/sign-request/request';
+import { declineDialog } from './decline';
+import {
+  answersIn,
+  called,
   initialsOf,
   nextLeft,
   repeatsOf,
   signedName,
   signFields,
   today,
+  turnOf,
   type SignField,
   type Widget,
 } from './fields';
@@ -123,19 +133,58 @@ async function open(file: File) {
   );
   try {
     const doc = await openPdf(file);
-    const fields = signFields(doc.widgets, doc.request);
+    const { request } = doc;
+    const many = (request?.signers.length ?? 0) > 1;
+    const turn = request && many ? turnOf(doc.widgets, request) : 0;
+    const name = request?.from.name;
+    if (turn === null) {
+      void doc.pdf.loadingTask.destroy();
+      throw new CannotSign(
+        'Everyone has signed this PDF',
+        `There's nothing left to fill in. ${request!.from.email ? `Email it to ${name || 'the sender'} at ${request!.from.email}, if nobody has.` : ''}`
+      );
+    }
+    const fields = signFields(doc.widgets, request, turn);
     if (!fields.some((f) => !f.locked)) {
       void doc.pdf.loadingTask.destroy();
-      const name = doc.request?.from.name;
       throw new CannotSign(
         'There are no fields to sign in this PDF',
         `Check that it's the right file. If it is, ask ${name || 'the person who sent it'} to mark where you sign and send it again.`
       );
     }
-    signing = new Signing(file.name, doc, fields);
+    signing = new Signing(file, doc, fields, turn);
     await signing.show();
   } catch (err) {
     if (!(err instanceof CannotSign)) console.error(err);
+    showStart(
+      err instanceof CannotSign
+        ? err
+        : new CannotSign(
+            "This PDF couldn't be opened",
+            'Try again, or try another browser.'
+          )
+    );
+  }
+}
+
+/** The same PDF again, as it came */
+async function reopen(file: File, who: number) {
+  signing?.close();
+  signing = null;
+  main.replaceChildren(
+    el('p', { class: 'sp-busy', role: 'status' }, `Opening ${file.name}…`)
+  );
+  try {
+    const doc = await openPdf(file);
+    signing = new Signing(
+      file,
+      doc,
+      signFields(doc.widgets, doc.request, who),
+      who
+    );
+    await signing.show();
+  } catch (err) {
+    console.error(err);
     showStart(
       err instanceof CannotSign
         ? err
@@ -200,24 +249,123 @@ class Signing {
   private filling = false;
   private busy = false;
   private dates: { field: SignField; put: string }[] = [];
-  private count = el('span', { class: 'sp-count' });
+  /** Something was done: the first button says Start until then */
+  private begun = false;
+  private count = el('div', { class: 'sp-count' });
+  private about = el('div', { class: 'sp-about', id: 'sp-about' });
+  private filledTo = el('i', {});
   private go = el('button', {
     type: 'button',
     class: 'accent-btn sp-big',
     id: 'sp-next',
   });
 
+  private name: string;
+
   constructor(
-    private name: string,
+    private file: File,
     private doc: OpenedPdf,
-    private fields: SignField[]
+    private fields: SignField[],
+    /** Which of the request's signers this is */
+    private me: number
   ) {
+    this.name = file.name;
+    for (const f of fields) this.named.set(f.name, f);
     this.pages = new Pages(doc, fields, {
       sign: (f, w, button) => void this.sign(f, w, button),
       changed: (f) => this.changed(f),
       entered: (f) => this.enter(f),
+      left: () => this.update(),
+      owner: (f) =>
+        this.request?.fields[f.name]?.calc
+          ? f.label
+          : this.many && f.signer !== this.me
+            ? `${called(this.request!.signers[f.signer], f.signer)} ${f.kind === 'signature' ? 'signs here' : 'fills this in'}`
+            : '',
     });
     this.go.addEventListener('click', () => this.next());
+  }
+
+  private get request() {
+    return this.doc.request;
+  }
+  private get many() {
+    return (this.request?.signers.length ?? 0) > 1;
+  }
+
+  /** What's over the document: who asks, what they write, by when */
+  private asks(): HTMLElement {
+    const r = this.request;
+    const who = r?.from.name || r?.from.email;
+    const due = r?.due ? new Date(`${r.due}T00:00`) : null;
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    const by =
+      due &&
+      new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(due);
+    const quiet = (label: string, id: string, run: () => void) =>
+      el(
+        'button',
+        { type: 'button', class: 'quiet-btn', id, onClick: run },
+        label
+      );
+    const as = el('select', {
+      class: 'pref-select',
+      id: 'sp-as',
+      'aria-label': 'Who you are',
+    });
+    for (const [i, p] of (r?.signers ?? []).entries())
+      as.append(el('option', { value: String(i) }, called(p, i)));
+    as.value = String(this.me);
+    as.addEventListener('change', () => void this.become(Number(as.value)));
+    return el(
+      'section',
+      { class: 'sp-asked', 'aria-label': 'What you’re asked' },
+      el(
+        'p',
+        {},
+        who && el('b', {}, who),
+        who ? ' asks you to sign this' : 'Fill in the marked fields and sign',
+        by ? (due! < now ? ` (it was due by ${by}). ` : ` by ${by}. `) : '. ',
+        el('span', {}, 'It stays on this device until you email it.')
+      ),
+      r?.message && el('blockquote', { class: 'sp-message' }, r.message),
+      el(
+        'div',
+        { class: 'sp-tools' },
+        this.many &&
+          el('label', { class: 'sp-as' }, el('span', {}, 'You are'), as),
+        quiet('Start over', 'sp-over', () => this.startOver()),
+        r && quiet('I won’t sign…', 'sp-decline', () => this.decline())
+      )
+    );
+  }
+
+  /** (someone signs out of turn, or it was taken for another's turn) */
+  private async become(who: number) {
+    if (who === this.me) return;
+    const fields = signFields(this.doc.widgets, this.request, who);
+    if (
+      !fields.some((f) => !f.locked) ||
+      (this.unsent && !confirm('Leave what you filled in?'))
+    ) {
+      (document.getElementById('sp-as') as HTMLSelectElement).value = String(
+        this.me
+      );
+      return;
+    }
+    await reopen(this.file, who);
+  }
+
+  private startOver() {
+    if (this.unsent && !confirm('Clear everything you filled in?')) return;
+    void reopen(this.file, this.me);
+  }
+
+  private decline() {
+    declineDialog(this.request, this.name, this.signer, () => {
+      this.unsent = false;
+    });
   }
 
   async show() {
@@ -225,18 +373,21 @@ class Signing {
     docName.textContent = this.name;
     docName.title = this.name;
     other.hidden = false;
-    const from = this.doc.request?.from;
-    const asked = from?.name || from?.email;
     main.replaceChildren(
-      el(
-        'p',
-        { class: 'sp-asked' },
-        asked && el('b', {}, asked),
-        asked ? ' asks you to sign this. ' : '',
-        el('span', {}, 'It stays on this device until you email it back.')
-      ),
+      this.asks(),
       this.pages.el,
-      el('div', { class: 'sp-bar' }, this.count, this.go)
+      el(
+        'div',
+        { class: 'sp-bar' },
+        el(
+          'div',
+          { class: 'sp-progress', 'aria-hidden': 'true' },
+          this.filledTo
+        ),
+        this.count,
+        this.about,
+        this.go
+      )
     );
     await this.pages.show();
     this.start();
@@ -252,7 +403,7 @@ class Signing {
     main.focus({ preventScroll: true });
     const n = this.left().length;
     say(
-      `${this.name} is open. ${n === 1 ? '1 field' : `${n} fields`} to fill in.`
+      `${this.name} is open. ${n === 1 ? '1 field has' : `${n} fields have`} to be filled in.`
     );
   }
 
@@ -263,11 +414,10 @@ class Signing {
 
   /** What's known already: the date, and who's asked to sign */
   private start() {
-    const signers = this.doc.request?.signers ?? [];
+    const signer = this.request?.signers[this.me];
     this.filling = true;
     for (const f of this.fields) {
       if (f.locked || f.kind !== 'text' || this.pages.value(f)) continue;
-      const signer = signers[this.doc.request?.fields[f.name]?.signer ?? 0];
       if (f.role === 'date') {
         const put = today(f);
         this.pages.setText(f, put);
@@ -288,27 +438,90 @@ class Signing {
       ? f.widgets.every((w) => w.signed || this.placed.has(w.id))
       : !!this.pages.value(f);
 
-  private left = () => fieldsLeft(this.fields, this.filled);
+  private named = new Map<string, SignField>();
+  /** A field's answer, as the request's rules see it */
+  private answers = (name: string): string => {
+    const f = this.named.get(name);
+    if (!f) return '';
+    if (f.kind === 'signature') return this.filled(f) ? 'signed' : '';
+    return this.pages.answer(f).value;
+  };
+
+  private asked = (f: SignField) =>
+    isAsked(this.request?.fields ?? {}, f.name, this.answers);
+
+  private problem = (f: SignField): string =>
+    f.kind === 'text' && !f.locked && !this.pages.typing(f)
+      ? (this.pages.answer(f).problem ?? '')
+      : '';
+
+  /** The group of checkboxes a field is in, if too few or many are ticked */
+  private offGroup(f: SignField): Group | undefined {
+    return this.request?.groups?.find(
+      (g) =>
+        g.fields.includes(f.name) &&
+        groupOff(
+          {
+            ...g,
+            // (ones that aren't asked for now don't count)
+            min: Math.min(
+              g.min,
+              g.fields.filter((n) =>
+                isAsked(this.request!.fields, n, this.answers)
+              ).length
+            ),
+          },
+          this.answers
+        )
+    );
+  }
+
+  /** What has to be filled in or put right before it goes back: of a group
+   *  of checkboxes, the first */
+  private left(): SignField[] {
+    const groups = new Set<Group>();
+    return this.fields.filter((f) => {
+      if (f.locked || !this.asked(f)) return false;
+      const group = this.offGroup(f);
+      if (group) return groups.size < groups.add(group).size;
+      return (f.needed && !this.filled(f)) || !!this.problem(f);
+    });
+  }
+
+  /** What may be left empty, and is */
+  private optional = () =>
+    this.fields.filter(
+      (f) =>
+        !f.locked &&
+        !f.needed &&
+        f.kind !== 'checkbox' &&
+        this.asked(f) &&
+        !this.filled(f)
+    );
 
   private get signer(): string {
-    const f = this.fields.find((x) => x.role === 'name' && this.pages.value(x));
+    const f = this.fields.find(
+      (x) => x.role === 'name' && x.signer === this.me && this.pages.value(x)
+    );
     return f
       ? this.pages.value(f)
       : (this.made.signature?.typed ??
-          this.doc.request?.signers[0]?.name ??
+          this.request?.signers[this.me]?.name ??
           '');
   }
 
   private enter(f: SignField) {
-    if (this.current === f) return;
-    this.current = f;
-    this.pages.mark(f);
+    this.begun = true;
+    if (this.current !== f) {
+      this.current = f;
+      this.pages.mark(f);
+    }
     this.update();
   }
 
   private changed(f: SignField | null) {
     if (this.filling) return;
-    this.unsent = true;
+    this.unsent = this.begun = true;
     if (f?.kind === 'text') {
       const value = this.pages.value(f);
       this.repeat(f, value);
@@ -330,21 +543,147 @@ class Signing {
     this.before.set(f.role, value);
   }
 
+  /** Totals, and the fields only asked for now and then: each may change
+   *  what the next one goes by */
+  private follow() {
+    const asked = this.request?.fields;
+    if (!asked) return;
+    this.filling = true;
+    for (let i = 0; i < 6; i++) {
+      let again = false;
+      for (const f of this.fields) {
+        const { calc, when } = asked[f.name] ?? {};
+        if (calc) {
+          const total = calculated(calc, this.answers);
+          if (total !== this.pages.answer(f).value) {
+            this.pages.setText(f, total);
+            again = true;
+          }
+        }
+        if (!when) continue;
+        const on = this.asked(f);
+        this.pages.setAsked(f, on);
+        if (on || f.locked || !this.filled(f)) continue;
+        // (what isn't asked for any more isn't sent either)
+        if (f.kind === 'signature')
+          for (const w of f.widgets) {
+            this.placed.delete(w.id);
+            this.pages.drawSignature(f, w, null);
+          }
+        else this.pages.clear(f);
+        again = true;
+      }
+      if (!again) break;
+    }
+    this.filling = false;
+  }
+
+  /** What the bar says about the field the signer is on */
+  private describe(f: SignField | null): (Node | string)[] {
+    if (!f || f.locked || !this.asked(f)) return [];
+    const group = this.request?.groups?.find((g) => g.fields.includes(f.name));
+    const wrong = this.problem(f);
+    if (group)
+      return [
+        el(
+          'span',
+          this.unsent && this.offGroup(f) ? { class: 'sp-wrong' } : {},
+          `${groupText(group)} of these ${group.fields.length}`
+        ),
+        f.hint ? `. ${f.hint}` : '',
+      ];
+    const more = wrong || f.hint;
+    return [
+      el('b', {}, f.label),
+      f.needed ? '' : ' (optional)',
+      ...(more
+        ? [
+            ': ',
+            el('span', wrong ? { class: 'sp-wrong', role: 'alert' } : {}, more),
+          ]
+        : []),
+    ];
+  }
+
   private update() {
+    if (this.filling) return;
+    this.follow();
     const left = this.left();
     const n = left.length;
     const here = this.current && left.includes(this.current);
     const signHere = here && this.current!.kind === 'signature';
-    this.count.replaceChildren(
-      n
-        ? el('b', {}, `${n} left`)
-        : el(
-            'span',
-            {},
-            el('b', {}, 'All filled in.'),
-            el('span', { class: 'sp-unsent' }, ' Not sent yet.')
-          )
+    this.pages.states(
+      this.filled,
+      (f) => !!this.problem(f) || (this.unsent && !!this.offGroup(f))
     );
+
+    // How far along
+    const all = this.fields.filter((f) => f.needed && this.asked(f)).length;
+    const done = Math.max(0, all - n);
+    this.filledTo.style.width = `${all ? Math.min(100, (100 * done) / all) : n ? 0 : 100}%`;
+    const empty = this.optional();
+    this.count.replaceChildren(
+      ...(n
+        ? [el('b', {}, `${n} required left`)]
+        : [
+            el('b', {}, empty.length ? 'Ready to send.' : 'All filled in.'),
+            el('span', { class: 'sp-unsent' }, ' Not sent yet.'),
+          ])
+    );
+    const about = this.describe(this.current);
+    if (!n && empty.length && (!this.current || !empty.includes(this.current)))
+      about.splice(
+        0,
+        about.length,
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'quiet-btn',
+            id: 'sp-optional',
+            onClick: () => this.pages.goTo(empty[0]),
+          },
+          empty.length === 1
+            ? `${empty[0].label} is still empty (optional)`
+            : `${empty.length} optional fields are still empty`
+        )
+      );
+    // (left as it is when it says the same: a button that's replaced while
+    // it's pressed isn't clicked)
+    const said = el('div', {}, ...about);
+    if (said.innerHTML !== this.about.innerHTML)
+      this.about.replaceChildren(...said.childNodes);
+
+    // Where to go: the pointer beside it, and the button. (It stays by a
+    // field while it's typed in.)
+    const typing =
+      this.current && this.pages.typing(this.current) ? this.current : null;
+    const to =
+      typing ?? nextLeft(this.fields, left, here ? null : this.current);
+    const target = here ? this.current! : to;
+    const spot = target?.widgets.find(
+      (w) => !w.signed && !this.placed.has(w.id)
+    );
+    if (!target || !spot || (typing && !left.length && !here))
+      this.pages.point(null);
+    else
+      this.pages.point(
+        spot,
+        !this.begun
+          ? 'Start'
+          : target.kind === 'signature'
+            ? target.role === 'initials'
+              ? 'Initial here'
+              : 'Sign here'
+            : target.kind === 'text'
+              ? 'Fill in'
+              : 'Choose',
+        () => {
+          if (target.kind === 'signature' && this.begun)
+            void this.sign(target, spot, this.go);
+          else this.pages.goTo(target, spot);
+        }
+      );
     this.go.replaceChildren(
       ...(this.busy
         ? [el('span', {}, 'Getting it ready…')]
@@ -357,18 +696,43 @@ class Signing {
                   ? this.current!.role === 'initials'
                     ? 'Add initials'
                     : 'Sign here'
-                  : 'Next'
+                  : this.begun
+                    ? 'Next'
+                    : 'Start'
               ),
               icon(signHere ? 'sign' : 'arrowDown', 18),
             ]
-          : [icon('send', 18), el('span', {}, 'Send back')])
+          : [
+              icon('send', 18),
+              el(
+                'span',
+                {},
+                this.nextSigner() === null ? 'Send back' : 'Send on'
+              ),
+            ])
     );
     this.go.classList.toggle('is-ready', !n);
     this.go.disabled = this.busy;
   }
 
+  /** Who signs after this one (null: nobody, it goes back) */
+  private nextSigner(): number | null {
+    if (!this.many) return null;
+    const was = answersIn(this.doc.widgets);
+    const mine = new Set(
+      this.fields.filter((f) => f.signer === this.me).map((f) => f.name)
+    );
+    return turnOf(this.doc.widgets, this.request!, (name) =>
+      mine.has(name) ? this.answers(name) || 'none' : was(name)
+    );
+  }
+
   private next() {
     if (this.busy) return;
+    this.begun = true;
+    // (what's typed is held to its rules once it's left)
+    if (this.current && this.pages.typing(this.current))
+      (document.activeElement as HTMLElement).blur();
     const left = this.left();
     if (!left.length) {
       void this.send();
@@ -392,7 +756,11 @@ class Signing {
 
   private tellLeft() {
     const n = this.left().length;
-    say(n ? `${n} left` : 'All filled in. It still has to be sent back.');
+    say(
+      n
+        ? `${n} required left`
+        : 'Everything required is filled in. It still has to be sent.'
+    );
   }
 
   // ---- signatures ----
@@ -459,7 +827,7 @@ class Signing {
   ) {
     this.placed.set(w.id, { ...made, widget: w });
     this.pages.drawSignature(f, w, made);
-    this.unsent = true;
+    this.unsent = this.begun = true;
     this.update();
     if (tell) this.tellLeft();
   }
@@ -528,12 +896,14 @@ class Signing {
         this.signer
       );
       if (signing !== this) return;
+      const next = this.nextSigner();
       sendBack({
         file: new File([bytes], signedName(this.name), {
           type: 'application/pdf',
         }),
-        request: this.doc.request,
+        request: this.request,
         signer: this.signer,
+        next: next === null ? null : this.request!.signers[next],
         onSent: () => {
           this.unsent = false;
         },

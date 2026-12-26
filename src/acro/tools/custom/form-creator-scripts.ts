@@ -661,6 +661,20 @@ function groupDigits(value: number, decimals: number, sep: SepStyle): string {
   return frac ? `${grouped}${point}${frac}` : grouped;
 }
 
+/** A number as a field with this format shows it */
+export function formatNumber(
+  f: Extract<FieldFormat, { kind: 'number' | 'percent' }>,
+  n: number
+): string {
+  if (f.kind === 'percent')
+    return `${n < 0 ? '-' : ''}${groupDigits(n * 100, f.decimals, f.sep)}%`;
+  const { str, prepend } = currencyArgs(f);
+  const digits = groupDigits(n, f.decimals, f.sep);
+  const body = prepend ? `${str}${digits}` : `${digits}${str}`;
+  if (n >= 0) return body;
+  return f.neg === 2 || f.neg === 3 ? `(${body})` : `-${body}`;
+}
+
 /** How a format shows an example value ("Example of current
  *  format"); red: shown in red */
 export function formatExample(
@@ -720,7 +734,7 @@ function maskExample(mask: string): string {
     .join('');
 }
 
-const MONTHS = [
+export const MONTHS = [
   'January',
   'February',
   'March',

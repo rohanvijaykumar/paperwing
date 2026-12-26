@@ -9,7 +9,7 @@
  */
 import type { FormCreatorFieldType, FormField } from '@/types';
 import type { IconName } from '../../icons';
-import type { Role } from '../../sign-request/request';
+import type { Role, When } from '../../sign-request/request';
 import type { FieldActions, KeptActions } from './form-creator-actions';
 import type {
   FieldCalculate,
@@ -174,8 +174,14 @@ export interface PrepField extends FormField, FieldExtras {
   calculate?: FieldCalculate;
   /** The Actions tab: each trigger's actions, in order */
   actions?: FieldActions;
-  /** In a signature request, what the field is for (else undefined) */
+  /** In a signature request, what the field is for (else undefined), whose
+   *  it is, what's said while it's filled in, when it's asked for, and how
+   *  many of the checkboxes it's with have to be ticked */
   role?: Role;
+  signer?: number;
+  hint?: string;
+  when?: When;
+  group?: { id: string; min: number; max: number };
   /** Its actions as they were in the file (read from the document):
    *  written back as they were, but for settings changed since */
   keptActions?: KeptActions;

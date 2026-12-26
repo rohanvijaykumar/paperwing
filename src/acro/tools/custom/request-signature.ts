@@ -9,20 +9,20 @@
  */
 import type { CustomTool } from '../custom';
 import { toolPanel } from '../panel';
-import { defineTool, type Values } from '../spec';
+import { defineTool } from '../spec';
 import { el } from '../dom';
 import { desktop, isMac, key, type ShareResult } from '../../desktop';
 import { handOver } from '../../pieces';
 import { requestEmail } from '../../sign-request/email';
 import {
-  emailAddress,
+  type Calc,
+  type Group,
   type Person,
   type RequestField,
   type Role,
   type SignRequest,
 } from '../../sign-request/request';
 import { writeRequest } from '../../sign-request/request-pdf';
-import { askSender, sender } from '../../sign-request/sender';
 import {
   TYPES,
   isSquare,
@@ -38,6 +38,12 @@ import {
   type PlacedBox,
 } from './field-editor';
 import { blockRows } from './request-signature-block';
+import {
+  RequestForm,
+  signerColour,
+  signerSettings,
+  type Request,
+} from './request-signature-form';
 
 interface RequestPick extends FieldPick {
   role: Role;
@@ -166,44 +172,61 @@ const BLOCK_PICKS = ['signature', 'name', 'title', 'signed'].map(pickOf);
 /** What a person can't fill in */
 const NOT_FILLED: FieldType[] = ['button', 'image', 'barcode'];
 
-/** The fields the signer fills in, by name */
+export const isFilledIn = (f: PrepField) =>
+  !NOT_FILLED.includes(f.type) && (!f.readOnly || !!calcOf(f));
+
+/** A total the signing page works out (the standard kinds) */
+const calcOf = (f: PrepField): Calc | undefined =>
+  f.calculate?.kind === 'simple' && f.calculate.fields.length
+    ? { op: f.calculate.op, fields: f.calculate.fields }
+    : undefined;
+
+/** The groups of checkboxes with a number to tick */
+export function requestGroups(fields: PrepField[]): Group[] {
+  const all = new Map<string, Group>();
+  for (const f of fields) {
+    if (!f.group || f.type !== 'checkbox' || f.readOnly) continue;
+    const g = all.get(f.group.id) ?? {
+      fields: [],
+      min: f.group.min,
+      max: f.group.max,
+    };
+    if (!g.fields.includes(f.name)) g.fields.push(f.name);
+    all.set(f.group.id, g);
+  }
+  // (a checkbox may have been deleted since)
+  return [...all.values()]
+    .map((g) => {
+      const max = Math.min(g.max, g.fields.length);
+      return { ...g, min: Math.min(g.min, max), max };
+    })
+    .filter((g) => g.min > 0 || g.max < g.fields.length);
+}
+
+/** The fields the signers fill in, by name */
 export function requestFields(fields: PrepField[]): SignRequest['fields'] {
+  const names = new Set(fields.map((f) => f.name));
   // (no prototype: a field may be called "constructor")
   const out: Record<string, RequestField> = Object.create(null);
-  for (const f of fields)
-    if (!f.readOnly && !NOT_FILLED.includes(f.type))
-      out[f.name] ??= {
-        role: f.role ?? 'other',
-        signer: 0,
-        ...(f.type === 'date' && f.dateFormat ? { format: f.dateFormat } : {}),
-      };
+  for (const f of fields) {
+    if (!isFilledIn(f)) continue;
+    const calc = calcOf(f);
+    const when = f.when && names.has(f.when.field) ? f.when : undefined;
+    out[f.name] ??= {
+      role: f.role ?? 'other',
+      signer: f.signer ?? 0,
+      ...(f.type === 'date' && f.dateFormat ? { format: f.dateFormat } : {}),
+      ...(f.hint?.trim() ? { hint: f.hint.trim() } : {}),
+      ...(when ? { when } : {}),
+      ...(calc ? { calc } : {}),
+    };
+  }
   return out;
 }
 
 const SPEC = defineTool({
   id: 'request-signature',
   groups: [
-    {
-      title: 'Who signs',
-      fields: [
-        {
-          key: 'name',
-          kind: 'text',
-          label: 'Name',
-          default: '',
-          placeholder: 'Optional',
-          remember: false,
-        },
-        {
-          key: 'email',
-          kind: 'text',
-          label: 'Email',
-          default: '',
-          placeholder: 'Optional',
-          remember: false,
-        },
-      ],
-    },
     {
       title: 'For signing',
       fields: [
@@ -274,14 +297,27 @@ class RequestEditor extends FieldEditor {
     this.panel = toolPanel(
       SPEC,
       { popover: (a, c) => this.host.popover(a, c), docName: () => '' },
-      (values) => void this.request(values)
+      () => void this.request()
     );
     this.el.replaceChildren(this.panel.el);
     this.wirePanel();
   }
 
+  /** Who signs, who asks, and what goes with it */
+  private form = new RequestForm({
+    changed: () => {
+      this.owned();
+      this.syncButtons();
+    },
+    removed: (i) => this.signerRemoved(i),
+    moved: (a, b) => this.signersSwapped(a, b),
+    fieldsOf: (i) => this.fields.filter((f) => (f.signer ?? 0) === i).length,
+  });
+
   private wirePanel() {
-    const signing = this.panel?.el.querySelectorAll('.tp-group')[1];
+    const signing = this.panel?.el.querySelector('.tp-group');
+    signing?.before(this.form.people, this.form.from);
+    signing?.querySelector('.tp-group-title')?.after(this.form.assign);
     signing?.append(this.pickGrid(null, SIGNING));
     signing?.after(
       el(
@@ -292,13 +328,86 @@ class RequestEditor extends FieldEditor {
         this.countLine(),
         this.clearButton(),
         this.tips(
-          'Fields marked * have to be filled in. Change that, or a field’s name and look, in Form fields on the right.',
+          'Fields marked * have to be filled in. Select a field to change that, or to say how to fill it in, in Form fields on the right.',
           'Shift+click fields to select several: line them up or make them the same size in Form fields.',
           `${key('Ctrl+C')}, ${key('Ctrl+V')} and ${key('Ctrl+D')} copy, paste and duplicate fields; ${key('Ctrl+Z')} undoes each step.`
         )
-      )
+      ),
+      this.form.more
     );
-    this.followPanel(() => this.wirePanel());
+    this.followPanel(() => {
+      this.form.reset();
+      this.wirePanel();
+    });
+  }
+
+  // ---- more than one signer ----
+
+  /** The fields drawn again in their signers' colours */
+  private owned() {
+    this.layer?.refresh();
+    this.props?.update();
+  }
+
+  private signerRemoved(i: number) {
+    let n = 0;
+    for (const f of this.fields) {
+      const s = f.signer ?? 0;
+      if (s === i) n++;
+      if (s >= i && s > 0) f.signer = s - 1;
+    }
+    if (n) {
+      this.dirty = true;
+      this.record('Remove a signer');
+      this.host.toast(
+        `${n === 1 ? 'Their field is' : `Their ${n} fields are`} now ${this.form.called(Math.max(0, i - 1))}’s`
+      );
+    }
+    this.owned();
+  }
+
+  private signersSwapped(a: number, b: number) {
+    for (const f of this.fields) {
+      const s = f.signer ?? 0;
+      if (s === a) f.signer = b;
+      else if (s === b) f.signer = a;
+    }
+    this.owned();
+  }
+
+  protected tint(f: PrepField): string | undefined {
+    return this.form.signers.length > 1 && isFilledIn(f)
+      ? signerColour(f.signer ?? 0)
+      : undefined;
+  }
+
+  protected lead(fields: PrepField[]): HTMLElement[] {
+    const mine = fields.filter(isFilledIn);
+    if (mine.length !== fields.length) return [];
+    return signerSettings({
+      fields,
+      all: this.fields,
+      signers: this.form.signers.map((_, i) => this.form.called(i)),
+      changed: (redraw, label) => {
+        // (a radio button's group is one field)
+        for (const f of fields)
+          for (const x of this.fields)
+            if (x !== f && x.name === f.name) {
+              x.required = f.required;
+              x.signer = f.signer;
+              x.hint = f.hint;
+              x.when = f.when;
+            }
+        this.changed(fields[0], redraw, label);
+        if (redraw) this.owned();
+      },
+      redraw: () => this.props?.redrawProps(),
+    });
+  }
+
+  protected fieldRenamed(from: string, to: string) {
+    for (const f of this.fields)
+      if (f.when?.field === from) f.when = { ...f.when, field: to };
   }
 
   /** (a request can be sent again with nothing changed) */
@@ -306,13 +415,10 @@ class RequestEditor extends FieldEditor {
     return { disabled: this.busy, title: '' };
   }
 
-  /** The person last asked to sign this document */
+  /** The people last asked to sign this document */
   protected wasLoaded() {
-    const who = this.loaded?.request?.signers[0];
-    const now = this.panel?.values();
-    if (!who || !now || now.name || now.email) return;
-    this.panel?.setValues({ name: who.name, email: who.email });
-    this.wirePanel();
+    if (this.loaded?.request) this.form.take(this.loaded.request);
+    this.owned();
   }
 
   // ---- fields ----
@@ -323,6 +429,7 @@ class RequestEditor extends FieldEditor {
   protected prepare(f: PrepField, pick: FieldPick) {
     const { role, type, label } = pick as RequestPick;
     f.role = role;
+    if (this.form.current) f.signer = this.form.current;
     f.required =
       role !== 'title' && (takesRequired(type) || type === 'signature');
     if (pick.size) {
@@ -351,7 +458,8 @@ class RequestEditor extends FieldEditor {
           ? pickOf('text')
           : undefined
         : PICKS.find((p) => p.role === f.role && p.id !== BLOCK);
-    return pick && { icon: pick.icon, text: pick.label };
+    // (called what the signer sees)
+    return pick && { icon: pick.icon, text: f.tooltip.trim() || pick.label };
   }
 
   protected starred(f: PrepField): boolean {
@@ -382,10 +490,10 @@ class RequestEditor extends FieldEditor {
 
   // ---- the request ----
 
-  private async request(values: Values) {
+  private async request() {
     if (this.busy) return;
-    const signer = String(values.name ?? '').trim();
-    const address = String(values.email ?? '').trim();
+    const { signers } = this.form;
+    const signer = signers[0].name.trim();
     if (this.locked)
       return this.say(
         'This PDF is password-protected',
@@ -396,11 +504,16 @@ class RequestEditor extends FieldEditor {
         'Add a signature field',
         `There’s nowhere to sign yet. Pick Signature block or Signature, then click where ${signer || 'they'} should sign.`
       );
-    if (address && !emailAddress(address))
-      return this.say(
-        'Check the email address',
-        `“${address}” isn’t one email address. Correct it, or leave it empty and address the email in your email app.`
-      );
+    if (signers.length > 1)
+      for (const i of signers.keys())
+        if (!this.fields.some((f) => (f.signer ?? 0) === i && isFilledIn(f)))
+          return this.say(
+            `Nothing for ${this.form.called(i)} to fill in`,
+            `Choose ${this.form.called(i)} under Fields for, then add a field for them. Or take them out of Who signs.`
+          );
+    // (said beside what has to be put right)
+    const filled = this.form.check();
+    if (!filled) return;
     if (!desktop?.requests) {
       this.host.toast('Requests are sent from the Paperwing desktop app.');
       return;
@@ -412,9 +525,8 @@ class RequestEditor extends FieldEditor {
         `${marks === 1 ? '1 redaction mark isn’t' : `${marks} redaction marks aren’t`} applied yet, so the text under ${marks === 1 ? 'it' : 'them'} would still be in the PDF you send. Apply ${marks === 1 ? 'it' : 'them'} in Redact, then email the request.`
       );
     if (this.loaded?.signed && !(await this.mayBreakSignatures())) return;
-    const from = sender() ?? (await askSender());
-    if (!from || this.disposed) return;
-    await this.send({ name: signer, email: address }, from);
+    if (this.disposed) return;
+    await this.send(filled);
   }
 
   /** Redaction marks in the document that aren't applied yet */
@@ -449,16 +561,20 @@ class RequestEditor extends FieldEditor {
 
   /** The fields go into the document with the request, a copy of just that
    *  PDF is kept, and it's attached to an email */
-  private async send(signer: Person, from: Person) {
+  private async send({ signers, from, ...more }: Request) {
+    const signer = signers[0];
     const requests = desktop!.requests!;
     const name = this.host.docName();
     const { path } =
       this.host.openDocuments().find((d) => d.id === this.tabId) ?? {};
+    const groups = requestGroups(this.fields);
     const request: SignRequest = {
       id: crypto.randomUUID(),
       from,
-      signers: [signer],
+      signers,
       fields: requestFields(this.fields),
+      ...(groups.length ? { groups } : {}),
+      ...more,
       sent: new Date().toISOString(),
     };
     const { id } = request;
@@ -483,7 +599,13 @@ class RequestEditor extends FieldEditor {
     this.host.requestSent(id);
     this.host.toast(`Opening an email with ${name} attached…`);
     const sent = await requests
-      .email(id, requestEmail(name, signer, from))
+      .email(
+        id,
+        requestEmail(name, signer, from, {
+          ...more,
+          passedOn: signers.length > 1,
+        })
+      )
       .catch((): ShareResult => ({ ok: false }));
     this.tell(id, name, signer, sent);
   }
