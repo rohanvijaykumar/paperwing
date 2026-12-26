@@ -6,7 +6,7 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
-## [2.2.2] — 2026-12-25
+## [2.2.2] — 2026-12-26
 
 ### Added
 
