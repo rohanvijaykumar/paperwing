@@ -100,6 +100,8 @@ export interface BuildOptions {
   calcOrder?: string[];
   /** Every page's tab order; undefined leaves each page's as it was */
   tabOrder?: TabOrder;
+  /** The last thing done to the document before it's saved */
+  finish?: (pdfDoc: PDFDocument) => void;
 }
 
 /** A script as a PDF string: literal (escaped) when it's plain ASCII,
@@ -766,6 +768,7 @@ export async function buildForm(
 
   // (the document's other fields, if any lack an appearance)
   form.updateFieldAppearances(helveticaFont);
+  options.finish?.(pdfDoc);
   const out = await pdfDoc.save();
   return out.buffer.slice(
     out.byteOffset,

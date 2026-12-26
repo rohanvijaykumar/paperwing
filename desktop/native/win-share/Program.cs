@@ -6,7 +6,7 @@
 //          Windows' share sheet (Outlook, Mail, Teams, Phone Link, Nearby
 //          sharing…) for the file, in front of Paperwing's window
 //          → {"type":"shared","app":"…"} | {"type":"cancelled"}
-//   mail -File <path> -Subject <text>
+//   mail -File <path> -Subject <text> [-To <address>] [-Body <text>]
 //          a new email with the file attached, in the email app (Simple
 //          MAPI: Outlook, Thunderbird, eM Client…). Prints {"type":"open"}
 //          as soon as the email app takes it, and stays until its window
@@ -54,13 +54,13 @@ namespace Paperwing.Share
             {
                 if (command != "share" && command != "mail" && command != "copy")
                 {
-                    Console.Error.WriteLine("usage: paperwing-share share -File <path> -Window <hwnd> -Title <name> | mail -File <path> -Subject <text> | copy -File <path>");
+                    Console.Error.WriteLine("usage: paperwing-share share -File <path> -Window <hwnd> -Title <name> | mail -File <path> -Subject <text> [-To <address>] [-Body <text>] | copy -File <path>");
                     return Fail("usage");
                 }
                 if (string.IsNullOrEmpty(file) || !File.Exists(file)) return Fail("no-file");
                 file = Path.GetFullPath(file);
                 if (command == "copy") return Copy(file);
-                if (command == "mail") return Mail(file, Arg(argv, "-Subject") ?? Path.GetFileNameWithoutExtension(file));
+                if (command == "mail") return Mail(file, Arg(argv, "-Subject") ?? Path.GetFileNameWithoutExtension(file), Arg(argv, "-To") ?? "", Arg(argv, "-Body") ?? "");
                 long window;
                 long.TryParse(Arg(argv, "-Window") ?? "0", out window);
                 return Share(file, new IntPtr(window), Arg(argv, "-Title") ?? Path.GetFileName(file));
@@ -211,21 +211,40 @@ namespace Paperwing.Share
             public IntPtr lpFileType;
         }
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        class MapiRecipDescW
+        {
+            public int ulReserved;
+            public int ulRecipClass;
+            public string lpszName;
+            public string lpszAddress;
+            public int ulEIDSize;
+            public IntPtr lpEntryID;
+        }
+
         [DllImport("MAPI32.DLL", CharSet = CharSet.Unicode)]
         static extern int MAPISendMailW(IntPtr session, IntPtr uiParam, MapiMessageW message, int flags, int reserved);
 
-        const int MAPI_LOGON_UI = 0x1, MAPI_DIALOG = 0x8;
+        const int MAPI_LOGON_UI = 0x1, MAPI_DIALOG = 0x8, MAPI_TO = 1;
         const int SUCCESS_SUCCESS = 0, MAPI_USER_ABORT = 1;
 
-        static int Mail(string file, string subject)
+        static int Mail(string file, string subject, string to, string body)
         {
             if (MailClient() == null) return Fail("no-mail-app");
             var desc = new MapiFileDescW { nPosition = -1, lpszPathName = file, lpszFileName = Path.GetFileName(file) };
             IntPtr files = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(MapiFileDescW)));
+            IntPtr recips = IntPtr.Zero;
             try
             {
                 Marshal.StructureToPtr(desc, files, false);
-                var message = new MapiMessageW { lpszSubject = subject, lpszNoteText = "", nFileCount = 1, lpFiles = files };
+                var message = new MapiMessageW { lpszSubject = subject, lpszNoteText = body, nFileCount = 1, lpFiles = files };
+                if (to != "")
+                {
+                    recips = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(MapiRecipDescW)));
+                    Marshal.StructureToPtr(new MapiRecipDescW { ulRecipClass = MAPI_TO, lpszName = to, lpszAddress = "SMTP:" + to }, recips, false);
+                    message.nRecipCount = 1;
+                    message.lpRecips = recips;
+                }
                 // The email app may keep this call until its window closes:
                 // Paperwing hears that it took the email once it has had a
                 // moment to say it couldn't
@@ -235,6 +254,7 @@ namespace Paperwing.Share
                 int result = MAPISendMailW(IntPtr.Zero, IntPtr.Zero, message, MAPI_LOGON_UI | MAPI_DIALOG, 0);
                 timer.Dispose();
                 Marshal.DestroyStructure(files, typeof(MapiFileDescW));
+                if (recips != IntPtr.Zero) Marshal.DestroyStructure(recips, typeof(MapiRecipDescW));
                 if (result == SUCCESS_SUCCESS)
                 {
                     Emit("{\"type\":\"sent\"}");
@@ -251,6 +271,7 @@ namespace Paperwing.Share
             finally
             {
                 Marshal.FreeHGlobal(files);
+                Marshal.FreeHGlobal(recips);
             }
         }
 

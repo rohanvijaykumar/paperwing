@@ -20,6 +20,7 @@ files:
   - report.cjs
   - share.cjs
   - default-app.cjs
+  - requests.cjs
   - batch.cjs
   - tsa-logins.cjs
   - policy.cjs

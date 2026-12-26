@@ -64,7 +64,8 @@ const file = join(root, 'Agreement.pdf');
   writeFileSync(file, await doc.save());
 }
 
-const app = await launch();
+// (an email would open: PAPERWING_SHARE_DRY_RUN only writes it down)
+const app = await launch({ env: { PAPERWING_SHARE_DRY_RUN: '1' } });
 const { page } = app;
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 await page.setViewport({ width: 1440, height: 900 });
@@ -405,6 +406,12 @@ try {
   // Into the document, as one step
   const total = s.fields.length;
   await press('#left-panel .tp-run');
+  // (who asks: check-request-email.mjs goes through it)
+  await until(() => !!document.querySelector('#rq-name'));
+  await page.keyboard.type('Alex Morgan');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('alex@example.com');
+  await page.keyboard.press('Enter');
   await until(() => !window.__formPrep(window.__acro.viewer.current).dirty);
   await sleep(500);
   let form = (await docNow()).getForm();
