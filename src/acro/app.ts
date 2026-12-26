@@ -436,6 +436,8 @@ interface MenuItem {
   hint?: string;
   /** Something new behind it ("2 new"), after the label */
   badge?: string;
+  /** The dot on Help is about this item (a newer version) */
+  dot?: boolean;
   onClick?: () => void;
 }
 let menuHints = 0;
@@ -591,6 +593,7 @@ function showMenu(
             )
           : h('span', { class: 'mi-label' }, it.label),
         it.badge && h('span', { class: 'mi-badge' }, it.badge),
+        it.dot && h('span', { class: 'mi-dot' }),
         it.shortcut && h('span', { class: 'mi-key' }, it.shortcut),
         choice &&
           !leftTick &&
@@ -878,9 +881,9 @@ function downloadUpdate(update: AvailableUpdate) {
   );
 }
 
-/** What Help's dot stands for: a newer version (until this build is
+/** What Help's dots stand for: a newer version (green, until this build is
  *  updated; the menu has an Update/Download entry) and the maintainer's
- *  replies (until they're read in My reports) */
+ *  replies (blue, until they're read in My reports) */
 const helpNews = { version: '', replies: 0 };
 function showHelpNews(news: Partial<typeof helpNews>) {
   Object.assign(helpNews, news);
@@ -8599,6 +8602,7 @@ $('#help-btn').addEventListener('click', (e) => {
               ? `Update to Paperwing ${update.version}`
               : `Download Paperwing ${update.version}`,
             icon: icon('download', 16),
+            dot: true,
             onClick: () => getUpdate(update),
           },
           { divider: true },

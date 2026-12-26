@@ -18,8 +18,8 @@ available", with two buttons:
   system; see below).
 - **Later** hides the notice for a day.
 
-Until you've updated, a dot shows on the **Help** button {{icon help}}, and the
-**Help** menu starts with **Update to Paperwing …** or **Download Paperwing …**,
+Until you've updated, a green dot shows on the **Help** button {{icon help}}, and
+the **Help** menu starts with **Update to Paperwing …** or **Download Paperwing …**,
 so you can update whenever suits you.
 
 ### Windows installer and Linux AppImage

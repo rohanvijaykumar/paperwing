@@ -176,8 +176,8 @@ turned on in **Preferences**. With it off, My reports shows only what you sent.
 
 When the maintainer replies to one of your reports, Paperwing tells you ("The
 maintainer replied to your report.") with **View**. Until you've read it,
-{{icon help}} **Help** at the top right has a dot, and **My reports** in its
-menu says how many replies are new. In **My reports**, the report shows **New
+{{icon help}} **Help** at the top right has a blue dot, and **My reports** in
+its menu says how many replies are new. In **My reports**, the report shows **New
 reply**; open it to read the replies.
 
 Paperwing looks for replies when it starts and about every three hours while

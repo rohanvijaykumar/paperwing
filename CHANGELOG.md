@@ -6,6 +6,11 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The dot on Help says what it's about by its colour:** green for a newer version, blue for a reply
+  to one of your reports, and both when there are both. The menu's Update entry has the green dot too.
+
 ### Fixed
 
 - **Text marked for redaction but not redacted yet could go out in a copy.** With marks not applied, the
