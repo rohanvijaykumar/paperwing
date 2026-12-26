@@ -276,7 +276,7 @@ async function helpNews() {
   );
   const news = await page.evaluate(() => {
     const help = document.querySelector('#help-btn');
-    const dot = getComputedStyle(help, '::after');
+    const dot = getComputedStyle(help, '::before');
     const item = [...document.querySelectorAll('.menu-item')].find((b) =>
       b.textContent.includes('My reports')
     );
@@ -284,6 +284,11 @@ async function helpNews() {
     const box = badge?.getBoundingClientRect();
     return {
       dot: dot.content !== 'none' && dot.width === '8px',
+      // (the reply's dot has the badge's colour; an update's is another)
+      same:
+        !badge ||
+        dot.backgroundColor === getComputedStyle(badge).backgroundColor,
+      update: getComputedStyle(help, '::after').content !== 'none',
       label: help.getAttribute('aria-label'),
       tip: help.getAttribute('data-tip') ?? help.getAttribute('title'),
       badge: badge?.textContent ?? '',
@@ -434,6 +439,11 @@ check(
     news.label === 'Help · 5 new replies' &&
     news.tip === news.label,
   'Help has a dot, My reports says "5 new" (a reply on two reports is one)',
+  JSON.stringify(news)
+);
+check(
+  news.same && !news.update,
+  "the dot has the count's colour, and there's none for an update",
   JSON.stringify(news)
 );
 if (process.env.REPLIES_SHOT) {

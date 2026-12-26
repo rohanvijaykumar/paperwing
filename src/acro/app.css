@@ -42,6 +42,8 @@
   --accent-hover: #274dea;
   --accent-down: #1d3ecf;
   --accent-tint: #edf1ff;
+  /* A newer version: its dot on Help, and its entry in the menu */
+  --update: #14c458;
   --brand: #e5322d;
   --titlebar-h: 40px;
   --globalbar-h: 44px;
@@ -90,6 +92,7 @@
     --accent-hover: #7590ff;
     --accent-down: #4a69ef;
     --accent-tint: #242a3d;
+    --update: #2ee06f;
     --strong-bg: #f0f0f0;
     --strong-bg-hover: #ffffff;
     --strong-fg: #111111;
@@ -128,6 +131,7 @@
   --accent-hover: #7590ff;
   --accent-down: #4a69ef;
   --accent-tint: #242a3d;
+  --update: #2ee06f;
   --strong-bg: #f0f0f0;
   --strong-bg-hover: #ffffff;
   --strong-fg: #111111;
@@ -236,12 +240,14 @@ button:disabled {
   border-radius: 6px;
   color: var(--text-2);
 }
-/* A newer version is waiting (macOS, portable), or a reply to a report
-   hasn't been read: a dot on Help */
+/* What's new, as dots on Help: green while a newer version is waiting, blue
+   while a reply to a report hasn't been read (the blue of "2 new" in the
+   menu). With both, the blue one is below the green one */
 #help-btn:is(.has-update, .has-replies) {
   position: relative;
 }
-#help-btn:is(.has-update, .has-replies)::after {
+#help-btn.has-update::after,
+#help-btn.has-replies::before {
   content: '';
   position: absolute;
   top: 5px;
@@ -249,8 +255,21 @@ button:disabled {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--update);
   box-shadow: 0 0 0 2px var(--chrome);
+}
+#help-btn.has-replies::before {
+  background: var(--accent);
+}
+/* (both a little further out, so the icon between them stays whole) */
+#help-btn.has-update.has-replies::after {
+  top: 3px;
+  right: 2px;
+}
+#help-btn.has-update.has-replies::before {
+  top: auto;
+  bottom: 3px;
+  right: 2px;
 }
 .tb-btn:hover,
 .tb-btn.is-open {
@@ -1745,6 +1764,14 @@ body:has(> .dlg-backdrop) > #popover-layer {
   color: var(--on-accent);
   font-size: 12px;
   font-weight: 700;
+}
+/* The newer version, in Help: the dot that's on the button */
+.mi-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--update);
 }
 /* An item that says what it does in a line under its name (the scan
    dialog's Reorder menu) */
