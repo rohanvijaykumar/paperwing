@@ -1,0 +1,99 @@
+/* A signed PDF that came back (return-bar.ts): as the document's other
+   notices, but its words wrap: they're what it's for */
+#return-bar {
+  position: absolute;
+  top: calc(
+    16px + var(--disk-bar-h, 0px) + var(--script-bar-h, 0px) +
+      var(--cert-bar-h, 0px)
+  );
+  left: calc((100% - var(--beside-w, 0px)) / 2);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(720px, calc(100% - var(--beside-w, 0px) - 140px));
+  padding: 6px 6px 6px 16px;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--float-shadow);
+  font-size: 14px;
+  translate: -50% 0;
+  animation: toast-in 0.18s ease-out;
+}
+/* (under the others, when there are any) */
+#doc-stage:has(#disk-bar) {
+  --disk-bar-h: 48px;
+}
+#doc-stage:has(#script-bar) {
+  --script-bar-h: 48px;
+}
+#doc-stage:has(#cert-bar) {
+  --cert-bar-h: 48px;
+}
+#doc-stage.has-form-panel {
+  --beside-w: var(--form-panel-w);
+}
+#doc-stage.has-side-panel {
+  --beside-w: var(--side-panel-w);
+}
+#doc-stage.has-full-tool #return-bar {
+  display: none;
+}
+#return-bar > .ic {
+  flex: none;
+  color: var(--accent);
+}
+#return-bar[data-tone='changed'] {
+  outline: 2px solid var(--brand);
+}
+#return-bar[data-tone='changed'] > .ic {
+  color: var(--brand);
+}
+#return-bar p {
+  min-width: 0;
+  margin: 0;
+  padding: 5px 0;
+  line-height: 1.4;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+#return-bar .rb-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#return-bar .rb-actions:empty {
+  display: none;
+}
+#return-bar .rb-actions button {
+  height: 32px;
+  padding: 0 14px;
+}
+#return-bar > .tb-btn {
+  flex: none;
+}
+/* (a narrow window: it takes the width, what to do under the words) */
+@media (max-width: 900px) {
+  #return-bar {
+    top: calc(
+      8px + var(--disk-bar-h, 0px) + var(--script-bar-h, 0px) +
+        var(--cert-bar-h, 0px)
+    );
+    flex-wrap: wrap;
+    width: calc(100% - var(--beside-w, 0px) - 16px);
+    max-width: 560px;
+    padding: 4px 4px 4px 12px;
+    border-radius: 16px;
+  }
+  #return-bar p {
+    flex: 1 1 0;
+  }
+  #return-bar .rb-actions {
+    order: 4;
+    flex-basis: 100%;
+    padding-bottom: 4px;
+  }
+}

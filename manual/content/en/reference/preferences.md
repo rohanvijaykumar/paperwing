@@ -30,6 +30,16 @@ Settings for single tools (a tool's last options, the floating toolbar's
 place, read aloud's voice, scanning presets) aren't in Preferences: Paperwing
 remembers them where you set them.
 
+## Signatures
+
+The **Signatures** tab is for [Request signature](tool:request-signature):
+
+- **Name** and **Email**: who the person signing sees, and where the signed PDF
+  comes back to.
+- **Copies of sent requests**: the PDFs you sent, kept on this computer for a year
+  to check the signed ones against. The bin button deletes one, **Delete all…**
+  deletes them all. A signed PDF can't be checked without its copy.
+
 ## Engine settings
 
 At the bottom of Preferences, under **Advanced**, **Engine settings** says

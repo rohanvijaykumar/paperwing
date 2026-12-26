@@ -111,6 +111,9 @@ form-creator:
 fill-sign:
   kind: window
   scene: Fill & Sign open on the agreement.
+request-signature:
+  kind: window
+  scene: Request signature on the agreement, its fields placed and one selected.
 sign-dialog:
   kind: dialog
   scene: Use a certificate ▸ Sign with a Digital ID dialog listing made-up Digital IDs.

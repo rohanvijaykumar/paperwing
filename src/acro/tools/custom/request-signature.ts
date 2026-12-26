@@ -452,6 +452,8 @@ class RequestEditor extends FieldEditor {
   private async send(signer: Person, from: Person) {
     const requests = desktop!.requests!;
     const name = this.host.docName();
+    const { path } =
+      this.host.openDocuments().find((d) => d.id === this.tabId) ?? {};
     const request: SignRequest = {
       id: crypto.randomUUID(),
       from,
@@ -468,7 +470,7 @@ class RequestEditor extends FieldEditor {
       finish: (doc) => writeRequest(doc, request),
       made: async (bytes) => {
         const kept = await handOver(desktop!, bytes, (data) =>
-          requests.keep(id, { name, to: signer.email }, data)
+          requests.keep(id, { name, to: signer.email, path }, data)
         ).catch(() => false);
         if (!kept) throw new Error('a copy of it couldn’t be saved');
       },
@@ -478,6 +480,7 @@ class RequestEditor extends FieldEditor {
       void requests.delete(id).catch(() => {});
       return;
     }
+    this.host.requestSent(id);
     this.host.toast(`Opening an email with ${name} attached…`);
     const sent = await requests
       .email(id, requestEmail(name, signer, from))

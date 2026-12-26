@@ -153,3 +153,29 @@ export async function locked(app) {
   context.trailerInfo.ID = context.obj([key('c'), key('c')]);
   return Buffer.from(await doc.save({ useObjectStreams: false }));
 }
+
+/** `file` with these objects added at its end, the way apps add to a PDF
+ *  (object number → what's in it, as text or bytes) */
+export function addTo(file, trailer, objects) {
+  const parts = [Buffer.from(file), Buffer.from('\n')];
+  let at = file.length + 1;
+  const rows = [];
+  for (const [num, body] of Object.entries(objects)) {
+    const o = Buffer.concat([
+      Buffer.from(`${num} 0 obj\n`),
+      Buffer.from(body),
+      Buffer.from('\nendobj\n'),
+    ]);
+    rows.push(`${num} 1\n${String(at).padStart(10, '0')} 00000 n\r\n`);
+    parts.push(o);
+    at += o.length;
+  }
+  const last = Buffer.from(file).subarray(-60).toString('latin1');
+  const prev = /startxref\s+(\d+)/.exec(last)[1];
+  parts.push(
+    Buffer.from(
+      `xref\n${rows.join('')}trailer\n<< /Size ${trailer.size} /Prev ${prev} /Root ${trailer.root} /Info ${trailer.info} >>\nstartxref\n${at}\n%%EOF\n`
+    )
+  );
+  return Buffer.concat(parts);
+}

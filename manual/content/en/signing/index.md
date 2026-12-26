@@ -41,6 +41,13 @@ to "digitally sign" or "sign with your certificate", this is it.
 
 {{diagram signing | How a digital signature works: your key signs a fingerprint of the document, and anyone can check it with your certificate.}}
 
+## Getting someone else to sign
+
+[](tool:request-signature) marks where someone signs and emails them the PDF.
+They sign in their web browser and email it back, and Paperwing tells you
+whether only the marked fields were filled in. Nothing is uploaded, and neither
+of you needs an account.
+
 ## Timestamps
 
 A [timestamp](glossary:timestamp) proves *when*: a trusted
@@ -61,13 +68,14 @@ the document changed after signing, and whether you can trust who signed it.
 | You want to… | Use |
 | --- | --- |
 | Sign and send back a form, quickly | [](tool:sign-pdf) |
+| Get a PDF signed by someone else | [](tool:request-signature) |
 | Fill in a form's fields | [](tool:form-filler), or [](tool:sign-pdf) for forms without fields |
 | Sign so others can prove it was you and nothing changed | [](tool:digital-sign-pdf) |
 | Prove a document existed on a certain date | [](tool:timestamp-pdf) |
 | Check a signed PDF someone sent you | [](tool:validate-signature-pdf) |
 
 ::: tip The E-Sign tab
-The **E-Sign** panel tab on the left lists all four signing tools together, so
+The **E-Sign** panel tab on the left lists all the signing tools together, so
 you don't have to search for them.
 :::
 

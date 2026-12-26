@@ -3,9 +3,10 @@
  * Request signature: a copy of each PDF sent to be signed, exactly as it was
  * attached to the email, so that what comes back can be checked against it.
  * They stay on this computer, in the profile (two files each: <id>.pdf, and
- * <id>.json with its name, who it went to and when), for a year; Preferences
- * lists them, to delete one or all.
+ * <id>.json with its name, who it went to, when, and where the sender's own
+ * document is), for a year; Preferences lists them, to delete one or all.
  */
+const { constants } = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 
@@ -57,6 +58,13 @@ function createRequests({ dir, write, now = Date.now }) {
       [pdf(id), note(id)].map((f) => fsp.rm(f, { force: true, maxRetries: 3 }))
     );
 
+  /** The sender's own documents a request went out from, the latest first */
+  const PATHS = 5;
+  const pathsOf = (v) =>
+    (Array.isArray(v) ? v : [])
+      .filter((p) => typeof p === 'string' && path.isAbsolute(p))
+      .slice(0, PATHS);
+
   /** Each copy kept, latest first */
   async function list() {
     const names = await fsp.readdir(dir).catch(() => []);
@@ -93,7 +101,7 @@ function createRequests({ dir, write, now = Date.now }) {
 
   /** Keeps what's about to be sent: its bytes, or a large one's `{ file }`
    *  (pieces.cjs). Throws if it couldn't be */
-  async function keep(id, { name, to }, data) {
+  async function keep(id, { name, to, path: own }, data) {
     if (!ID.test(id)) throw new Error('bad request id');
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     try {
@@ -104,6 +112,7 @@ function createRequests({ dir, write, now = Date.now }) {
           name: line(name, 255),
           to: line(to, 254),
           sent: new Date(now()).toISOString(),
+          paths: pathsOf([own]),
         })
       );
     } catch (err) {
@@ -113,11 +122,24 @@ function createRequests({ dir, write, now = Date.now }) {
     void sweep().catch(() => {});
   }
 
-  /** The copy's file and the name it was sent under, or null */
+  /** The copy's file, the name it was sent under and the sender's own
+   *  documents, or null */
   async function find(id) {
     if (typeof id !== 'string' || !ID.test(id)) return null;
     const r = (await list()).find((x) => x.id === id);
-    return r ? { file: pdf(id), name: r.name } : null;
+    if (!r) return null;
+    const { paths } = JSON.parse(await fsp.readFile(note(id), 'utf8'));
+    return { file: pdf(id), name: r.name, paths: pathsOf(paths) };
+  }
+
+  /** The sender saved their document, with the request in it, here */
+  async function savedAs(id, file) {
+    const kept = await find(id);
+    if (!kept || !pathsOf([file]).length) return false;
+    const r = JSON.parse(await fsp.readFile(note(id), 'utf8'));
+    const paths = pathsOf([file, ...kept.paths.filter((p) => p !== file)]);
+    await write(note(id), JSON.stringify({ ...r, paths }));
+    return true;
   }
 
   async function remove(id) {
@@ -133,7 +155,26 @@ function createRequests({ dir, write, now = Date.now }) {
     return true;
   }
 
-  return { list, sweep, keep, find, remove, clear };
+  return { list, sweep, keep, find, savedAs, remove, clear };
 }
 
-module.exports = { createRequests, address, mailOf, KEEP_MS };
+/** Puts a file in a folder under this name, or the first free one after it
+ *  ("Agreement signed (2).pdf"): never over another. `data`: its bytes, or
+ *  `{ file }` */
+async function putBeside(dir, name, data) {
+  const base = name.replace(/\.pdf$/i, '');
+  for (let n = 1; n < 1000; n++) {
+    const file = path.join(dir, n === 1 ? `${base}.pdf` : `${base} (${n}).pdf`);
+    try {
+      if (data.file)
+        await fsp.copyFile(data.file, file, constants.COPYFILE_EXCL);
+      else await fsp.writeFile(file, Buffer.from(data), { flag: 'wx' });
+      return file;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') throw err;
+    }
+  }
+  throw new Error('no free name');
+}
+
+module.exports = { createRequests, address, mailOf, putBeside, KEEP_MS };
