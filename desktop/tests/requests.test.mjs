@@ -171,6 +171,7 @@ test('damaged notes are passed over', async (t) => {
 
 test('the email goes to one plain address, whatever the page says', () => {
   assert.equal(address(' sam@example.com '), 'sam@example.com');
+  assert.equal(address('sam\u200b@example.com'), '');
   for (const bad of [
     'sam',
     'a@b.com,c@d.com',

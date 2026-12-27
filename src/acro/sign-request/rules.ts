@@ -12,6 +12,10 @@ export type Answers = (name: string) => string;
 
 const plain = (s: string) => s.trim().toLowerCase();
 
+/** Rules hang on one another no further than this: a file made to hang the
+ *  page could have thousands in a chain */
+const DEEPEST = 20;
+
 /** Whether a field is asked for, as the others are filled in now. One that
  *  hangs on a field that isn't asked for isn't either */
 export function isAsked(
@@ -21,7 +25,7 @@ export function isAsked(
   seen: string[] = []
 ): boolean {
   const when = fields[name]?.when;
-  if (!when || seen.includes(name)) return true;
+  if (!when || seen.length >= DEEPEST || seen.includes(name)) return true;
   if (!isAsked(fields, when.field, answers, [...seen, name])) return false;
   const is = answers(when.field);
   if (when.is === 'filled') return !!is;

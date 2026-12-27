@@ -101,7 +101,7 @@ export const FILES = [
   ],
   [
     /^(src\/)?sign\/|sign-request|^src\/acro\/form-layer/,
-    ['sign-page', 'request-return', 'request-signers'],
+    ['sign-page', 'sign-attack', 'request-return', 'request-signers'],
   ],
   [
     /sign-request|custom\/(request-|field-editor|form-)|^desktop\/(requests|share)/,

@@ -293,6 +293,23 @@ describe('rules between fields', () => {
     expect(on('Why', { Plan: 'Other', Other: 'x' })).toBe(true);
     expect(on('Why', { Plan: 'Basic', Other: 'x' })).toBe(false);
     expect(on('Loop', {})).toBe(true);
+    // (made to hang the page)
+    const chain: SignRequest['fields'] = Object.fromEntries(
+      Array.from({ length: 5000 }, (_, i) => [
+        `x${i}`,
+        {
+          role: 'other' as const,
+          signer: 0,
+          when: { field: `x${i + 1}`, is: 'empty' as const },
+        },
+      ])
+    );
+    let asked = 0;
+    isAsked(chain, 'x0', () => {
+      asked++;
+      return '';
+    });
+    expect(asked).toBeLessThan(25);
   });
 
   it('so many boxes of a group', () => {

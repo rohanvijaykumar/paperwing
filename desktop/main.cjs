@@ -2305,7 +2305,15 @@ const getRequests = () =>
 ipcMain.handle('paperwing:request-keep', async (e, id, about, data) => {
   const given = senderIsApp(e) && getPieces().given(data);
   if (!given || typeof id !== 'string') return false;
-  await getRequests().keep(id, about ?? {}, given);
+  const { name, to, path: own } = about ?? {};
+  // (its folder is where the signed PDF is offered to go: only one that was
+  // opened or saved here)
+  const known = typeof own === 'string' && knownPaths.has(pathKey(own));
+  await getRequests().keep(
+    id,
+    { name, to, path: known ? own : undefined },
+    given
+  );
   return true;
 });
 

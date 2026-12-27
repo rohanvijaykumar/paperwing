@@ -95,24 +95,36 @@ export const MAX_CC = 10;
 /** Longer than any request that keeps to the limits above */
 const MAX_JSON = 2_000_000;
 
+/** Text cut to `max`, without half characters (no email can carry those)
+ *  and signs that turn the text around them, to look like something else */
+export const plainText = (s: string, max = Infinity): string =>
+  s
+    .replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
+    .slice(0, max)
+    .replace(/\p{Cs}/gu, '');
+
 const text = (v: unknown, max = MAX_TEXT): string =>
   typeof v === 'string'
-    ? v
-        // eslint-disable-next-line no-control-regex
-        .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')
-        .trim()
-        .slice(0, max)
+    ? plainText(
+        v
+          // eslint-disable-next-line no-control-regex
+          .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')
+          .trim(),
+        max
+      )
     : '';
 
 /** Text of more than one line */
 const lines = (v: unknown, max: number): string =>
   typeof v === 'string'
-    ? v
-        .replace(/\r\n?/g, '\n')
-        // eslint-disable-next-line no-control-regex
-        .replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ')
-        .trim()
-        .slice(0, max)
+    ? plainText(
+        v
+          .replace(/\r\n?/g, '\n')
+          // eslint-disable-next-line no-control-regex
+          .replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ')
+          .trim(),
+        max
+      )
     : '';
 
 const day = (v: unknown): string =>
@@ -123,8 +135,9 @@ const day = (v: unknown): string =>
     : '';
 
 /** One plain address: nothing that could add another recipient, or a header,
- *  to the email the signing page opens */
+ *  to the email the signing page opens, and nothing in it that can't be seen */
 export function emailAddress(v: unknown): string {
+  if (typeof v !== 'string' || /\p{C}/u.test(v.trim())) return '';
   const t = text(v, 254);
   return /^[^\s@,;:<>()[\]\\"?&%]+@[^\s@,;:<>()[\]\\"?&%]+\.[^\s@,;:<>()[\]\\"?&%.]+$/.test(
     t
