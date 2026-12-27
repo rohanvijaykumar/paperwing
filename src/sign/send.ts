@@ -111,11 +111,14 @@ export function sendBack(sending: Sending): void {
     icon('mail', 20),
     'Open the email'
   );
+  /** Only saves it. A phone's other button does that too: there, it's for
+   *  after it was shared or saved */
   const copy = el(
     'button',
     { type: 'button', class: 'quiet-btn', id: 'sp-copy' },
     'Save a copy to keep'
   );
+  copy.hidden = phone;
   const copyTo = el(
     'button',
     { type: 'button', class: 'quiet-btn sp-copy-to' },
@@ -183,6 +186,8 @@ export function sendBack(sending: Sending): void {
     saveFile(file);
     main.replaceWith(mailLink);
     if (second === 'email') instead?.remove();
+    copy.textContent = 'Save it again';
+    copy.hidden = false;
     mailLink.focus();
     // (after the download has started: one click can't always do both)
     if (!phone) setTimeout(() => press(mail.url), 400);
@@ -233,6 +238,10 @@ export function sendBack(sending: Sending): void {
       console.warn('share', err);
       email();
       return;
+    }
+    if (phone) {
+      instead?.remove();
+      copy.hidden = false;
     }
     steps(
       mail.to
