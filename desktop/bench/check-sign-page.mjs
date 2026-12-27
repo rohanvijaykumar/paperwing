@@ -359,8 +359,10 @@ await guard('a request on a computer', async () => {
   await open(page, request);
   await drawn(page);
   check(
-    (await text(page, '.sp-asked')).startsWith('Daniel Reyes asks you to sign'),
-    'says who asks'
+    (await text(page, '.sp-asked')).startsWith(
+      'Daniel Reyes (daniel@example.com) asks you to sign'
+    ),
+    'says who asks, and their address'
   );
   // (initials, signature, two names, the box to tick; the date is in)
   check(
