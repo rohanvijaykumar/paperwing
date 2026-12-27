@@ -27,6 +27,10 @@ const APART = 56;
 /** Fewer different pixels than this on a page are how a letter's edge was
  *  drawn, not another letter */
 const ENOUGH = 6;
+/** Small print in a light grey is no letter's edge: shades this far apart
+ *  count too, where there are more of them */
+const FAINT = 18;
+const ENOUGH_FAINT = 60;
 /** Room around a field: a signature's strokes end at its edge */
 const AROUND = 3;
 
@@ -89,7 +93,8 @@ export function differing(
   a: Pick<ImageData, 'data' | 'width' | 'height'>,
   b: Pick<ImageData, 'data' | 'width' | 'height'>,
   skip: Box[],
-  inside?: Box
+  inside?: Box,
+  apart = APART
 ): number {
   const { width: w, height: h } = a;
   if (b.width !== w || b.height !== h) return Infinity;
@@ -99,9 +104,9 @@ export function differing(
     q: Uint8ClampedArray,
     j: number
   ) =>
-    Math.abs(p[i] - q[j]) <= APART &&
-    Math.abs(p[i + 1] - q[j + 1]) <= APART &&
-    Math.abs(p[i + 2] - q[j + 2]) <= APART;
+    Math.abs(p[i] - q[j]) <= apart &&
+    Math.abs(p[i + 1] - q[j + 1]) <= apart &&
+    Math.abs(p[i + 2] - q[j + 2]) <= apart;
   const around = (
     p: Uint8ClampedArray,
     q: Uint8ClampedArray,
@@ -190,7 +195,11 @@ export async function compareLooks(
           y1: Math.max(r[1], r[3]) + AROUND,
         };
       });
-      if (differing(x, y, boxes) >= ENOUGH) pages.push(n);
+      if (
+        differing(x, y, boxes) >= ENOUGH ||
+        differing(x, y, boxes, undefined, FAINT) >= ENOUGH_FAINT
+      )
+        pages.push(n);
       for (const [i, w] of marked.entries()) {
         const drawn = differing(x, y, [], boxes[i]) >= ENOUGH;
         const name = w.fieldName!;

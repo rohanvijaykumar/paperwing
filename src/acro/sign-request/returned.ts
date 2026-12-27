@@ -10,6 +10,7 @@
  */
 import {
   afterSpace,
+  contentsOf,
   isName,
   objectAt,
   OddPdf,
@@ -21,6 +22,7 @@ import {
   same,
   sectionAt,
   startAt,
+  wordsIn,
   type PdfDict,
   type PdfObject,
   type PdfValue,
@@ -179,6 +181,7 @@ async function valueOf(pdf: Pdf, f: Field): Promise<string> {
 async function readAdded(sent: Pdf, file: Uint8Array): Promise<number[]> {
   let at = sent.bytes.length;
   let before = sent.start;
+  let least = Number(sent.trailer.get('Size')) || 0;
   /** Where each part ends */
   const parts: number[] = [];
   for (at = afterSpace(file, at); at < file.length; at = afterSpace(file, at)) {
@@ -200,21 +203,30 @@ async function readAdded(sent: Pdf, file: Uint8Array): Promise<number[]> {
         if (isName(type, 'XRef')) section = await sectionAt(file, from);
       }
     }
-    const listed = [...section.entries].filter(([num, e]) => {
-      if (e.kind === 'free') return !!sent.entries.get(num);
+    for (const [num, e] of section.entries) {
+      const had = sent.entries.get(num);
+      if (e.kind === 'free') {
+        // (one object taken out can be a page's whole text)
+        if (had && had.kind !== 'free') changed('an object taken out');
+        continue;
+      }
       const o = objects.get(num);
       if (e.kind !== 'at' || o?.at !== e.at || o.gen !== e.gen)
         changed('a table that says otherwise');
-      return true;
-    });
-    const own = section.self ? 1 : 0;
-    if (
-      listed.length !== objects.size &&
+      // (what refers to it says which edition it means)
+      if (o!.gen !== (had?.kind === 'at' ? had.gen : 0))
+        changed('another edition of an object');
+      least = Math.max(least, num + 1);
+    }
+    for (const num of objects.keys())
       // (the stream may leave itself out)
-      !(own && listed.length === objects.size - 1)
-    )
-      changed('objects that aren’t listed, or were taken out');
+      if (!section.entries.has(num) && num !== section.self?.num)
+        changed('objects that aren’t listed');
     const { trailer } = section;
+    // (readers may drop the objects past it)
+    const size = trailer.get('Size');
+    if (typeof size !== 'number' || size < least) return changed('its size');
+    least = size;
     if (trailer.get('Prev') !== before) changed('another beginning');
     for (const key of ['Root', 'Info'])
       if (!same(trailer.get(key) ?? null, sent.trailer.get(key) ?? null))
@@ -257,10 +269,37 @@ const FORM_KEYS = new Set([
   'DecodeParms',
 ]);
 
+/** What PDF.js draws a typed answer with: its box and border, then text */
+const BOX_WORDS = new Set(['BMC', 'q', 'g', 'rg', 'k', 'G', 'RG', 'K', 'w']);
+const BOX_SHAPES = new Set(['re', 'f', 'S', 'W', 'n']);
+const TEXT_WORDS = new Set(['Tf', 'Tm', 'Td', 'TD', 'TL', 'Tc', 'Tw', 'Tz']);
+const COLOR_WORDS = new Set(['g', 'rg', 'k', 'G', 'RG', 'K']);
+/** What puts ink on the page */
+const PAINTS = new Set(['f', 'F', 'f*', 'S', 's', 'B', 'B*', 'b', 'b*', 'Do']);
+
+const COMBO = 1 << 17;
+const packed = (s: string) => s.replace(/\s+/g, '');
+
+/** Whether `shown` is how `value` is written: the same, or the same number
+ *  with its commas, currency or percent sign */
+export function sameAnswer(shown: string, value: string): boolean {
+  if (packed(shown) === packed(value)) return true;
+  if (!/^-?\d*\.?\d+$/.test(value)) return false;
+  // (nothing else beside it but a sign or a currency's few letters)
+  if (shown.replace(/[\d\s.,'’()\u00a0-]/g, '').length > 4) return false;
+  const n = Number(value);
+  const is = (m: number) => Math.abs(m - n) < 1e-6 * Math.max(1, Math.abs(n));
+  return [true, false].some((comma) => {
+    const m = numberIn(shown, comma);
+    return is(m) || (shown.includes('%') && is(m / 100));
+  });
+}
+
 class Check {
   /** New objects that something allowed uses */
   readonly used = new Set<number>();
-  private stamped = new Set<number>();
+  /** Signature fields' places with a signature put over them */
+  readonly stamped = new Set<number>();
 
   constructor(
     private sent: Pdf,
@@ -274,7 +313,7 @@ class Check {
 
   /** What's drawn in a field or a signature: only ever inside its box, as
    *  PDF fits it there. It may use new objects, which count as seen */
-  private async drawing(v: PdfValue | undefined) {
+  private async drawing(v: PdfValue | undefined): Promise<PdfStream> {
     if (!(v instanceof PdfRef)) return changed('how a field looks');
     const s = await this.now.object(v.num);
     if (!(s instanceof PdfStream) || !isName(s.dict.get('Subtype'), 'Form'))
@@ -282,12 +321,97 @@ class Check {
     for (const k of s.dict.keys())
       if (!FORM_KEYS.has(k)) changed(`/${k} in a drawing`);
     await this.use(v);
+    return s;
+  }
+
+  /** A typed answer has to show what it says: another app may print how it
+   *  looks, and Paperwing shows its value. (An answer in letters its font
+   *  doesn't have comes without a drawing, for readers to make.) */
+  private async typed(s: PdfStream, f: Field) {
+    const lines: string[] = [];
+    let part: 'box' | 'text' | 'end' = 'box';
+    for (const { word, before } of wordsIn(await contentsOf(s))) {
+      if (part === 'box' && word === 'BT') part = 'text';
+      else if (part === 'text' && word === 'ET') part = 'end';
+      else if (part === 'end' && (word === 'Q' || word === 'EMC')) continue;
+      else if (part === 'box' && (BOX_WORDS.has(word) || BOX_SHAPES.has(word)))
+        continue;
+      else if (
+        part === 'text' &&
+        (TEXT_WORDS.has(word) || COLOR_WORDS.has(word))
+      )
+        continue;
+      else if (part === 'text' && word === 'Tj') {
+        const t = before.at(-1);
+        if (!(t instanceof PdfText)) return changed('how an answer looks');
+        lines.push(t.bytes);
+      } else changed(`${word} in an answer`);
+    }
+    if (!(await this.readable(s, f))) return;
+    const read = lines.map((l) =>
+      new TextDecoder('windows-1252').decode(
+        Uint8Array.from(l, (c) => c.charCodeAt(0))
+      )
+    );
+    const field = await this.now.dict(new PdfRef(f.num, 0));
+    const v = await this.now.follow(field?.get('V'));
+    const values = (Array.isArray(v) ? v : [v]).map((x) =>
+      x instanceof PdfText ? x.text : ''
+    );
+    if (f.type !== 'Ch') {
+      if (!sameAnswer(read.join(''), values.join('')))
+        changed('an answer that shows something else');
+      return;
+    }
+    // (a choice is kept by its code, and shown by its name)
+    const options = (await this.sent.array(field?.get('Opt'))) ?? [];
+    const shown = new Map<string, string>();
+    for (const o of options) {
+      const [code, name] = Array.isArray(o) ? o : [o, o];
+      if (code instanceof PdfText && name instanceof PdfText)
+        shown.set(packed(code.text), packed(name.text));
+    }
+    const all = packed(read.join(''));
+    const ok =
+      f.flags & COMBO
+        ? values.some((x) => all === packed(x) || all === shown.get(packed(x)))
+        : read.every((l) => [...shown.values()].includes(packed(l)));
+    if (!ok) changed('an answer that shows something else');
+  }
+
+  /** Whether the answer's font writes letters as Windows does: the one a
+   *  form Paperwing made has. With another, only what it's drawn with is
+   *  looked at */
+  private async readable(s: PdfStream, f: Field): Promise<boolean> {
+    const at = async (from: PdfObject | undefined, name: string) =>
+      (await this.now.dict(from))?.get(name);
+    const fonts = await this.now.dict(
+      await at(s.dict.get('Resources'), 'Font')
+    );
+    let plain = true;
+    for (const v of fonts?.values() ?? []) {
+      // (a font of the signer's could show any letter for any other)
+      if (!(v instanceof PdfRef) || this.isNew(v.num))
+        return changed(`another font in ${f.name}`);
+      const encoding = await this.now.follow(await at(v, 'Encoding'));
+      const type = await this.now.follow(await at(v, 'Subtype'));
+      plain &&= isName(encoding, 'WinAnsiEncoding') && !isName(type, 'Type0');
+    }
+    return plain;
+  }
+
+  /** Whether a signature's drawing has anything in it */
+  private async inked(s: PdfStream): Promise<boolean> {
+    for (const { word } of wordsIn(await contentsOf(s)))
+      if (PAINTS.has(word)) return true;
+    return false;
   }
 
   private async use(v: PdfObject | undefined, depth = 0): Promise<void> {
     if (depth > 40) changed('drawings in drawings');
     if (v instanceof PdfRef) {
       if (!this.isNew(v.num) || this.used.has(v.num)) return;
+      if (v.gen) changed('another edition of an object');
       this.used.add(v.num);
       return this.use(await this.now.object(v.num), depth + 1);
     }
@@ -335,8 +459,33 @@ class Check {
         if (!(b instanceof Map) || b.size !== 1) return changed('its looks');
         // (a button's looks are what it can be: only which one changes)
         if (button) changed('its looks');
-        await this.drawing(b.get('N'));
+        const s = await this.drawing(b.get('N'));
+        if (f.type === 'Tx' || f.type === 'Ch') await this.typed(s, f);
       }
+    }
+  }
+
+  /** A checkbox or a radio button has to look as it's kept */
+  private async buttons() {
+    for (const f of this.fields) {
+      if (!f.asked || f.type !== 'Btn') continue;
+      const looks = async (pdf: Pdf): Promise<string[]> =>
+        Promise.all(
+          f.widgets.map(async (w) => {
+            const s = (await pdf.dict(new PdfRef(w.num, 0)))?.get('AS');
+            return s instanceof PdfName && s.name !== 'Off' ? s.name : '';
+          })
+        );
+      const [was, is] = [await looks(this.sent), await looks(this.now)];
+      const value = await valueOf(this.now, f);
+      if (
+        value === (await valueOf(this.sent, f)) &&
+        was.join('/') === is.join('/')
+      )
+        continue;
+      const on = is.filter(Boolean);
+      if (value ? !on.length || on.some((s) => s !== value) : on.length)
+        changed('a box that isn’t as it looks');
     }
   }
 
@@ -353,7 +502,7 @@ class Check {
   }
 
   private async stamp(ref: PdfValue, index: number) {
-    if (!(ref instanceof PdfRef) || !this.isNew(ref.num))
+    if (!(ref instanceof PdfRef) || !this.isNew(ref.num) || ref.gen)
       return changed('something put on a page');
     const d = await this.now.object(ref.num);
     if (!(d instanceof Map) || !isName(d.get('Subtype'), 'Stamp'))
@@ -369,10 +518,14 @@ class Check {
         : []
     );
     if (!over.length) changed('a signature outside its field');
+    // (shown and printed, as the page makes them: 4)
+    if (d.get('F') !== 4 || rect![0] >= rect![2] || rect![1] >= rect![3])
+      changed('a signature that isn’t seen');
     const ap = d.get('AP');
     if (!(ap instanceof Map) || ap.size !== 1) return changed('a signature');
     this.used.add(ref.num);
-    await this.drawing(ap.get('N'));
+    if (!(await this.inked(await this.drawing(ap.get('N')))))
+      changed('a signature with nothing in it');
     for (const w of over) this.stamped.add(w.num);
   }
 
@@ -425,6 +578,7 @@ class Check {
         !sections.has(num)
       )
         changed('something that isn’t used');
+    await this.buttons();
   }
 
   async filled(): Promise<Filled> {
@@ -545,11 +699,19 @@ export async function checkReturned(
     const redone: string[] = [];
     if (parts.length > 1) {
       let was = before;
+      const signed = new Set<number>();
       for (const end of parts) {
         const is = await Pdf.open(file.subarray(0, end));
         const step = new Check(was, is, fields, pages, request);
         await step.objects();
         for (const num of step.used) once.add(num);
+        // (someone who signs later can't sign over it unseen)
+        for (const num of step.stamped)
+          if (signed.has(num))
+            redone.push(
+              fields.find((f) => f.widgets.some((w) => w.num === num))!.label
+            );
+        for (const num of step.stamped) signed.add(num);
         if (was !== before && request.signers.length > 1)
           redone.push(...(await step.filled()).replaced);
         was = is;
