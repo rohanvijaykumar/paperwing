@@ -333,6 +333,16 @@ try {
   );
   await page.keyboard.press('Escape');
   await closeTab();
+  await openPdf(beside);
+  says = await banner();
+  await sleep(1500);
+  check(
+    says?.tone === 'ok' &&
+      (await looks()).signature.equals(inkSigned.signature),
+    'opened again, the copy still shows the signature',
+    said(says)
+  );
+  await closeTab();
 
   // ---- the sender's own document ----
   await openPdf(own);
