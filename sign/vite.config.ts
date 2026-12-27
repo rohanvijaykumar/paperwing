@@ -19,7 +19,8 @@ import { defineConfig, type Plugin } from 'vite';
 import { CSP } from './csp.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const OUT = resolve(ROOT, 'dist-sign');
+/** (`SIGN_OUT`: the benches' own, as several may build it at once) */
+const OUT = resolve(ROOT, process.env.SIGN_OUT || 'dist-sign');
 const PDFJS = resolve(ROOT, 'node_modules/pdfjs-dist');
 
 /** The fonts signatures are typed in (sign-pdf-ink.ts, SIGN_FONTS) */

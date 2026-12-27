@@ -74,6 +74,7 @@ interface AnnotationData {
   fieldType?: string;
   fieldValue?: unknown;
   hasAppearance?: boolean;
+  readOnly?: boolean;
 }
 
 /** pdf.js's annotation type for form widgets */
@@ -1538,7 +1539,8 @@ export class FormLayer {
         wrap.append(canvas);
         this.patch(layer, canvas, a.rect, s);
       }
-      if (f) {
+      // (one that's locked is only what it shows, like the other fields)
+      if (f && !(a.readOnly && !a.fieldValue)) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'pwf-sign';
