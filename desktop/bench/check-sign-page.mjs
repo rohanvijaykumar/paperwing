@@ -445,6 +445,12 @@ await guard('a request on a computer', async () => {
     /Attach Service Agreement signed\.pdf/.test(await text(page, '.sp-next')),
     'and says to attach the file'
   );
+  await page.click('#sp-mail');
+  check(
+    (await page.evaluate(() => window.__mail.length)) === 2 &&
+      !(await page.$('#sp-send')),
+    'a button opens it again'
+  );
   await shot(page, 'sent-computer-light');
 
   const bytes = readFileSync(path);
@@ -652,6 +658,50 @@ await guard('a phone', async () => {
       .join() === 'Initials_1,Signature_1',
     'drawn signatures are in their fields',
     JSON.stringify(got.stamps)
+  );
+  await v.close();
+});
+
+// ---- a phone whose browser can't share a PDF ----
+// It asks about the download first, and an email opened meanwhile is lost
+
+await guard('a phone without sharing', async () => {
+  const v = await visit({ width: 390, height: 844, phone: true });
+  const { page } = v;
+  await open(page, request);
+  await drawn(page);
+  await sign(page, 'Signature_1');
+  await signWith(page, 'type', 'Maya Okafor');
+  await sign(page, 'Initials_1');
+  await signWith(page, 'type', 'MO');
+  await page.click('.sp-fields [name="Name_1"]', { count: 3 });
+  await page.keyboard.type('Maya Okafor');
+  await page.click('.sp-fields [name="Agree_1"]');
+  await page.click('#sp-next');
+  await page.waitForSelector('.sp-send');
+  check(
+    (await text(page, '#sp-send')) === 'Save the signed PDF',
+    'the PDF is saved first'
+  );
+  await page.click('#sp-send');
+  const [path] = await v.saved();
+  await sleep(700);
+  check(
+    !!path && !(await page.evaluate(() => window.__mail.length)),
+    'and no email opens by itself while the phone asks about it'
+  );
+  await shot(page, 'saved-phone-light');
+  const wide = await page.$eval(
+    '.sp-send',
+    (e) => e.scrollWidth - e.clientWidth
+  );
+  check(wide <= 0, 'the last step fits a phone', `${wide} px too wide`);
+  await page.click('#sp-mail');
+  const mail = await page.evaluate(() => window.__mail);
+  check(
+    mail.length === 1 && mail[0].startsWith(`mailto:${SENDER.email}?`),
+    'then one press opens the email, addressed',
+    mail[0]
   );
   await v.close();
 });

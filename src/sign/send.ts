@@ -4,6 +4,10 @@
  * they've only signed, so this says it plainly, with one big button: on
  * a phone the share menu, where it can carry a PDF; else the PDF is saved
  * and an email opens, addressed, for it to be attached to.
+ *
+ * A phone asks about the download first, and an email app opened meanwhile
+ * is lost. So there each press does one thing: save, then open the email.
+ * Everywhere, the email is a real link once the PDF is saved.
  */
 import { icon } from '../acro/icons';
 import { showModal } from '../acro/modal';
@@ -17,7 +21,7 @@ export interface Sending {
   signer: string;
   /** Who signs after this one (null: it goes back to whoever asked) */
   next: Person | null;
-  /** It was shared, or the email was opened */
+  /** It was shared, or saved for the email */
   onSent(): void;
 }
 
@@ -80,14 +84,17 @@ export function sendBack(sending: Sending): void {
       label: 'Share the signed PDF',
       run: (): void => void viaShare(),
     },
-    email: { label: 'Save it and open an email', run: (): void => email() },
+    email: {
+      label: phone ? 'Save the signed PDF' : 'Save it and open an email',
+      run: (): void => email(),
+    },
   };
   const first = share && phone ? 'share' : 'email';
   const second = first === 'share' ? 'email' : share && 'share';
   const main = el(
     'button',
     { type: 'button', class: 'accent-btn sp-big', id: 'sp-send' },
-    icon(first === 'share' ? 'share' : 'mail', 20),
+    icon(first === 'share' ? 'share' : phone ? 'save' : 'mail', 20),
     ways[first].label
   );
   const instead =
@@ -95,8 +102,15 @@ export function sendBack(sending: Sending): void {
     el(
       'button',
       { type: 'button', class: 'pill-btn', id: 'sp-instead' },
-      ways[second].label
+      second === 'email' ? 'Save it and write an email' : ways[second].label
     );
+  /** Takes the big button's place once the PDF is saved */
+  const mailLink = el(
+    'a',
+    { class: 'accent-btn sp-big', id: 'sp-mail', href: mail.url },
+    icon('mail', 20),
+    'Open the email'
+  );
   const copy = el(
     'button',
     { type: 'button', class: 'quiet-btn', id: 'sp-copy' },
@@ -167,24 +181,40 @@ export function sendBack(sending: Sending): void {
 
   const email = () => {
     saveFile(file);
+    main.replaceWith(mailLink);
+    if (second === 'email') instead?.remove();
+    mailLink.focus();
     // (after the download has started: one click can't always do both)
-    setTimeout(() => press(mail.url), 400);
+    if (!phone) setTimeout(() => press(mail.url), 400);
+    const button = el('b', {}, 'Open the email');
     steps(
-      el(
-        'span',
-        {},
-        mail.to
-          ? `An email to ${mail.to} is opening. If it isn't, `
-          : "An email is opening: address it to the person who sent you the PDF. If it isn't, ",
-        el('a', { href: mail.url }, 'open it again'),
-        ' or write one yourself.'
-      ),
+      phone
+        ? el(
+            'span',
+            {},
+            'When the PDF is saved, press ',
+            button,
+            mail.to
+              ? `. It's addressed to ${mail.to}.`
+              : ', and address it to the person who sent you the PDF.'
+          )
+        : el(
+            'span',
+            {},
+            mail.to
+              ? `An email to ${mail.to} is opening. If it isn't, press `
+              : "An email is opening: address it to the person who sent you the PDF. If it isn't, press ",
+            button,
+            ' or write one yourself.'
+          ),
       el(
         'span',
         {},
         'Attach ',
         el('b', {}, file.name),
-        ' (it was just saved, usually in Downloads).'
+        phone
+          ? ' (usually in Downloads, in your files).'
+          : ' (it was just saved, usually in Downloads).'
       ),
       'Press Send in your email.'
     );
