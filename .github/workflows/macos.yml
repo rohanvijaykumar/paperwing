@@ -227,6 +227,11 @@ jobs:
         working-directory: desktop
         run: node bench/check-sign-page.mjs
 
+      - name: The signing page against PDFs made to harm it (Chrome)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-sign-attack.mjs
+
       - name: Request signature (its panel, its fields, handed over from Prepare a form)
         if: ${{ !cancelled() }}
         working-directory: desktop

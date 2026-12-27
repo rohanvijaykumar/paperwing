@@ -144,6 +144,38 @@ describe('the request in a PDF', () => {
       expect(emailAddress(bad)).toBe('');
   });
 
+  it('keeps nothing in an address that can’t be seen', () => {
+    for (const bad of [
+      'dan\u200biel@example.com',
+      'moc.live@\u202eelpmaxe@example.com',
+      'dan\u202eiel@example.com',
+      'dan\ud800@example.com',
+      'dan\u00adiel@example.com',
+    ])
+      expect(emailAddress(bad)).toBe('');
+    expect(emailAddress('jürgen@bücher.example')).toBe('jürgen@bücher.example');
+  });
+
+  it('leaves no half characters, nor signs that turn text around', () => {
+    const r = parseRequest(
+      JSON.stringify({
+        v: 1,
+        id: 'abcd-1234',
+        // (cut in the middle of the last one)
+        from: { name: `${'x'.repeat(199)}😀`, email: '' },
+        signers: [{ name: '\u202egnp.exe 👩‍💻', email: '' }],
+        fields: {},
+        message: 'a\ud83d\nb',
+      })
+    )!;
+    expect(r.from.name).toBe('x'.repeat(199));
+    expect(r.signers[0].name).toBe('gnp.exe 👩‍💻');
+    expect(r.message).toBe('a\nb');
+    expect(() =>
+      replyEmail(r, 'x\ud83d.pdf', `${'y'.repeat(3)}\ud83d`)
+    ).not.toThrow();
+  });
+
   it('stays readable as it is written now', () => {
     // (requests already sent must be read by later versions)
     expect(requestText(request())).toMatch(/^\{"v":1,"id":"abcd-1234"/);
@@ -240,6 +272,9 @@ describe('what goes back', () => {
     expect(signedName('Contract.pdf')).toBe('Contract signed.pdf');
     expect(signedName('Contract signed.PDF')).toBe('Contract signed.pdf');
     expect(signedName('.pdf')).toBe('Document signed.pdf');
+    expect(signedName('Contract signed (3).pdf')).toBe('Contract signed.pdf');
+    expect(signedName('Contract (3).pdf')).toBe('Contract (3) signed.pdf');
+    expect(signedName('Con\u202etract.pdf')).toBe('Contract signed.pdf');
   });
 
   it('is emailed to whoever asked, and nobody else', () => {

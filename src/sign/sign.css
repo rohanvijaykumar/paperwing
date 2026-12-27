@@ -163,6 +163,17 @@ body.sp {
 .sp-private .ic {
   margin-top: 2px;
 }
+.sp-legal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+.sp-legal a {
+  color: var(--text-3);
+}
 .sp-busy,
 .sp-noscript {
   margin: auto;
@@ -187,6 +198,8 @@ body.sp {
 }
 .sp-asked p {
   margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .sp-message {
   box-sizing: border-box;

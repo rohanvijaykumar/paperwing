@@ -14,7 +14,7 @@ import {
   groupText,
   isAsked,
 } from '../acro/sign-request/rules';
-import type { Group } from '../acro/sign-request/request';
+import { plainText, type Group } from '../acro/sign-request/request';
 import { declineDialog } from './decline';
 import {
   answersIn,
@@ -73,6 +73,10 @@ picker.addEventListener('change', () => {
   if (file) void open(file);
 });
 
+/** A link that opens beside the page, which it can't see or change */
+const away = (href: string, text: string) =>
+  el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+
 function showStart(problem?: CannotSign) {
   signing?.close();
   signing = null;
@@ -118,6 +122,16 @@ function showStart(problem?: CannotSign) {
         { class: 'sp-private' },
         icon('lock', 16),
         'Your PDF stays on this device. Nothing is uploaded or kept, and you never need an account.'
+      ),
+      el(
+        'p',
+        { class: 'sp-legal' },
+        away('https://paperwingapp.com/privacy/', 'Privacy'),
+        away(
+          'https://github.com/rohanvijaykumar/paperwing',
+          'Free and open source (AGPL)'
+        ),
+        away(`${import.meta.env.BASE_URL}licenses.txt`, 'Licenses')
       )
     )
   );
@@ -129,7 +143,11 @@ async function open(file: File) {
   signing?.close();
   signing = null;
   main.replaceChildren(
-    el('p', { class: 'sp-busy', role: 'status' }, `Opening ${file.name}…`)
+    el(
+      'p',
+      { class: 'sp-busy', role: 'status' },
+      `Opening ${plainText(file.name)}…`
+    )
   );
   try {
     const doc = await openPdf(file);
@@ -172,7 +190,11 @@ async function reopen(file: File, who: number) {
   signing?.close();
   signing = null;
   main.replaceChildren(
-    el('p', { class: 'sp-busy', role: 'status' }, `Opening ${file.name}…`)
+    el(
+      'p',
+      { class: 'sp-busy', role: 'status' },
+      `Opening ${plainText(file.name)}…`
+    )
   );
   try {
     const doc = await openPdf(file);
@@ -269,7 +291,7 @@ class Signing {
     /** Which of the request's signers this is */
     private me: number
   ) {
-    this.name = file.name;
+    this.name = plainText(file.name);
     for (const f of fields) this.named.set(f.name, f);
     this.pages = new Pages(doc, fields, {
       sign: (f, w, button) => void this.sign(f, w, button),
@@ -325,6 +347,9 @@ class Signing {
         'p',
         {},
         who && el('b', {}, who),
+        // (anyone can write any name in a PDF: the address says more, and
+        // it's where the signed PDF goes)
+        r?.from.name && r.from.email && ` (${r.from.email})`,
         who ? ' asks you to sign this' : 'Fill in the marked fields and sign',
         by ? (due! < now ? ` (it was due by ${by}). ` : ` by ${by}. `) : '. ',
         el('span', {}, 'It stays on this device until you email it.')

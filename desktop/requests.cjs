@@ -21,11 +21,15 @@ const line = (v, max) =>
         .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')
         .trim()
         .slice(0, max)
+        // (half a character, where it was cut, can't go in a link)
+        .replace(/\p{Cs}/gu, '')
     : '';
 
 /** One plain address, or '' (as emailAddress in src/acro/sign-request):
  *  nothing in it can add a recipient, or an option to an email app */
 function address(v) {
+  // (nor anything in it that can't be seen)
+  if (typeof v !== 'string' || /\p{C}/u.test(v.trim())) return '';
   const t = line(v, 254);
   return /^[^\s@,;:<>()[\]\\"?&%-][^\s@,;:<>()[\]\\"?&%]*@[^\s@,;:<>()[\]\\"?&%]+$/.test(
     t
@@ -39,7 +43,10 @@ function mailOf(v) {
   return {
     to: address(v?.to),
     subject: line(v?.subject, 300),
-    body: typeof v?.body === 'string' ? v.body.slice(0, 5000) : '',
+    body:
+      typeof v?.body === 'string'
+        ? v.body.slice(0, 5000).replace(/\p{Cs}/gu, '')
+        : '',
   };
 }
 

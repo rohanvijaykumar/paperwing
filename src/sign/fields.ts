@@ -5,7 +5,12 @@
  */
 import { formatDateExample } from '../acro/tools/custom/form-creator-model';
 import { SIGN_PAGE } from '../acro/sign-request/email';
-import type { Person, Role, SignRequest } from '../acro/sign-request/request';
+import {
+  plainText,
+  type Person,
+  type Role,
+  type SignRequest,
+} from '../acro/sign-request/request';
 import { isAsked, type Answers } from '../acro/sign-request/rules';
 import { tabSort, type Box } from '../acro/tab-order';
 
@@ -215,7 +220,12 @@ export const initialsOf = (name: string) =>
 
 /** "Contract.pdf" → "Contract signed.pdf" */
 export function signedName(name: string): string {
-  const base = name.replace(/\.pdf$/i, '').trim() || 'Document';
+  const base =
+    plainText(name)
+      .replace(/\.pdf$/i, '')
+      // ("Contract signed (3)": saved more than once)
+      .replace(/(\bsigned) ?\(\d+\)$/i, '$1')
+      .trim() || 'Document';
   return `${/\bsigned$/i.test(base) ? base : `${base} signed`}.pdf`;
 }
 
@@ -226,6 +236,9 @@ export interface Email {
   body: string;
   url: string;
 }
+
+/** (half a character, where a text was cut, can't be encoded) */
+const encode = (s: string) => encodeURIComponent(plainText(s));
 
 function email(
   person: Person | undefined,
@@ -243,11 +256,11 @@ function email(
     ...(signer ? ['', signer] : []),
   ].join('\r\n');
   // (an @ stays as it is: some email apps don't read %40)
-  const address = (a: string) => encodeURIComponent(a).replaceAll('%40', '@');
+  const address = (a: string) => encode(a).replaceAll('%40', '@');
   const query = [
     ...(cc.length ? [`cc=${cc.map(address).join(',')}`] : []),
-    `subject=${encodeURIComponent(subject)}`,
-    `body=${encodeURIComponent(body)}`,
+    `subject=${encode(subject)}`,
+    `body=${encode(body)}`,
   ].join('&');
   return { to, cc, subject, body, url: `mailto:${address(to)}?${query}` };
 }

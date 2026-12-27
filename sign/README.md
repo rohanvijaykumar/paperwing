@@ -35,6 +35,7 @@ It uses the app's styles and dialogs, so it looks like Paperwing, but nothing th
 npm run build:sign                                  # into dist-sign/
 npx vite preview --config sign/vite.config.ts       # http://localhost:4173/sign/
 cd desktop && node bench/check-sign-page.mjs --shots <folder>
+node bench/check-sign-attack.mjs                    # PDFs made to harm it
 ```
 
 ## Serving it
@@ -49,11 +50,16 @@ header @sign {
 	Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 	Referrer-Policy no-referrer
 	X-Content-Type-Options nosniff
+	Cross-Origin-Opener-Policy same-origin
+	Cross-Origin-Resource-Policy same-origin
 }
 ```
 
 and the site's own `Content-Security-Policy` only where that doesn't match (`@site not path /sign
 /sign/*`): Caddy would otherwise replace this one with it. Files in `/sign/assets/` have their
 contents in their names, so they can be cached for good; the page itself can't.
+
+`check-sign-attack.mjs --origin https://paperwingapp.com` tries the page as it's served there, with
+its headers.
 
 The page has to be live before a version of the app that links to it is released.

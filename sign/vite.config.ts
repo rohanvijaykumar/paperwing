@@ -7,7 +7,13 @@
  * It's a page of its own, apart from the app: README.md here says why and
  * how it's served.
  */
-import { cpSync, mkdirSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { CSP } from './csp.mjs';
@@ -41,6 +47,33 @@ function signPage(): Plugin {
           resolve(ROOT, 'public', fonts, `${name}.ttf`),
           resolve(OUT, fonts, `${name}.ttf`)
         );
+      // Whose work is in it, and on what terms
+      const bundled = resolve(OUT, 'bundled.md');
+      const notices = [
+        'The signing page is part of Paperwing, free software under the GNU',
+        'Affero General Public License, version 3. Its source code:',
+        'https://github.com/rohanvijaykumar/paperwing (sign/ and src/sign/).',
+        'Paperwing is built on BentoPDF (https://github.com/alam00000/bentopdf),',
+        'under the same license.',
+        '',
+        'PDF.js (Mozilla) is under the Apache License 2.0. The licenses of the',
+        'decoders and fonts it uses are beside them, in pdfjs/.',
+        '',
+        `Typefaces: Source Sans 3, and for signatures ${SIGN_FONTS.join(', ')}:`,
+        'SIL Open Font License 1.1, below.',
+      ].join('\n');
+      writeFileSync(
+        resolve(OUT, 'licenses.txt'),
+        [
+          notices,
+          readFileSync(
+            resolve(ROOT, 'src/reskin/fonts/OFL-LICENSE.txt'),
+            'utf8'
+          ),
+          readFileSync(bundled, 'utf8'),
+        ].join(`\n\n${'-'.repeat(72)}\n\n`)
+      );
+      rmSync(bundled);
     },
   };
 }
@@ -62,6 +95,7 @@ export default defineConfig({
   build: {
     outDir: OUT,
     emptyOutDir: true,
+    license: { fileName: 'bundled.md' },
     target: ['chrome109', 'firefox115', 'safari16.4'],
     // (no data: fonts or scripts: the page's policy doesn't allow them)
     assetsInlineLimit: 0,
