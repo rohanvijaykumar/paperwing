@@ -612,6 +612,15 @@ await guard('numbers, a total, an address, a date', async () => {
   await v.close();
 });
 
+/** The last step's buttons that can be seen, the big one first */
+const buttons = (page) =>
+  page.$$eval('.sp-send :is(.sp-big, .dlg-actions button)', (all) =>
+    all
+      .filter((e) => e.offsetWidth)
+      .map((e) => e.textContent)
+      .join('|')
+  );
+
 // ---- a phone: a drawn signature, and the share menu ----
 
 await guard('a phone', async () => {
@@ -639,8 +648,18 @@ await guard('a phone', async () => {
   await page.click('#sp-next');
   await page.waitForSelector('.sp-send');
   await shot(page, 'send-phone-light');
+  check(
+    (await buttons(page)) === 'Share the signed PDF|Save it and write an email',
+    'a phone shares it, or saves it: one button each'
+  );
   await page.click('#sp-send');
   await page.waitForFunction(() => window.__shared.length);
+  await page.waitForSelector('.sp-next li');
+  check(
+    (await buttons(page)) === 'Share the signed PDF|Save a copy to keep',
+    'and a copy can be kept once it was shared'
+  );
+  await shot(page, 'shared-phone-light');
   const [s] = await page.evaluate(() => window.__shared);
   const bytes = Buffer.from(s.bytes);
   check(
@@ -683,12 +702,21 @@ await guard('a phone without sharing', async () => {
     (await text(page, '#sp-send')) === 'Save the signed PDF',
     'the PDF is saved first'
   );
+  check(
+    (await buttons(page)) === 'Save the signed PDF',
+    'with one button for that'
+  );
+  await shot(page, 'save-phone-light');
   await page.click('#sp-send');
   const [path] = await v.saved();
   await sleep(700);
   check(
     !!path && !(await page.evaluate(() => window.__mail.length)),
     'and no email opens by itself while the phone asks about it'
+  );
+  check(
+    (await buttons(page)) === 'Open the email|Save it again',
+    'it can be saved again'
   );
   await shot(page, 'saved-phone-light');
   const wide = await page.$eval(
