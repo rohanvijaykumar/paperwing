@@ -369,7 +369,7 @@ try {
   );
   check(
     (await text('.sp-asked p', p)).startsWith(
-      'Alex Morgan asks you to sign this by '
+      'Alex Morgan (alex@example.com) asks you to sign this by '
     ) && (await text('.sp-message', p)).includes('number of boxes'),
     'who asks, by when, and their message'
   );

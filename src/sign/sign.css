@@ -168,7 +168,7 @@ body.sp {
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 16px;
-  margin: 0;
+  margin: 12px 0 0;
   font-size: 13px;
 }
 .sp-legal a {
