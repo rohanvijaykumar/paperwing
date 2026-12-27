@@ -617,6 +617,26 @@ export class Pdf {
   }
 }
 
+/** A value as it's written in a file */
+export function written(v: PdfValue): string {
+  if (v === null) return 'null';
+  if (typeof v === 'number') {
+    // (no 1e-7: PDF has no such numbers)
+    if (!Number.isFinite(v)) odd('a number');
+    return Number.isInteger(v)
+      ? v.toFixed(0)
+      : v.toFixed(8).replace(/\.?0+$/, '');
+  }
+  if (typeof v === 'boolean') return String(v);
+  const hex = (c: string) => c.charCodeAt(0).toString(16).padStart(2, '0');
+  if (v instanceof PdfName)
+    return `/${v.name.replace(/[^\w.+*-]/g, (c) => `#${hex(c)}`)}`;
+  if (v instanceof PdfText) return `<${[...v.bytes].map(hex).join('')}>`;
+  if (v instanceof PdfRef) return `${v.num} ${v.gen} R`;
+  if (Array.isArray(v)) return `[${v.map(written).join(' ')}]`;
+  return `<< ${[...v].map(([k, x]) => `${written(new PdfName(k))} ${written(x)}`).join(' ')} >>`;
+}
+
 /** The same value, however it's written */
 export function same(a: PdfObject, b: PdfObject): boolean {
   if (a === b) return true;

@@ -64,6 +64,8 @@ there. The page works in any up-to-date browser, also on a phone.
   email to you, with their reason if they give one.
 - When everything required is filled in, **Send back** saves the signed PDF and
   opens an email to you to attach it to. On a phone it opens the share menu.
+- Their fields are locked in the signed PDF, so nobody changes an answer by
+  accident. To correct something, they open the PDF from the email again.
 
 The PDF stays on their device until they email it.
 

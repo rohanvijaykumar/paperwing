@@ -24,6 +24,9 @@ It uses the app's styles and dialogs, so it looks like Paperwing, but nothing th
   incremental save), so the signed PDF begins with exactly the bytes that were sent. `save.ts`
   checks each file for that, and gives none that fails.
 - **Only the fields asked for** can be changed when the PDF carries a request.
+- **What someone signed is locked.** Their own fields become read only (`sign-request/lock.ts`), the
+  next signer's don't. That keeps answers from being changed by accident; what shows that nothing was
+  changed is the app's check.
 - **No scripts from the PDF run.** The standard form scripts are read as the settings that made them.
 - **Nothing goes out.** The page loads only its own files, sends nothing, and keeps nothing.
 - **It never asks for a password**, to a PDF or to anything else.
