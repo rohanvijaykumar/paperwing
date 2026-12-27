@@ -240,6 +240,25 @@ export interface Placed {
   end: number;
 }
 
+/** A drawing's operators, each with what's written before it */
+export function* wordsIn(
+  data: Uint8Array
+): Generator<{ word: string; before: PdfValue[] }> {
+  const lex = new Lexer(data, 0);
+  let before: PdfValue[] = [];
+  for (;;) {
+    lex.skip();
+    if (lex.at >= data.length) break;
+    const c = String.fromCharCode(data[lex.at]);
+    if (/[A-Za-z'"*]/.test(c)) {
+      const word = lex.word();
+      if (word === 'true' || word === 'false' || word === 'null') continue;
+      yield { word, before };
+      before = [];
+    } else before.push(lex.value());
+  }
+}
+
 /** The object ("12 0 obj … endobj") at `at`. `lengthOf` finds a stream's
  *  length that's an object of its own (not given: that's refused) */
 export function objectAt(

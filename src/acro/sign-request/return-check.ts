@@ -126,7 +126,7 @@ export function looksVerdict(
   if (!rewritten)
     return {
       tone: 'unsure',
-      text: 'Something besides the marked fields was added to this PDF. Its pages look the same as the ones you sent.',
+      text: 'This PDF was changed in another way than by filling it in. Outside the marked fields, its pages look the same as the ones you sent.',
     };
   if (filled.untouched)
     return {

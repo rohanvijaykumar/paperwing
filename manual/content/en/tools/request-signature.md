@@ -92,7 +92,7 @@ kept when you sent it, and a banner says what it found:
 | "Sam Lee filled in everything, and changed what was in Price." | A marked field you had filled in yourself has something else in it now. |
 | "This isn't only signed: page 2 is different from what you sent." | Something outside the marked fields changed. Click **Compare** to see it beside what you sent. |
 | "Another app saved this PDF, and nothing else looks different." | It was saved again by another app. Paperwing compared how each page looks. |
-| "Something besides the marked fields was added to this PDF." | The pages look the same, but there's something in the file that wasn't there. |
+| "This PDF was changed in another way than by filling it in." | Outside the marked fields the pages look the same, but there's something in the file that the signing page doesn't put there. |
 | "This signed PDF can't be checked" | The copy of what you sent isn't on this computer. |
 
 **Save next to the original** puts the signed PDF in the folder of the document

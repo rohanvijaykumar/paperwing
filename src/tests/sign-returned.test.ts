@@ -147,6 +147,12 @@ const stream = (dict: string, data: string) =>
 const drawing = (data = '0 0 m 10 10 l S') =>
   stream('/Type /XObject /Subtype /Form /BBox [0 0 100 20]', data);
 
+/** A typed answer as PDF.js draws it */
+const typed = (s: string) =>
+  drawing(
+    `/Tx BMC q 1 g 0 0 200 20 re f BT /Helv 12 Tf 0 g 1 0 0 1 2 5 Tm (${s}) Tj ET Q EMC`
+  );
+
 /** The objects of a field with these changed: its value in one, where and
  *  how it shows in the other */
 async function field(name: string, over: Record<string, PdfValue | undefined>) {
@@ -192,7 +198,7 @@ const complete = async (): Promise<Record<number, string>> => ({
   [page.num]: await signedPage(800),
   800: await stamp(),
   801: drawing(),
-  803: drawing('(Sam Lee) Tj'),
+  803: typed('Sam Lee'),
 });
 
 const check = (file: Uint8Array) => checkReturned(sent, file, request);
@@ -248,15 +254,17 @@ describe('a PDF that comes back', () => {
       M: text('D:20261226'),
     });
     const first = add(sent, await complete());
-    const r = await check(
-      add(first, { ...again, 804: drawing('(Sam Leigh) Tj') })
-    );
+    const r = await check(add(first, { ...again, 804: typed('Sam Leigh') }));
     expect(r.kind === 'filled' && r.filled).toMatchObject({
       missing: [],
       names: ['Sam Leigh'],
     });
     expect(
-      why(await check(add(first, { ...again, 804: drawing(), 805: '(x)' })))
+      why(
+        await check(
+          add(first, { ...again, 804: typed('Sam Leigh'), 805: '(x)' })
+        )
+      )
     ).toBe('something that isn’t used');
   });
 
@@ -319,6 +327,50 @@ describe('a PDF that comes back', () => {
     ).not.toHaveProperty('missing', []);
   });
 
+  it('says when a later signer signs over an earlier one', async () => {
+    const two: SignRequest = {
+      ...request,
+      signers: [...request.signers, { name: 'Priya Shah', email: '' }],
+    };
+    const first = add(sent, await complete());
+    const r = await checkReturned(
+      sent,
+      add(first, {
+        [page.num]: await signedPage(800, 805),
+        805: (await stamp()).replace('801', '806'),
+        806: drawing('1 1 1 rg 0 0 100 20 re f'),
+      }),
+      two
+    );
+    expect(r).toMatchObject({
+      kind: 'filled',
+      filled: { redone: ['Signature'] },
+    });
+  });
+
+  it('with an answer shown as its field shows it', async () => {
+    const as = async (value: string, shown: string) =>
+      why(
+        await check(
+          add(sent, {
+            ...(await field('Price', { V: text(value), AP: looks(820) })),
+            820: typed(shown),
+          })
+        )
+      );
+    expect(await as('1250.5', '$1,250.50')).toBe('filled');
+    expect(await as('0.25', '25%')).toBe('filled');
+    expect(await as('1250.5', '1.250,50 kr')).toBe('filled');
+    expect(await as('caf\xe9 au lait', 'caf\xe9 au lait')).toBe('filled');
+    for (const [value, shown] of [
+      ['100', '$1,000'],
+      ['100', '100 a month for life'],
+      ['no', 'yes'],
+      ['Sam', ''],
+    ])
+      expect(await as(value, shown)).toMatch(/shows something else/);
+  });
+
   it('is rewritten when it doesn’t begin with what was sent', async () => {
     const other = sent.slice();
     other[40] ^= 1;
@@ -328,6 +380,16 @@ describe('a PDF that comes back', () => {
 });
 
 describe('anything else that was added is a change', () => {
+  /** A finished file: up to its table, and from there */
+  const parts = async (): Promise<[string, string]> => {
+    const all = Array.from(add(sent, await complete()), (c) =>
+      String.fromCharCode(c)
+    ).join('');
+    const at = all.lastIndexOf('\nxref\n') + 1;
+    return [all.slice(0, at), all.slice(at)];
+  };
+  const moved = (table: string, by: number) =>
+    table.replace(/startxref\n(\d+)/, (_, n) => `startxref\n${Number(n) + by}`);
   const changes: [string, RegExp, () => Promise<Uint8Array>][] = [
     [
       'the page’s text',
@@ -487,6 +549,126 @@ describe('anything else that was added is a change', () => {
       'encryption',
       /its trailer/,
       async () => add(sent, await complete(), { trailer: '/Encrypt 810 0 R ' }),
+    ],
+    [
+      'the page’s text taken out, and an object that makes up the number',
+      /taken out/,
+      async () => {
+        const c = (await pdf.dict(page))!.get('Contents');
+        const num = ((Array.isArray(c) ? c[0] : c) as PdfRef).num;
+        const [body, table] = await parts();
+        const extra = '899 0 obj\nnull\nendobj\n';
+        return bytesOf(
+          body +
+            extra +
+            moved(table, extra.length).replace(
+              'xref\n',
+              `xref\n${num} 1\n0000000000 65535 f\r\n`
+            )
+        );
+      },
+    ],
+    [
+      'the same, in a cross-reference stream that leaves itself out',
+      /taken out/,
+      async () => {
+        const c = (await pdf.dict(page))!.get('Contents');
+        const num = ((Array.isArray(c) ? c[0] : c) as PdfRef).num;
+        const [body, table] = await parts();
+        const rows = [[num, 0, 0]];
+        for (const m of table.matchAll(/(\d+) 1\n(\d{10}) 00000 n/g))
+          rows.push([Number(m[1]), 1, Number(m[2])]);
+        const data = rows
+          .map(([, kind, at]) =>
+            String.fromCharCode(kind, at >> 16, (at >> 8) & 255, at & 255, 0)
+          )
+          .join('');
+        return bytesOf(
+          `${body}898 0 obj\n${stream(
+            `/Type /XRef /W [1 3 1] /Index [${rows.map((r) => `${r[0]} 1`).join(' ')}] /Size 900 /Prev ${pdf.start} /Root ${write(pdf.trailer.get('Root')!)} /Info ${write(pdf.trailer.get('Info')!)}`,
+            data
+          )}\nendobj\nstartxref\n${body.length}\n%%EOF\n`
+        );
+      },
+    ],
+    [
+      'a size that leaves objects out',
+      /its size/,
+      async () => {
+        const [body, table] = await parts();
+        return bytesOf(body + table.replace('/Size 900', '/Size 4'));
+      },
+    ],
+    [
+      'an object as another edition of itself',
+      /edition/,
+      async () => {
+        const [body, table] = await parts();
+        const own = `${page.num} 1\n`;
+        const at = table.indexOf(own) + own.length;
+        const place = Number(table.slice(at, at + 10));
+        return bytesOf(
+          body.slice(0, place) +
+            body.slice(place).replace(/^(\d+) 0 obj/, '$1 1 obj') +
+            table.slice(0, at + 11) +
+            '00001' +
+            table.slice(at + 16)
+        );
+      },
+    ],
+    [
+      'a signature that’s hidden',
+      /isn’t seen/,
+      async () =>
+        add(sent, {
+          ...(await complete()),
+          800: (await stamp()).replace('/F 4', '/F 2'),
+        }),
+    ],
+    [
+      'a signature with nothing in it',
+      /nothing in it/,
+      async () => add(sent, { ...(await complete()), 801: drawing('q Q') }),
+    ],
+    [
+      'an answer with something else drawn over it',
+      /in an answer/,
+      async () =>
+        add(sent, {
+          ...(await complete()),
+          803: drawing(
+            '/Tx BMC q BT /Helv 12 Tf (Sam Lee) Tj ET 0 0 200 20 re f Q EMC'
+          ),
+        }),
+    ],
+    [
+      'an answer in the signer’s own font',
+      /another font/,
+      async () =>
+        add(sent, {
+          ...(await complete()),
+          803: stream(
+            '/Type /XObject /Subtype /Form /BBox [0 0 100 20] /Resources << /Font << /Helv 830 0 R >> >>',
+            '/Tx BMC q BT /Helv 12 Tf (Sam Lee) Tj ET Q EMC'
+          ),
+          830: '<< /Type /Font /Subtype /Type3 >>',
+        }),
+    ],
+    [
+      'a box that’s kept as ticked, and looks as if it isn’t',
+      /isn’t as it looks/,
+      async () =>
+        add(sent, {
+          ...(await complete()),
+          ...(await field('Agree', { V: new PdfName('Yes') })),
+          ...(await field('Agree', { AS: new PdfName('Off') })),
+          ...(refs.Agree === places.Agree
+            ? await field('Agree', {
+                V: new PdfName('Yes'),
+                AS: new PdfName('Off'),
+              })
+            : {}),
+        }),
     ],
     [
       'something after the end',
@@ -674,6 +856,16 @@ describe('pictures of two pages', () => {
     expect(differing(line, gone, [box])).toBe(0);
     expect(differing(line, gone, [{ ...box, x1: 20 }])).toBe(10);
     expect(differing(line, gone, [], box)).toBe(24);
+  });
+
+  it('differ by small print in a light grey', () => {
+    const paper = image(() => false);
+    const print = image(() => false);
+    for (let y = 10; y < 14; y++)
+      for (let x = 2; x < 38; x++)
+        if (x % 2) print.data.fill(205, (y * W + x) * 4, (y * W + x) * 4 + 3);
+    expect(differing(paper, print, [])).toBe(0);
+    expect(differing(paper, print, [], undefined, 18)).toBeGreaterThan(60);
   });
 
   it('of another size are never the same', () => {
