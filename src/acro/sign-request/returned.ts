@@ -27,6 +27,7 @@ import {
   type PdfObject,
   type PdfValue,
 } from './pdf-objects';
+import { READ_ONLY } from './lock';
 import type { RequestField, SignRequest } from './request';
 import { calculated, groupOff, isAsked, numberIn } from './rules';
 
@@ -96,7 +97,6 @@ interface Field {
 }
 
 const REQUIRED = 2;
-const READ_ONLY = 1;
 
 /** The form's fields in the PDF that was sent */
 async function fieldsOf(
@@ -427,6 +427,8 @@ class Check {
       const a = was.get(k) ?? null;
       const b = is.get(k) ?? null;
       if (same(a, b)) continue;
+      // (the page locks what was filled in: that, and no other flag)
+      if (k === 'Ff' && is.has('T') && b === (f.flags | READ_ONLY)) continue;
       if (!FIELD_KEYS.has(k)) changed(`/${k} of a field`);
       const button = f.type === 'Btn';
       if (k === 'V') {

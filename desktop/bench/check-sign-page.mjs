@@ -6,6 +6,8 @@
  *    with every answer and signature in it, each signature inside its field
  *  - what's left is counted; the date and a repeated name fill themselves
  *    in; only the fields asked for can be changed
+ *  - what's sent back is locked: the signer's own fields are read only, the
+ *    others aren't, and the page says so when it's opened again
  *  - sending back: the email is addressed to the sender; on a phone the
  *    share menu gets the PDF
  *  - what's typed is held to what the sender set: numbers, a range, amounts
@@ -117,8 +119,10 @@ const png = put('signature.png', signaturePng());
 async function read(bytes) {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const values = {};
+  const locked = [];
   for (const f of doc.getForm().getFields()) {
     const n = f.getName();
+    if (f.isReadOnly()) locked.push(n);
     values[n] = f.getText
       ? (f.getText() ?? '')
       : f.isChecked
@@ -160,7 +164,7 @@ async function read(bytes) {
       });
     }
   }
-  return { values, stamps };
+  return { values, stamps, locked };
 }
 
 const added = (bytes, path) => {
@@ -467,6 +471,12 @@ await guard('a request on a computer', async () => {
     JSON.stringify(got.values)
   );
   check(
+    got.locked.sort().join() ===
+      'Agree_1,Date_1,Initials_1,Name_1,Name_2,Signature_1,Title_1',
+    'the signer’s fields are read only now, and no others',
+    got.locked.join()
+  );
+  check(
     JSON.stringify(got.stamps.map((s) => s.field).sort()) ===
       '["Initials_1","Signature_1"]',
     'each signature is in its field',
@@ -525,10 +535,11 @@ await guard('a request on a computer', async () => {
 
   // The signed file, opened here again
   await open(page, path);
+  const said = await text(page, '.is-problem');
   check(
-    /Ready to send/.test(await count(page)),
-    'the signed PDF opened again has nothing left',
-    await count(page)
+    /signed already/.test(said) && said.includes(SENDER.email),
+    'the signed PDF opened again says it’s signed, and where it goes',
+    said
   );
   await v.close();
 });

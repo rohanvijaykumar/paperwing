@@ -25,6 +25,7 @@ import {
   type PdfDict,
   type PdfValue,
 } from '../acro/sign-request/pdf-objects';
+import { lockFields } from '../acro/sign-request/lock';
 import {
   checkReturned,
   type Filled,
@@ -157,7 +158,8 @@ const typed = (s: string) =>
  *  how it shows in the other */
 async function field(name: string, over: Record<string, PdfValue | undefined>) {
   const out: Record<number, string> = {};
-  const mine = (k: string) => (k === 'V' || k === 'T' ? refs : places)[name];
+  const mine = (k: string) =>
+    (['V', 'T', 'Ff'].includes(k) ? refs : places)[name];
   for (const num of new Set(Object.keys(over).map(mine))) {
     const d: PdfDict = new Map((await pdf.dict(new PdfRef(num, 0)))!);
     for (const [k, v] of Object.entries(over))
@@ -376,6 +378,97 @@ describe('a PDF that comes back', () => {
     other[40] ^= 1;
     expect(why(await check(other))).toBe('rewritten');
     expect(why(await check(sent.slice(0, -5)))).toBe('rewritten');
+  });
+});
+
+describe('fields that are locked once they’re filled in', () => {
+  const MINE = ['Signature', 'Name', 'Title', 'Agree'];
+  const flags = async (file: Uint8Array) => {
+    const doc = await PDFDocument.load(file, { updateMetadata: false });
+    return Object.fromEntries(
+      doc
+        .getForm()
+        .getFields()
+        .map((f) => [f.getName(), f.isReadOnly()])
+    );
+  };
+
+  it('are read only, the others aren’t, and it’s still as it should be', async () => {
+    const filled = add(sent, await complete());
+    const locked = await lockFields(filled, MINE);
+    expect([...locked.subarray(0, filled.length)]).toEqual([...filled]);
+    expect(await flags(locked)).toEqual({
+      Signature: true,
+      Name: true,
+      Title: true,
+      Agree: true,
+      Price: false,
+      Office: false,
+    });
+    expect(await check(locked)).toEqual(await check(filled));
+    // (already locked: nothing to add)
+    expect(await lockFields(locked, MINE)).toBe(locked);
+  });
+
+  it('in a file with a cross-reference table, and with a stream', async () => {
+    const tables = new Uint8Array(
+      await (
+        await PDFDocument.load(sent, { updateMetadata: false })
+      ).save({ useObjectStreams: false })
+    );
+    for (const file of [sent, tables]) {
+      const locked = await lockFields(file, ['Name']);
+      const end = Array.from(locked.subarray(file.length), (c) =>
+        String.fromCharCode(c)
+      ).join('');
+      expect(end.includes('\nxref\n')).toBe(file === tables);
+      expect((await flags(locked)).Name).toBe(true);
+      const r = await checkReturned(file, locked, request);
+      expect(r.kind === 'filled' && r.filled.untouched).toBe(true);
+    }
+  });
+
+  it('but no other flag may change, nor a field that wasn’t marked', async () => {
+    const flag = async (name: string, over: number) =>
+      why(await check(add(sent, await field(name, { Ff: over }))));
+    expect(await flag('Title', 1)).toBe('filled');
+    for (const ff of [0x1000, 2, 1 << 13])
+      expect(await flag('Title', ff)).toBe('/Ff of a field');
+    // (required, and no longer)
+    expect(await flag('Name', 1)).toBe('/Ff of a field');
+    expect(await flag('Office', 1)).toBe('something else');
+  });
+
+  it('by each signer in turn', async () => {
+    const two: SignRequest = {
+      ...request,
+      signers: [...request.signers, { name: 'Priya Shah', email: '' }],
+      fields: { ...request.fields, Agree: { role: 'other', signer: 1 } },
+    };
+    const all = await complete();
+    const second: Record<number, string> = {};
+    for (const n of [refs.Agree, places.Agree]) {
+      second[n] = all[n];
+      delete all[n];
+    }
+    const first = await lockFields(add(sent, all), ['Signature', 'Name']);
+    const both = await lockFields(add(first, second), ['Agree']);
+    expect(await checkReturned(sent, both, two)).toMatchObject({
+      kind: 'filled',
+      filled: { missing: [], redone: [], replaced: [] },
+    });
+    // The second changes what the first filled in, and locked
+    const over = await field('Name', {
+      V: text('Sam Leigh'),
+      AP: undefined,
+      Ff: undefined,
+    });
+    const r = await checkReturned(
+      sent,
+      add(first, { ...second, ...over }),
+      two
+    );
+    expect(r.kind === 'filled' ? r.filled.redone : why(r)).not.toEqual([]);
   });
 });
 

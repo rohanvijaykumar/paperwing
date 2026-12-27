@@ -165,6 +165,11 @@ async function open(file: File) {
     const fields = signFields(doc.widgets, request, turn);
     if (!fields.some((f) => !f.locked)) {
       void doc.pdf.loadingTask.destroy();
+      if (request && fields.some((f) => f.widgets.some((w) => w.signed)))
+        throw new CannotSign(
+          'This PDF is signed already',
+          `Its fields are locked. ${request.from.email ? `If you haven't sent it back, email it to ${name || 'the sender'} at ${request.from.email}. ` : ''}To change something, open the PDF from the email again and sign that.`
+        );
       throw new CannotSign(
         'There are no fields to sign in this PDF',
         `Check that it's the right file. If it is, ask ${name || 'the person who sent it'} to mark where you sign and send it again.`
@@ -918,7 +923,11 @@ class Signing {
       const bytes = await signedPdf(
         this.doc,
         [...this.placed.values()],
-        this.signer
+        this.signer,
+        // (a request's: another form may be filled in further elsewhere)
+        this.request
+          ? this.fields.filter((f) => !f.locked).map((f) => f.name)
+          : []
       );
       if (signing !== this) return;
       const next = this.nextSigner();

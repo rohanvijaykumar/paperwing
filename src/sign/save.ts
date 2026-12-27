@@ -4,9 +4,12 @@
  * how Paperwing can tell that nothing else changed when it comes back. Each
  * file made here is checked for that before anyone gets it.
  *
+ * What someone filled in for a request is read only after that (lock.ts).
+ *
  * A signature is a Stamp annotation over its field, no bigger than the
  * field: outlines (typed, drawn) as they are, a picture as an image.
  */
+import { lockFields } from '../acro/sign-request/lock';
 import type { SigImage } from '../acro/tools/custom/sign-pdf-image';
 import {
   inkSteps,
@@ -153,11 +156,13 @@ export const startsWith = (file: Uint8Array, start: Uint8Array): boolean => {
 };
 
 /** The signed PDF. Throws rather than give one that isn't the original with
- *  the answers added to it */
+ *  the answers added to it. `lock`: the fields that are read only from now
+ *  on, by name */
 export async function signedPdf(
   doc: OpenedPdf,
   placed: Placed[],
-  user: string
+  user: string,
+  lock: string[] = []
 ): Promise<Uint8Array<ArrayBuffer>> {
   const storage = doc.pdf.annotationStorage;
   const keys: string[] = [];
@@ -174,6 +179,12 @@ export async function signedPdf(
     // (made anew each time: a picture can only be handed over once)
     for (const key of keys) storage.remove(key);
   }
+  // (signed all the same, if the file is put together too oddly to lock)
+  if (lock.length)
+    bytes = await lockFields(bytes, lock).catch((err) => {
+      console.warn('lock', err);
+      return bytes;
+    });
   if (!startsWith(bytes, doc.original))
     throw new Error("the saved PDF doesn't begin with the original");
   await check(bytes, doc, placed);

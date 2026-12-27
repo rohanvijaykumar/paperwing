@@ -19,6 +19,7 @@ All notable changes to Paperwing are documented here. Paperwing follows
   - Add a message, a day to sign by, and people who get a copy of the signed PDF.
   - The signing page points to each field, says what it's for, checks numbers, dates and addresses,
     adds up totals, and lets someone say they won't sign.
+  - What someone filled in is locked when they send it back, so nobody changes it by accident.
 - **Preferences ▸ Signatures** has the name and address your requests are sent with, and the copies
   Paperwing keeps of what you sent, to delete one or all.
 
