@@ -152,22 +152,34 @@ async function comes(name, bytes) {
   await openPdf(file);
   return { file, says: await banner() };
 }
-/** The signature's field and the title's, as they're seen */
+/** The signature's field and the page beside it, as they're seen */
 async function looks() {
   // (nothing under the pointer)
   await page.mouse.move(700, 880);
-  const [signature, title] = await page.evaluate(() => {
+  const signature = await page.evaluate(() => {
     const root = window.__acro.viewer.shadow();
-    return ['.pwf-sign', 'input[name="Title"]'].map((q) => {
-      const r = root.querySelector(q).getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
-    });
+    const r = root.querySelector('.pwf-sig').getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
   });
+  const text = { x: 480, y: 580, width: 700, height: 200 };
   return {
     signature: Buffer.from(await page.screenshot({ clip: signature })),
-    title: Buffer.from(await page.screenshot({ clip: title })),
+    text: Buffer.from(await page.screenshot({ clip: text })),
   };
 }
+/** The fields that can be filled in or signed in the app */
+const open = () =>
+  page.evaluate(() =>
+    [
+      ...window.__acro.viewer
+        .shadow()
+        .querySelectorAll('.pwf-sign, section :is(input, select, textarea)'),
+    ]
+      .filter((e) => !e.disabled && !e.readOnly && e.offsetWidth)
+      .map((e) => e.name || 'signature')
+      .sort()
+      .join()
+  );
 const said = (s) => (s ? `${s.tone}: ${s.text}` : 'nothing');
 
 /* Sent from the app -------------------------------------------------- */
@@ -304,6 +316,7 @@ try {
   await sleep(1500);
   await shot('ok');
   const inkSigned = await looks();
+  check(!(await open()), 'what was signed is locked in the app', await open());
 
   // ---- next to the original, never over a file ----
   writeFileSync(join(mine, 'Agreement signed.pdf'), 'already here');
@@ -359,10 +372,11 @@ try {
   );
   await sleep(1500);
   const inkSent = await looks();
+  check(/signature/.test(await open()), 'what was sent isn’t', await open());
   check(
     !inkSigned.signature.equals(inkSent.signature) &&
-      inkSigned.title.equals(inkSent.title),
-    'the signature shows on the page, and the empty title doesn’t'
+      inkSigned.text.equals(inkSent.text),
+    'the signature shows on the page, and the text stays as it was'
   );
   await closeTab();
   const nameField = before.getForm().getField('Name').acroField;

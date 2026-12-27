@@ -2,14 +2,14 @@
  *  policy, and the Chrome to use it in (check-sign-page.mjs,
  *  check-request-return.mjs) */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { CSP, FRAME } from '../../sign/csp.mjs';
 import { ROOT } from './sign-request-fixtures.mjs';
 
-const DIST = resolve(ROOT, 'dist-sign');
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
@@ -23,12 +23,21 @@ const TYPES = {
 /** Serves the page at `origin`/sign/; `missing` fills with what was asked
  *  for and isn't there */
 export async function servePage({ build = true } = {}) {
+  // (built in a folder of its own: another bench may be building it too)
+  const DIST = build
+    ? mkdtempSync(join(process.env.BENCH_TMP || tmpdir(), 'pw-sign-dist-'))
+    : resolve(ROOT, 'dist-sign');
   if (build) {
+    process.on('exit', () => rmSync(DIST, { recursive: true, force: true }));
     const vite = resolve(ROOT, 'node_modules/vite/bin/vite.js');
     const r = spawnSync(
       process.execPath,
       [vite, 'build', '--config', 'sign/vite.config.ts', '--logLevel', 'error'],
-      { cwd: ROOT, stdio: 'inherit' }
+      {
+        cwd: ROOT,
+        stdio: 'inherit',
+        env: { ...process.env, SIGN_OUT: DIST },
+      }
     );
     if (r.status) throw new Error("the signing page didn't build");
   }
