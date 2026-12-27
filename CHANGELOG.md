@@ -6,6 +6,12 @@ All notable changes to Paperwing are documented here. Paperwing follows
 
 ## [Unreleased]
 
+### Security
+
+- **Updated libraries with known security problems**, among them the ones that read digital IDs and
+  check signatures (node-forge), clean up web content in emails, Word and Markdown files (DOMPurify), and
+  read CSV and XML files (PapaParse, fast-xml-parser).
+
 ## [2.2.2] — 2026-12-26
 
 ### Added
