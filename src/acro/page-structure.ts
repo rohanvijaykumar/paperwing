@@ -28,8 +28,11 @@
  * Pages copied from another document (copyPagesFrom) come with their form
  * fields, which join this document's form (pdf-lib's copyPages leaves them
  * outside it, where they can't be filled in): a field with the same name
- * and kind as one here becomes another widget of it (as when
- * pages are inserted), one of another kind gets a name of its own. The copies
+ * and kind as one here, and the same value, becomes another widget of it (as
+ * when pages are inserted). One of another kind, or filled in differently,
+ * gets a name of its own: the page keeps what was filled in on it. Their
+ * layers come too, shown or hidden as they were (left out, what was hidden
+ * would show). The copies
  * don't bring along the other pages of that document, their annotations
  * or its articles; their links to pages not copied are removed.
  */
@@ -44,6 +47,7 @@ import {
   PDFPage,
   PDFPageLeaf,
   PDFRef,
+  PDFStream,
   PDFString,
   type PDFDocument,
   type PDFObject,
@@ -392,6 +396,134 @@ function prune(
   return kids.size() > 0;
 }
 
+/* Layers (optional content): listed in the document's /OCProperties, whose
+   default configuration /D says which are hidden. A layer it doesn't list
+   shows. */
+
+interface CopiedLayers {
+  list: { ref: PDFRef; name: string; on: boolean; locked: boolean }[];
+  /** /D's /AS: when printing or viewing turns some on or off by itself */
+  events: PDFDict[];
+}
+
+const listIn = (d: PDFDict | undefined, key: string): PDFObject[] => {
+  const a = d?.lookup(N(key));
+  return a instanceof PDFArray ? a.asArray() : [];
+};
+
+function layersOf(doc: PDFDocument): CopiedLayers {
+  const props = doc.catalog.lookup(N('OCProperties'));
+  if (!(props instanceof PDFDict)) return { list: [], events: [] };
+  const d = props.lookup(N('D'));
+  const config = d instanceof PDFDict ? d : undefined;
+  const off = new Set(listIn(config, 'OFF'));
+  const on = new Set(listIn(config, 'ON'));
+  const locked = new Set(listIn(config, 'Locked'));
+  const hidden = nameOf(config?.lookup(N('BaseState'))) === 'OFF';
+  const list = listIn(props, 'OCGs').flatMap((ref) => {
+    if (!(ref instanceof PDFRef)) return [];
+    const dict = doc.context.lookup(ref);
+    return [
+      {
+        ref,
+        name: dict instanceof PDFDict ? textOf(dict.lookup(N('Name'))) : '',
+        on: off.has(ref) ? false : on.has(ref) || !hidden,
+        locked: locked.has(ref),
+      },
+    ];
+  });
+  const events = listIn(config, 'AS')
+    .map((e) => (e instanceof PDFRef ? doc.context.lookup(e) : e))
+    .filter((e): e is PDFDict => e instanceof PDFDict);
+  return { list, events };
+}
+
+/** A layer with the name and state of one here is that one (the pages come
+ *  back to the document they're from, or it's made the same way) */
+function shareLayers(
+  dest: PDFDocument,
+  { list }: CopiedLayers,
+  memo: Map<PDFObject, PDFObject>
+) {
+  if (!list.length) return;
+  const here = layersOf(dest).list;
+  for (const l of list) {
+    const same = here.find((h) => l.name && h.name === l.name && h.on === l.on);
+    if (same) memo.set(l.ref, same.ref);
+  }
+}
+
+/** The copied pages' other layers join the document's */
+function joinLayers(
+  dest: PDFDocument,
+  { list, events }: CopiedLayers,
+  memo: Map<PDFObject, PDFObject>
+) {
+  const ctx = dest.context;
+  const known = new Set(layersOf(dest).list.map((l) => l.ref));
+  const fresh = list.flatMap((l) => {
+    const to = memo.get(l.ref);
+    return to instanceof PDFRef && !known.has(to) ? [{ ...l, ref: to }] : [];
+  });
+  if (!fresh.length) return;
+  const dictIn = (d: PDFDict, key: string) => {
+    let v = d.lookup(N(key));
+    if (!(v instanceof PDFDict)) d.set(N(key), (v = ctx.obj({})));
+    return v as PDFDict;
+  };
+  const add = (d: PDFDict, key: string, items: PDFObject[]) => {
+    if (!items.length) return;
+    let a = d.lookup(N(key));
+    if (!(a instanceof PDFArray)) d.set(N(key), (a = ctx.obj([])));
+    items.forEach((x) => (a as PDFArray).push(x));
+  };
+  const refs = (of: typeof fresh) => of.map((l) => l.ref);
+  const props = dictIn(dest.catalog, 'OCProperties');
+  add(props, 'OCGs', refs(fresh));
+  const config = dictIn(props, 'D');
+  add(config, 'Order', refs(fresh));
+  add(config, 'ON', refs(fresh.filter((l) => l.on)));
+  add(config, 'OFF', refs(fresh.filter((l) => !l.on)));
+  add(config, 'Locked', refs(fresh.filter((l) => l.locked)));
+  const joined = new Set(refs(fresh));
+  add(
+    config,
+    'AS',
+    events.flatMap((e) => {
+      const ocgs = listIn(e, 'OCGs')
+        .map((r) => memo.get(r))
+        .filter((r): r is PDFRef => r instanceof PDFRef && joined.has(r));
+      if (!ocgs.length) return [];
+      return [
+        ctx.obj({
+          Event: N(nameOf(e.lookup(N('Event'))) || 'View'),
+          Category: listIn(e, 'Category').map((c) => N(nameOf(c))),
+          OCGs: ocgs,
+        }),
+      ];
+    })
+  );
+}
+
+/** What a field is filled in with, to compare (nothing, an empty text and an
+ *  unticked box are the same: not filled in) */
+function valueOf(field: PDFDict): string {
+  const say = (v: PDFObject | undefined): string => {
+    if (v instanceof PDFName) {
+      const name = v.decodeText();
+      return name === 'Off' ? '' : name;
+    }
+    if (v instanceof PDFArray)
+      return JSON.stringify(v.asArray().map((_, i) => say(v.lookup(i))));
+    // (a signature, a long text kept as a stream: like no other)
+    return v instanceof PDFDict || v instanceof PDFStream
+      ? `${(unlike += 1)}:`
+      : textOf(v);
+  };
+  return say(field.lookup(N('V')));
+}
+let unlike = 0;
+
 function uniqueName(name: string, doc: PDFDocument, list: PDFArray): string {
   const used = new Set(
     list.asArray().map((r) => {
@@ -407,8 +539,9 @@ function uniqueName(name: string, doc: PDFDocument, list: PDFArray): string {
 /**
  * A copied field joins the fields in `list` (the form's /Fields, or a
  * field's /Kids under `parent`): as another widget of a field with its
- * name and kind, its kids joining a group with its name, or under a name
- * of its own when the one with its name is of another kind.
+ * name, kind and value, its kids joining a group with its name, or under a
+ * name of its own when the one with its name is of another kind or filled in
+ * differently.
  */
 function joinForm(
   doc: PDFDocument,
@@ -436,7 +569,12 @@ function joinForm(
   if (otherRef === ref) return;
   const terminal = isTerminal(doc, f);
   const otherTerminal = isTerminal(doc, other);
-  if (terminal && otherTerminal && fieldType(f) === fieldType(other)) {
+  if (
+    terminal &&
+    otherTerminal &&
+    fieldType(f) === fieldType(other) &&
+    valueOf(f) === valueOf(other)
+  ) {
     // Another widget of that field (its value is the field's)
     let target = other;
     let targetRef: PDFRef = otherRef;
@@ -557,6 +695,8 @@ export async function copyPagesFrom(
     for (const a of annotRefs(p.node))
       if (!chosenAnnots.has(a)) memo.set(a, PDFNull);
   }
+  const layers = layersOf(src);
+  shareLayers(dest, layers, memo);
   for (const i of chosen) {
     // (articles' beads, which lead to every page of the article)
     const beads = srcPages[i].node.lookup(N('B'));
@@ -598,6 +738,7 @@ export async function copyPagesFrom(
       }
     made.set(i, PDFPage.of(leaf, ref, dest));
   }
+  joinLayers(dest, layers, memo);
   // The copied fields, from their widgets up
   const roots: PDFRef[] = [];
   for (const w of widgets) {
