@@ -152,20 +152,50 @@ async function comes(name, bytes) {
   await openPdf(file);
   return { file, says: await banner() };
 }
-/** The signature's field and the page beside it, as they're seen */
+/** How much ink the signature's field has as it's seen (its dark pixels),
+ *  and the page's text below the fields as it was drawn. Not the window's
+ *  own pixels: the page is a fraction of one off, and how that's smoothed
+ *  can change on a slow computer. */
 async function looks() {
   // (nothing under the pointer)
   await page.mouse.move(700, 880);
-  const signature = await page.evaluate(() => {
+  // (the page's first tile at the size it's shown comes last, and late on a
+  // slow computer)
+  await until(() =>
+    [...window.__acro.viewer.shadow().querySelectorAll('img')].some(
+      (e) => e.naturalWidth === 768 && e.naturalHeight === 768
+    )
+  );
+  const box = await page.evaluate(() => {
     const root = window.__acro.viewer.shadow();
     const r = root.querySelector('.pwf-sig').getBoundingClientRect();
     return { x: r.x, y: r.y, width: r.width, height: r.height };
   });
-  const text = { x: 480, y: 580, width: 700, height: 200 };
-  return {
-    signature: Buffer.from(await page.screenshot({ clip: signature })),
-    text: Buffer.from(await page.screenshot({ clip: text })),
-  };
+  const seen = await page.screenshot({ clip: box, encoding: 'base64' });
+  return page.evaluate(async (seen) => {
+    const pixels = (img, ...area) => {
+      const c = document.createElement('canvas');
+      [c.width, c.height] = area.slice(2);
+      const x = c.getContext('2d');
+      x.drawImage(img, -area[0], -area[1]);
+      return x.getImageData(0, 0, c.width, c.height).data;
+    };
+    const img = new Image();
+    img.src = `data:image/png;base64,${seen}`;
+    await img.decode();
+    const field = pixels(img, 0, 0, img.width, img.height);
+    let ink = 0;
+    for (let i = 0; i < field.length; i += 4)
+      if (field[i] + field[i + 1] + field[i + 2] < 200) ink++;
+    const tile = [
+      ...window.__acro.viewer.shadow().querySelectorAll('img'),
+    ].find((e) => e.naturalWidth === 768 && e.naturalHeight === 768);
+    if (!tile) return { ink, text: null };
+    const text = pixels(tile, 90, 490, 670, 200);
+    const sum = await crypto.subtle.digest('SHA-256', text);
+    const lines = text.some((v, i) => i % 4 === 0 && v < 100);
+    return { ink, text: lines && [...new Uint8Array(sum)].join() };
+  }, seen);
 }
 /** The fields that can be filled in or signed in the app */
 const open = () =>
@@ -349,11 +379,12 @@ try {
   await openPdf(beside);
   says = await banner();
   await sleep(1500);
+  const { ink: inkBeside } = await looks();
   check(
     says?.tone === 'ok' &&
-      (await looks()).signature.equals(inkSigned.signature),
+      Math.abs(inkBeside - inkSigned.ink) < inkSigned.ink / 10,
     'opened again, the copy still shows the signature',
-    said(says)
+    `${said(says)} ${inkBeside} of ${inkSigned.ink}`
   );
   await closeTab();
 
@@ -374,9 +405,13 @@ try {
   const inkSent = await looks();
   check(/signature/.test(await open()), 'what was sent isn’t', await open());
   check(
-    !inkSigned.signature.equals(inkSent.signature) &&
-      inkSigned.text.equals(inkSent.text),
-    'the signature shows on the page, and the text stays as it was'
+    inkSigned.ink > 200 && inkSent.ink < inkSigned.ink / 2,
+    'the signature shows on the page',
+    `${inkSigned.ink}, ${inkSent.ink} before`
+  );
+  check(
+    inkSigned.text && inkSigned.text === inkSent.text,
+    'and the text stays as it was'
   );
   await closeTab();
   const nameField = before.getForm().getField('Name').acroField;
