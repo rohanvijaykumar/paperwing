@@ -3681,6 +3681,7 @@ function mountCustomTool(
     pageSizes: () => viewer.pageSizes(tab.id),
     exportDoc: () => exportDoc(tab, `use ${tool.name} on`),
     exportCopy: () => exportCopy(tab, `use ${tool.name} on`, 'continue'),
+    cleanToSend: () => cleanToSend(tab),
     mayExport: () => redactFirst(tab, 'export'),
     apply: async (change, done, failed, page) => {
       const ok = await changePages(
@@ -7450,6 +7451,27 @@ async function exportCopy(
     (m) => errorToast(m, `${to}: ${m}`),
     to
   );
+}
+
+/** Cleans the document as exportCopy does, for a tool that changes it and
+ *  sends that. (what was redacted is read first: not while it's changed) */
+async function cleanToSend(
+  tab: Tab
+): Promise<(bytes: ArrayBuffer) => Promise<ArrayBuffer>> {
+  if (!annotatedTabs.has(tab.id)) return (bytes) => Promise.resolve(bytes);
+  const redacted = await redactedText(tab);
+  return async (bytes) => {
+    let why = 'cancelled';
+    const out = await cleanRedacted(
+      bytes,
+      redacted,
+      toolAsk,
+      (m) => (why = m),
+      'share'
+    );
+    if (!out) throw new ToolSaid(why);
+    return out;
+  };
 }
 
 /** For Save a copy. null: not saved (said, or cancelled) */

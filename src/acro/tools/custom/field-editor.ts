@@ -145,6 +145,8 @@ interface ApplyHow {
   busy?: string;
   done?: string;
   failed?: string;
+  /** The first thing done to the document */
+  start?: (bytes: ArrayBuffer) => Promise<ArrayBuffer>;
   /** The last thing done to the document before it's saved */
   finish?: BuildOptions['finish'];
   /** What was made, before it's shown; throwing leaves the document as it
@@ -1223,7 +1225,8 @@ export abstract class FieldEditor {
       };
       ok = await this.host.apply(
         async (bytes) => {
-          const made = await buildForm(bytes, fields, replace, options);
+          const from = how.start ? await how.start(bytes) : bytes;
+          const made = await buildForm(from, fields, replace, options);
           await how.made?.(made);
           return made;
         },
