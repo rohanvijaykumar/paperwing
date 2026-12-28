@@ -12,6 +12,8 @@
  *   when the copy can't be kept, nothing is sent and the document stays as
  *   it was
  * - Preferences ▸ Signatures: the name, the copies, deleting them
+ * - a word redacted in Annotate & draw is gone from the title of what's
+ *   sent as well, and the copy kept is still what was sent
  * - opened from the Share menu
  * PAPERWING_SHARE_DRY_RUN makes the app write the email to share-log.jsonl
  * in the profile instead of opening it.
@@ -87,6 +89,21 @@ const signed = join(root, 'Signed.pdf');
       )
     );
   writeFileSync(signed, await made.save());
+}
+
+/** A word to redact, in its title too */
+const SECRET = 'KESTREL-9042';
+const secret = join(root, 'Payroll.pdf');
+{
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]).drawText(SECRET, {
+    x: 60,
+    y: 700,
+    size: 24,
+    font: await doc.embedFont(StandardFonts.Helvetica),
+  });
+  doc.setTitle(`Pay of ${SECRET}`);
+  writeFileSync(secret, await doc.save());
 }
 
 /** Opens without a password, but is encrypted (a blank page: nothing in it
@@ -630,6 +647,89 @@ try {
   await page.setViewport({ width: 1440, height: 900 });
   await page.keyboard.press('Escape');
   await noDialog();
+
+  // ---- redacted in Annotate & draw ----
+  await openPdf(secret);
+  // (the word selected, then Redact text in the menu over it)
+  const word = await page.evaluate(() => {
+    const v = window.__acro.viewer;
+    const r = window.__acro.pageBox(v.current, 0).getBoundingClientRect();
+    const s = r.width / v.pageSizes(v.current)[0].width;
+    return { from: r.x + 61 * s, to: r.x + 260 * s, y: r.y + 84 * s };
+  });
+  await page.mouse.move(word.from, word.y);
+  await page.mouse.down();
+  await page.mouse.move((word.from + word.to) / 2, word.y, { steps: 6 });
+  await page.mouse.move(word.to, word.y, { steps: 6 });
+  await page.mouse.up();
+  await sleep(700);
+  const redact = await until(() => {
+    const b = [
+      ...window.__acro.viewer.shadow().querySelectorAll('button'),
+    ].find(
+      (x) =>
+        x.getClientRects().length &&
+        /^Redact Text$/i.test(x.getAttribute('aria-label') || x.title)
+    );
+    const r = b?.getBoundingClientRect();
+    return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  if (redact) await page.mouse.click(redact.x, redact.y);
+  await sleep(500);
+  const back = () => {
+    const left = document.querySelector('#left-panel');
+    if (left?.classList.contains('is-closed'))
+      document.querySelector('#gb-tabs [data-panel="all"]')?.click();
+    left?.querySelector('.lp-head-tool [aria-label="Back to tools"]')?.click();
+  };
+  await page.evaluate(back);
+  await sleep(600);
+  // (the field in the PDF before, which can't be sent)
+  if (await page.$('.dlg-backdrop')) {
+    await press('.dlg-backdrop button', 'Discard');
+    await noDialog();
+    await page.evaluate(back);
+    await sleep(600);
+  }
+  await page.evaluate(() => {
+    const search = [
+      ...document.querySelectorAll('#left-panel .lp-search input'),
+    ].find((i) => i.getClientRects().length);
+    search.value = 'Annotate & draw';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await sleep(400);
+  await press('#left-panel .lp-tool', 'Annotate & draw');
+  await sleep(1500);
+  const left = await page.evaluate(async () => {
+    const v = window.__acro.viewer;
+    const r = v.cap('redaction').forDocument(v.docIds.get(v.current));
+    const marks = r.getState().pendingCount;
+    await r.commitAllPending().toPromise();
+    return `${marks} marked, ${r.getState().pendingCount} left`;
+  });
+  await sleep(1000);
+  await fromShareMenu();
+  await place('signature', 120, 300);
+  await type(NAME, 'Sam Lee');
+  await type(EMAIL, 'sam@example.com');
+  await press('#left-panel .tp-run');
+  const last = await email(3);
+  const out = last && readFileSync(last.file);
+  const title =
+    out && (await PDFDocument.load(out, { updateMetadata: false })).getTitle();
+  check(
+    left === '1 marked, 0 left' &&
+      title?.startsWith('Pay of') &&
+      !title.includes(SECRET) &&
+      mods.readRequest(await PDFDocument.load(out)),
+    'a redacted word is gone from the title of what’s sent',
+    `${left}; ${title}`
+  );
+  check(
+    out && kept().length === 1 && same(last.file, join(copies, kept()[0])),
+    'and the copy kept is what was sent'
+  );
 } catch (err) {
   await shot('failed').catch(() => {});
   check(false, String(err.stack || err));

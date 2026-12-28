@@ -72,6 +72,9 @@ export interface CustomToolHost {
   /** The same, to go into a file of its own: redacted words are cleaned
    *  from its data as Save does. Null: cancelled, or it couldn't be */
   exportCopy(): Promise<ArrayBuffer | null>;
+  /** For a tool that sends the document it changed: cleans redacted words
+   *  from its data as Save does. Throws when it couldn't be */
+  cleanToSend(): Promise<(bytes: ArrayBuffer) => Promise<ArrayBuffer>>;
   /** Before the document goes into files: asks about redaction marks not
    *  applied yet. false: don't export it */
   mayExport(): Promise<boolean>;

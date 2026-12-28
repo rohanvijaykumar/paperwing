@@ -583,6 +583,8 @@ class RequestEditor extends FieldEditor {
       busy: 'Preparing the email…',
       done: '',
       failed: 'Couldn’t prepare the request',
+      // (words redacted on the page can be in its title or bookmarks too)
+      start: await this.host.cleanToSend(),
       finish: (doc) => writeRequest(doc, request),
       made: async (bytes) => {
         const kept = await handOver(desktop!, bytes, (data) =>
