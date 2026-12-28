@@ -497,7 +497,8 @@ try {
     addTo(signed, trailer, { [fresh(3)]: '<< /Hidden true >>' })
   ));
   check(
-    says?.tone === 'unsure' && /was added/.test(says.text),
+    says?.tone === 'unsure' &&
+      /^This PDF was changed in another way/.test(says.text),
     'something added that doesn’t show',
     said(says)
   );
