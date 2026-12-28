@@ -26,6 +26,7 @@ import {
   replacePage,
 } from '../acro/tools/custom/organize-pdf-ops';
 import { keepLabels } from '../acro/page-labels';
+import { readLayers } from '../acro/tools/custom/pdf-layers-ocg';
 
 const N = PDFName.of;
 const ab = (u: Uint8Array) =>
@@ -538,6 +539,124 @@ describe('pages copied from another document bring their fields', () => {
     const doc = await open(pasted);
     expect(doc.getForm().getFields()).toHaveLength(5);
     expect(doc.getForm().getTextField('name').getText()).toBe('Ada');
+  });
+
+  it('layers come along, shown or hidden as they were', async () => {
+    /** Pages with a layer each: its name, and whether it shows */
+    const layered = (layers: [string, boolean][], baseOff = false) =>
+      make(
+        layers.length,
+        (doc) => {
+          const ctx = doc.context;
+          const refs = layers.map(([name], i) => {
+            const ref = ctx.register(
+              ctx.obj({ Type: 'OCG', Name: PDFHexString.fromText(name) })
+            );
+            const page = doc.getPage(i).node;
+            page.set(N('Resources'), ctx.obj({ Properties: { L: ref } }));
+            return ref;
+          });
+          const those = (on: boolean) =>
+            refs.filter((_, i) => layers[i][1] === on);
+          doc.catalog.set(
+            N('OCProperties'),
+            ctx.obj({
+              OCGs: refs,
+              D: {
+                ...(baseOff
+                  ? { BaseState: 'OFF', ON: those(true) }
+                  : { OFF: those(false) }),
+                Order: refs,
+                Locked: [refs[0]],
+                AS: [{ Event: 'Print', Category: ['Print'], OCGs: refs }],
+              },
+            })
+          );
+        },
+        null
+      );
+    const said = async (bytes: ArrayBuffer) =>
+      readLayers(await open(bytes)).map(
+        (l) => `${l.name} ${l.on ? 'on' : 'off'}${l.locked ? ' locked' : ''}`
+      );
+    for (const base of [false, true]) {
+      const src = await layered(
+        [
+          ['Plan', true],
+          ['Draft', false],
+        ],
+        base
+      );
+      const part = await extractPages(src, [1]);
+      expect(await said(part)).toEqual(['Draft off']);
+      expect(await said(await extractPages(src, [0, 1]))).toEqual([
+        'Plan on locked',
+        'Draft off',
+      ]);
+      // Into a document with none, one with others, and the one it's from
+      expect(
+        await said(
+          await insertPagesFrom(await make(1, undefined, null), 0, part)
+        )
+      ).toEqual(['Draft off']);
+      const other = await layered([
+        ['Draft', true],
+        ['Notes', false],
+      ]);
+      expect(await said(await insertPagesFrom(other, 0, part))).toEqual([
+        'Draft on locked',
+        'Notes off',
+        'Draft off',
+      ]);
+      const back = await insertPagesFrom(src, 1, part);
+      expect(await said(back)).toEqual(['Plan on locked', 'Draft off']);
+      // (the page uses the document's own layer)
+      const doc = await open(back);
+      const used = (i: number) =>
+        doc
+          .getPage(i)
+          .node.lookup(N('Resources'), PDFDict)
+          .lookup(N('Properties'), PDFDict)
+          .get(N('L'));
+      expect(used(2)).toBe(used(1));
+      const as = (await open(part)).catalog
+        .lookup(N('OCProperties'), PDFDict)
+        .lookup(N('D'), PDFDict)
+        .lookup(N('AS'), PDFArray);
+      expect(as.lookup(0, PDFDict).lookup(N('OCGs'), PDFArray).size()).toBe(1);
+    }
+  });
+
+  it('filled in differently, it keeps its own value under a name of its own', async () => {
+    const filled = (name: string, ticked: boolean) =>
+      make(
+        1,
+        (doc) => {
+          const form = doc.getForm();
+          const at = { x: 20, y: 20, width: 100, height: 20 };
+          const t = form.createTextField('who.name');
+          t.setText(name);
+          t.addToPage(doc.getPage(0), at);
+          const c = form.createCheckBox('ok');
+          c.addToPage(doc.getPage(0), at);
+          if (ticked) c.check();
+          form.createTextField('note').addToPage(doc.getPage(0), at);
+        },
+        null
+      );
+    const out = await insertPagesFrom(
+      await filled('Bob', false),
+      0,
+      await filled('Grace', true)
+    );
+    const form = (await open(out)).getForm();
+    expect(form.getTextField('who.name').getText()).toBe('Bob');
+    expect(form.getTextField('who.name_2').getText()).toBe('Grace');
+    expect(form.getCheckBox('ok').isChecked()).toBe(false);
+    expect(form.getCheckBox('ok_2').isChecked()).toBe(true);
+    // (blank in both: one field, on both pages; both are "page 0" by size)
+    expect((await fieldPages(out)).note).toEqual([0, 0]);
+    expect(await orphanWidgets(out)).toBe(0);
   });
 
   it('a field of another kind with the same name gets a name of its own', async () => {
