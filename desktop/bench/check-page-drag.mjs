@@ -1144,10 +1144,8 @@ await part('restored', async () => {
 });
 
 const bad = errors.filter(
-  // (a thumbnail's picture drawn again before it loaded; the locked file;
-  // GitHub refusing the update check from a busy CI machine)
-  (e) =>
-    !/status of 403|ERR_FILE_NOT_FOUND|EncryptedPDFError|is encrypted/i.test(e)
+  // (a thumbnail's picture drawn again before it loaded; the locked file)
+  (e) => !/ERR_FILE_NOT_FOUND|EncryptedPDFError|is encrypted/i.test(e)
 );
 check(!bad.length, 'no errors in the app', bad.slice(0, 3).join(' | '));
 await app.close().catch(() => {});

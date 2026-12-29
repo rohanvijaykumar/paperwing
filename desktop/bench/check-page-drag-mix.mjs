@@ -1821,8 +1821,7 @@ await part(
 );
 
 const bad = errors.filter(
-  (e) =>
-    !/status of 403|ERR_FILE_NOT_FOUND|EncryptedPDFError|is encrypted/i.test(e)
+  (e) => !/ERR_FILE_NOT_FOUND|EncryptedPDFError|is encrypted/i.test(e)
 );
 check(!bad.length, 'no errors in the app', bad.slice(0, 3).join(' | '));
 await tidy(root);
