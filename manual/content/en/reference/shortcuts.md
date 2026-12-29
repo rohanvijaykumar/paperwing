@@ -59,6 +59,7 @@ See [Read aloud](page:viewing/read-aloud).
 | {{kbd Enter}} in the page box | Goes to the page number typed in the box on the right rail. |
 | Middle-click a tab | Closes that document. |
 | Drag a tab | Moves it to another place in the row of tabs. |
+| Drag pages in [Page thumbnails](page:organizing/thumbnails) or Organize pages | Moves them. With **Ctrl** held (**Option** on a Mac) they're copied. Into another document they're copied, and with {{kbd Shift}} held they're moved. |
 | Double-click the floating toolbar's grip | Puts the floating toolbar back in its place, after you dragged it. |
 | Ctrl (⌘) and the mouse wheel | Zooms in and out around the pointer. |
 | Arrow keys, Home, End in a menu | Move between the menu's items. |

@@ -193,7 +193,7 @@
   }
 }
 
-/* Dragging: the line where pages go, the count by the pointer */
+/* Dragging: the line where files, copies or another document's pages go */
 .og-line {
   position: absolute;
   z-index: 2;
@@ -206,44 +206,9 @@
 .og-line.is-on {
   display: block;
 }
-.og.is-dragging,
-.og.is-dragging * {
-  cursor: grabbing !important;
-}
-.og-ghost {
-  position: fixed;
-  z-index: 1000;
-  padding: 4px 10px;
-  border-radius: 12px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 12px;
-  font-weight: 700;
-  pointer-events: none;
-  box-shadow: var(--shadow-pop);
-}
 .og.is-moving .og-cell.is-selected .og-paper {
   outline: 2px dashed var(--accent);
   outline-offset: 4px;
-}
-
-/* Files dragged over the grid */
-.og-drop {
-  position: absolute;
-  inset: 44px 0 0;
-  z-index: 3;
-  display: none;
-  place-items: center;
-  border: 2px dashed var(--accent);
-  border-radius: 10px;
-  margin: 8px;
-  background: color-mix(in srgb, var(--surface) 85%, transparent);
-  color: var(--text);
-  font-weight: 600;
-  pointer-events: none;
-}
-.og.is-over .og-drop {
-  display: grid;
 }
 
 /* A right-click menu's anchor: a point at the pointer */

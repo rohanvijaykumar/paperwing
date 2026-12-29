@@ -1,4 +1,5 @@
 import { defineTool } from '../spec';
+import { parsePageRange } from '../page-select';
 
 /** Extract pages (src/pages/extract-pages.html, logic/extract-pages-page.ts):
  *  one PDF per chosen page, in a ZIP. The pages are also picked on Page
@@ -18,6 +19,16 @@ export default defineTool({
           required: true,
           bento: '#pages-to-extract',
         },
+        // (Paperwing's own: the page only makes the files)
+        {
+          kind: 'checkbox',
+          key: 'deleteAfter',
+          label: 'Delete the pages afterwards',
+          hint: "They leave this document once they're saved. Undo brings them back.",
+          default: false,
+          remember: false,
+          openOnly: true,
+        },
       ],
     },
   ],
@@ -27,6 +38,10 @@ export default defineTool({
     bento: '#process-btn',
   },
   result: 'files',
+  removes: (v, ctx) =>
+    v.deleteAfter
+      ? parsePageRange(String(v.pages ?? ''), ctx.pageCount).pages
+      : [],
   done: 'Extracted pages',
   ignore: {
     '#file-input': 'the open document, given by the shell',

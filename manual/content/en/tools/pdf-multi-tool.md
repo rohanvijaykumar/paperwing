@@ -34,8 +34,8 @@ right, save the document.
 3. Click a page to select it. {{kbd Shift}}+click selects every page between,
    {{kbd Ctrl}}+click adds or removes one page. Click empty space to clear the
    selection.
-4. Drag the selected pages to where they should go. A line shows where
-   they'll land.
+4. Drag the selected pages to where they should go. The other pages make room
+   to show where they'll land.
 5. Use the bar above the grid, or right-click a page, to turn, duplicate,
    insert or delete pages.
 6. Double-click a page (or press {{kbd Enter}}) to see it full size. Switch
@@ -75,7 +75,12 @@ the keyboard focus (the one with the outline).
   them move together, and a label shows how many.
 - On a touch screen, press and hold a page, then drag.
 - Near the top or bottom edge, the grid scrolls by itself.
+- Hold **Ctrl** (**Option** on a Mac) as you let go to copy the pages there
+  instead. A line shows where.
 - Press {{kbd Esc}} while dragging to cancel.
+- Drag them onto another document's tab, or out of the window to a folder or
+  an email: see
+  [Drag pages to another document or a folder](page:organizing/thumbnails#drag-pages-to-another-document-or-a-folder).
 - Or right-click a page and choose **Move up** or **Move down** to move it one
   place.
 
@@ -106,7 +111,7 @@ do with it (or with all the selected pages, if it's one of them):
 | **Extract page** | Copies the page (or the selected pages) into a new, unsaved tab. |
 | **Extract as images…** | Opens the **Extract pages** task set to **Images**, with these pages chosen. |
 | **Cut**, **Copy** | Takes the pages out (Cut) or copies them, to paste somewhere else. |
-| **Paste after** | Pastes the pages you cut or copied after this page. You can paste into another document too: open Organize pages in its tab and paste there. |
+| **Paste after** | Pastes the pages you cut or copied after this page. You can paste into another document too: open Organize pages in its tab, or right-click in its [Page thumbnails](page:organizing/thumbnails). |
 | **Duplicate** | Puts a copy of the pages after the last of them. |
 | **Move up**, **Move down** | Moves the page one place. |
 | **Delete page** | Deletes the page (or the selected pages). |
@@ -117,8 +122,8 @@ menu is shorter: use the bar above the grid to turn and insert pages.
 
 ### Add pages by dropping files
 
-Drop PDFs or pictures from your computer onto the grid to add their pages at
-the end. Pictures become pages.
+Drop PDFs or pictures from your computer onto the grid. A line shows where
+their pages will go. Pictures become pages.
 
 ### Keyboard
 
@@ -172,13 +177,14 @@ which make new files.
 ### Extract pages
 
 Copies pages out of the document, as a PDF or as pictures. Your document
-isn't changed.
+isn't changed, unless you choose **Delete the pages afterwards**.
 
 | Option | Default | What it does |
 |---|---|---|
 | **Format** | **PDF** | **PDF** keeps the pages as PDF pages. **Images** saves each page as a PNG picture (at twice the page's size on screen, about 144 DPI). |
 | **Pages** | All pages | The pages to extract, such as `1-3, 5`. Or select them in the grid. Blank means every page. |
 | **Output** | **One PDF** | **One PDF** opens the pages in a new, unsaved tab. **One PDF per page** saves a ZIP file with a PDF for each page. Not used for **Images**: one page saves a PNG, several save a ZIP of PNGs. |
+| **Delete the pages afterwards** | Off | Takes the pages out of this document once they're open in the new tab, or saved. If you cancel saving, they stay. It's one step you can undo. Greyed out when every page is chosen: a PDF needs at least one. |
 
 The button reads **Extract**, and a line under the options says what you'll
 get.
@@ -277,9 +283,9 @@ Click it to put the last page first, and so on. It has no options.
 
 - Every step is in the **Undo** button's list: right-click **Undo** to go
   back several steps at once.
-- To copy pages between documents, select them, press {{kbd Ctrl+C}}, switch
-  to the other document's tab, open Organize pages there and press
-  {{kbd Ctrl+V}}.
+- To copy pages between documents, drag them onto the other document's tab. Or
+  select them, press {{kbd Ctrl+C}}, open Organize pages in the other tab and
+  press {{kbd Ctrl+V}}.
 - Zoom the grid in until you can read the pages when the order depends on
   what's on them.
 - For a quick change while you read, you don't need this tool: right-click a

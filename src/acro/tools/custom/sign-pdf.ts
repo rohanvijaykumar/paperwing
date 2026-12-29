@@ -400,8 +400,21 @@ class FillSign {
     this.refreshSaved();
     setQuickMode(host.tabId, this.quickMode());
     this.offs.push(
-      host.onDocChanged(() => {
+      host.onDocChanged((places) => {
         this.sizes = host.pageSizes();
+        // (its pages moved: what's placed stays on the page it was put on)
+        if (places) {
+          const follow = (list: Item[]) =>
+            list.flatMap((i) => {
+              const page = places[i.page] ?? -1;
+              return page < 0 ? [] : [{ ...i, page }];
+            });
+          this.items = follow(this.items);
+          this.undoStack = this.undoStack.map(follow);
+          this.redoStack = this.redoStack.map(follow);
+          if (this.selected && !this.find(this.selected)) this.selected = null;
+          this.changed();
+        }
         const before = this.items.length;
         this.items = this.items.filter((i) => i.page < this.sizes.length);
         if (this.items.length !== before) this.changed();

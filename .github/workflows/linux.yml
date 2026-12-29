@@ -49,7 +49,7 @@ jobs:
           npm ci --prefix desktop
           mkdir -p "$BENCH_TMP"
           sudo apt-get update
-          sudo apt-get install -y xvfb sane-utils xclip
+          sudo apt-get install -y xvfb sane-utils xclip xdotool openbox
           # SANE's own test scanner (test:0), for scanning for real
           sudo sed -i 's/^#\s*test$/test/' /etc/sane.d/dll.conf
           grep -qx test /etc/sane.d/dll.conf || echo test | sudo tee -a /etc/sane.d/dll.conf
@@ -72,6 +72,7 @@ jobs:
           node --test desktop/tests/jpeg.test.mjs
           node --test desktop/tests/print.test.mjs
           node --test desktop/tests/share.test.mjs desktop/tests/requests.test.mjs
+          node --test desktop/tests/drag-out.test.mjs
           node --test desktop/tests/default-app.test.mjs
           node --test desktop/tests/sane.test.mjs
           node --test desktop/tests/packaging.test.mjs
@@ -113,7 +114,7 @@ jobs:
                    ui12 policy open-running update crop-undo page-display \
                    report-replies redact-find form-authoring form-prepare \
                    form-actions batch batch-actions custom-tsa organize-zoom \
-                   organize-duplicate page-ops bates-files foreign-markups \
+                   organize-duplicate page-ops page-drag page-drag-mix bates-files foreign-markups \
                    measure measure-use viewer-popups edit-arrange edit-zoom \
                    ui-sweep background-work sign-image sign-page ocr drag-select \
                    large-files large-save recovery everyday copy-comments \
@@ -130,6 +131,13 @@ jobs:
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
+
+      # (the system's drag asks which window is under the pointer: a window
+      # manager, as every Linux desktop has, keeps track of that)
+      - name: Pages dragged out of the window by the system's own drag, with the computer's mouse
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: xvfb-run -a -s '-screen 0 1600x1000x24' sh -c 'openbox & sleep 1; node bench/check-page-drag-real.mjs'
 
       - name: Branding (BentoPDF's name nowhere in what Paperwing shows)
         if: ${{ !cancelled() }}

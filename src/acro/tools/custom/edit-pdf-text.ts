@@ -286,7 +286,9 @@ class TextEditor {
       }),
       host.onDocChanged(() => {
         if (!this.applying) void this.reload();
-      })
+      }),
+      // (what's being typed goes in first: the pages are opened again)
+      host.onBeforePages(async () => void (await this.flush(true)))
     );
     onThemeChange(() => {
       if (!this.disposed)

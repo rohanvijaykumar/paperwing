@@ -12,6 +12,7 @@
  */
 import type { Viewer } from '../viewer';
 import type { ToolEngine } from './engine';
+import type { DragSource, PageDrag } from '../page-drag';
 
 export interface DialogChoice<T> {
   label: string;
@@ -47,8 +48,8 @@ export interface CustomToolHost {
     failed: string,
     page?: number
   ): Promise<boolean>;
-  /** Opens a new tab with this PDF (not saved yet) */
-  openNew(file: File, message?: string): Promise<void>;
+  /** Opens a new tab with this PDF (not saved yet); false if it couldn't */
+  openNew(file: File, message?: string): Promise<boolean>;
   /** Opens this PDF in the tool's own tab (an empty workspace), keeping
    *  the tool open; false if it couldn't be opened */
   openHere(file: File): Promise<boolean>;
@@ -65,6 +66,13 @@ export interface CustomToolHost {
   setPageSelection(pages: number[]): void;
   /** The thumbnail selection changed (any cause) */
   onPageSelection(fn: (pages: number[]) => void): () => void;
+  /** Starts dragging these pages of the document (page-drag.ts), from
+   *  where the pointer is: pass it the pointer until `onEnd` */
+  dragPages(
+    source: Omit<DragSource, 'tabId'>,
+    start: PointerEvent,
+    onEnd: () => void
+  ): PageDrag;
   /** Called before the document is saved, printed or exported (Save,
    *  Download, closing with unsaved changes), to put work in progress into
    *  it first */
@@ -84,8 +92,8 @@ export interface CustomToolHost {
   /** Opens these PDFs in new tabs (not saved yet), then brings this tab
    *  back to the front; how many opened */
   openMany(files: File[]): Promise<number>;
-  /** Save as… for a file the tool made */
-  saveFile(blob: Blob, name: string): void;
+  /** Save as… for a file the tool made; false: cancelled */
+  saveFile(blob: Blob, name: string): Promise<boolean>;
   /** (`showFor`: ms, for one that takes longer to read) */
   toast(
     message: string,
@@ -112,8 +120,14 @@ export interface CustomToolHost {
   requestSent(id: string): void;
   /** Closes the tool (as its Back button) */
   close(): void;
-  /** The document was replaced (apply, Undo, Redo, reopened) */
-  onDocChanged(fn: () => void): () => void;
+  /** Called before the document's pages are moved, added or removed from
+   *  Page thumbnails (dragged, dropped, its menu), to put work in progress
+   *  into it first */
+  onBeforePages(fn: () => Promise<void> | void): () => void;
+  /** The document was replaced (apply, Undo, Redo, reopened). `places`: each
+   *  page's place now, by its place before (0-based; -1: it's gone), when
+   *  its pages were moved, added or removed */
+  onDocChanged(fn: (places?: number[]) => void): () => void;
   /** The tool's own Undo steps changed (the Undo button shows them) */
   stepsChanged?(): void;
   /** The page shown changed */
@@ -138,6 +152,8 @@ export interface CustomToolHost {
      *  grid): the rail's page controls work it, and the viewer's panels
      *  open beside it */
     pages?: ViewPages;
+    /** Pages can be dragged into the tool's view (Organize's page grid) */
+    drop?: ViewDrop;
   }): HTMLElement;
   /** The tool's view changed what the rail shows (its zoom, or it was
    *  hidden or shown again) */
@@ -182,6 +198,21 @@ export interface ViewPages {
   step(dir: 1 | -1): void;
   /** The first page shown changed */
   onChange(fn: () => void): () => void;
+}
+
+/** A tool view that pages are dragged within, and into from other documents
+ *  (page-drag.ts) */
+export interface ViewDrop {
+  /** The page they'd go before (0-based; the page count: the end) from this
+   *  point, shown there; null: nowhere from here. `own`: this document's
+   *  pages, being moved (null: copies, or another document's) */
+  at(x: number, y: number, own: number[] | null): number | null;
+  /** Nothing is shown any more */
+  clear(): void;
+  /** Near its top or bottom edge, it scrolls; true if it did */
+  scroll(x: number, y: number): boolean;
+  /** This document's pages are let go before page `before` */
+  put(pages: number[], before: number, copy: boolean): void;
 }
 
 export interface MountedTool {

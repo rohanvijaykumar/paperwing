@@ -22,14 +22,35 @@ All notable changes to Paperwing are documented here. Paperwing follows
   - What someone filled in is locked when they send it back, so nobody changes it by accident.
 - **Preferences ▸ Signatures** has the name and address your requests are sent with, and the copies
   Paperwing keeps of what you sent, to delete one or all.
+- **Drag pages out of a PDF (#140).** From Page thumbnails or Organize pages, drag pages out of the
+  window to the desktop, a folder or an email: they arrive as one PDF, named after the document. Hold
+  them over another document's tab and drop them among its pages: they're copied, or moved with Shift
+  held. On the empty part of the row of tabs they become a new document.
+- **Copy pages by dragging.** Ctrl (Option on a Mac) held while you drag copies the pages within the
+  document.
+- **Cut, copy and paste pages in the thumbnails' menu**, shared with Organize pages and between
+  documents.
+- **Pictures can be dropped on the thumbnails**, and become pages there.
+- **Extract pages can delete the pages afterwards**, once they're open or saved.
 
 ### Changed
 
+- **Files dropped on Organize pages' grid go where you drop them**, not at the end.
 - **The dot on Help says what it's about by its colour:** green for a newer version, blue for a reply
   to one of your reports, and both when there are both. The menu's Update entry has the green dot too.
 
 ### Fixed
 
+- **Hidden layers showed in copied pages.** Extracting, copying or inserting pages left their layer
+  settings behind, so what a hidden layer hides was visible in the new PDF. Layers now come along, shown
+  or hidden as they were.
+- **A filled-in form page took the other document's answers** when both had fields with the same names.
+  Filled in differently, each page keeps what's on it.
+- **Signatures, marks and form fields placed but not applied yet could end up on another page** when pages
+  were moved, added or deleted in Page thumbnails with Fill & Sign or Prepare a form open. They stay on
+  the page you put them on, and so do a watermark's settings for each page.
+- **Files dropped on the thumbnails together with PDFs were left out without a word**, and a
+  password-protected PDF dropped there got a message about the open document. Both are now named.
 - **Text marked for redaction but not redacted yet could go out in a copy.** With marks not applied, the
   text under them is still in the file. Email as attachment, the system's sharing, Copy the file, Save a
   copy, Print ▸ Save as PDF, exporting to other formats, splitting and Batch actions now ask first, as

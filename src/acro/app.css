@@ -3259,6 +3259,25 @@ body.is-dragging-page,
 body.is-dragging-page * {
   cursor: grabbing !important;
 }
+body.is-copying-page,
+body.is-copying-page * {
+  cursor: copy !important;
+}
+/* Dragged pages over another document's tab, and over the tab bar's empty
+   part, where they become a new document: its tab to be */
+.tab.is-page-target {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+#titlebar.is-page-target #tabs::after {
+  content: '';
+  flex: 0 0 110px;
+  height: 30px;
+  margin-left: 2px;
+  border: 2px dashed var(--accent);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
 
 /* Use a certificate (desktop app, src/acro/certs/) */
 #cert-bar {
