@@ -1,9 +1,41 @@
-## Paperwing 2.2.2
+## Paperwing 2.2.3
 
-This update brings the user manual into the app, saves very large PDFs, reads long scans without
-getting stuck, and fixes the problems you reported: ⌘Q on the Mac, stamped scans that text
-recognition skipped, and PDFs that couldn't be saved. If you're coming from an older version,
-everything new in 2.2.1, 2.2, 2.1 and 2.0 is listed below too.
+This update lets you email a PDF to be signed, with no account for you or the person signing, and drag
+pages out of a PDF into a folder, an email or another document. It also closes two ways that hidden or
+unredacted text could go out in a copy. If you're coming from an older version, everything new in
+2.2.2, 2.2.1, 2.2, 2.1 and 2.0 is listed below too.
+
+### New in 2.2.3
+
+- **Request signature.** Mark where someone signs and email them the PDF from your own email app. They
+  sign it in their browser at paperwingapp.com/sign and email it back. When you open it, Paperwing says
+  whether only the marked fields were filled in, what's missing, or what else changed. Nothing is
+  uploaded, and neither of you needs an account. Several people can sign, one after the other. It's in
+  the Share menu, E-Sign, All tools and Prepare a form.
+- **Drag pages out of a PDF.** Drag pages from Page thumbnails or Organize pages to the desktop, a
+  folder or an email, and they arrive as one PDF. Hold them over another document's tab and drop them
+  among its pages: they're copied, or moved with Shift held. On the empty part of the row of tabs they
+  become a new document.
+- **Copy, cut and paste pages.** Hold Ctrl (Option on a Mac) while you drag to copy pages within the
+  document, or right-click a thumbnail for Cut, Copy and Paste after, in this document or another.
+- **Extract pages can delete the pages afterwards,** once they're open or saved. Pictures dropped on the
+  thumbnails become pages, and files dropped on Organize pages go where you drop them.
+- **The dot on Help says what it's about:** green for a newer version, blue for a reply to one of your
+  reports.
+
+### Fixed in 2.2.3
+
+- **Text marked for redaction but not redacted yet could go out in a copy.** Sharing, Save a copy,
+  exporting, splitting and Batch actions now ask first, as Save does. Redactions applied to marks that
+  came with the file are saved, and redacted words are taken out of the title, bookmarks and
+  attachments of shared files too.
+- **Hidden layers stay hidden** in pages you extract, copy or insert. They used to show in the new PDF.
+- **Filled-in form pages keep their own answers** when you put them in a document whose fields have the
+  same names.
+- **Signatures, form fields and watermark settings stay on their page** when you move, add or delete
+  pages before applying them.
+- **A signature put over a signature field shows,** also one added in a browser.
+- **Libraries with known security problems are updated,** with a newer Electron.
 
 ### New in 2.2.2
 
@@ -260,7 +292,7 @@ everything new in 2.2.1, 2.2, 2.1 and 2.0 is listed below too.
 <!-- end of the notes shown in the app -->
 
 On Windows, Paperwing 1.1 and later update themselves: open Paperwing and choose **Help ▸ Check
-for updates** if it hasn't offered 2.2.2 yet. On macOS and the portable build, download it below
+for updates** if it hasn't offered 2.2.3 yet. On macOS and the portable build, download it below
 and install it over the old version. On Linux, see
 [Installing Paperwing](https://github.com/rohanvijaykumar/paperwing/blob/main/docs/INSTALL.md#linux).
 Full list of changes: [CHANGELOG.md](https://github.com/rohanvijaykumar/paperwing/blob/main/CHANGELOG.md).

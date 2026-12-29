@@ -10071,6 +10071,8 @@ async function openTour(welcome = false) {
       void runTool(tool);
       return true;
     },
+    manual: () => openManual(),
+    preferences: () => showPreferences(),
     notes: () => void showReleaseNotes(),
     say: (message) => toast(message, undefined, 6000),
     shortcut: (id) => shortcutLabel(id),
@@ -10081,7 +10083,9 @@ async function showWhatsNew() {
   return hasTour(__PAPERWING_VERSION__) ? openTour() : showReleaseNotes();
 }
 
-async function showReleaseNotes() {
+/** `tour`: offers the cards too (from the notice after an update, which
+ *  shows the version's own list first) */
+async function showReleaseNotes(tour = false) {
   const { releaseNotes } = await import('./whats-new');
   const notes = releaseNotes(__PAPERWING_VERSION__);
   const changes = h(
@@ -10093,14 +10097,28 @@ async function showReleaseNotes() {
     },
     'Every change, version by version'
   );
-  dialog(
+  const cards =
+    tour &&
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'pill-btn whats-new-tour',
+        onClick: () => {
+          close();
+          void openTour();
+        },
+      },
+      'Take the tour'
+    );
+  const close = dialog(
     `What's new in Paperwing ${__PAPERWING_VERSION__}`,
     h(
       'div',
       { class: 'dlg-body whats-new' },
       ...(notes
-        ? [h('p', { class: 'whats-new-lead' }, notes.lead), notes.body]
-        : [h('p', {}, "This version's notes are on GitHub.")]),
+        ? [h('p', { class: 'whats-new-lead' }, notes.lead), cards, notes.body]
+        : [h('p', {}, "This version's notes are on GitHub."), cards]),
       h('p', { class: 'whats-new-more' }, changes)
     ),
     'dlg-whats-new'
@@ -10138,7 +10156,10 @@ function noteUpdated() {
   }
   toast(
     `Paperwing was updated to ${now}`,
-    { label: "What's new", onClick: () => void showWhatsNew() },
+    {
+      label: "What's new",
+      onClick: () => void showReleaseNotes(hasTour(now)),
+    },
     12000
   );
 }

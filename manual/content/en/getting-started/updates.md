@@ -87,8 +87,9 @@ administrator's password.
 ## After an update
 
 The first time the new version starts, a notice says "Paperwing was updated
-to …" with **What's new**. After some updates, a short tour of what's new opens
-by itself. You can see it again any time with **Help ▸ What's new**.
+to …" with **What's new**, which lists what that version brought. After some
+updates, a short tour of what's new opens by itself. You can see the tour again
+any time with **Help ▸ What's new**.
 
 ## Uninstall Paperwing
 

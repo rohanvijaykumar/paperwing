@@ -2615,6 +2615,9 @@ body.is-dragging.is-dropping-pages #drop-overlay {
 .whats-new-lead {
   color: var(--text-2);
 }
+.dlg .whats-new-tour {
+  margin: 2px 0 4px;
+}
 .whats-new h3 {
   margin: 16px 0 6px;
   color: var(--text-2);

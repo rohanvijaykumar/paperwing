@@ -5,10 +5,16 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 (globalThis as any).__PAPERWING_VERSION__ = '2.2.0';
 (globalThis as any).__PAPERWING_REPO__ = 'owner/paperwing';
+// (Preferences has Make default, as on Windows and Linux)
+const bridge = vi.hoisted(() => {
+  const bridge = { platform: 'win32', makeDefaultApp: vi.fn() as unknown };
+  (globalThis as any).paperwing = bridge;
+  return bridge;
+});
 
 import {
   TOUR_FOR,
@@ -119,14 +125,30 @@ describe("the tour's cards", () => {
     expect(help).toEqual(from21);
     expect(from20.length).toBe(from21.length + 1);
     expect(from21[0]).toBe('hello');
-    expect(from21[1]).toBe('batch');
+    // (what the updates within 2.2 brought comes first, the latest first)
+    expect(from21.slice(1, 6)).toEqual([
+      'request',
+      'drag-pages',
+      'manual',
+      'default-app',
+      'batch',
+    ]);
+  });
+
+  it('leave out the default PDF app where Preferences has no button for it', () => {
+    const make = bridge.makeDefaultApp;
+    bridge.makeDefaultApp = undefined;
+    const ids = tourCards(false).map((c) => c.id);
+    bridge.makeDefaultApp = make;
+    expect(ids).toContain('manual');
+    expect(ids).not.toContain('default-app');
   });
 
   it('say which version each card is about', () => {
     const cards = tourCards(false, '0.0.0');
     expect(cards[0].kicker).toBe(`Paperwing ${TOUR_FOR}`);
     for (const c of cards.slice(1))
-      expect(c.kicker).toBe(`New in ${c.since ?? TOUR_FOR}`);
+      expect(c.kicker).toBe(`New in ${c.since ?? c.version ?? TOUR_FOR}`);
   });
 
   it('end with all the changes, whoever they are for', () => {
@@ -136,11 +158,15 @@ describe("the tour's cards", () => {
     }
   });
 
-  it('claim only what the release notes say is new in 2.2 (and 2.1)', () => {
+  it('claim only what the release notes say is new in that version', () => {
     const new22 = plain(section('New in 2.2'));
     const new21 = plain(section('New in 2.1'));
     for (const c of tourCards(false, '0.0.0').slice(1)) {
-      const words = c.since === '2.1' ? new21 : new22;
+      const words = c.version
+        ? plain(section(`New in ${c.version}`))
+        : c.since === '2.1'
+          ? new21
+          : new22;
       // (Page display and Split view are two items in the notes)
       for (const part of plain(c.title).split(' and Split view'))
         expect(words, c.title).toContain(

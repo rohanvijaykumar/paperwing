@@ -8,7 +8,7 @@
  * on the card shown, and stop with Reduce motion.
  */
 import './tour.css';
-import { isMac } from './desktop';
+import { desktop, isMac } from './desktop';
 import { getTool, recommendedTools } from './catalog';
 import { icon, toolIcon, type IconName } from './icons';
 import { showModal } from './modal';
@@ -29,6 +29,10 @@ export interface TourActions {
   /** Opens a tool (catalog.ts's id); false when it needs an open PDF and
    *  there's none */
   tool(id: string): boolean;
+  /** Opens the manual */
+  manual(): void;
+  /** Opens Preferences */
+  preferences(): void;
   /** Opens the full release notes */
   notes(): void;
   /** Says something briefly (the app's toast) */
@@ -1522,6 +1526,220 @@ function measureArt(): HTMLElement {
   );
 }
 
+const LEASE_WORDS =
+  'This agreement is made between Maple Court Properties and the tenant named below.';
+
+function requestArt(): HTMLElement {
+  // A page with the fields someone else fills in: they sign and the rest
+  // fills itself, and the PDF that comes back says what's in it
+  const field = (cls: string, label: string, ...inner: Child[]) =>
+    el(
+      'span',
+      { class: `tour-rq-field ${cls}` },
+      el('span', { class: 'tour-rq-cue' }, label),
+      ...inner
+    );
+  return wide(
+    'tour-request',
+    part(
+      'tour-paper tour-rq-page',
+      0,
+      el('div', { class: 'tour-paper-title' }, 'Lease agreement'),
+      el('p', {}, LEASE_WORDS),
+      el(
+        'div',
+        { class: 'tour-rq-block' },
+        field(
+          'tour-rq-sig',
+          'Signature',
+          svg(
+            '0 0 220 60',
+            'tour-signature',
+            `<path pathLength="1" d="M10 46C14 30 18 14 22 10c2 12 4 24 6 34 4-14 8-28 12-34 2 14 4 26 6 36 6-10 14-16 20-12 4 4-2 10 4 8 8-4 14-12 20-8 6 4 2 12 10 8 10-6 16-14 24-10 6 4 4 12 12 8 10-6 24-10 40-6 14 4 24 2 34-4"/>`
+          )
+        ),
+        field('', 'Name', el('b', { class: 'tour-rq-answer' }, 'Sam Lee')),
+        field(
+          '',
+          'Date signed',
+          el('b', { class: 'tour-rq-answer' }, 'Jan 15, 2027')
+        )
+      )
+    ),
+    el('div', { class: 'tour-rq-pin' }, 'Sign here'),
+    el(
+      'div',
+      { class: 'tour-rq-bar' },
+      ic('check'),
+      'Sam Lee filled in everything. Nothing else changed.'
+    )
+  );
+}
+
+function dragArt(): HTMLElement {
+  // A page dragged from Page thumbnails into a folder, where it's a PDF
+  const thumb = (n: number) =>
+    el(
+      'span',
+      { class: `tour-pg-thumb${n === 2 ? ' is-picked' : ''}` },
+      el('span', { class: 'tour-scan-lines' }),
+      el('i', {}, String(n))
+    );
+  const pdf = (name: string, cls = '') =>
+    el(
+      'span',
+      { class: `tour-pg-file ${cls}`.trim() },
+      el('span', { class: 'tour-pg-pdf' }, 'PDF'),
+      name
+    );
+  return wide(
+    'tour-pages',
+    part(
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb' },
+        el(
+          'div',
+          { class: 'tour-gb-tabs' },
+          el('span', { class: 'is-active' }, 'All tools'),
+          el('span', {}, 'Edit'),
+          el('span', {}, 'Convert')
+        )
+      ),
+      el(
+        'div',
+        { class: 'tour-body' },
+        el(
+          'div',
+          { class: 'tour-canvas' },
+          el(
+            'div',
+            { class: 'tour-paper tour-pg-page' },
+            el('div', { class: 'tour-paper-title' }, 'Report'),
+            el('p', {}, 'Sales grew in every region this quarter.')
+          )
+        ),
+        el(
+          'div',
+          { class: 'tour-pg-side' },
+          el('b', {}, 'Page thumbnails'),
+          thumb(1),
+          thumb(2)
+        )
+      )
+    ),
+    part(
+      'tour-pg-folder',
+      1,
+      el('div', { class: 'tour-pg-title' }, ic('folder'), 'Documents'),
+      pdf('Budget.pdf'),
+      pdf('Report (page 2).pdf', 'is-new')
+    ),
+    el(
+      'div',
+      { class: 'tour-pg-card' },
+      el(
+        'span',
+        { class: 'tour-pg-mini' },
+        el('span', { class: 'tour-scan-lines' })
+      ),
+      el('span', {}, el('b', {}, 'Report'), el('span', {}, 'Page 2'))
+    ),
+    pointer('tour-pg-pointer')
+  );
+}
+
+function manualArt(): HTMLElement {
+  // The manual's own window, on the page about what you're doing
+  const pages = [
+    'Getting started',
+    'Organize pages',
+    'Page thumbnails',
+    'Edit text',
+    'Fill in and sign',
+  ];
+  return wide(
+    'tour-manual',
+    part(
+      'tour-win',
+      0,
+      el(
+        'div',
+        { class: 'tour-gb tour-mn-bar' },
+        el('b', {}, 'Paperwing manual'),
+        el('span', { class: 'tour-gb-find' }, 'Search the manual', ic('search'))
+      ),
+      el(
+        'div',
+        { class: 'tour-body' },
+        el(
+          'div',
+          { class: 'tour-mn-list' },
+          ...pages.map((p, i) =>
+            el('span', i === 2 ? { class: 'is-on' } : {}, p)
+          )
+        ),
+        el(
+          'div',
+          { class: 'tour-mn-page' },
+          el('div', { class: 'tour-paper-title' }, 'Page thumbnails'),
+          el(
+            'p',
+            {},
+            'Every page of the document, small. Click one to go to it, or drag it to another place.'
+          ),
+          el('span', { class: 'tour-scan-lines' })
+        )
+      )
+    ),
+    el('div', { class: 'tour-mn-key' }, 'F1')
+  );
+}
+
+function defaultArt(): HTMLElement {
+  // Preferences ▸ General ▸ Default PDF app
+  return wide(
+    'tour-default',
+    part(
+      'tour-dlg',
+      0,
+      el(
+        'div',
+        { class: 'tour-dlg-head' },
+        el('span', { class: 'tour-dlg-title' }, 'Preferences'),
+        el('span', { class: 'tour-dlg-x' }, ic('close'))
+      ),
+      el(
+        'div',
+        { class: 'tour-df-tabs' },
+        el('span', { class: 'is-on' }, 'General'),
+        el('span', {}, 'Documents'),
+        el('span', {}, 'Advanced')
+      ),
+      el(
+        'div',
+        { class: 'tour-df-row' },
+        el(
+          'span',
+          {},
+          el('b', {}, 'Default PDF app'),
+          el(
+            'span',
+            { class: 'tour-mi-hint' },
+            isLinux
+              ? 'PDFs you double-click open in Paperwing.'
+              : 'Opens Windows Settings, where you choose Paperwing for PDFs.'
+          )
+        ),
+        el('span', { class: 'tour-pill tour-df-make' }, 'Make default')
+      )
+    ),
+    pointer('tour-df-pointer')
+  );
+}
+
 /* ---- the cards -------------------------------------------------------- */
 
 interface Card {
@@ -1538,6 +1756,10 @@ interface Card {
   /** About an earlier version ('2.1'): shown only to those updating from
    *  before it (tour-deck.ts) */
   since?: string;
+  /** New in an update within 2.2 ('2.2.3'), not in 2.2 itself */
+  version?: string;
+  /** Left out where the app doesn't have it */
+  here?: () => boolean;
 }
 
 const batchCard: Card = {
@@ -1556,6 +1778,77 @@ const batchCard: Card = {
   },
 };
 
+/** What the updates within 2.2 brought, the latest first */
+const UPDATES: Card[] = [
+  {
+    id: 'request',
+    version: '2.2.3',
+    kicker: 'New in 2.2.3',
+    title: 'Request signature',
+    text: 'Mark where someone signs, and email them the PDF. They sign it in their browser and email it back, with no account and nothing uploaded. When you open it, Paperwing says whether only the marked fields were filled in.',
+    art: requestArt,
+    action: {
+      label: 'Open Request signature',
+      run: (a, close) => {
+        close();
+        if (!a.tool('request-signature'))
+          a.say('Open a PDF, then choose Request signature in the Share menu');
+      },
+    },
+  },
+  {
+    id: 'drag-pages',
+    version: '2.2.3',
+    kicker: 'New in 2.2.3',
+    title: 'Drag pages out of a PDF',
+    text: 'Drag pages from Page thumbnails or Organize pages to a folder, the desktop or an email, and they arrive as a PDF. Or hold them over another document’s tab, and drop them among its pages.',
+    art: dragArt,
+    action: {
+      label: 'Show me',
+      run: (a, close) => {
+        close();
+        const btn = document.querySelector<HTMLElement>(
+          '#right-rail [data-panel="sidebar-panel:thumbnails"]'
+        );
+        if (btn && btn.getClientRects().length) spotlight(btn);
+        else a.say('Open a PDF: Page thumbnails is on the rail at the right');
+      },
+    },
+  },
+  {
+    id: 'manual',
+    version: '2.2.2',
+    kicker: 'New in 2.2.2',
+    title: 'The Paperwing manual',
+    text: 'Help ▸ Paperwing manual explains every tool, with no internet needed. Press F1 for the page about what you’re doing, or save the whole manual as a PDF.',
+    art: manualArt,
+    action: {
+      label: 'Open the manual',
+      run: (a, close) => {
+        close();
+        a.manual();
+      },
+    },
+  },
+  {
+    id: 'default-app',
+    version: '2.2.2',
+    kicker: 'New in 2.2.2',
+    title: 'Make Paperwing your default PDF app',
+    text: 'One button in Preferences, and the PDFs you double-click open in Paperwing.',
+    art: defaultArt,
+    // (a Mac's Finder sets it)
+    here: () => !!desktop?.makeDefaultApp,
+    action: {
+      label: 'Open Preferences',
+      run: (a, close) => {
+        close();
+        a.preferences();
+      },
+    },
+  },
+];
+
 /** What's new in 2.2, one card each (and 2.1's, for those it may never
  *  have reached); the last one leads to the release notes */
 const NEW: Card[] = [
@@ -1566,6 +1859,7 @@ const NEW: Card[] = [
     text: 'Run a list of steps on many files at once, find and redact sensitive text by pattern, build forms that format, check and calculate, measure drawings and maps, and read a document a page or two at a time. Plus replies in My reports. Here’s a quick look.',
     art: helloArt,
   },
+  ...UPDATES,
   batchCard,
   {
     id: 'redact',
@@ -1807,7 +2101,7 @@ export function tourCards(
   from?: string
 ): readonly Readonly<Card>[] {
   if (welcome) return FEATURES;
-  return NEW.filter((c) => showsCard(c, from));
+  return NEW.filter((c) => showsCard(c, from) && (c.here?.() ?? true));
 }
 
 /** Whether something else is drawn over the middle of an element */
