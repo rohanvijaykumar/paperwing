@@ -20,8 +20,11 @@ export const H = 950;
 export let page;
 export let cdp;
 let logFile;
-/** Errors the app logged */
+/** Errors the app logged, but for its update check: a busy CI machine's is
+ *  refused (403), or finds the machine offline for a moment */
 export const errors = [];
+const updateCheck =
+  /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/releases\/latest$/;
 
 /** Checks that failed */
 export let failures = 0;
@@ -47,7 +50,8 @@ export const begin = async (app, profile) => {
   page = app.page;
   logFile = join(profile, 'drag-log.jsonl');
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text().slice(0, 300));
+    if (m.type() === 'error' && !updateCheck.test(m.location().url ?? ''))
+      errors.push(m.text().slice(0, 300));
   });
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
   cdp = await page.createCDPSession();

@@ -451,7 +451,12 @@ export function selfSignedCertificate(commonName = 'Paperwing test scanner') {
     alg,
     der(0x03, Buffer.concat([Buffer.from([0]), signature]))
   );
-  const b64 = cert.toString('base64').replace(/.{64}/g, '$&\n');
+  // (joined, not a line break after every 64: a length that's a multiple of 64
+  // would end in an empty line, and OpenSSL refuses the certificate)
+  const b64 = cert
+    .toString('base64')
+    .match(/.{1,64}/g)
+    .join('\n');
   return {
     cert: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`,
     key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
