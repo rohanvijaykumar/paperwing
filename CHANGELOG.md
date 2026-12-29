@@ -4,7 +4,7 @@ All notable changes to Paperwing are documented here. Paperwing follows
 [Semantic Versioning](https://semver.org). Changes to the underlying PDF engine are listed in
 [BentoPDF's releases](https://github.com/alam00000/bentopdf/releases).
 
-## [Unreleased]
+## [2.2.3] - 2026-12-29
 
 ### Added
 
@@ -32,9 +32,13 @@ All notable changes to Paperwing are documented here. Paperwing follows
   documents.
 - **Pictures can be dropped on the thumbnails**, and become pages there.
 - **Extract pages can delete the pages afterwards**, once they're open or saved.
+- **What's new has cards for 2.2.2 and 2.2.3**: Request signature, dragging pages, the manual and the
+  default PDF app.
 
 ### Changed
 
+- **What's new in the notice after an update opens this version's own list first**, with the tour of
+  cards a click away.
 - **Files dropped on Organize pages' grid go where you drop them**, not at the end.
 - **The dot on Help says what it's about by its colour:** green for a newer version, blue for a reply
   to one of your reports, and both when there are both. The menu's Update entry has the green dot too.
@@ -1162,6 +1166,7 @@ First public release, built on BentoPDF 2.8.8.
 - Unit tests for the shell and an end-to-end UI test suite
 
 [Unreleased]: https://github.com/rohanvijaykumar/paperwing/compare/v2.2.2...HEAD
+[2.2.3]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.3
 [2.2.2]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.2
 [2.2.1]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.1
 [2.2.0]: https://github.com/rohanvijaykumar/paperwing/releases/tag/v2.2.0

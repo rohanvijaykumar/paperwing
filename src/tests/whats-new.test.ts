@@ -37,5 +37,11 @@ describe("what's new", () => {
 
   it("shows nothing for another version's notes", () => {
     expect(releaseNotes('0.0.1')).toBeNull();
+    expect(releaseNotes('0.0.1-test.101.1')).toBeNull();
+  });
+
+  it("shows a test build the notes of the version it's for", () => {
+    const test = `${version.replace(/-.*$/, '')}-test.1229.1`;
+    expect(releaseNotes(test)).not.toBeNull();
   });
 });

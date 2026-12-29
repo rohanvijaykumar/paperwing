@@ -14,7 +14,8 @@ export function releaseNotes(
 ): { lead: string; body: HTMLElement } | null {
   const text = notes.split(END)[0].replace(/\r\n/g, '\n');
   const title = /^## Paperwing (\S+)/m.exec(text);
-  if (title?.[1] !== version) return null;
+  // (a test build, 2.2.3-test.1229.1, has the notes of the version it's for)
+  if (title?.[1] !== version.replace(/-.*$/, '')) return null;
   const blocks = text
     .slice(title.index + title[0].length)
     .split(/\n\s*\n/)

@@ -58,7 +58,11 @@ const file = join(dir, 'mixed.pdf');
   writeFileSync(file, await doc.save());
 }
 
-const app = await launch({ args: [file] });
+const app = await launch({
+  args: [file],
+  // (Preferences offers Make default, and What's new has its card)
+  env: { PAPERWING_DEFAULT_APP_TEST: '{"ok":true}' },
+});
 const { page } = app;
 await sleep(4000);
 const cdp = await page.target().createCDPSession();
@@ -296,13 +300,14 @@ const act = async (title, label) => {
     label
   );
 };
-// 2.1's card is for those updating from before 2.1
+// All the cards; 2.1's is for those updating from before 2.1
+const ALL = 13;
 const comments = 'Comments on any text';
 const deck = (info, from, n) =>
   !!info &&
   info.label === tourName &&
   info.titles.length === n &&
-  info.titles.includes(comments) === (n === 9) &&
+  info.titles.includes(comments) === (n === ALL) &&
   info.titles.at(-1).includes('timestamp server') &&
   `${from}: ${info.titles.length} cards`;
 
@@ -313,7 +318,7 @@ check(
 if (tourFor) {
   let info = await tourInfo();
   check(
-    deck(info, '1.2.3', 9),
+    deck(info, '1.2.3', ALL),
     "the tour is 2.2's, with 2.1's card too (1.2.3 never had it)",
     JSON.stringify(info)
   );
@@ -321,7 +326,7 @@ if (tourFor) {
   await helpWhatsNew();
   info = await tourInfo();
   check(
-    deck(info, 'again', 9),
+    deck(info, 'again', ALL),
     "Help ▸ What's new opens it again, the same cards",
     JSON.stringify(info)
   );
@@ -340,7 +345,7 @@ if (tourFor) {
   );
   const info = await tourInfo();
   check(
-    deck(info, '2.1.0', 8),
+    deck(info, '2.1.0', ALL - 1),
     "without 2.1's card (2.1.0 had it)",
     JSON.stringify(info)
   );
@@ -351,6 +356,31 @@ if (tourFor) {
     ) && !(await tourShown()),
     'and only once'
   );
+  // Within 2.2: a notice, whose What's new has this version's list first
+  await relaunch({ restoreSession: false, seenVersion: '2.2.0' });
+  await sleep(600);
+  check(!(await tourShown()), 'updated from 2.2.0: no tour by itself');
+  const first = await page.evaluate(async () => {
+    [...document.querySelectorAll('.toast button')]
+      .find((b) => b.textContent === "What's new")
+      ?.click();
+    await new Promise((r) => setTimeout(r, 900));
+    const d = document.querySelector('.dlg-whats-new');
+    const h = d?.querySelector('h3')?.textContent;
+    d?.querySelector('.whats-new-tour')?.click();
+    await new Promise((r) => setTimeout(r, 900));
+    return { h, left: !!document.querySelector('.dlg-whats-new') };
+  });
+  check(
+    first.h === `New in ${version}`,
+    "its What's new opens this version's own list first",
+    String(first.h)
+  );
+  check(
+    !first.left && (await tourShown()),
+    'and Take the tour there opens the cards'
+  );
+  await closeTour();
 }
 // (the session brings back mixed.pdf: some cards' buttons need a document)
 check(
@@ -362,7 +392,7 @@ check(
 );
 if (tourFor) {
   check(
-    deck(await tourInfo(), '2.0.3', 9),
+    deck(await tourInfo(), '2.0.3', ALL),
     "from 2.0.3: 2.2's cards and 2.1's",
     JSON.stringify(await tourInfo())
   );
@@ -392,8 +422,8 @@ if (tourFor) {
     return { cards, seen, ...last, closed: !document.querySelector('.tour') };
   });
   check(
-    tour.cards === 9 &&
-      tour.step === '8' &&
+    tour.cards === ALL &&
+      tour.step === String(ALL - 1) &&
       tour.next === 'Get started' &&
       tour.closed,
     'the tour goes card by card to "Get started", which closes it',
@@ -408,22 +438,48 @@ if (tourFor) {
     'and the session brought back the document'
   );
 
-  let r = await act('Page display and Split view', 'Show me');
-  const ring = await page.evaluate(() => {
-    const s = document
-      .querySelector('.tour-spotlight')
-      ?.getBoundingClientRect();
-    const b = document
-      .querySelector('#right-rail .rr-display')
-      .getBoundingClientRect();
-    return (
-      !!s &&
-      s.left <= b.left &&
-      s.right >= b.right &&
-      s.top <= b.top &&
-      s.bottom >= b.bottom
-    );
-  });
+  const ringed = (sel) =>
+    page.evaluate((sel) => {
+      const s = document
+        .querySelector('.tour-spotlight')
+        ?.getBoundingClientRect();
+      const b = document.querySelector(sel).getBoundingClientRect();
+      return (
+        !!s &&
+        s.left <= b.left &&
+        s.right >= b.right &&
+        s.top <= b.top &&
+        s.bottom >= b.bottom
+      );
+    }, sel);
+  let r = await act('Drag pages out of a PDF', 'Show me');
+  check(
+    r === 'ok' &&
+      (await ringed('#right-rail [data-panel="sidebar-panel:thumbnails"]')),
+    '"Show me" rings the Page thumbnails button',
+    r
+  );
+  await sleep(2500);
+  r = await act('The Paperwing manual', 'Open the manual');
+  const manual = (await app.browser.pages()).find((p) =>
+    p.url().startsWith('app://manual/')
+  );
+  check(r === 'ok' && !!manual, '"Open the manual" opens it', r);
+  await manual?.close();
+  r = await act('Make Paperwing your default PDF app', 'Open Preferences');
+  check(
+    r === 'ok' &&
+      (await page.evaluate(
+        () =>
+          !!document.querySelector('.pref-default-app')?.getClientRects().length
+      )),
+    '"Open Preferences" shows the default PDF app',
+    r
+  );
+  await press('Escape', 'Escape');
+  await sleep(500);
+  r = await act('Page display and Split view', 'Show me');
+  const ring = await ringed('#right-rail .rr-display');
   check(r === 'ok' && ring, '"Show me" rings the Page display button', r);
   await sleep(2500);
   r = await act('Measure', 'Show me');
@@ -502,6 +558,11 @@ if (tourFor) {
     'Forms that format, check and calculate',
     'Open Prepare a form',
     '.tp-tool-grid'
+  );
+  await tool(
+    'Request signature',
+    'Open Request signature',
+    '#left-panel #rq-name-0'
   );
   await tool('Batch actions', 'Open Batch actions', '.ba-left');
 }
