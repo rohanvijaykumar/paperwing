@@ -47,6 +47,22 @@ import { hasTour, launchNotice, updatedFrom } from './tour-deck';
 import { ABOUT_ART, ABOUT_ART_TITLE } from './edition';
 import { desktop, isLinux, isMac, key, revealLabel } from './desktop';
 import {
+  PageDrag,
+  draggingPages,
+  endDragFrom,
+  installPageDrag,
+  type DragSource,
+  type DropPlace,
+  type ReadyCopy,
+} from './page-drag';
+import { heldPages, holdPages } from './page-clipboard';
+import * as pageMoves from './page-moves';
+import {
+  copyPagesTo,
+  filesToInsert,
+  isImageFile,
+} from './tools/custom/organize-pdf-ops';
+import {
   contains,
   fingerprint,
   MAX_OPEN_BYTES,
@@ -156,6 +172,7 @@ import {
   type CustomTool,
   type CustomToolHost,
   type MountedTool,
+  type ViewDrop,
   type ViewPages,
   type ViewZoom,
 } from './tools/custom';
@@ -164,7 +181,7 @@ import {
  *  document area */
 const toolViews = new WeakMap<
   HTMLElement,
-  { zoom?: ViewZoom; pages?: ViewPages }
+  { zoom?: ViewZoom; pages?: ViewPages; drop?: ViewDrop }
 >();
 
 /** The tool view over this tab's pages, while it shows */
@@ -306,7 +323,6 @@ const insertPagesFrom = later<Pages, 'insertPagesFrom'>(
 );
 const movePage = later<Pages, 'movePage'>(pagesModule, 'movePage');
 const movePages = later<Pages, 'movePages'>(pagesModule, 'movePages');
-const pageCount = later<Pages, 'pageCount'>(pagesModule, 'pageCount');
 const rotatePages = later<Pages, 'rotatePages'>(pagesModule, 'rotatePages');
 const inspectPdf = later<Forms, 'inspectPdf'>(formsModule, 'inspectPdf');
 const unformat = later<Forms, 'unformat'>(formsModule, 'unformat');
@@ -422,6 +438,9 @@ interface EditStep {
   /** doc: the pages are the same in both (where the document was scrolled
    *  to stays) */
   samePages?: boolean;
+  /** doc: each page's place after it, by its place before (-1: gone), when
+   *  the pages were moved, added or removed (page-moves.ts) */
+  places?: number[];
   /** doc: the text under the redaction marks it applied */
   redacted?: string[];
 }
@@ -1263,6 +1282,7 @@ function renderTabs() {
           class: `tab${t.id === activeId ? ' is-active' : ''}${isDirty(t) ? ' is-dirty' : ''}`,
           role: 'tab',
           'aria-selected': String(t.id === activeId),
+          'data-tab': t.id,
           title: !isDirty(t)
             ? where
             : t.blank || t.path || t.handle
@@ -3433,13 +3453,28 @@ function uniqueTabName(name: string) {
   }
 }
 
-function saveBlob(blob: Blob, name: string) {
+/** Files being saved through a dialog, by their address: told whether they
+ *  were saved */
+const savingBlobs = new Map<string, (saved: boolean) => void>();
+desktop?.onDownloadDone?.((url, saved) => {
+  savingBlobs.get(url)?.(saved);
+  savingBlobs.delete(url);
+});
+
+/** Saves a file: the desktop app asks where. false: cancelled (a browser
+ *  doesn't say) */
+function saveBlob(blob: Blob, name: string): Promise<boolean> {
   const url = URL.createObjectURL(blob);
+  const done = new Promise<boolean>((resolve) => {
+    if (desktop?.onDownloadDone) savingBlobs.set(url, resolve);
+    else resolve(true);
+  });
   const a = h('a', { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return done;
 }
 
 /** "Create PDF from…" converters take other file types, never the open PDF */
@@ -3549,9 +3584,12 @@ function mountTool(tab: Tab, tool: AppTool, files: File[]) {
 
 /** Opens a native tool in the left panel (see NativeTool) */
 /** Listeners of custom tools: the document was replaced, the page changed */
-const docChangedFns = new Map<string, Set<() => void>>();
+const docChangedFns = new Map<string, Set<(places?: number[]) => void>>();
 const pageFns = new Map<string, Set<(page: number) => void>>();
 const beforeExportFns = new Map<string, Set<() => Promise<void> | void>>();
+/** Custom tools with work of their own to put into the document before its
+ *  pages are moved, added or removed */
+const beforePagesFns = new Map<string, Set<() => Promise<void> | void>>();
 function listen<T>(map: Map<string, Set<T>>, tabId: string, fn: T) {
   let set = map.get(tabId);
   if (!set) map.set(tabId, (set = new Set()));
@@ -3714,8 +3752,11 @@ function mountCustomTool(
           opened,
           message ?? `${name} opened in a new tab. It isn't saved yet`
         );
+      return !!opened;
     },
     saveFile: (blob, name) => saveBlob(blob, name),
+    dragPages: (source, start, onEnd) =>
+      new PageDrag({ ...source, tabId: tab.id }, start, onEnd),
     openDocuments: () =>
       tabs
         .filter((t) => !t.blank && !t.loading)
@@ -3812,6 +3853,11 @@ function mountCustomTool(
       const next = getTool(id);
       if (next && tabs.includes(tab)) await openToolOnDoc(tab, next);
     },
+    onBeforePages: (fn) => {
+      const off = listen(beforePagesFns, tab.id, fn);
+      unsubs.push(off);
+      return off;
+    },
     close: () => {
       if (tab.panelTool !== ct) return;
       disposeFrameTool(tab.panelTool);
@@ -3846,7 +3892,11 @@ function mountCustomTool(
         'data-viewer-controls': opts?.viewerControls ? '' : undefined,
       });
       if (opts?.zoom || opts?.pages)
-        toolViews.set(area, { zoom: opts.zoom, pages: opts.pages });
+        toolViews.set(area, {
+          zoom: opts.zoom,
+          pages: opts.pages,
+          drop: opts.drop,
+        });
       // (the rail's page number follows the view as it scrolls, and the
       // document's view goes along once it stops: a page then picked in
       // the viewer's panels is a change of page, which the view follows)
@@ -4096,7 +4146,8 @@ function mountNativeTool(tab: Tab, tool: AppTool, spec: ToolSpec) {
   const offPerPage = spec.perPage
     ? listen(pageFns, tab.id, (page) => nt.panel.showPage(page))
     : null;
-  const offDoc = listen(docChangedFns, tab.id, () => {
+  const offDoc = listen(docChangedFns, tab.id, (places) => {
+    if (places) nt.panel.pagesMoved(places);
     nt.panel.update();
     scheduleLive();
     countMarks();
@@ -4419,8 +4470,9 @@ async function runNativeTool(
       );
     return made;
   };
-  /** New PDFs open as tabs, other files are saved */
+  /** New PDFs open as tabs, other files are saved; false: one wasn't */
   const deliver = async (pdfs: EngineFile[], others: EngineFile[]) => {
+    const saves: Promise<boolean>[] = [];
     const asTabs = result === 'tab' ? pdfs.slice(0, MAX_TOOL_TABS) : [];
     const rest = [...pdfs.filter((p) => !asTabs.includes(p)), ...others];
     for (const f of asTabs) {
@@ -4439,12 +4491,23 @@ async function runNativeTool(
             ? `${done}: ${asTabs.length} files opened in new tabs. They aren't saved yet`
             : `${done}: ${name} opened in a new tab. It isn't saved yet`
         );
-      else saveBlob(f.blob, name);
+      else saves.push(saveBlob(f.blob, name));
     }
     for (const f of rest) {
-      saveBlob(f.blob, f.name);
+      saves.push(saveBlob(f.blob, f.name));
       toast(`Saved ${f.name}`);
     }
+    return {
+      saved: () => Promise.all(saves).then((all) => all.every(Boolean)),
+    };
+  };
+  /** The document has other pages now: the ones picked don't mean the same */
+  const forgetPages = () => {
+    setPageSelection(tab, null);
+    const reset: Values = {};
+    for (const f of fieldsOf(spec))
+      if (f.kind === 'pages') reset[f.key] = f.default;
+    if (Object.keys(reset).length) nt.panel.setValues(reset);
   };
   try {
     // Protect PDF: the document opens again with the password just set
@@ -4497,13 +4560,7 @@ async function runNativeTool(
           };
         // Pages went or came (Delete pages): a range naming the old pages
         // no longer fits, so the page fields and selection start again
-        if (tab.page.total !== totalBefore) {
-          setPageSelection(tab, null);
-          const reset: Values = {};
-          for (const f of fieldsOf(spec))
-            if (f.kind === 'pages') reset[f.key] = f.default;
-          if (Object.keys(reset).length) nt.panel.setValues(reset);
-        }
+        if (tab.page.total !== totalBefore) forgetPages();
         // (its toast is worded from the run: "Posterized 3 pages into 6";
         // the Undo button's list names the step the same way)
         const step = tab.edits?.at(-1);
@@ -4511,7 +4568,7 @@ async function runNativeTool(
         renderUndo();
         toast(done, {
           label: 'Undo',
-          onClick: () => step && undoTo(tab, step),
+          onClick: () => step && void undoTo(tab, step),
         });
       }
       if (more.length) {
@@ -4577,7 +4634,18 @@ async function runNativeTool(
                   ? made.files
                   : await unwrapLone(made.files),
             };
-      await deliver(pdfs, others);
+      const leave =
+        extra || tab.blank
+          ? []
+          : (spec.removes?.(values, { pageCount: pagesBefore }) ?? []);
+      const was = tab.version;
+      const { saved } = await deliver(pdfs, others);
+      if (
+        leave.length &&
+        (await saved()) &&
+        (await dropExtracted(tab, leave, was))
+      )
+        forgetPages();
     }
   } catch (err) {
     // (stopped: said once the panel is back, below)
@@ -5925,7 +5993,9 @@ async function changePages(
   failed = "Couldn't change the pages",
   /** Start from the document exactly as opened or saved when it's
    *  unchanged (docBytesAsIs: signature tools) */
-  asIs = false
+  asIs = false,
+  /** Where its pages go (rearrange) */
+  moves?: pageMoves.PageMoves
 ): Promise<boolean> {
   if (tab.loading || tab.blank || tab.fullTool || tab.pageBusy) return false;
   tab.pageBusy = true;
@@ -5944,14 +6014,23 @@ async function changePages(
     // The viewer's steps go with the document it holds: they become
     // versions, so Undo still takes them back one by one afterwards
     await freezeLiveSteps(tab, before);
-    await showPageVersion(tab, after, page);
-    const step: EditStep = { kind: 'doc', name: stepName(done), before, after };
+    const had = tab.page.total;
+    const places =
+      moves && (() => pageMoves.placesOf(moves, had, tab.page.total));
+    await showPageVersion(tab, after, page, undefined, places);
+    const step: EditStep = {
+      kind: 'doc',
+      name: stepName(done),
+      before,
+      after,
+      places: places?.(),
+    };
     pushStep(tab, step);
     renderUndo();
     if (done)
       toast(done, {
         label: 'Undo',
-        onClick: () => undoTo(tab, step),
+        onClick: () => void undoTo(tab, step),
       });
     return true;
   } catch (err) {
@@ -5971,6 +6050,25 @@ async function changePages(
   }
 }
 
+/** changePages for a change that moves, adds or removes pages: tools with
+ *  work not in the document yet put it in first, or keep it with its page */
+async function rearrange(
+  tab: Tab,
+  change: (bytes: ArrayBuffer) => Promise<ArrayBuffer>,
+  page: number,
+  moves: pageMoves.PageMoves,
+  done?: string,
+  failed?: string
+): Promise<boolean> {
+  for (const fn of [...(beforePagesFns.get(tab.id) ?? [])])
+    try {
+      await fn();
+    } catch (err) {
+      console.error(err);
+    }
+  return changePages(tab, change, page, done, false, failed, false, moves);
+}
+
 /** Shows another version of the document's pages, keeping the zoom and
  *  the open panel, and marks it changed */
 async function showPageVersion(
@@ -5978,8 +6076,12 @@ async function showPageVersion(
   bytes: Version,
   page: number,
   /** Keep this scroll position (the pages didn't move) */
-  scroll?: DocView['scroll']
+  scroll?: DocView['scroll'],
+  /** Once it's shown: each page's place, by its place before (page-moves) */
+  places?: () => number[]
 ) {
+  // (pages being dragged from it are the old version's)
+  if (leaving !== tab) endDragFrom(tab.id);
   const panel = viewer.activePanel(tab.id);
   const zoom = viewer.zoom(tab.id) ?? undefined;
   // (copies: the viewer may take the buffer, and Undo keeps this one)
@@ -6011,7 +6113,8 @@ async function showPageVersion(
   renderTabs();
   if (activeId === tab.id) renderDocChrome(tab);
   scheduleRecoveryCopy(tab);
-  for (const fn of [...(docChangedFns.get(tab.id) ?? [])]) fn();
+  const now = places?.();
+  for (const fn of [...(docChangedFns.get(tab.id) ?? [])]) fn(now);
 }
 
 /* Undo and redo ---------------------------------------------------------
@@ -6250,7 +6353,16 @@ async function applyDocStep(
     if (!bytes) return false;
     const scroll = step.samePages ? viewer.scrollPos(tab.id) : undefined;
     if (!step.samePages) setPageSelection(tab, null);
-    await showPageVersion(tab, bytes, tab.page.current || 1, scroll);
+    const { places } = step;
+    const had = tab.page.total;
+    await showPageVersion(
+      tab,
+      bytes,
+      tab.page.current || 1,
+      scroll,
+      places &&
+        (() => (action === 'undo' ? pageMoves.takenBack(places, had) : places))
+    );
     // (taken off only once it's shown: a failure keeps the step)
     from.pop();
     (tab[to] ??= []).push(step);
@@ -6374,10 +6486,10 @@ async function stepMany(
 }
 
 /** Undo back to this step (a toast's Undo): it, and anything done since */
-function undoTo(tab: Tab, step: EditStep) {
+async function undoTo(tab: Tab, step: EditStep): Promise<void> {
   const i = tab.edits?.indexOf(step) ?? -1;
   // (the document's steps only: not a tool's own since)
-  if (i >= 0) void stepMany(tab, 'undo', tab.edits!.length - i, false);
+  if (i >= 0) await stepMany(tab, 'undo', tab.edits!.length - i, false);
 }
 
 /** The Undo and Redo buttons beside Save: what they'd undo, in their
@@ -6685,6 +6797,13 @@ function pageMenu(tab: Tab, page: number, x: number, y: number) {
     done?: string,
     keepSelection = false
   ): void => void changePages(tab, change, at, done, keepSelection);
+  /** …for one that moves, adds or removes pages */
+  const goMoving = (
+    change: (b: ArrayBuffer) => Promise<ArrayBuffer>,
+    at: number,
+    moves: pageMoves.PageMoves,
+    done?: string
+  ): void => void rearrange(tab, change, at, moves, done);
   if (pages.length > 1) {
     const count = `${pages.length} pages`;
     const first = pages[0] + 1;
@@ -6708,14 +6827,17 @@ function pageMenu(tab: Tab, page: number, x: number, y: number) {
         onClick: () => void extractToTab(tab, pages),
       },
       { divider: true },
+      ...clipboardItems(tab, pages, total),
+      { divider: true },
       {
         label: `Delete ${count}`,
         icon: icon('trash', 16),
         disabled: pages.length >= total,
         onClick: () =>
-          go(
+          goMoving(
             (b) => deletePages(b, pages),
             Math.min(first, total - pages.length),
+            pageMoves.removed(pages),
             `Deleted ${count}`
           ),
       },
@@ -6737,7 +6859,12 @@ function pageMenu(tab: Tab, page: number, x: number, y: number) {
     {
       label: 'Insert blank page after',
       icon: icon('filePlus', 16),
-      onClick: () => go((b) => insertBlankPage(b, page), n + 1),
+      onClick: () =>
+        goMoving(
+          (b) => insertBlankPage(b, page),
+          n + 1,
+          pageMoves.added(page + 1)
+        ),
     },
     {
       label: 'Insert pages from a file…',
@@ -6746,9 +6873,10 @@ function pageMenu(tab: Tab, page: number, x: number, y: number) {
         const picked = (await pickFiles()).find((p) => isPdf(p.file));
         if (!picked) return;
         const other = await picked.file.arrayBuffer();
-        go(
+        goMoving(
           (b) => insertPagesFrom(b, page, other),
           n + 1,
+          pageMoves.added(page + 1),
           `Inserted ${picked.file.name} after page ${n}`
         );
       },
@@ -6768,17 +6896,29 @@ function pageMenu(tab: Tab, page: number, x: number, y: number) {
       onClick: () => void extractToTab(tab, [page]),
     },
     { divider: true },
+    ...clipboardItems(tab, [page], total),
+    { divider: true },
     {
       label: 'Move up',
       icon: icon('chevronUp', 16),
       disabled: page === 0,
-      onClick: () => go((b) => movePage(b, page, page - 1), n - 1),
+      onClick: () =>
+        goMoving(
+          (b) => movePage(b, page, page - 1),
+          n - 1,
+          pageMoves.moved([page], page - 1)
+        ),
     },
     {
       label: 'Move down',
       icon: icon('chevronDown', 16),
       disabled: page >= total - 1,
-      onClick: () => go((b) => movePage(b, page, page + 1), n + 1),
+      onClick: () =>
+        goMoving(
+          (b) => movePage(b, page, page + 1),
+          n + 1,
+          pageMoves.moved([page], page + 2)
+        ),
     },
     { divider: true },
     {
@@ -6786,147 +6926,717 @@ function pageMenu(tab: Tab, page: number, x: number, y: number) {
       icon: icon('trash', 16),
       disabled: total <= 1,
       onClick: () =>
-        go(
+        goMoving(
           (b) => deletePages(b, [page]),
           Math.min(n, total - 1),
+          pageMoves.removed([page]),
           `Deleted page ${n}`
         ),
     },
   ]);
 }
 
-/** Copies pages into a new, unsaved tab */
-async function extractToTab(tab: Tab, pages: number[]) {
+/** "page 3", or "4 pages" */
+const pagesWord = (pages: number[]) =>
+  pages.length === 1 ? `page ${pages[0] + 1}` : `${pages.length} pages`;
+
+/** The file name of a PDF of these pages: "Report (page 3).pdf" */
+const pagesName = (tab: Tab, pages: number[]) =>
+  `${tab.name.replace(/\.pdf$/i, '')} (${pagesWord(pages)}).pdf`;
+
+/** A document's pages couldn't be copied: why */
+function pagesNotCopied(err: unknown) {
+  console.error(err);
+  toast(
+    /encrypt/i.test(String(err))
+      ? "Pages of a password-protected PDF can't be copied here. Remove its password first (Protect ▸ Remove password)."
+      : `Couldn't copy the pages: ${(err as Error).message ?? err}`
+  );
+}
+
+/** A PDF of these pages as they are now; null: it couldn't be made (said) */
+async function pagesOf(tab: Tab, pages: number[]): Promise<ArrayBuffer | null> {
+  await settleForms([tab]);
   const bytes = await exportDoc(tab, 'copy the pages of');
-  if (!bytes) return;
-  let out: ArrayBuffer;
+  if (!bytes) return null;
   try {
-    out = await extractPages(bytes, pages);
+    return await extractPages(bytes, pages);
   } catch (err) {
-    console.error(err);
+    pagesNotCopied(err);
+    return null;
+  }
+}
+
+/** Copies pages into a new, unsaved tab (`move`: they leave this document) */
+async function extractToTab(tab: Tab, pages: number[], move = false) {
+  await settleForms([tab]);
+  const was = tab.version;
+  const out = await pagesOf(tab, pages);
+  if (!out) return;
+  const what = pagesWord(pages);
+  const name = uniqueTabName(pagesName(tab, pages));
+  const file = new File([out], name, { type: 'application/pdf' });
+  const t = await openDocument(file, {}, undefined, undefined, {});
+  if (!t) return;
+  const left = move && (await takeOut(tab, pages, was, `Moved ${what}`));
+  savePrompt(
+    t,
+    `${left ? 'Moved' : 'Extracted'} ${what} to a new tab. It isn't saved yet`
+  );
+  if (move && !left) toast(stayed(tab, pages));
+}
+
+/** Moved to another document, the pages leave this one: its Undo step, or
+ *  null when they stay (the document needs a page, or changed since) */
+async function takeOut(
+  tab: Tab,
+  pages: number[],
+  /** The version they were copied from */
+  version: number,
+  name: string
+): Promise<EditStep | null> {
+  const total = tab.page.total;
+  if (
+    !tabs.includes(tab) ||
+    pages.length >= total ||
+    tab.version !== version ||
+    !(await rearrange(
+      tab,
+      (b) => deletePages(b, pages),
+      Math.min(pages[0] + 1, total - pages.length),
+      pageMoves.removed(pages)
+    ))
+  )
+    return null;
+  return nameStep(tab, name);
+}
+
+const stayed = (tab: Tab, pages: number[]) =>
+  pages.length >= tab.page.total
+    ? `The pages were copied and also stay in ${tab.name}: a PDF needs at least one page`
+    : `The pages were copied and also stay in ${tab.name}`;
+
+/** Names the step just made (one without a message of its own) */
+function nameStep(tab: Tab, name: string): EditStep | null {
+  const step = tab.edits?.at(-1);
+  if (step?.kind !== 'doc') return null;
+  step.name = name;
+  renderUndo();
+  return step;
+}
+
+/** Extract ▸ Delete the pages afterwards: they've been saved. false: they
+ *  stay (said) */
+async function dropExtracted(
+  tab: Tab,
+  pages: number[],
+  version: number
+): Promise<boolean> {
+  const total = tab.page.total;
+  if (!tabs.includes(tab)) return false;
+  if (pages.length >= total || tab.version !== version) {
     toast(
-      /encrypt/i.test(String(err))
-        ? "Pages of a password-protected PDF can't be copied here. Remove its password first (Protect ▸ Remove password)."
-        : `Couldn't copy the pages: ${(err as Error).message ?? err}`
+      pages.length >= total
+        ? `The pages also stay in ${tab.name}: a PDF needs at least one page`
+        : `${tab.name} has changed since, so the pages stay in it`
+    );
+    return false;
+  }
+  return rearrange(
+    tab,
+    (b) => deletePages(b, pages),
+    Math.min(pages[0] + 1, total - pages.length),
+    pageMoves.removed(pages),
+    `Deleted ${pagesWord(pages)}`
+  );
+}
+
+/* Dragging pages (page-drag.ts): what they can be dropped on ------------ */
+
+/** The page thumbnails list, where it's shown */
+function thumbList(): { list: HTMLElement; scroller: HTMLElement } | null {
+  const good = (n: HTMLElement | null): n is HTMLElement =>
+    !!n?.isConnected &&
+    n.getClientRects().length > 0 &&
+    [...(n.firstElementChild?.children ?? [])].some(isThumb);
+  if (!good(thumbScroller)) {
+    const root = document.querySelector(
+      '#viewer-host embedpdf-container'
+    )?.shadowRoot;
+    thumbScroller =
+      [
+        ...(root?.querySelectorAll<HTMLElement>(
+          'div[style*="overflow-y: auto"]'
+        ) ?? []),
+      ].find(good) ?? null;
+    if (thumbScroller) thumbRoot = thumbScroller.getRootNode();
+  }
+  return (
+    thumbScroller && {
+      list: thumbScroller.firstElementChild as HTMLElement,
+      scroller: thumbScroller,
+    }
+  );
+}
+let thumbScroller: HTMLElement | null = null;
+
+const inside = (r: DOMRect, x: number, y: number) =>
+  x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+
+/** The line among the thumbnails where pages or files would go */
+const pageDropLine = h('div', {
+  class: 'page-drop-line',
+  'aria-hidden': 'true',
+});
+function showDropLine(spot: { top: number; left: number; width: number }) {
+  pageDropLine.style.left = `${spot.left}px`;
+  pageDropLine.style.width = `${spot.width}px`;
+  pageDropLine.style.top = `${spot.top}px`;
+  if (!pageDropLine.isConnected) $('#popover-layer').append(pageDropLine);
+}
+
+/** The tab (or the tab bar's empty part) lit up under dragged pages */
+function lightTab(tabId: string | null, fresh = false) {
+  for (const el of document.querySelectorAll<HTMLElement>('#tabs .tab'))
+    el.classList.toggle('is-page-target', el.dataset.tab === tabId);
+  $('#titlebar').classList.toggle('is-page-target', fresh);
+}
+
+/** Dragged pages show nowhere to go; `keep`: this view's stay as they are,
+ *  for its drop */
+function clearPlace(keep?: ViewDrop) {
+  pageDropLine.remove();
+  lightTab(null);
+  const tab = activeDoc();
+  const view = tab && shownToolView(tab)?.drop;
+  if (view && view !== keep) view.clear();
+}
+
+/** Can this document take pages now? */
+const takesPages = (tab: Tab) =>
+  !tab.blank && !tab.loading && !tab.fullTool && !tab.pageBusy;
+
+/** Where dragged pages would go from this point, shown there */
+function placePages(
+  x: number,
+  y: number,
+  source: DragSource,
+  copies: (tabId: string) => boolean
+): DropPlace | null {
+  const none = (): null => {
+    clearPlace();
+    return null;
+  };
+  if (inside($('#titlebar').getBoundingClientRect(), x, y)) {
+    clearPlace();
+    const el = document.elementFromPoint(x, y);
+    const id = el?.closest<HTMLElement>('.tab')?.dataset.tab;
+    if (id) {
+      const tab = tabs.find((t) => t.id === id);
+      if (!tab || tab.blank || tab.fullTool) return null;
+      if (id !== source.tabId) lightTab(id);
+      return { kind: 'tab', tabId: id };
+    }
+    if (!el?.closest('#tabs, .tb-drag, #create-btn') && el?.id !== 'titlebar')
+      return null;
+    lightTab(null, true);
+    return { kind: 'new' };
+  }
+  const tab = activeDoc();
+  if (!tab || !takesPages(tab)) return none();
+  const own = tab.id === source.tabId;
+  const copy = copies(tab.id);
+  const view = shownToolView(tab)?.drop;
+  const thumbs = thumbList();
+  const box = thumbs?.scroller.getBoundingClientRect();
+  // The thumbnails: where the pointer is over them (or beside them, where
+  // no other view of the pages is)
+  if (
+    thumbs &&
+    box &&
+    (inside(box, x, y) ||
+      (!view && (own || (x > box.left - 48 && x < box.right + 48))))
+  ) {
+    const spot = dropSpot(thumbs.list, thumbs.scroller, y);
+    view?.clear();
+    lightTab(null);
+    if (!spot) return none();
+    showDropLine(spot);
+    return { kind: 'pages', tabId: tab.id, before: spot.before };
+  }
+  pageDropLine.remove();
+  lightTab(null);
+  const before = view?.at(x, y, own && !copy ? source.pages : null) ?? null;
+  return before === null ? none() : { kind: 'pages', tabId: tab.id, before };
+}
+
+/** Dragged near the top or bottom of the pages, they scroll (and the tab
+ *  bar near its ends) */
+function scrollForDrag(x: number, y: number, source: DragSource): boolean {
+  const by = (el: HTMLElement, v: number, side: 'scrollTop' | 'scrollLeft') => {
+    const was = el[side];
+    if (v) el[side] += v;
+    return el[side] !== was;
+  };
+  if (inside($('#titlebar').getBoundingClientRect(), x, y)) {
+    const strip = $('#tabs');
+    const r = strip.getBoundingClientRect();
+    if (!inside(r, x, y) || strip.scrollWidth <= strip.clientWidth)
+      return false;
+    return by(
+      strip,
+      x < r.left + 32 ? -8 : x > r.right - 32 ? 8 : 0,
+      'scrollLeft'
+    );
+  }
+  const tab = activeDoc();
+  if (!tab || !takesPages(tab)) return false;
+  const thumbs = thumbList();
+  const view = shownToolView(tab)?.drop;
+  const r = thumbs?.scroller.getBoundingClientRect();
+  if (
+    !thumbs ||
+    !r ||
+    (!inside(r, x, y) &&
+      (view || (tab.id !== source.tabId && (x < r.left - 48 || x > r.right))))
+  )
+    return view?.scroll(x, y) ?? false;
+  const edge = 48;
+  return by(
+    thumbs.scroller,
+    y < r.top + edge
+      ? -Math.ceil((r.top + edge - y) / 4)
+      : y > r.bottom - edge
+        ? Math.ceil((y - (r.bottom - edge)) / 4)
+        : 0,
+    'scrollTop'
+  );
+}
+
+/** Pages held over a tab: its document comes to the front, its thumbnails
+ *  open (unless Organize pages shows its pages already) */
+function openForDrag(tabId: string): boolean {
+  const tab = tabs.find((t) => t.id === tabId);
+  if (!tab || activeId === tabId) return false;
+  // (in a small window its tools would lie over its thumbnails)
+  if (smallWindow.matches) tab.panelOpen = false;
+  activate(tabId);
+  void (async () => {
+    if (!(await loaded(tab)) || activeId !== tab.id || !draggingPages()) return;
+    // (Organize shows its pages; another tool's view would lie over them)
+    if (tab.fullTool || pagesCovered(tab)) return;
+    if (viewer.activePanel(tab.id)?.tab !== 'thumbnails')
+      viewer.toggleSidebar(tab.id, 'sidebar-panel', 'thumbnails');
+  })();
+  return true;
+}
+
+/** Waits for a tab's document to be open (one from the last session loads
+ *  when it's first shown); false if it couldn't be */
+async function loaded(tab: Tab): Promise<boolean> {
+  while (tabs.includes(tab) && (tab.loading || tab.pending))
+    await new Promise((r) => setTimeout(r, 60));
+  return tabs.includes(tab) && !tab.blank;
+}
+
+/** Dragged pages let go */
+function dropPages(source: DragSource, place: DropPlace, copy: boolean): void {
+  const from = tabs.find((t) => t.id === source.tabId);
+  const { pages } = source;
+  const same = place.kind !== 'new' && place.tabId === source.tabId;
+  const view = from && same ? shownToolView(from)?.drop : undefined;
+  clearPlace(place.kind === 'pages' ? view : undefined);
+  if (!from) return;
+  if (place.kind === 'new') return void extractToTab(from, pages, !copy);
+  if (!same) {
+    const to = tabs.find((t) => t.id === place.tabId);
+    if (to)
+      void pagesInto(
+        from,
+        pages,
+        to,
+        place.kind === 'pages' ? place.before : null,
+        copy
+      );
+    return;
+  }
+  // (on its own tab: nothing to do)
+  if (place.kind === 'tab') return activate(from.id);
+  const { before } = place;
+  if (view) return view.put(pages, before, copy);
+  if (copy) {
+    void rearrange(
+      from,
+      (b) => copyPagesTo(b, pages, before),
+      before + 1,
+      pageMoves.added(before),
+      `Duplicated ${pagesWord(pages)}`
     );
     return;
   }
-  const base = tab.name.replace(/\.pdf$/i, '');
-  const what =
-    pages.length === 1 ? `page ${pages[0] + 1}` : `${pages.length} pages`;
-  const name = uniqueTabName(`${base} (${what}).pdf`);
-  const file = new File([out], name, { type: 'application/pdf' });
-  const t = await openDocument(file, {}, undefined, undefined, {});
-  if (t) savePrompt(t, `Extracted ${what} to a new tab. It isn't saved yet`);
+  // Where the first of them ends up, with the moved pages taken out
+  const at = before - pages.filter((p) => p < before).length;
+  if (pages.every((p, k) => p === at + k)) return;
+  void rearrange(
+    from,
+    (b) =>
+      pages.length === 1
+        ? movePage(b, pages[0], at)
+        : movePages(b, pages, before),
+    at + 1,
+    pageMoves.moved(pages, before)
+  );
 }
 
-/** Dragging a thumbnail moves its page, or all the selected pages (a line
- *  shows where they'll go). A press without a drag on one of several
- *  selected pages selects just that one. */
-function dragPage(
+/** One document's pages into another, before page `before` (null: at its
+ *  end): one Undo step in each, and one Undo button for both */
+async function pagesInto(
+  from: Tab,
+  pages: number[],
+  to: Tab,
+  before: number | null,
+  copy: boolean
+): Promise<void> {
+  if (to.pageBusy) {
+    toast(`${to.name} is still being changed. Try again in a moment`);
+    return;
+  }
+  await settleForms([from]);
+  const was = from.version;
+  const part = await pagesOf(from, pages);
+  if (!part) return;
+  if (activeId !== to.id) activate(to.id);
+  if (!(await loaded(to)) || to.fullTool) return;
+  const at = Math.min(before ?? to.page.total, to.page.total);
+  const what = pagesWord(pages);
+  if (
+    !(await rearrange(
+      to,
+      (b) => insertPagesFrom(b, at - 1, part),
+      at + 1,
+      pageMoves.added(at),
+      undefined,
+      "Couldn't add the pages"
+    ))
+  )
+    return;
+  const added = nameStep(to, `Added ${what} from ${from.name}`);
+  // (the grid shows what came in, as when it's pasted)
+  if (shownToolView(to)?.drop)
+    setPageSelection(
+      to,
+      pages.map((_, k) => at + k)
+    );
+  const taken = copy
+    ? null
+    : await takeOut(from, pages, was, `Moved ${what} to ${to.name}`);
+  if (!copy && !taken) toast(stayed(from, pages));
+  toast(`${taken ? 'Moved' : 'Copied'} ${what} from ${from.name}`, {
+    label: 'Undo',
+    onClick: () =>
+      // (back in the first before they leave the second)
+      void (async () => {
+        if (taken) await undoTo(from, taken);
+        if (added) await undoTo(to, added);
+      })(),
+  });
+}
+
+/* Out of the window: a PDF of the pages, made ready once they leave their
+   list, and kept for the next try if they were let go too soon */
+
+let dragCopy: { key: string; made?: Promise<ReadyCopy> } | null = null;
+/** The document whose unfinished work goes in as its pages leave: a new
+ *  version of it, with the same pages */
+let leaving: Tab | null = null;
+
+const dragKey = (tab: Tab, pages: number[]) =>
+  `${tab.id}:${tab.version}:${pages.join()}`;
+
+function copyToDrag(source: DragSource): Promise<ReadyCopy> {
+  const tab = tabs.find((t) => t.id === source.tabId);
+  if (!tab) return Promise.reject(new Error('the document was closed'));
+  const key = dragKey(tab, source.pages);
+  if (dragCopy?.made && dragCopy.key === key) return dragCopy.made;
+  const mine: NonNullable<typeof dragCopy> = (dragCopy = { key });
+  const made = (async () => {
+    const picture = await dragPicture(source).catch((): null => null);
+    leaving = tab;
+    try {
+      await settleForms([tab]);
+    } finally {
+      leaving = null;
+    }
+    mine.key = dragKey(tab, source.pages);
+    // (as Save writes it: text typed on the page, redacted words cleaned.
+    // With another document in front, only the words)
+    const shown = activeId === tab.id;
+    const now = shown
+      ? await viewer.exportBytes(tab.id)
+      : await exportCopy(tab, 'copy the pages of', 'export');
+    const saved = shown && now ? await asSaved(tab, now, 'export') : now;
+    if (!saved) throw new ToolStopped();
+    const out = await extractPages(
+      saved instanceof Blob ? await saved.arrayBuffer() : saved,
+      source.pages
+    );
+    const ready = await handOver(desktop!, out, (data) =>
+      desktop!.dragOut!.prepare(
+        pagesName(tab, source.pages),
+        data,
+        picture,
+        devicePixelRatio
+      )
+    );
+    if (!ready) throw new ToolStopped();
+    return ready;
+  })();
+  mine.made = made;
+  // (a failed one is tried again next time)
+  made.catch(() => {
+    if (dragCopy === mine) dragCopy = null;
+  });
+  return made;
+}
+
+/** The picture under the pointer, as a PNG: a card with the first page (on
+ *  others, if there are more), the document's name and which pages. Windows
+ *  and Linux put the file's whole path beside a picture, both within 150
+ *  pixels, margins included: as wide as this, it leaves the path no room */
+async function dragPicture(source: DragSource): Promise<Uint8Array | null> {
+  const W = 138;
+  const H = 50;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(W * devicePixelRatio);
+  canvas.height = Math.ceil(H * devicePixelRatio);
+  const g = canvas.getContext('2d');
+  if (!g) return null;
+  g.scale(devicePixelRatio, devicePixelRatio);
+  // (white in both themes: it's on other apps' windows)
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#8f8f8f';
+  g.beginPath();
+  g.roundRect(0.5, 0.5, W - 1, H - 1, 7);
+  g.fill();
+  g.stroke();
+  let x = 10;
+  const page = source.picture?.();
+  const [w, high] =
+    page instanceof HTMLImageElement
+      ? [page.naturalWidth, page.naturalHeight]
+      : [page?.width ?? 0, page?.height ?? 0];
+  if (page && w && high) {
+    const fit = Math.min(36 / w, 36 / high);
+    const [pw, ph] = [w * fit, high * fit];
+    const y = (H - ph) / 2;
+    const under = Math.min(2, source.pages.length - 1) * 2;
+    for (let d = under; d >= 0; d -= 2) {
+      g.fillRect(6.5 + d, y - 0.5 + d, pw + 1, ph + 1);
+      g.strokeRect(6.5 + d, y - 0.5 + d, pw + 1, ph + 1);
+    }
+    g.drawImage(page, 7, y, pw, ph);
+    x = 7 + pw + under + 8;
+  }
+  const tab = tabs.find((t) => t.id === source.tabId);
+  const font = getComputedStyle(document.body).fontFamily;
+  const room = W - x - 8;
+  /** Text cut to the room there is */
+  const cut = (text: string) => {
+    if (g.measureText(text).width <= room) return text;
+    let n = text.length;
+    while (n > 1 && g.measureText(`${text.slice(0, n)}…`).width > room) n--;
+    return `${text.slice(0, n).trimEnd()}…`;
+  };
+  g.fillStyle = '#1f1f1f';
+  g.font = `600 13px ${font}`;
+  g.fillText(cut((tab?.name ?? '').replace(/\.pdf$/i, '')), x, 22);
+  g.fillStyle = '#555';
+  g.font = `400 12px ${font}`;
+  g.fillText(cut(source.label), x, 38);
+  const png = await new Promise<Blob | null>((r) => canvas.toBlob(r));
+  return png && new Uint8Array(await png.arrayBuffer());
+}
+
+installPageDrag({
+  mac: isMac,
+  place: placePages,
+  unplace: () => clearPlace(),
+  scroll: scrollForDrag,
+  open: openForDrag,
+  drop: dropPages,
+  back: (source) => {
+    if (activeId !== source.tabId && tabs.some((t) => t.id === source.tabId))
+      activate(source.tabId);
+  },
+  out: desktop?.dragOut
+    ? {
+        // The text under marks not applied yet would go with the pages
+        blocked: (source) => {
+          const tab = tabs.find((t) => t.id === source.tabId);
+          if (!tab) return null;
+          const on = new Set(source.pages);
+          if (!pendingMarks(tab.id).some((m) => on.has(m.page))) return null;
+          return () =>
+            void redactFirst(tab, 'export').then((ok) => {
+              if (ok) toast('Redactions applied. Drag the pages out again');
+            });
+        },
+        // (Fill & Sign adds what's placed to the document first)
+        later: (source) => !!beforeExportFns.get(source.tabId)?.size,
+        prepare: copyToDrag,
+        start: async (copy) => {
+          const { ok, ended } = await desktop!.dragOut!.start(copy.id);
+          if (!ok) toast("Couldn't drag the pages out of the window");
+          return { ended };
+        },
+        discard: () => {
+          const old = dragCopy;
+          dragCopy = null;
+          void old?.made
+            ?.then((copy) => desktop!.dragOut!.discard(copy.id))
+            .catch(() => {});
+        },
+        tooSoon: () =>
+          toast("The pages weren't ready yet. Drag them out again"),
+        failed: (_source, err) => {
+          // (stopped: said already)
+          if (!(err instanceof ToolStopped)) pagesNotCopied(err);
+        },
+        pathOf: (file) => desktop!.pathForFile?.(file) ?? '',
+      }
+    : null,
+});
+
+/* Cut, copy and paste in the thumbnails' menu (page-clipboard.ts, shared
+   with Organize pages' grid) */
+
+async function copyThePages(
+  tab: Tab,
+  pages: number[],
+  cut = false
+): Promise<void> {
+  const out = await pagesOf(tab, pages);
+  if (!out) return;
+  holdPages(out, pages.length);
+  const count = pages.length === 1 ? '1 page' : `${pages.length} pages`;
+  if (!cut) {
+    toast(`Copied ${count}`);
+    return;
+  }
+  await rearrange(
+    tab,
+    (b) => deletePages(b, pages),
+    Math.min(pages[0] + 1, tab.page.total - pages.length),
+    pageMoves.removed(pages),
+    `Cut ${count}`
+  );
+}
+
+/** Pastes them after page `after` (0-based) */
+async function pasteThePages(tab: Tab, after: number) {
+  const held = heldPages();
+  if (!held) return;
+  await rearrange(
+    tab,
+    (b) => insertPagesFrom(b, after, held.bytes),
+    after + 2,
+    pageMoves.added(after + 1),
+    held.count === 1 ? 'Pasted 1 page' : `Pasted ${held.count} pages`,
+    "Couldn't paste the pages"
+  );
+}
+
+/** Their items in the thumbnails' menu, for these pages */
+function clipboardItems(tab: Tab, pages: number[], total: number): MenuItem[] {
+  const held = heldPages();
+  const many = pages.length > 1 ? `${pages.length} pages` : '';
+  return [
+    {
+      label: many ? `Cut ${many}` : 'Cut',
+      icon: icon('cut', 16),
+      disabled: pages.length >= total,
+      onClick: () => void copyThePages(tab, pages, true),
+    },
+    {
+      label: many ? `Copy ${many}` : 'Copy',
+      icon: icon('copy', 16),
+      onClick: () => void copyThePages(tab, pages),
+    },
+    {
+      label: held
+        ? `Paste ${held.count === 1 ? '1 page' : `${held.count} pages`} after`
+        : 'Paste after',
+      icon: icon('paste', 16),
+      disabled: !held,
+      onClick: () => void pasteThePages(tab, pages[pages.length - 1]),
+    },
+  ];
+}
+
+/** A press on a thumbnail: dragged, its page goes along, or all the selected
+ *  pages if it's one of them (page-drag.ts: within the document, to another,
+ *  out of the window). Without a drag it's a click: with Ctrl/Cmd or Shift
+ *  it selects; on one of several selected pages it selects just that one. */
+function pressThumb(
   tab: Tab,
   start: PointerEvent,
-  from: { item: HTMLElement; page: number }
+  from: { item: HTMLElement; page: number },
+  /** Ctrl/Cmd or Shift is held */
+  picks: boolean
 ) {
-  const list = from.item.parentElement;
-  const scroller = list?.parentElement;
-  if (!list || !scroller) return;
   const pages = actionPages(tab, from.page);
-  let dragging = false;
-  let target = -1; // the page index they'd be placed before
-  let raf = 0;
-  let lastY = start.clientY;
-  const line = h('div', { class: 'page-drop-line', 'aria-hidden': 'true' });
-  const ghost = h('div', { class: 'page-drag-ghost', 'aria-hidden': 'true' });
-  const update = (y: number) => {
-    const spot = dropSpot(list, scroller, y);
-    if (!spot) return;
-    target = spot.before;
-    line.style.left = `${spot.left}px`;
-    line.style.width = `${spot.width}px`;
-    line.style.top = `${spot.top}px`;
-  };
-  // Near the panel's top or bottom edge, the list scrolls
-  const scroll = () => {
-    const sr = scroller.getBoundingClientRect();
-    const edge = 48;
-    const v =
-      lastY < sr.top + edge
-        ? -Math.ceil((sr.top + edge - lastY) / 4)
-        : lastY > sr.bottom - edge
-          ? Math.ceil((lastY - (sr.bottom - edge)) / 4)
-          : 0;
-    if (v) {
-      scroller.scrollTop += v;
-      update(lastY);
-    }
-    raf = requestAnimationFrame(scroll);
-  };
+  let drag: PageDrag | null = null;
   const move = (e: PointerEvent) => {
-    lastY = e.clientY;
-    if (!dragging) {
+    if (!drag) {
       if (
         Math.abs(e.clientY - start.clientY) +
           Math.abs(e.clientX - start.clientX) <
         6
       )
         return;
-      dragging = true;
-      ghost.textContent =
-        pages.length > 1 ? `${pages.length} pages` : `Page ${from.page + 1}`;
-      $('#popover-layer').append(line, ghost);
-      document.body.classList.add('is-dragging-page');
-      raf = requestAnimationFrame(scroll);
+      const img = from.item.querySelector('img, canvas');
+      drag = new PageDrag(
+        {
+          tabId: tab.id,
+          pages,
+          label:
+            pages.length > 1
+              ? `${pages.length} pages`
+              : `Page ${from.page + 1}`,
+          picture: () =>
+            img instanceof HTMLImageElement || img instanceof HTMLCanvasElement
+              ? img
+              : null,
+        },
+        e,
+        stop
+      );
     }
-    ghost.style.left = `${e.clientX + 12}px`;
-    ghost.style.top = `${e.clientY + 12}px`;
-    update(e.clientY);
+    drag.move(e);
   };
-  const finish = (drop: boolean) => {
+  const stop = () => {
     window.removeEventListener('pointermove', move, true);
     window.removeEventListener('pointerup', up, true);
     window.removeEventListener('pointercancel', cancel, true);
-    window.removeEventListener('blur', cancel);
-    window.removeEventListener('keydown', key, true);
-    cancelAnimationFrame(raf);
-    line.remove();
-    ghost.remove();
-    document.body.classList.remove('is-dragging-page');
-    if (!dragging) {
-      // A plain click: the viewer goes to the page, which is now the only
-      // one selected
-      // (a page tool open: the click picked that page, which stays)
-      if (drop && tab.pageSel && !pageToolOpen(tab))
-        setPageSelection(tab, null);
-      tab.pageAnchor = from.page;
-      return;
-    }
-    if (!drop || target < 0) return;
-    if (pages.length === 1) {
-      // Placed before `target`; with the page itself taken out first
-      const to = target > from.page ? target - 1 : target;
-      if (to === from.page) return;
-      void changePages(tab, (b) => movePage(b, from.page, to), to + 1);
-      return;
-    }
-    // Where the first of them ends up, with the moved pages taken out
-    const at = target - pages.filter((p) => p < target).length;
-    void changePages(tab, (b) => movePages(b, pages, target), at + 1);
   };
-  const up = () => finish(true);
-  // Interrupted (e.g. the window lost focus): nothing moves
-  const cancel = () => finish(false);
-  const key = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    finish(false);
+  const up = (e: PointerEvent) => {
+    stop();
+    if (drag) return drag.drop(e);
+    if (picks) return selectWithClick(tab, from.page, start);
+    // A plain click: the viewer goes to the page, which is now the only one
+    // selected (a page tool open: it picks that page, which stays)
+    if (pageToolOpen(tab)) setPageSelection(tab, [from.page]);
+    else if (tab.pageSel) setPageSelection(tab, null);
+    tab.pageAnchor = from.page;
+  };
+  // Interrupted: nothing moves
+  const cancel = () => {
+    stop();
+    drag?.cancel();
   };
   window.addEventListener('pointermove', move, true);
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', cancel, true);
-  window.addEventListener('blur', cancel);
-  window.addEventListener('keydown', key, true);
 }
 
 $('#viewer-host').addEventListener('contextmenu', (e) => {
@@ -6965,23 +7675,19 @@ $('#viewer-host').addEventListener(
   'pointerdown',
   (e) => {
     if (e.button !== 0) return;
+    swallowClick = false;
     const tab = activeDoc();
     const hit = tab && thumbFor(e);
     if (!tab || !hit) return;
-    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+    // (on a Mac, Control+click is a right-click: its menu)
+    if (isMac && e.ctrlKey) return;
+    const picks = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (picks) {
       e.preventDefault();
       e.stopPropagation();
       swallowClick = true;
-      selectWithClick(tab, hit.page, e);
-      return;
     }
-    // (with a page tool open, a plain click makes that page the selection,
-    // which fills the tool's pages)
-    if (pageToolOpen(tab)) {
-      tab.pageAnchor = hit.page;
-      setPageSelection(tab, [hit.page]);
-    }
-    dragPage(tab, e, hit);
+    pressThumb(tab, e, hit, picks);
   },
   true
 );
@@ -7004,14 +7710,10 @@ window.addEventListener(
   true
 );
 
-/* Dropping PDFs onto the thumbnails inserts their pages there */
+/* Dropping PDFs and images onto the thumbnails inserts their pages there */
 
 /** Drops the window's handler leaves to the thumbnails */
 const droppedOnPages = new WeakSet<Event>();
-const pageDropLine = h('div', {
-  class: 'page-drop-line',
-  'aria-hidden': 'true',
-});
 
 function endPageDrop() {
   pageDropLine.remove();
@@ -7025,10 +7727,7 @@ $('#viewer-host').addEventListener('dragover', (e) => {
   if (!tab || !spot || tab.loading || tab.fullTool) return endPageDrop();
   e.preventDefault();
   e.dataTransfer!.dropEffect = 'copy';
-  pageDropLine.style.left = `${spot.left}px`;
-  pageDropLine.style.width = `${spot.width}px`;
-  pageDropLine.style.top = `${spot.top}px`;
-  if (!pageDropLine.isConnected) $('#popover-layer').append(pageDropLine);
+  showDropLine(spot);
   document.body.classList.add('is-dropping-pages');
 });
 $('#viewer-host').addEventListener('dragleave', (e) => {
@@ -7042,29 +7741,38 @@ $('#viewer-host').addEventListener('drop', (e) => {
   const spot = at && dropSpot(at.list, at.scroller, e.clientY);
   endPageDrop();
   if (!tab || !spot || tab.loading || tab.fullTool) return;
-  const pdfs = Array.from(e.dataTransfer?.files ?? []).filter(isPdf);
-  if (!pdfs.length) return;
+  const files = Array.from(e.dataTransfer?.files ?? []);
+  const usable = files.filter((f) => isPdf(f) || isImageFile(f));
+  // (nothing to insert: the window opens them, as dropped anywhere else)
+  if (!usable.length) return;
   e.preventDefault();
   droppedOnPages.add(e);
+  const others = files.filter((f) => !usable.includes(f));
+  if (others.length)
+    toast(
+      `Only PDFs and images can be added. Skipped: ${others.map((f) => f.name).join(', ')}.`
+    );
   void (async () => {
-    const others = await Promise.all(pdfs.map((f) => f.arrayBuffer()));
-    const names = pdfs.length === 1 ? pdfs[0].name : `${pdfs.length} files`;
+    const { parts, failed } = await filesToInsert(usable);
+    if (failed.length) toast(`Couldn't add ${failed.join(', ')}.`);
+    if (!parts.length) return;
+    const names = parts.length === 1 ? parts[0].name : `${parts.length} files`;
     const where =
       spot.before === 0 ? 'at the start' : `after page ${spot.before}`;
-    await changePages(
+    await rearrange(
       tab,
       async (b) => {
         // In the order dropped, each after the last
         let out = b;
         let after = spot.before - 1;
-        for (const other of others) {
-          const before = await pageCount(out);
-          out = await insertPagesFrom(out, after, other);
-          after += (await pageCount(out)) - before;
+        for (const part of parts) {
+          out = await insertPagesFrom(out, after, part.bytes);
+          after += part.count;
         }
         return out;
       },
       spot.before + 1,
+      pageMoves.added(spot.before),
       `Inserted ${names} ${where}`
     );
   })();
@@ -9148,10 +9856,11 @@ async function placeScan(result: ScanOutcome, into?: Tab) {
   const pages = result.pdf;
   const add = async (tab: Tab, after: number, done: string) => {
     activate(tab.id);
-    await changePages(
+    await rearrange(
       tab,
       (b) => insertPagesFrom(b, after, pages.slice().buffer),
       after + 2,
+      pageMoves.added(after + 1),
       done
     );
   };

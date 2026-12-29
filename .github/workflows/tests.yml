@@ -296,6 +296,21 @@ jobs:
         working-directory: desktop
         run: node bench/check-page-ops.mjs
 
+      - name: Dragging pages (within a document, to another, to a new tab, out of the window), and files dropped among them (#140)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-drag.mjs
+
+      - name: Dragging pages with the rest of the app (undo and redo, saving, crashes, comments, forms, signatures, layers, open tools, tabs, small windows, touch)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-drag-mix.mjs
+
+      - name: Pages dragged out of the window by the system's own drag, with the computer's mouse
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: node bench/check-page-drag-real.mjs
+
       - name: Bates numbering numbers every one of many files, some large
         if: ${{ !cancelled() }}
         working-directory: desktop

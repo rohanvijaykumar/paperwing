@@ -33,6 +33,9 @@ where to save it.
   [Organize pages](tool:pdf-multi-tool), type a new order in
   [Duplicate & organize](tool:organize-pdf), or turn the whole document
   round with [Reverse pages](tool:reverse-pages).
+- *Drag pages out:* from either, onto another document's tab, or out of the
+  window to a folder or an email, as a PDF. See
+  [Drag pages to another document or a folder](page:organizing/thumbnails#drag-pages-to-another-document-or-a-folder).
 - *Combine and split:* join files with [Combine files](tool:merge-pdf),
   take pages from several files in turns with
   [Alternate & mix pages](tool:alternate-merge), or cut a PDF into parts with

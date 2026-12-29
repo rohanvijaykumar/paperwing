@@ -393,6 +393,22 @@ menus:
           text: "Copies this page into a new, unsaved tab. The document isn't changed.",
         }
       - {
+          label: 'Cut',
+          text: "Takes the page out, ready to paste somewhere else. Greyed out when it's the only page.",
+        }
+      - {
+          label: 'Copy',
+          text: 'Copies the page, ready to paste in this document or another.',
+        }
+      - {
+          label: 'Paste after',
+          text: "Puts the pages you cut or copied after this one. Greyed out until you've copied pages.",
+        }
+      - {
+          label: 'Paste … after',
+          text: 'The same, saying how many pages, for example **Paste 2 pages after**.',
+        }
+      - {
           label: 'Move up',
           text: 'Moves the page one place earlier. Greyed out on the first page.',
         }
@@ -415,6 +431,14 @@ menus:
       - {
           label: 'Extract …',
           text: 'With several pages selected (for example **Extract 3 pages**): copies them into a new, unsaved tab.',
+        }
+      - {
+          label: 'Cut …',
+          text: 'With several pages selected (for example **Cut 3 pages**): takes them out, ready to paste.',
+        }
+      - {
+          label: 'Copy …',
+          text: 'With several pages selected (for example **Copy 3 pages**): copies them, ready to paste.',
         }
       - {
           label: 'Delete …',

@@ -5,11 +5,13 @@ tools: [extract-pages]
 keywords: [extract, pull out pages, save pages, separate pages, single pages, copy pages out, one pdf per page, burst]
 options:
   pages: "The pages to save, such as `2, 4-6, 9`. You can also select them in Page thumbnails. You have to fill it in: **Extract pages** waits until you do."
+  deleteAfter: "Takes the pages out of the open document once their file is saved. If you cancel saving, they stay. It's one step you can undo. Paperwing doesn't remember this choice."
 ---
 
 Extract pages saves each page you choose as its own PDF file. With several
 pages they come in one ZIP file; with one page you get that PDF. Paperwing
-asks where to save it. Your document isn't changed.
+asks where to save it. Your document isn't changed, unless you choose **Delete
+the pages afterwards**.
 
 ## When to use it
 
@@ -47,6 +49,9 @@ asks where to save it. Your document isn't changed.
 
 - For a page or two, right-click them in Page thumbnails and choose
   **Extract page**: they open in a new tab instead, ready to look at and save.
+- Or drag them from Page thumbnails out of the window, onto a folder: they
+  arrive there as a PDF. See
+  [Drag pages to another document or a folder](page:organizing/thumbnails#drag-pages-to-another-document-or-a-folder).
 - To save pages as pictures instead of PDFs, use the **Extract pages** task in
   [Organize pages](tool:pdf-multi-tool) with **Format** set to **Images**, or
   [PDF to JPG](tool:pdf-to-jpg).

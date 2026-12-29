@@ -197,7 +197,12 @@ export function editSpec(def: StepDef): ToolSpec | undefined {
   const fixed = Object.keys(def.fixed ?? {});
   const out = withoutFields(
     spec,
-    (f) => f === own || asksEachRun(f) || docNote(f) || fixed.includes(f.key),
+    (f) =>
+      f === own ||
+      asksEachRun(f) ||
+      docNote(f) ||
+      !!f.openOnly ||
+      fixed.includes(f.key),
     blankHint
   );
   return { ...out, blocked: undefined, perPage: undefined, preview: undefined };
@@ -212,7 +217,7 @@ export function runSpec(def: StepDef): ToolSpec | undefined {
   const fixed = Object.keys(def.fixed ?? {});
   const out = withoutFields(
     spec,
-    (f) => f === own || docNote(f) || fixed.includes(f.key),
+    (f) => f === own || docNote(f) || !!f.openOnly || fixed.includes(f.key),
     blankHint
   );
   return { ...out, blocked: undefined, perPage: undefined, preview: undefined };

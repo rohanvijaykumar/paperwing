@@ -269,6 +269,7 @@ export class GridView {
     this.area = host.documentArea({
       zoom: grid.gridZoom,
       pages: grid.gridPages,
+      drop: grid.gridDrop,
     });
     this.area.classList.add('og-area');
     this.area.append(grid.root);

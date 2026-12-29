@@ -167,6 +167,12 @@ class FormPrep extends FieldEditor {
     return PICKS;
   }
 
+  /** (fields added or changed and not applied yet: in the document, they go
+   *  where their page goes) */
+  protected beforePages(): Promise<unknown> | void {
+    if (this.dirty && !this.nameProblems().length) return this.apply();
+  }
+
   // ---- starting empty: a blank page in a new tab ----
 
   protected showBlank() {

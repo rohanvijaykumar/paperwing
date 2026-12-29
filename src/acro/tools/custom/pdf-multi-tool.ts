@@ -196,7 +196,12 @@ export class MultiToolSession implements MountedTool {
       onState: () => this.state(),
     });
     this.view = new GridView(this.host, this.grid);
-    this.offs.push(this.host.onDocChanged(() => this.task?.refresh?.()));
+    this.offs.push(
+      this.host.onDocChanged(() => {
+        this.changes++;
+        this.task?.refresh?.();
+      })
+    );
     this.list();
     // (opened at a task: the focus stays where it was)
     if (this.options.start) this.open(this.options.start, { focus: false });
@@ -291,6 +296,8 @@ export class MultiToolSession implements MountedTool {
     }
   }
 
+  /** How often the document's pages have changed */
+  private changes = 0;
   private starting = false;
   private disposed = false;
 
@@ -560,6 +567,7 @@ export class MultiToolSession implements MountedTool {
   private extractTask(images: boolean): Task {
     let format: 'pdf' | 'img' = images ? 'img' : 'pdf';
     let output: 'one' | 'each' = 'one';
+    let deleteAfter = false;
     const total = () => this.host.pageCount();
     const summary = el('p', {
       class: 'tp-hint og-summary',
@@ -570,6 +578,12 @@ export class MultiToolSession implements MountedTool {
       const n = pages?.length ?? 0;
       outSeg.setDisabled(format === 'img');
       run.setDisabled(!n, 'Select at least one page');
+      // (every page: the document would have none left)
+      const all = n >= total();
+      after.classList.toggle('is-disabled', all);
+      const box = after.querySelector('input')!;
+      box.disabled = all;
+      box.checked = deleteAfter && !all;
       summary.textContent = !n
         ? 'Select at least one page.'
         : format === 'img'
@@ -607,14 +621,32 @@ export class MultiToolSession implements MountedTool {
         update();
       }
     );
+    const after = checkbox(
+      'Delete the pages afterwards',
+      false,
+      (v) => (deleteAfter = v),
+      "They leave this document once they're open or saved. Undo brings them back."
+    );
     const run: RunButton = new RunButton('Extract', () => void go());
     const go = async () => {
       const pages = pagesF.pages();
       if (!pages?.length) return;
+      const leave = deleteAfter && pages.length < total();
+      const was = this.changes;
+      if (!(await extract(pages)) || !leave || this.disposed) return;
+      // (changed while its dialog was open: those numbers may be other pages)
+      if (this.changes !== was)
+        this.host.toast(
+          `${this.host.docName()} has changed since, so the pages stay in it`
+        );
+      else this.grid.remove(pages);
+    };
+    /** false: nothing was made, or its dialog was cancelled */
+    const extract = async (pages: number[]): Promise<boolean> => {
       // (one PDF opens in a tab, its redaction marks with it)
       const oneTab =
         format !== 'img' && (output === 'one' || pages.length === 1);
-      if (!oneTab && !(await this.host.mayExport())) return;
+      if (!oneTab && !(await this.host.mayExport())) return false;
       run.progress('Extracting…');
       try {
         const base = this.baseName();
@@ -642,29 +674,31 @@ export class MultiToolSession implements MountedTool {
               data: new Uint8Array(await blob.arrayBuffer()),
             });
           }
-          if (files.length === 1)
-            this.host.saveFile(
-              new Blob([files[0].data as BlobPart], { type: 'image/png' }),
-              files[0].name
-            );
-          else this.host.saveFile(await zipFiles(files), `${zipBase}.zip`);
-          return;
+          const blob =
+            files.length === 1
+              ? new Blob([files[0].data as BlobPart], { type: 'image/png' })
+              : await zipFiles(files);
+          const saved = this.host.saveFile(
+            blob,
+            files.length === 1 ? files[0].name : `${zipBase}.zip`
+          );
+          run.idle();
+          return await saved;
         }
         const bytes = await this.host.exportDoc();
-        if (!bytes) return;
+        if (!bytes) return false;
         if (output === 'one' || pages.length === 1) {
           const out = await extractPages(bytes, pages);
           const what =
             pages.length === 1
               ? `page ${pages[0] + 1}`
               : `${pages.length} pages`;
-          await this.host.openNew(
+          return await this.host.openNew(
             new File([out], `${base} (${what}).pdf`, {
               type: 'application/pdf',
             }),
             `Extracted ${what} to a new tab. It isn't saved yet`
           );
-          return;
         }
         const width = String(pages[pages.length - 1] + 1).length;
         const files = [];
@@ -678,13 +712,17 @@ export class MultiToolSession implements MountedTool {
             data: await extractPages(bytes, [p]),
           });
         }
-        this.host.saveFile(
-          await zipFiles(files),
+        const zip = await zipFiles(files);
+        // (the button is free while its dialog asks where)
+        run.idle();
+        return await this.host.saveFile(
+          zip,
           `Extract-${pages.length}-pages.zip`
         );
       } catch (err) {
         console.error(err);
         this.host.toast("Couldn't extract the pages.");
+        return false;
       } finally {
         run.idle();
       }
@@ -695,6 +733,7 @@ export class MultiToolSession implements MountedTool {
         field('Format', fmtSeg),
         pagesF.row,
         field('Output', outSeg),
+        after,
         summary,
       ],
       run,

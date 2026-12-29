@@ -113,5 +113,7 @@ it. While reading, click a word to read on from there.
 
 - **Esc** — return to the Select tool, close a menu, or leave read mode / full screen
 - **Middle-click** a tab to close it; drag tabs to reorder them
+- **Drag pages** from the thumbnails or Organize pages: hold **Ctrl** (**⌥** on a Mac) to copy them
+  within the document; into another document they're copied, or moved with **Shift** held
 - **Double-click** the grip of the floating toolbar to put it back in place
 - **Enter** in the page box on the right rail jumps to that page

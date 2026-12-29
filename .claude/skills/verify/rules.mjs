@@ -71,6 +71,8 @@ const ORGANIZE = [
   'organize-zoom',
   'organize-duplicate',
   'page-ops',
+  'page-drag',
+  'page-drag-mix',
   'page-labels',
 ];
 
@@ -217,4 +219,6 @@ export const NEEDS = {
   'rc-interactions': 'PW_TEST_CERTS',
   'scan-real': 'a scanner attached to this computer (run it by hand)',
   'linux-app': 'an installed Linux package (CI runs it)',
+  'page-drag-real':
+    "the computer's own mouse, which it takes over (CI runs it)",
 };

@@ -52,6 +52,9 @@ interface Base {
   /** Shown, but can't be changed while this says so (a preset's own
    *  template or characters, as BentoPDF shows them) */
   readOnly?: (v: Values) => boolean;
+  /** About the document that's open (what happens to its pages after):
+   *  batch actions, which work on files, leave it out */
+  openOnly?: true;
   /** The page may not have this control (the desktop app's only): when
    *  it's missing, it's skipped instead of failing the run */
   optional?: boolean;
@@ -229,6 +232,9 @@ export interface ToolSpec {
   }[];
   /** A status line the page writes instead of alerting (its errors) */
   status?: string;
+  /** Pages (0-based) that leave the open document once the files made of
+   *  them are saved (Extract pages ▸ Delete the pages afterwards) */
+  removes?: (v: Values, ctx: DocContext) => number[];
   /** Runs as soon as it opens (a tool that only shows something) */
   runOnOpen?: boolean;
   /** Fields whose change runs it again once it has run, as its page does

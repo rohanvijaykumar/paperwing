@@ -19,6 +19,7 @@ files:
   - sane.cjs
   - report.cjs
   - share.cjs
+  - drag-out.cjs
   - default-app.cjs
   - requests.cjs
   - batch.cjs

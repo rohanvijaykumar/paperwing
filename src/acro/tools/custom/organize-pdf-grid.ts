@@ -9,17 +9,18 @@
  *   adds or removes, empty space clears; linked to Page thumbnails;
  * - drag to reorder (mouse after 8 px, touch long-press, keyboard Space to
  *   pick up, arrows, Space to drop, Esc to cancel); a selected page drags
- *   the whole selection, with a count;
+ *   the whole selection, with a count. Ctrl (⌥ on a Mac) copies instead;
+ *   into another document, a new tab or a folder: page-drag.ts;
  * - rotate, delete (at once, with Undo), duplicate, cut / copy / paste
  *   (an internal page clipboard), insert a blank page, pages from a file
  *   or the clipboard, replace a page, extract, move up / down;
  * - ⋯ button and right-click menu; double-click opens the page;
- * - PDFs and images dropped on the grid are added at the end;
+ * - PDFs and images dropped on the grid are added where they're dropped;
  * - zoomed with the viewer's zoom controls (remembered), paged with the
  *   rail's page controls; each page's label and size.
  * Every change goes through host.apply: one Ctrl+Z step, unsaved changes.
  */
-import type { CustomToolHost, ViewPages } from '../custom';
+import type { CustomToolHost, ViewDrop, ViewPages } from '../custom';
 import { el } from '../dom';
 import { icon, type IconName } from '../../icons';
 import {
@@ -29,9 +30,12 @@ import {
   movePages,
   rotatePages,
 } from '../../pages';
+import { heldPages, holdPages } from '../../page-clipboard';
+import { draggingPages, type PageDrag } from '../../page-drag';
 import type { PageSelection } from '../page-select';
 import { isPinch, zoomFactor } from '../../wheel-zoom';
 import {
+  copyPagesTo,
   duplicatePages,
   filesToPdf,
   insertPdfAt,
@@ -82,9 +86,6 @@ export interface GridZoom {
   set(level: number): void;
   step(dir: 1 | -1): void;
 }
-
-/** Pages cut or copied, for Paste (BentoPDF's is shared by documents too) */
-let clipboard: { bytes: ArrayBuffer; count: number } | null = null;
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement &&
@@ -177,7 +178,6 @@ export class PageGrid {
   private countEl: HTMLElement;
   private scroller: HTMLElement;
   private list: HTMLElement;
-  private dropHint: HTMLElement;
   private cells: HTMLElement[] = [];
   private urls = new Map<number, string>();
   /** The thumbnail width (CSS pixels) each page was drawn for */
@@ -223,7 +223,8 @@ export class PageGrid {
     at: number;
     slots: { x: number; y: number; w: number; h: number }[];
   } | null = null;
-  private ghost: HTMLElement;
+  /** Pages dragged into the grid: its own, or another document's */
+  readonly gridDrop: ViewDrop;
   /** Page size's preview: these pages drawn at the new size */
   private preview: { pages: Set<number>; w: number; h: number } | null = null;
   private labelsCache: string[] | null = null;
@@ -257,6 +258,32 @@ export class PageGrid {
       onChange: (fn) => {
         this.topFns.add(fn);
         return () => this.topFns.delete(fn);
+      },
+    };
+    this.gridDrop = {
+      at: (x, y, own) => {
+        if (own) {
+          this.dropLine.classList.remove('is-on');
+          if (!this.sorting) this.liftPages(own);
+          return this.sortAt(x, y);
+        }
+        this.settlePages();
+        const box = this.root.getBoundingClientRect();
+        if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
+          this.dropLine.classList.remove('is-on');
+          return null;
+        }
+        return this.lineAt(x, y);
+      },
+      clear: () => {
+        this.settlePages();
+        this.dropLine.classList.remove('is-on');
+      },
+      scroll: (x, y) => this.scrollAt(x, y),
+      put: (pages, before, copy) => {
+        this.dropLine.classList.remove('is-on');
+        if (copy) this.copyTo(pages, before);
+        else this.putDown(pages, before);
       },
     };
     this.countEl = el('span', {
@@ -308,19 +335,12 @@ export class PageGrid {
     this.scroller.addEventListener('scroll', () => this.noteTop(), {
       passive: true,
     });
-    this.dropHint = el(
-      'div',
-      { class: 'og-drop', 'aria-hidden': 'true' },
-      el('span', {}, 'Drop to add at the end. Images become pages.')
-    );
     this.dropLine = el('div', { class: 'og-line', 'aria-hidden': 'true' });
-    this.ghost = el('div', { class: 'og-ghost', 'aria-hidden': 'true' });
     this.root = el(
       'div',
       { class: 'og' },
       this.head,
       this.scroller,
-      this.dropHint,
       this.dropLine
     );
     this.observer = new IntersectionObserver(
@@ -916,6 +936,18 @@ export class PageGrid {
     );
   }
 
+  /** Copies of the pages, in order, put before page `before` */
+  private copyTo(pages: number[], before: number) {
+    void this.change(
+      (b) => copyPagesTo(b, pages, before),
+      pages.length === 1
+        ? `Duplicated page ${pages[0] + 1}`
+        : `Duplicated ${pages.length} pages`,
+      pages.map((_, k) => before + k),
+      before + 1
+    );
+  }
+
   insertBlank(after: number) {
     void this.change(
       (b) => insertBlankPage(b, after),
@@ -1016,10 +1048,7 @@ export class PageGrid {
     try {
       const bytes = await this.host.exportDoc();
       if (!bytes) return;
-      clipboard = {
-        bytes: await extractPages(bytes, pages),
-        count: pages.length,
-      };
+      holdPages(await extractPages(bytes, pages), pages.length);
     } catch (err) {
       console.error(err);
       this.host.toast("Couldn't copy the pages.");
@@ -1042,8 +1071,9 @@ export class PageGrid {
 
   /** Paste after `after` (-1: at the start) */
   async paste(after: number) {
-    if (!clipboard) return;
-    const { bytes, count } = clipboard;
+    const held = heldPages();
+    if (!held) return;
+    const { bytes, count } = held;
     const at = after + 1;
     await this.change(
       async (b) => (await insertPdfAt(b, at, bytes)).bytes,
@@ -1186,6 +1216,7 @@ export class PageGrid {
     const one = pages.length === 1;
     const all = pages.length >= total;
     const n = pages.length;
+    const held = heldPages();
     const items: MenuItem[] = [];
     if (!coarse())
       items.push(
@@ -1252,12 +1283,12 @@ export class PageGrid {
         onClick: () => void this.copy(pages),
       },
       {
-        label: clipboard
-          ? `Paste ${plural(clipboard.count, 'page')} after`
+        label: held
+          ? `Paste ${plural(held.count, 'page')} after`
           : 'Paste after',
         icon: 'paste',
         key: 'Ctrl+V',
-        disabled: !clipboard,
+        disabled: !held,
         onClick: () => void this.paste(pages[pages.length - 1]),
       },
       {
@@ -1389,21 +1420,21 @@ export class PageGrid {
         this.paintSelection();
       }
     });
-    // Files dropped on the grid are added at the end
+    // Files dropped on the grid are added there: a line shows where
     const hasFiles = (e: DragEvent) =>
       !!e.dataTransfer?.types.includes('Files');
     this.root.addEventListener('dragover', (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       e.dataTransfer!.dropEffect = 'copy';
-      this.root.classList.add('is-over');
+      this.lineAt(e.clientX, e.clientY);
       // (the shell's own "Drop to open" goes while the grid takes it)
       document.body.classList.add('is-dropping-pages');
     });
     this.root.addEventListener('dragleave', (e) => {
       if (e.relatedTarget && this.root.contains(e.relatedTarget as Node))
         return;
-      this.root.classList.remove('is-over');
+      this.dropLine.classList.remove('is-on');
       document.body.classList.remove('is-dropping-pages');
     });
     this.root.addEventListener('drop', (e) => {
@@ -1411,125 +1442,122 @@ export class PageGrid {
       e.preventDefault();
       // The shell would open them as documents: the grid has them instead
       e.stopPropagation();
-      this.root.classList.remove('is-over');
+      const at = this.lineAt(e.clientX, e.clientY);
+      this.dropLine.classList.remove('is-on');
       endShellDrag();
       const files = [...(e.dataTransfer?.files ?? [])];
-      void this.insertFiles(files, this.pageCount());
+      void this.insertFiles(files, at);
     });
   }
 
   /** A press on a page: a click once it's let go, or a drag once it moves
-   *  8 px (a touch press drags after 250 ms held still) */
+   *  8 px (a touch press drags after 250 ms held still). From there the
+   *  drag is page-drag.ts's: over the grid it asks gridDrop */
   private press(start: PointerEvent, i: number) {
     const touch = start.pointerType === 'touch';
-    let dragging = false;
+    let drag: PageDrag | null = null;
     let armed = !touch;
-    let pages: number[] = [];
-    let before = -1;
-    let raf = 0;
-    let lastX = start.clientX;
-    let lastY = start.clientY;
     // (once a touch drag starts, the list doesn't scroll under it)
     const noScroll = (e: TouchEvent) => {
-      if (dragging && e.cancelable) e.preventDefault();
+      if (drag && e.cancelable) e.preventDefault();
     };
     if (touch)
       document.addEventListener('touchmove', noScroll, { passive: false });
     const hold = touch
       ? setTimeout(() => {
           armed = true;
-          begin();
+          begin(start);
         }, 250)
       : 0;
-    const begin = () => {
-      if (dragging) return;
-      dragging = true;
+    const begin = (e: PointerEvent) => {
+      if (drag) return;
       if (!this.sel.has(i)) {
         this.anchor = i;
         this.lead = i;
         this.setSelection([i]);
       }
-      pages = this.selection();
-      this.ghost.textContent =
-        pages.length > 1 ? `${pages.length} pages` : `Page ${i + 1}`;
-      document.body.append(this.ghost);
-      this.root.classList.add('is-dragging');
-      this.liftPages(pages);
-      raf = requestAnimationFrame(scroll);
-      place(lastX, lastY);
-    };
-    const place = (x: number, y: number) => {
-      this.ghost.style.left = `${x + 12}px`;
-      this.ghost.style.top = `${y + 12}px`;
-      before = this.sortAt(x, y);
-    };
-    const scroll = () => {
-      const r = this.scroller.getBoundingClientRect();
-      const edge = 48;
-      const v =
-        lastY < r.top + edge
-          ? -Math.ceil((r.top + edge - lastY) / 4)
-          : lastY > r.bottom - edge
-            ? Math.ceil((lastY - (r.bottom - edge)) / 4)
-            : 0;
-      if (v) {
-        this.scroller.scrollTop += v;
-        place(lastX, lastY);
-      }
-      raf = requestAnimationFrame(scroll);
+      const pages = this.selection();
+      drag = this.host.dragPages(
+        {
+          pages,
+          label: pages.length > 1 ? `${pages.length} pages` : `Page ${i + 1}`,
+          picture: () => this.cells[pages[0]]?.querySelector('img') ?? null,
+        },
+        e,
+        stop
+      );
     };
     const move = (e: PointerEvent) => {
-      lastX = e.clientX;
-      lastY = e.clientY;
       const far =
         Math.abs(e.clientX - start.clientX) +
           Math.abs(e.clientY - start.clientY) >=
         8;
-      if (!dragging) {
+      if (!drag) {
         if (!far) return;
         // (a touch that moves before the hold is a scroll)
-        if (!armed) return finish(false, true);
-        begin();
+        if (!armed) return stop();
+        begin(e);
       }
       e.preventDefault();
-      place(e.clientX, e.clientY);
+      drag?.move(e);
     };
-    const finish = (drop: boolean, scrolled = false) => {
+    const stop = () => {
       clearTimeout(hold);
       document.removeEventListener('touchmove', noScroll);
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', cancel, true);
       this.dragKey = null;
-      cancelAnimationFrame(raf);
-      this.ghost.remove();
-      this.dropLine.classList.remove('is-on');
-      this.root.classList.remove('is-dragging');
-      if (!dragging) {
-        if (drop && !scrolled) this.click(i, start);
-        return;
-      }
-      if (!drop || before < 0) return this.settlePages();
-      // (the pages stay where they were shown until they're drawn there)
-      const cells = this.cells;
-      void this.move(pages, before).then((moved) => {
-        if (!moved) return this.settlePages();
-        window.setTimeout(() => {
-          if (this.cells === cells) this.settlePages();
-        }, 4000);
-      });
     };
-    const up = () => finish(true);
-    const cancel = () => finish(false);
+    const up = (e: PointerEvent) => {
+      stop();
+      if (drag) drag.drop(e);
+      else this.click(i, start);
+    };
+    const cancel = () => {
+      stop();
+      drag?.cancel();
+    };
     // (Esc cancels: the grid's key listener, first in line, calls this)
-    this.dragKey = () => finish(false);
+    this.dragKey = cancel;
     window.addEventListener('pointermove', move, true);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', cancel, true);
   }
 
+  /** Near the grid's top or bottom edge, it scrolls; true if it did */
+  private scrollAt(x: number, y: number): boolean {
+    const r = this.scroller.getBoundingClientRect();
+    if (x < r.left - 1 || x > r.right + 1) return false;
+    const edge = 48;
+    const v =
+      y < r.top + edge
+        ? -Math.ceil((r.top + edge - y) / 4)
+        : y > r.bottom - edge
+          ? Math.ceil((y - (r.bottom - edge)) / 4)
+          : 0;
+    const was = this.scroller.scrollTop;
+    if (v) this.scroller.scrollTop += v;
+    return this.scroller.scrollTop !== was;
+  }
+
+  /** Its own pages let go before page `before` */
+  private putDown(pages: number[], before: number) {
+    // (they stay where they were shown until they're drawn there)
+    const cells = this.cells;
+    void this.move(pages, before).then((moved) => {
+      if (!moved) return this.settlePages();
+      window.setTimeout(() => {
+        if (this.cells === cells) this.settlePages();
+      }, 4000);
+    });
+  }
+
   /** A drag starts: where each page is now (the places pages move into) */
   private liftPages(pages: number[]) {
+    // (still going back from before: from their places at once)
+    if (this.root.classList.contains('is-sorting'))
+      for (const a of this.list.getAnimations({ subtree: true })) a.cancel();
     const lr = this.list.getBoundingClientRect();
     const slots = this.cells.map((c) => {
       const r = c.getBoundingClientRect();
@@ -1619,15 +1647,38 @@ export class PageGrid {
     }, 260);
   }
 
-  /** The line that shows where pages would go (before page `before`) */
-  private showLine(before: number) {
+  /** Where files, copies or another document's pages would go for the
+   *  pointer at (x, y), shown with the line: the page they'd go before */
+  private lineAt(x: number, y: number): number {
+    let best = -1;
+    let dist = Infinity;
+    let right = false;
+    this.cells.forEach((c, k) => {
+      const r = c.getBoundingClientRect();
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      const d = dy * 4 + dx;
+      if (d < dist) {
+        dist = d;
+        best = k;
+        right = x > r.left + r.width / 2;
+      }
+    });
+    const before = best + (right ? 1 : 0);
+    this.showLine(before, right);
+    return Math.max(0, before);
+  }
+
+  /** The line that shows where pages would go (before page `before`).
+   *  `after`: drawn after the page before it, at the end of a row */
+  private showLine(before: number, after = false) {
     const n = this.cells.length;
     if (before < 0 || !n) {
       this.dropLine.classList.remove('is-on');
       return;
     }
-    const after = before >= n;
-    const c = this.cells[after ? n - 1 : before];
+    after ||= before >= n;
+    const c = this.cells[after ? before - 1 : before];
     const r = c.getBoundingClientRect();
     const box = this.root.getBoundingClientRect();
     const gap = 6;
@@ -1661,6 +1712,8 @@ export class PageGrid {
     }
     if (this.disposed || !this.list.contains(document.activeElement))
       return false;
+    // (keys wait while pages are dragged: page-drag.ts)
+    if (draggingPages()) return false;
     if (isTyping(e.target) || document.querySelector('.dlg-backdrop'))
       return false;
     const mod = e.ctrlKey || e.metaKey;
@@ -1835,7 +1888,6 @@ export class PageGrid {
     clearTimeout(this.settleTimer);
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
-    this.ghost.remove();
     this.root.remove();
   }
 }

@@ -56,6 +56,21 @@ contextBridge.exposeInMainWorld('paperwing', {
     run: (action, doc, at) =>
       ipcRenderer.invoke('paperwing:share', action, doc, at),
   },
+  /** Pages dragged out of the window (drag-out.cjs) */
+  dragOut: {
+    prepare: (name, data, png, scale) =>
+      ipcRenderer.invoke('paperwing:drag-prepare', name, data, png, scale),
+    start: (id) => ipcRenderer.invoke('paperwing:drag-start', id),
+    discard: (id) => ipcRenderer.invoke('paperwing:drag-discard', id),
+  },
+  /** A file saved through a dialog (an image, a ZIP): its address, and
+   *  whether it was saved (false: cancelled) */
+  onDownloadDone: (callback) => {
+    const listener = (_e, url, saved) => callback(url, saved);
+    ipcRenderer.on('paperwing:download-done', listener);
+    return () =>
+      ipcRenderer.removeListener('paperwing:download-done', listener);
+  },
   /** Where Paperwing can help make itself the default PDF app */
   makeDefaultApp: process.argv.includes('--paperwing-default-app')
     ? () => ipcRenderer.invoke('paperwing:default-app')

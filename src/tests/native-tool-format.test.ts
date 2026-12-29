@@ -274,6 +274,31 @@ describe('panel', () => {
     p.el.remove();
   });
 
+  it("each page's own settings stay with it when pages move", () => {
+    const p = toolPanel(watermark, { ...host, pageCount: () => 4 }, () => {});
+    p.setValues({ allPages: false });
+    const text = (value: string) => p.setValues({ text: value });
+    text('one');
+    p.showPage(3);
+    text('three');
+    const said = () =>
+      Object.fromEntries(
+        [...p.pageSettings()!].map(([page, v]) => [page, v.text])
+      );
+    expect(said()).toMatchObject({ 1: 'one', 3: 'three' });
+    // Page 3 to the front: the panel still shows its settings
+    p.pagesMoved([1, 2, 0, 3]);
+    expect(said()).toMatchObject({ 1: 'three', 2: 'one' });
+    text('three, again');
+    p.showPage(2);
+    expect(p.values().text).toBe('one');
+    // The page shown is taken out: its settings go with it
+    p.pagesMoved([0, -1, 1, 2]);
+    p.showPage(1);
+    expect(p.values().text).toBe('three, again');
+    expect(Object.values(said())).not.toContain('one');
+  });
+
   it('keeps following its controls however many times it is drawn again', () => {
     // (Markdown to PDF's preset: setValues on each pick; the second
     // redraw used to leave the tool reading the first one's values)

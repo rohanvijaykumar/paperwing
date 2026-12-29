@@ -63,6 +63,9 @@ export interface ToolPanel {
   live(texts: Record<string, string | null>): void;
   /** The document changed: computed notes and limits are worked out again */
   update(): void;
+  /** The document's pages were moved, added or removed (page-moves.ts):
+   *  each page's own settings stay with it */
+  pagesMoved(places: number[]): void;
   /** The viewer shows another page (1-based): with per-page settings on,
    *  the panel shows that page's */
   showPage(page: number): void;
@@ -1196,6 +1199,18 @@ export function toolPanel(
     update() {
       refresh();
     },
+    pagesMoved(places) {
+      if (!pages) return;
+      const old = [...pages.store];
+      pages.store.clear();
+      for (const [page, v] of old) {
+        const to = places[page - 1] ?? -1;
+        if (to >= 0) pages.store.set(to + 1, v);
+      }
+      const now = places[pages.page - 1] ?? -1;
+      // (the page shown is gone: what the panel shows is no page's)
+      pages.page = now + 1;
+    },
     showPage(page) {
       if (!per || !pages || page === pages.page) return;
       const old = pages.page;
@@ -1203,14 +1218,14 @@ export function toolPanel(
       if (!per.when(values)) return;
       // This page's settings (a page never given any: the defaults, as
       // BentoPDF's getDefaultConfig)
-      pages.store.set(old, pick(values));
+      if (old > 0) pages.store.set(old, pick(values));
       const next = pages.store.get(page) ?? pick(defaults(spec));
       panel.setValues(next);
     },
     pageSettings() {
       if (!per || !pages || !per.when(values)) return null;
       const all = new Map(pages.store);
-      all.set(pages.page, pick(values));
+      if (pages.page > 0) all.set(pages.page, pick(values));
       return all;
     },
   };

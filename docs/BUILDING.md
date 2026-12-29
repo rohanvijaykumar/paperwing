@@ -130,6 +130,18 @@ node --test desktop/tests/share.test.mjs              # the main process's side
 cd desktop && node bench/check-share.mjs              # the real app, real clicks (writes what it would share to a log)
 ```
 
+### Pages dragged out of the window
+
+Pages dragged from the thumbnails or Organize pages stay a pointer drag inside the window
+(`src/acro/page-drag.ts`). At its edge the system's own drag takes over with a PDF of them
+(`desktop/drag-out.cjs`, Electron's `startDrag`), a copy kept like Share's.
+
+```bash
+node --test desktop/tests/drag-out.test.mjs           # the main process's side
+cd desktop && node bench/check-page-drag.mjs          # the real app (writes what it would drag to a log)
+CI=1 node bench/check-page-drag-real.mjs              # the system's drag: takes your mouse over, so run it in CI
+```
+
 ### Scanning
 
 `desktop/scan.cjs` is one service over every way of reaching a scanner; each speaks the same JSON

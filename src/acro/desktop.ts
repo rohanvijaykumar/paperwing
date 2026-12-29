@@ -487,6 +487,25 @@ export interface DesktopBridge {
       at?: { x: number; y: number }
     ): Promise<ShareResult>;
   };
+  /** Pages dragged out of the window (desktop/drag-out.cjs) */
+  dragOut?: {
+    /** Their PDF, ready to drag: its id, and its path to know it by when
+     *  it's dragged back. `png`: the picture under the pointer, drawn at
+     *  `scale` pixels per CSS pixel. null: another was asked for since */
+    prepare(
+      name: string,
+      data: Handed,
+      png: Uint8Array | null,
+      scale: number
+    ): Promise<{ id: string; file: string } | null>;
+    /** The system's drag. `ended`: it's over (a Mac doesn't say when) */
+    start(id: string): Promise<{ ok: boolean; ended: boolean }>;
+    /** It stayed in the window after all */
+    discard(id: string): Promise<void>;
+  };
+  /** A file saved through a dialog (an image, a ZIP): its address, and
+   *  whether it was saved (false: cancelled) */
+  onDownloadDone?(callback: (url: string, saved: boolean) => void): () => void;
   /** Preferences ▸ Default PDF app (desktop/default-app.cjs); absent where
    *  the system needs no help. `next`: what's left for the user to do */
   makeDefaultApp?(): Promise<{

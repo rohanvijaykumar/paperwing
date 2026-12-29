@@ -154,6 +154,39 @@ interface ApplyHow {
   made?: (bytes: ArrayBuffer) => Promise<void>;
 }
 
+/** A field's settings for whoever signs it (its widgets share them) */
+const SIGNER_KEYS = ['role', 'signer', 'hint', 'when', 'group'] as const;
+
+/**
+ * The fields as they are here, with the document's that aren't: `read` from
+ * it, on added pages or under names not known before. One more place of a
+ * field that's here (its page was copied) is linked to it.
+ */
+export function withAdded(
+  here: PrepField[],
+  read: PrepField[],
+  known: ReadonlySet<string>,
+  added: (page: number) => boolean
+): PrepField[] {
+  const all = [...here];
+  for (const f of read) {
+    if (known.has(f.name) && !added(f.pageIndex)) continue;
+    // (links are numbered anew each time the document is read)
+    if (f.linkId) f.linkId = `added:${f.name}`;
+    const same = here.filter((o) => o.name === f.name && o.type === f.type);
+    if (same.length) {
+      for (const k of SIGNER_KEYS)
+        if (same[0][k] !== undefined) Object.assign(f, { [k]: same[0][k] });
+      if (f.type !== 'radio') {
+        const linkId = same[0].linkId ?? `added:${f.name}`;
+        for (const o of [...same, f]) o.linkId = linkId;
+      }
+    }
+    all.push(f);
+  }
+  return all;
+}
+
 export abstract class FieldEditor {
   readonly el = document.createElement('div');
   protected fields: PrepField[] = [];
@@ -211,7 +244,11 @@ export abstract class FieldEditor {
 
   constructor(protected host: HostExtras) {
     this.el.className = 'ffc-left';
-    this.offDoc = host.onDocChanged(() => this.docChanged());
+    const offs = [
+      host.onDocChanged((places) => this.docChanged(places)),
+      host.onBeforePages(async () => void (await this.beforePages())),
+    ];
+    this.offDoc = () => offs.forEach((off) => off());
   }
 
   /** Starts: on the open document, or with what the tool shows when there's
@@ -265,6 +302,10 @@ export abstract class FieldEditor {
           : 'Add a field first',
     };
   }
+  /** The document's pages are about to be moved, added or removed: what
+   *  isn't applied yet can go into it first. What doesn't stays here, on its
+   *  page (docChanged) */
+  protected beforePages(): Promise<unknown> | void {}
   /** The document was read (`loaded`, `locked`) */
   protected wasLoaded(): void {}
 
@@ -1069,9 +1110,11 @@ export abstract class FieldEditor {
   /**
    * Reads the document's fields into the list. Fields added here and not
    * applied yet stay (a page inserted, an Undo); the document's own fields
-   * are read again.
+   * are read again. `moved`: the document's pages were, and this was changed
+   * and isn't applied yet: its own fields stay as they are here (their pages
+   * are up to date: docChanged), and only those on added pages are read.
    */
-  protected async load() {
+  protected async load(moved?: { added: (page: number) => boolean }) {
     const gen = ++this.loadGen;
     const bytes = await this.host.exportDoc();
     if (this.disposed || gen !== this.loadGen || !bytes) return;
@@ -1094,7 +1137,11 @@ export abstract class FieldEditor {
       (f) => f.origin === 'new' && (!pages || f.pageIndex < pages)
     );
     const before = this.selected();
-    this.fields = [...(loaded?.fields ?? []), ...kept];
+    const read = loaded?.fields ?? [];
+    this.fields =
+      moved && loaded
+        ? withAdded(this.fields, read, this.extracted, moved.added)
+        : [...read, ...kept];
     this.loaded = loaded;
     this.locked = locked;
     this.extracted = loaded?.extracted ?? new Set();
@@ -1105,7 +1152,10 @@ export abstract class FieldEditor {
     if (!this.calcOrderChanged) this.calcOrderNames = loaded?.calcOrder ?? [];
     if (!this.tabOrderChanged) this.tabOrderValue = loaded?.tabOrder ?? '';
     this.dirty =
-      kept.length > 0 || this.calcOrderChanged || this.tabOrderChanged;
+      !!moved ||
+      kept.length > 0 ||
+      this.calcOrderChanged ||
+      this.tabOrderChanged;
     // (handed over: the document's own fields too, as they'd been changed)
     const given = this.given;
     this.given = null;
@@ -1133,7 +1183,7 @@ export abstract class FieldEditor {
     // (Undo here starts again from the document as it is now; new fields
     // kept make it differ)
     this.resetSteps();
-    if (given ? given.dirty : kept.length) this.baseline = '';
+    if (given ? given.dirty : moved || kept.length) this.baseline = '';
     // (the panel drawn again only for another field: not while typing in
     // a new field's box)
     if (this.selected() !== before) this.props?.redrawProps();
@@ -1141,16 +1191,25 @@ export abstract class FieldEditor {
     this.wasLoaded();
   }
 
-  protected docChanged() {
+  protected docChanged(places?: number[]) {
     if (this.disposed) return;
     if (!this.layer) {
       // A document was opened in this empty workspace
       if (!this.host.isBlank()) this.startEditing();
       return;
     }
+    // (its pages moved: each field stays on its own)
+    if (places)
+      this.fields = this.fields.flatMap((f) => {
+        const pageIndex = places[f.pageIndex] ?? -1;
+        return pageIndex < 0 ? [] : [{ ...f, pageIndex }];
+      });
     // (Apply reads the document itself once it's done)
     if (this.applying) return;
-    void this.load();
+    const there = new Set(places);
+    void this.load(
+      places && this.dirty ? { added: (page) => !there.has(page) } : undefined
+    );
   }
 
   protected async clearAll() {

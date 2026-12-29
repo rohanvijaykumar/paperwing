@@ -153,6 +153,27 @@ export async function duplicatePages(
   return save(doc);
 }
 
+/** Copies of the pages, in order, before page `before` (the page count: at
+ *  the end). The links and bookmarks to a page stay with the page itself */
+export async function copyPagesTo(
+  bytes: ArrayBuffer,
+  pages: number[],
+  before: number
+): Promise<ArrayBuffer> {
+  const doc = await load(bytes);
+  const all = doc.getPages();
+  const chosen = [...new Set(pages)]
+    .filter((i) => i >= 0 && i < all.length)
+    .sort((a, b) => a - b);
+  if (!chosen.length) return bytes;
+  const at = Math.max(0, Math.min(before, all.length));
+  chosen
+    .map((i) => copyPageInDoc(doc, all[i]))
+    .forEach((page, k) => doc.insertPage(at + k, page));
+  shiftPageLabels(doc, at, chosen.length);
+  return save(doc);
+}
+
 /**
  * Pages were inserted before page `at`: the page labels that started there
  * or later start that much later, so the inserted pages carry on the
@@ -255,6 +276,50 @@ export const isPdfFile = (f: File) =>
 export const isImageFile = (f: File) =>
   f.type.startsWith('image/') || IMAGE_EXT.test(f.name);
 
+/** A PDF, or an image as one (as BentoPDF's convertImagesToPdfFile makes
+ *  it); null for any other file */
+async function asPdf(
+  f: File
+): Promise<{ bytes: ArrayBuffer; doc: PDFDocument } | null> {
+  let bytes: ArrayBuffer;
+  if (isPdfFile(f)) bytes = await f.arrayBuffer();
+  else if (isImageFile(f)) {
+    const { convertImagesToPdfFile } =
+      await import('../../../js/utils/images-to-pdf-lib.js');
+    bytes = await (await convertImagesToPdfFile([f])).arrayBuffer();
+  } else return null;
+  return { bytes, doc: await load(bytes) };
+}
+
+/** A file that couldn't be added, as it's said */
+const notAdded = (f: File, err: unknown) =>
+  /encrypt/i.test(String(err)) ? `${f.name} (password-protected)` : f.name;
+
+/** Each file's pages as a PDF to insert, in the order given; `failed`: the
+ *  files that couldn't be read, as they're said */
+export async function filesToInsert(files: File[]): Promise<{
+  parts: { name: string; bytes: ArrayBuffer; count: number }[];
+  failed: string[];
+}> {
+  const parts: { name: string; bytes: ArrayBuffer; count: number }[] = [];
+  const failed: string[] = [];
+  for (const f of files) {
+    try {
+      const made = await asPdf(f);
+      if (made)
+        parts.push({
+          name: f.name,
+          bytes: made.bytes,
+          count: made.doc.getPageCount(),
+        });
+    } catch (err) {
+      console.error(err);
+      failed.push(notAdded(f, err));
+    }
+  }
+  return { parts, failed };
+}
+
 /** PDFs and images as one PDF to insert (images become pages, as
  *  BentoPDF's convertImagesToPdfFile makes them), in the order given */
 export async function filesToPdf(files: File[]): Promise<{
@@ -268,15 +333,8 @@ export async function filesToPdf(files: File[]): Promise<{
   const out = await PDFDocument.create();
   for (const f of files) {
     try {
-      let src: PDFDocument;
-      if (isPdfFile(f)) src = await load(await f.arrayBuffer());
-      else if (isImageFile(f)) {
-        const { convertImagesToPdfFile } =
-          await import('../../../js/utils/images-to-pdf-lib.js');
-        src = await load(
-          await (await convertImagesToPdfFile([f])).arrayBuffer()
-        );
-      } else {
+      const src = (await asPdf(f))?.doc;
+      if (!src) {
         skipped.push(f.name);
         continue;
       }
@@ -284,9 +342,7 @@ export async function filesToPdf(files: File[]): Promise<{
       copied.forEach((p) => out.addPage(p));
     } catch (err) {
       console.error(err);
-      failed.push(
-        /encrypt/i.test(String(err)) ? `${f.name} (password-protected)` : f.name
-      );
+      failed.push(notAdded(f, err));
     }
   }
   const count = out.getPageCount();

@@ -12,6 +12,7 @@ const {
   clipboard,
   dialog,
   ipcMain,
+  nativeImage,
   nativeTheme,
   net,
   protocol,
@@ -37,6 +38,7 @@ const {
 const dns = require('node:dns/promises');
 const { createScanning } = require('./scan.cjs');
 const { createReporting } = require('./report.cjs');
+const { createDragOut } = require('./drag-out.cjs');
 const { createDefaultApp } = require('./default-app.cjs');
 const { copyName, createSharing, sharePath } = require('./share.cjs');
 const { createRequests, mailOf, putBeside } = require('./requests.cjs');
@@ -2403,6 +2405,53 @@ ipcMain.handle('paperwing:request-clear', (e) =>
 );
 
 /* ------------------------------------------------------------------ */
+/* Pages dragged out of the window (drag-out.cjs)                      */
+/* ------------------------------------------------------------------ */
+
+let dragOut = null;
+function getDragOut() {
+  dragOut ??= createDragOut({
+    writeCopy: (name, data) => getSharing().writeCopy(name, data),
+    picture: (png, scale) => {
+      const image = png
+        ? nativeImage.createFromBuffer(Buffer.from(png), {
+            scaleFactor: scale >= 1 && scale <= 8 ? scale : 1,
+          })
+        : null;
+      // (startDrag refuses an empty picture: a blank page instead)
+      return image && !image.isEmpty()
+        ? image
+        : nativeImage.createFromBitmap(Buffer.alloc(138 * 50 * 4, 255), {
+            width: 138,
+            height: 50,
+          });
+    },
+    logFile:
+      !app.isPackaged && process.env.PAPERWING_DRAG_DRY_RUN
+        ? path.join(app.getPath('userData'), 'drag-log.jsonl')
+        : null,
+  });
+  return dragOut;
+}
+
+ipcMain.handle('paperwing:drag-prepare', async (e, name, data, png, scale) => {
+  const given = senderIsApp(e) ? getPieces().given(data) : null;
+  if (!given) return null;
+  return getDragOut().prepare(
+    String(name),
+    given,
+    png instanceof Uint8Array ? png : null,
+    Number(scale)
+  );
+});
+ipcMain.handle('paperwing:drag-start', (e, id) =>
+  senderIsApp(e) ? getDragOut().start(id, e.sender) : { ok: false, ended: true }
+);
+ipcMain.handle('paperwing:drag-discard', (e, id) =>
+  senderIsApp(e) ? dragOut?.discard(id) : undefined
+);
+
+/* ------------------------------------------------------------------ */
 /* Updates                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -2792,6 +2841,15 @@ app.whenReady().then(async () => {
 
   // Exports that aren't PDFs (images, Word, ZIP...) ask where to save
   session.defaultSession.on('will-download', (_e, item) => {
+    // (the page is told whether it was saved, or its dialog cancelled)
+    item.once('done', (_done, state) => {
+      if (mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.send(
+          'paperwing:download-done',
+          item.getURL(),
+          state === 'completed'
+        );
+    });
     // (tests and benches: straight into their folder, no dialog)
     if (testSaveDir) {
       item.setSavePath(path.join(testSaveDir, item.getFilename()));
@@ -2858,7 +2916,10 @@ app.on('before-quit', () => {
 });
 // (only now is it sure to quit: Cancel keeps the app, and what it does in
 // the background, going)
-app.on('will-quit', () => reporting?.dispose());
+app.on('will-quit', () => {
+  reporting?.dispose();
+  dragOut?.dispose();
+});
 
 app.on('window-all-closed', () => {
   if (!IS_MAC) app.quit();
