@@ -4,7 +4,7 @@ All notable changes to Paperwing are documented here. Paperwing follows
 [Semantic Versioning](https://semver.org). Changes to the underlying PDF engine are listed in
 [BentoPDF's releases](https://github.com/alam00000/bentopdf/releases).
 
-## [2.2.3] - 2026-12-29
+## [2.2.3] - 2027-01-01
 
 ### Added
 
