@@ -47,6 +47,7 @@
   <a href="#organize-pages">Organize</a> ·
   <a href="#scan-straight-into-a-pdf">Scan</a> ·
   <a href="#sign-with-the-digital-id-you-already-have">Sign</a> ·
+  <a href="#get-a-pdf-signed">Request a signature</a> ·
   <a href="#fill-in-and-build-forms">Forms</a> ·
   <a href="#measure-drawings-and-maps">Measure</a> ·
   <a href="#redact-for-good">Redact</a> ·
@@ -109,8 +110,8 @@ Undo for any change, recovery after a crash, and nothing on disk changes until y
 </table>
 
 > [!TIP]
-> **New in 2.2.2:** a full manual inside the app (press <kbd>F1</kbd>), saving very large
-> PDFs, faster text recognition that also reads stamped scans, and your pinned tools first on Home.
+> **New in 2.2.3:** email a PDF for someone to sign in their browser, with no account for either of
+> you, and drag pages out of a PDF into a folder, an email or another document.
 > [All release notes →](https://github.com/rohanvijaykumar/paperwing/releases)
 
 ---
@@ -160,6 +161,9 @@ Hindi and Thai, and every edit can be undone.
 See the whole document at once. Drag pages into a new order, select several to rotate, duplicate or
 delete them together, and insert pages from another file, a scanner or a blank sheet. Combine files,
 split them, or extract just the pages you need.
+
+Drag pages out of the window to a folder, the desktop or an email, and they arrive as one PDF. Hold
+them over another document's tab, and drop them among its pages.
 
 <p align="center">
   <picture>
@@ -219,6 +223,22 @@ are standard PAdES (ETSI.CAdES.detached).
     <td align="center"><sub><b>Validate</b> any signed PDF</sub></td>
   </tr>
 </table>
+
+## Get a PDF signed
+
+**Request signature** marks where someone signs and emails them the PDF from your own email app. They
+sign it in their browser at [paperwingapp.com/sign](https://paperwingapp.com/sign/) and email it
+back. Neither of you needs an account, and the PDF is never uploaded.
+
+<p align="center">
+  <img src="docs/screenshots/request.webp" alt="Request signature on an agreement: who signs and the fields to place on the left, a signature and a date field on the page, and the signature field’s settings on the right" width="100%" />
+  <br />
+  <sub>Say who signs, place the fields, and email the request.</sub>
+</p>
+
+- **Several signers**, one after the other, each with fields in their own color
+- **When it comes back**, a banner says what was filled in, what's missing, and whether anything else
+  changed
 
 ## Fill in and build forms
 
@@ -291,7 +311,7 @@ opens the page for what you're doing, and the **?** in a tool's panel opens that
 - **Convert**: PDF to Word, Excel, images, text, Markdown, JSON; Word, Excel, PowerPoint, images, ebooks, email, Markdown and 30+ formats to PDF
 - **Scan**: create a PDF from a scanner, insert scanned pages, enhance scanned pages, OCR
 - **Organize**: combine, split, reorder, rotate, insert, delete and extract pages; N-up, booklets, attachments, layers
-- **E-Sign and forms**: fill in and sign, sign with a Digital ID, validate signatures, timestamps, create forms
+- **E-Sign and forms**: fill in and sign, request a signature, sign with a Digital ID, validate signatures, timestamps, create forms
 - **Optimize and protect**: compress, repair, PDF/A, encrypt, remove restrictions, sanitize, flatten, compare
 
 </details>
@@ -511,6 +531,9 @@ goes online only for updates, a few one-time engine downloads and problem report
   server only).
 - **Signing with a certificate** and **Validate signatures** may fetch a certificate's issuers and
   revocation status from the addresses written in the certificate.
+- **Request signature** sends nothing itself: it opens an email in your own email app with the PDF
+  attached. The page the other person signs on (paperwingapp.com/sign) works in their browser,
+  uploads nothing and keeps nothing.
 - **Report a problem** (Help menu) sends what you write and the pictures you add, only when you press
   Send, to Paperwing's report service (report.paperwingapp.com), which posts it publicly as an issue
   in this repository. It never sends a document, its name or where it is. An email address, if you

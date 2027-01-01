@@ -656,6 +656,54 @@ const scenes = {
   scan: () => scanScene('light', 'scan'),
   'scan-dark': () => scanScene('dark', 'scan-dark'),
 
+  // Request signature: the contract's last page, with the fields the client
+  // fills in and one's settings
+  async request() {
+    const app = await start('light', ['contract'], { size: WIDE });
+    const { page } = app;
+    await openTool(page, 'Request signature');
+    await page.waitForSelector('#rq-name-0', { visible: true });
+    await sleep(3000);
+    for (const [id, text] of [
+      ['rq-name-0', 'Maya Okafor'],
+      ['rq-email-0', 'maya@example.com'],
+      ['rq-my-name', 'Daniel Reyes'],
+      ['rq-my-email', 'daniel@example.com'],
+    ]) {
+      await page.evaluate(
+        (id) =>
+          document.getElementById(id).scrollIntoView({ block: 'nearest' }),
+        id
+      );
+      await page.click(`#${id}`);
+      await page.keyboard.type(text);
+    }
+    await zoom(page, 'fit-width');
+    await sleep(800);
+    await goToPage(page, 2);
+    await sleep(1500);
+    for (const [type, x, y, w, h] of [
+      ['signed', 346, 444, 130, 18],
+      ['signature', 317, 356, 210, 26],
+    ]) {
+      await clickText(page, `#left-panel .tp-tool-btn[data-type="${type}"]`);
+      const [[x0, y0], [x1, y1]] = await onScreen(page, 1, [
+        [x, y],
+        [x + w, y + h],
+      ]);
+      await page.mouse.move(x0, y0);
+      await page.mouse.down();
+      await page.mouse.move(x1, y1, { steps: 6 });
+      await page.mouse.up();
+      await sleep(400);
+    }
+    await page.evaluate(() =>
+      document.querySelector('#rq-name-0').scrollIntoView({ block: 'center' })
+    );
+    await sleep(800);
+    await finish(app, 'request');
+  },
+
   // Sign with a Digital ID: Windows, smart card and USB token IDs
   async sign() {
     await finish(await digitalIdDialog('light'), 'sign');
